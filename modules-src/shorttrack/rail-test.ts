@@ -12,6 +12,7 @@ import type { RailDriver, RailSkill } from './next/sim/railDriver'
 import { railTrainer } from './next/sim/railTrainer'
 import type { RailTrainer } from './next/sim/railTrainer'
 import { Pedals, PEDAL_CSS, mountPedalPanel } from './rail-pedals'
+import { DRIVER_CSS, mountDriverPanel } from './rail-driver-panel'
 import { CHASSIS_CSS, mountChassis } from './rail-chassis'
 import { createCutaway } from './rail-cutaway'
 import type { World } from './next/sim/world'
@@ -133,7 +134,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 export function initRailTest(api: RailTestApi) {
   const W = api.world, T = W.track, cfg = W.cfg
   const style = document.createElement('style')
-  style.textContent = CSS + PEDAL_CSS + CHASSIS_CSS
+  style.textContent = CSS + PEDAL_CSS + DRIVER_CSS + CHASSIS_CSS
   document.head.append(style)
   api.wrap.classList.add('lab')
 
@@ -166,6 +167,7 @@ export function initRailTest(api: RailTestApi) {
     <button type="button" id="rtLapsBtn" aria-pressed="false">Laps</button>
     <button type="button" id="rtChBtn" aria-pressed="false" title="The Setup Lab's chassis in place of the car body, its suspension moving live (arms, coilovers, axle, links, weight transfer), plus a top view of tire loads, grip in use, travel, roll, pitch and g">Show chassis</button>
     <button type="button" id="rtPedBtn" aria-pressed="false" title="Throttle and brake curves for Drive yourself">Pedals</button>
+    <button type="button" id="rtDrvBtn" aria-pressed="false" title="The test driver's brake and throttle strength and timing: set a mark and it learns on from there">Driver</button>
     <span class="grow"></span>
     <span class="setup"><small id="rtSetup"></small></span>
     <span class="timer" id="rtTimer">--.---</span>
@@ -180,6 +182,7 @@ export function initRailTest(api: RailTestApi) {
   </div>
   <div id="rtTiles"></div>
   <div id="rtPed" class="panel" aria-label="Pedal curves"></div>
+  <div id="rtDrv" class="panel" aria-label="Test driver marks"></div>
   <div id="rtCh" class="panel" aria-label="Chassis"></div>
   <div id="rtIn" class="panel" aria-label="Driver inputs"></div>
   <div id="rtWait" class="panel">Waiting for the setup from Straight Rail Setup Lab…</div>`
@@ -189,6 +192,7 @@ export function initRailTest(api: RailTestApi) {
   const pedals = new Pedals()
   let lastCtl = { thr: 0, brk: 0 }
   mountPedalPanel($('rtPed'), pedals)
+  const drvPanel = mountDriverPanel($('rtDrv'), () => (veh ? driver : null))
   const live = mountChassis($('rtIn'), $('rtCh'))
   const scrub = $<HTMLInputElement>('rtScrub'), trace = $<HTMLCanvasElement>('rtTrace'), tilesBox = $('rtTiles')
 
@@ -311,6 +315,7 @@ export function initRailTest(api: RailTestApi) {
   const panelToggle = (btn: string, cls: string) => $(btn).addEventListener('click', () => { const on = !api.wrap.classList.contains(cls); api.wrap.classList.toggle(cls, on); setPressed(btn, on) })
   panelToggle('rtChBtn', 'chassis')
   panelToggle('rtPedBtn', 'ped')
+  panelToggle('rtDrvBtn', 'drv')
   const shift = (e: KeyboardEvent) => { pedals.feather = e.shiftKey }
   addEventListener('keydown', shift)
   addEventListener('keyup', shift)
@@ -790,6 +795,7 @@ export function initRailTest(api: RailTestApi) {
     }
     hudT += dt
     if (hudT < 0.1) return
+    if (api.wrap.classList.contains('drv')) drvPanel.update()
     hudT = 0
     const st = car.rail, v = st.veh, names = ['LF', 'RF', 'LR', 'RR']
     const bal = ((Math.abs(st.alpha[0]) + Math.abs(st.alpha[1]) - Math.abs(st.alpha[2]) - Math.abs(st.alpha[3])) / 2) * DEG

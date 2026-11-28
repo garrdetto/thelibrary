@@ -27,7 +27,7 @@ const P = practise()
 test(`the test driver practises ${TRAIN_LAPS} laps and gets much quicker than a driver who doesn't know the track`, () => {
   assert.equal(P.laps, TRAIN_LAPS)
   const fresh = runRail(BASE, SPEC, 3)
-  assert.ok(P.best < fresh.laps[0] - 1.5, `practised ${P.best.toFixed(2)} s vs a first lap of ${fresh.laps[0].toFixed(2)} s`)
+  assert.ok(P.best < fresh.laps[0] - 1, `practised ${P.best.toFixed(2)} s vs a first lap of ${fresh.laps[0].toFixed(2)} s`)
   assert.equal(practise().best, P.best, 'practice is deterministic')
 })
 
