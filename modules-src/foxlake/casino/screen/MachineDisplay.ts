@@ -49,8 +49,10 @@ export class MachineDisplay {
   readonly node: TransformNode
   /** The screen centre; reels go here (their front faces the player). */
   readonly screen: TransformNode
-  private readonly screenTex: DynamicTexture
-  private readonly topperTex: DynamicTexture
+  private readonly screenMat: StandardMaterial
+  private readonly topperMat: StandardMaterial
+  private screenTexture: DynamicTexture | null = null
+  private topperTexture: DynamicTexture | null = null
   private readonly meshes: Mesh[] = []
   private readonly mats: StandardMaterial[] = []
   private jackpotFlash: Jackpot | null = null
@@ -67,15 +69,13 @@ export class MachineDisplay {
     this.screen.parent = this.node
     this.screen.position.set(0, s.y, s.z + 0.003)
     this.screen.rotation.set(-s.tilt, Math.PI, 0)
-    this.screenTex = this.texture(`screen-${def.id}`, SCREEN_PX.w, SCREEN_PX.h)
-    this.plane(`screen-${def.id}`, s.w, s.h, this.screenTex, this.screen, 0, 0, 0)
+    this.screenMat = this.plane(`screen-${def.id}`, s.w, s.h, this.screen, 0, 0, 0)
     const t = CABINET.topper
     const topper = new TransformNode(`topper-${def.id}`, scene)
     topper.parent = this.node
     topper.position.set(0, t.y, t.z + 0.004)
     topper.rotation.y = Math.PI
-    this.topperTex = this.texture(`topper-${def.id}`, TOPPER_PX.w, TOPPER_PX.h)
-    this.plane(`topper-${def.id}`, t.w, t.h, this.topperTex, topper, 0, 0, 0)
+    this.topperMat = this.plane(`topper-${def.id}`, t.w, t.h, topper, 0, 0, 0)
     const led = new StandardMaterial(`led-${def.id}`, scene)
     led.disableLighting = true
     led.emissiveColor = Color3.FromHexString(theme.led)
@@ -96,20 +96,44 @@ export class MachineDisplay {
       front.isPickable = false
       this.meshes.push(front)
     }
-    this.drawAttract()
-    this.drawTopper(1)
   }
 
-  private texture(name: string, w: number, h: number): DynamicTexture {
+  private screenDrawn = false
+  private topperDrawn = false
+
+  /**
+   * Draws the idle screen and the topper if nothing has been drawn on them yet; true when it drew. Painting all eleven
+   * machines took seconds of the loading screen, so `CasinoHost` paints them one a frame as the player nears the casino.
+   */
+  paint(): boolean {
+    if (this.screenDrawn && this.topperDrawn) return false
+    if (!this.screenDrawn) this.drawAttract()
+    if (!this.topperDrawn) this.drawTopper(1)
+    return true
+  }
+
+  /**
+   * The screen's canvas, made the first time something is drawn on it: until then the screen is dark and has no texture,
+   * because a texture that was never uploaded keeps the whole scene from counting as ready.
+   */
+  private get screenTex(): DynamicTexture {
+    return (this.screenTexture ??= this.texture(`screen-${this.def.id}`, SCREEN_PX.w, SCREEN_PX.h, this.screenMat))
+  }
+
+  private get topperTex(): DynamicTexture {
+    return (this.topperTexture ??= this.texture(`topper-${this.def.id}`, TOPPER_PX.w, TOPPER_PX.h, this.topperMat))
+  }
+
+  private texture(name: string, w: number, h: number, mat: StandardMaterial): DynamicTexture {
     const t = new DynamicTexture(name, { width: w, height: h }, this.scene, true)
     t.anisotropicFilteringLevel = 8
+    mat.emissiveTexture = t
     return t
   }
 
-  private plane(name: string, w: number, h: number, tex: DynamicTexture, parent: TransformNode, x: number, y: number, z: number): Mesh {
+  private plane(name: string, w: number, h: number, parent: TransformNode, x: number, y: number, z: number): StandardMaterial {
     const mat = new StandardMaterial(`${name}-mat`, this.scene)
     mat.disableLighting = true
-    mat.emissiveTexture = tex
     mat.specularColor = Color3.Black()
     mat.diffuseColor = Color3.Black()
     const mesh = CreatePlane(name, { width: w, height: h }, this.scene)
@@ -119,7 +143,7 @@ export class MachineDisplay {
     mesh.isPickable = false
     this.meshes.push(mesh)
     this.mats.push(mat)
-    return mesh
+    return mat
   }
 
   private sky(g: CanvasRenderingContext2D, w: number, h: number): void {
@@ -170,6 +194,7 @@ export class MachineDisplay {
 
   /** The idle page: title, a fan of the theme's symbols, PLAY ME. */
   drawAttract(): void {
+    this.screenDrawn = true
     this.playBase = null
     const g = this.screenTex.getContext() as CanvasRenderingContext2D
     const { w, h } = SCREEN_PX
@@ -199,6 +224,7 @@ export class MachineDisplay {
 
   /** The playing page behind the reels. */
   drawPlay(info: PlayInfo): void {
+    this.screenDrawn = true
     const g = this.screenTex.getContext() as CanvasRenderingContext2D
     const { w, h } = SCREEN_PX
     if (!this.playBase) {
@@ -304,6 +330,7 @@ export class MachineDisplay {
 
   /** Jackpot plaques valued at `bet` (or the title on machines without jackpots). */
   drawTopper(bet: number, flash: Jackpot | null = this.jackpotFlash): void {
+    this.topperDrawn = true
     this.jackpotFlash = flash
     const g = this.topperTex.getContext() as CanvasRenderingContext2D
     const { w, h } = TOPPER_PX
@@ -357,8 +384,8 @@ export class MachineDisplay {
   dispose(): void {
     for (const m of this.meshes) m.dispose()
     for (const m of this.mats) m.dispose()
-    this.screenTex.dispose()
-    this.topperTex.dispose()
+    this.screenTexture?.dispose()
+    this.topperTexture?.dispose()
     this.node.dispose()
   }
 }

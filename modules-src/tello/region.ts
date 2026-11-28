@@ -174,10 +174,45 @@ export class TelloLand {
 
   /** Water depth over the bed (0 on land and on bridges). */
   depthAt(x: number, z: number): number {
-    const level = this.waterAt(x, z)
-    if (level === null) return 0
+    const n = this.side
+    const i = Math.floor(Math.min(n - 1.0001, Math.max(0, (x - this.x0) / this.cell)))
+    const j = Math.floor(Math.min(n - 1.0001, Math.max(0, (z - this.z0) / this.cell)))
+    const w = this.grids.water
+    if (!w[j * n + i] || !w[j * n + i + 1] || !w[(j + 1) * n + i] || !w[(j + 1) * n + i + 1]) return 0
+    const level = this.node(w, x, z) / 100
+    const ground = this.node(this.grids.ground, x, z) / 100
+    if (level <= ground) return 0
     if (this.decks.length && this.deckAt(x, z) !== null) return 0
-    return Math.max(0, level - this.groundAt(x, z))
+    return level - ground
+  }
+
+  /**
+   * A floor under `depthAt` everywhere within `r` metres of (x, z): never more than the depth at any point there, 0 when
+   * it can't say (dry ground, a bridge or the map's edge nearby). Every depth is the water level minus the bed, each
+   * blended from its cell's corners, so the shallowest water corner less the highest bed corner is the least it can be.
+   */
+  minDepthAround(x: number, z: number, r: number): number {
+    const n = this.side
+    const i0 = Math.floor((x - r - this.x0) / this.cell)
+    const j0 = Math.floor((z - r - this.z0) / this.cell)
+    const i1 = Math.floor((x + r - this.x0) / this.cell) + 1
+    const j1 = Math.floor((z + r - this.z0) / this.cell) + 1
+    if (i0 < 0 || j0 < 0 || i1 > n - 1 || j1 > n - 1) return 0
+    for (const d of this.decks) if (x + r >= d.x0 && x - r <= d.x1 && z + r >= d.z0 && z - r <= d.z1) return 0
+    const w = this.grids.water
+    const g = this.grids.ground
+    let low = Infinity
+    let high = -Infinity
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * n + i
+        const level = w[k]
+        if (!level) return 0
+        if (level < low) low = level
+        if (g[k] > high) high = g[k]
+      }
+    }
+    return Math.max(0, (low - high) / 100 - 1e-6)
   }
 
   coverAt(x: number, z: number): number {
@@ -312,6 +347,12 @@ export class TelloTerrain extends Terrain {
   override depthAt(x: number, z: number): number {
     if (this.land.holdsScene(x, z)) return this.land.depthAt(x - this.land.offset.x, z - this.land.offset.z)
     return super.depthAt(x, z)
+  }
+
+  /** A floor under `depthAt` within `r` of a scene point on Montello's map (`TelloLand.minDepthAround`); 0 off it. */
+  minDepthAround(x: number, z: number, r: number): number {
+    if (!this.land.holdsScene(x - r, z - r) || !this.land.holdsScene(x + r, z + r)) return 0
+    return this.land.minDepthAround(x - this.land.offset.x, z - this.land.offset.z, r)
   }
 
   override groundAt(x: number, z: number): Ground {

@@ -21,6 +21,8 @@ export const MAP_PACK_DIR = 'foxlake-map'
 export interface MapPackManifest {
   doc: string
   grids: string
+  /** The grid file's size unpacked, so the page can unpack it into one buffer while it downloads. */
+  size?: number
 }
 
 /**

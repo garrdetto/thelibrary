@@ -39,7 +39,17 @@ export interface TreeSpot {
   yaw: number
 }
 
-export type PlantTrees = (spots: readonly TreeSpot[], standSize: number) => void
+/** Plants a stand's trees and returns whatever `UnplantTrees` needs to take them down again. */
+export type PlantTrees = (spots: readonly TreeSpot[], standSize: number) => unknown
+export type UnplantTrees = (planted: unknown) => void
+
+/**
+ * A planted stand whose square is farther than this from the walker or driver is taken down (trees fade out by 640 m and
+ * the town is culled at 860 m, so this is far out of sight), at most `DROP_PER_STEP` at a time; it is planted again from
+ * the same trees if they come back. Without it a long drive kept every stand it passed, hundreds of thousands of trees.
+ */
+export const DROP_RADIUS = PLANT_RADIUS + 2 * TREE_STAND
+const DROP_PER_STEP = 2
 
 interface Neighbour {
   d: number
@@ -59,7 +69,10 @@ function unit(a: number, b: number, salt: number): number {
 export class Forest {
   private readonly cells = new Map<number, number[]>()
   private readonly stands = new Map<number, number[]>()
-  private readonly planted = new Set<number>()
+  /** Planted stands and what the planter returned for each. */
+  private readonly planted = new Map<number, unknown>()
+  /** The infill grown in each stand the first time it was planted, reused when it is planted again. */
+  private readonly infillOf = new Map<number, number[]>()
   private readonly solid = new Set<number>()
   private readonly units: number
   private readonly baked: number
@@ -70,7 +83,7 @@ export class Forest {
   private clock = 0
   infilled = 0
 
-  constructor(private readonly land: TelloLand, private readonly plant: PlantTrees, private readonly sink: StaticSink) {
+  constructor(private readonly land: TelloLand, private readonly plant: PlantTrees, private readonly sink: StaticSink, private readonly unplant?: UnplantTrees) {
     this.units = treeUnits(land.frame)
     const { treeX, treeZ } = land.grids
     this.baked = treeX.length
@@ -199,15 +212,36 @@ export class Forest {
   /** Plants one stand: its baked crowns and the infill. */
   private plantStand(key: number): number {
     if (this.planted.has(key)) return 0
-    this.planted.add(key)
     const ci = Math.floor(key / 8192) - 4096
     const cj = (key % 8192) - 4096
     const list = this.stands.get(key) ?? []
     const spots: TreeSpot[] = []
     for (const i of list) spots.push(this.spot(i))
-    for (const i of this.infill(ci, cj)) spots.push(this.spot(i))
-    if (spots.length) this.plant(spots, TREE_STAND)
+    let grown = this.infillOf.get(key)
+    if (!grown) {
+      grown = this.infill(ci, cj)
+      this.infillOf.set(key, grown)
+    }
+    for (const i of grown) spots.push(this.spot(i))
+    this.planted.set(key, spots.length ? this.plant(spots, TREE_STAND) : null)
     return spots.length
+  }
+
+  /** Takes down up to `DROP_PER_STEP` planted stands whose square is farther than `DROP_RADIUS` from a scene point. */
+  private dropFar(sx: number, sz: number): void {
+    if (!this.unplant) return
+    let dropped = 0
+    for (const [key, planted] of this.planted) {
+      if (planted === null) continue
+      const ci = Math.floor(key / 8192) - 4096
+      const cj = (key % 8192) - 4096
+      const cx = Math.max(ci * TREE_STAND, Math.min((ci + 1) * TREE_STAND, sx))
+      const cz = Math.max(cj * TREE_STAND, Math.min((cj + 1) * TREE_STAND, sz))
+      if (Math.hypot(cx - sx, cz - sz) <= DROP_RADIUS) continue
+      this.planted.delete(key)
+      this.unplant(planted)
+      if (++dropped >= DROP_PER_STEP) return
+    }
   }
 
   /** Stands (with trees or woods to fill) whose square is within `radius` of a map point, nearest first. */
@@ -255,6 +289,7 @@ export class Forest {
     if (!this.land.inside(mx, mz, -200)) return
     const next = this.near(mx, mz, PLANT_RADIUS)[0]
     if (next !== undefined) this.plantStand(next)
+    this.dropFar(sceneX, sceneZ)
   }
 
   /** Makes sure the stands around a map point are planted now, so their trunks exist when the cells turn solid. */

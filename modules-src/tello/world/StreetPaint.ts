@@ -40,7 +40,8 @@ interface Gap { x: number; z: number; r: number; full: boolean }
  * Downtown sidewalks and street paint, and the highway lines. The street profiles were worked out before the World
  * Editor's edits ran, so only the streets still on the map are painted.
  */
-export function buildStreetPaint(scene: Scene, land: TelloLand): Mesh[] {
+/** Street paint, sidewalks and highway lines; `pace`, when given, is awaited between streets so a running game keeps drawing frames. */
+export async function buildStreetPaint(scene: Scene, land: TelloLand, pace?: () => Promise<void>): Promise<Mesh[]> {
   const profiles = townProfiles(land.doc)
   const batches = new Map<string, Batch>()
   const pavement = pavementOf(land)
@@ -63,12 +64,17 @@ export function buildStreetPaint(scene: Scene, land: TelloLand): Mesh[] {
   const live = new Set(land.doc.roads)
   for (const [road, prof] of profiles) {
     if (!live.has(road)) continue
+    if (pace) await pace()
     const gaps = gapsFor(land, road)
     paintStreet(prof, gaps, quad)
     sidewalks(prof, gaps, quad, road.n === 'West Montello Street')
   }
   for (const m of junctionMarks(land)) quad('white', m)
-  for (const road of land.doc.roads) if (hasHighwayLines(road) && !profiles.has(road)) highwayLines(land, road, gapsFor(land, road), quad)
+  for (const road of land.doc.roads) {
+    if (!hasHighwayLines(road) || profiles.has(road)) continue
+    if (pace) await pace()
+    highwayLines(land, road, gapsFor(land, road), quad)
+  }
   const concrete = detailTexture(scene)
   const mats: Record<Paint, StandardMaterial> = {
     white: paint(scene, 'white', new Color3(0.86, 0.86, 0.84)),
@@ -101,11 +107,20 @@ function gapsFor(land: TelloLand, road: RoadData): Gap[] {
   const out: Gap[] = []
   const p = road.p
   const ends = [[p[0], p[1]], [p[p.length - 2], p[p.length - 1]]]
+  const reach = road.w / 2 + 7
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
+  for (let k = 0; k + 1 < p.length; k += 2) {
+    x0 = Math.min(x0, p[k])
+    x1 = Math.max(x1, p[k])
+    z0 = Math.min(z0, p[k + 1])
+    z1 = Math.max(z1, p[k + 1])
+  }
   for (const other of land.doc.roads) {
     if (other === road || other.k > 3) continue
     const q = other.p
     for (const [x, z] of [[q[0], q[1]], [q[q.length - 2], q[q.length - 1]]]) {
-      if (distTo(p, x, z) > road.w / 2 + 7) continue
+      if (x < x0 - reach || x > x1 + reach || z < z0 - reach || z > z1 + reach) continue
+      if (distTo(p, x, z) > reach) continue
       // The same street carrying on from one of this road's own ends isn't a crossing.
       const ownEnd = ends.some(([ex, ez]) => Math.hypot(ex - x, ez - z) < 0.6)
       if (ownEnd && other.n === road.n && !isMainLeg(other)) continue

@@ -109,7 +109,7 @@ async function loadPacked(): Promise<Awaited<ReturnType<typeof loadMap>> | null>
   } catch {
     return null
   }
-  return loadMap(base, { doc: manifest.doc, grids: manifest.grids })
+  return loadMap(base, { doc: manifest.doc, grids: manifest.grids, size: typeof manifest.size === 'number' ? manifest.size : undefined })
 }
 
 const EDITS_KEY = 'foxlake/world-edits/v1'

@@ -22,3 +22,5 @@
   Cache-Control: no-cache
 /modules/tello/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/modules/rackreel/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
