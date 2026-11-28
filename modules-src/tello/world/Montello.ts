@@ -100,17 +100,20 @@ export class Montello {
 
   /**
    * Builds everything while a host world keeps running: the work is cut into slices of a few milliseconds with a frame
-   * between them (`pace`), so driving and turning stay smooth while Montello goes up.
+   * between them (`pace`), so driving and turning stay smooth while Montello goes up. `sliceMs` is read before every
+   * slice: a host can give longer slices while nobody is playing yet (the start screen) and short ones once play starts.
+   * `at` (scene) is where the ground and woods go up first; by default where the host's player stands.
    */
-  async build(progress: (share: number, text: string) => void = () => {}): Promise<void> {
+  async build(progress: (share: number, text: string) => void = () => {}, sliceMs: () => number = () => SLICE_MS, at?: { x: number; z: number }): Promise<void> {
     const { land, s } = this
     const { scene } = s.host.ctx
-    const pace = paced(SLICE_MS, this.buildStats)
+    const pace = paced(sliceMs, this.buildStats)
     progress(0, 'Surveying Montello…')
     this.buildSolids()
     await pace('buildSolids')
     const kits = Promise.all([ModelKit.load(scene, KIT_URL.downtown), ModelKit.load(scene, KIT_URL.quarry)])
-    const start = land.holdsScene(s.host.player.x, s.host.player.z) ? { x: land.toMapX(s.host.player.x), z: land.toMapZ(s.host.player.z) } : { x: 0, z: 0 }
+    const from = at ?? s.host.player
+    const start = land.holdsScene(from.x, from.z) ? { x: land.toMapX(from.x), z: land.toMapZ(from.z) } : { x: 0, z: 0 }
     this.ground = new GroundStream(
       scene,
       land,
@@ -121,7 +124,7 @@ export class Montello {
     await pace('buildGround')
     this.water = new Water(s.host.ctx, land)
     await pace('water')
-    const roads = [...buildRoads(scene, land), ...buildStreetPaint(scene, land)]
+    const roads = [...(await buildRoads(scene, land, () => pace())), ...(await buildStreetPaint(scene, land, () => pace()))]
     await pace('buildRoads')
     const bridges = buildBridges(scene, land, (mesh) => s.gfx.addCaster(mesh))
     for (const b of bridgeSolids(land)) this.sink.addStaticBox({ cx: b.x, cy: b.y, cz: -b.z, hx: b.across, hy: b.up, hz: b.along, rotY: Math.atan2(Math.sin(b.heading), -Math.cos(b.heading)) })
@@ -141,7 +144,7 @@ export class Montello {
     await pace('buildEditedFeatures')
     await buildStorefronts(this.root, s.mats, land, downtownKit, () => pace())
     await pace('buildStorefronts')
-    await buildLandmarks(this.root, s.mats, this.sink, land)
+    await buildLandmarks(this.root, s.mats, this.sink, land, () => pace())
     await pace('buildLandmarks')
     buildCornerGarage(this.root, s.mats, this.sink, land)
     await pace('buildCornerGarage')
@@ -152,7 +155,7 @@ export class Montello {
     this.falls = buildFalls(this.root, s.mats, this.sink, land, quarryKit)
     progress(0.8, 'Planting the trees…')
     await pace('buildFalls')
-    this.forest = new Forest(land, (spots, size) => s.host.foliage.plantTrees(spots, size), this.sink)
+    this.forest = new Forest(land, (spots, size) => s.host.foliage.plantTrees(spots, size), this.sink, (stands) => s.host.foliage.removeTrees(stands as ReturnType<typeof s.host.foliage.plantTrees>))
     await this.forest.plantAround(start.x, start.z, PLANT_RADIUS, () => pace())
     const chunk = WATER_CHUNK * land.cell
     for (const m of this.water.meshes) {
@@ -314,13 +317,12 @@ function frame(): Promise<void> {
 /** Work slices while Montello builds in a running game: about a third of a 60 fps frame each. */
 const SLICE_MS = 8
 
-/** Yields a frame whenever more than `ms` of work has run since the last one; `stats` records the slices. */
-function paced(ms: number, stats: { slices: number; longestMs: number; longest: string }): (step?: string) => Promise<void> {
+/** Yields a frame whenever more than `ms()` of work has run since the last one; `stats` records the slices. */
+function paced(ms: () => number, stats: { slices: number; longestMs: number; longest: string }): (step?: string) => Promise<void> {
   let since = performance.now()
   return async (step?: string) => {
-    const always = step !== undefined
     const ran = performance.now() - since
-    if (ran < ms && !always) return
+    if (ran < ms()) return
     stats.slices++
     if (ran > stats.longestMs) {
       stats.longestMs = Math.round(ran)

@@ -82,6 +82,12 @@ const GARAGE_KEY = 'KeyV'
 const HOME_KEY = 'KeyH'
 const GO_HOME_COOLDOWN_MS = 15 * 60 * 1000
 const TOWN_BUILD_DELAY = 1.5
+/**
+ * Milliseconds of Montello's build per frame: longer behind the start screen and the character creator, where nobody is
+ * steering and a lower frame rate goes unnoticed, so most of the town is up by the time play starts; short once playing.
+ */
+const BUILD_SLICE_WAITING = 28
+const BUILD_SLICE_PLAYING = 8
 
 /** Same identity key as Fox Plains, so one browser is one neighbor in both. */
 function persistentKey(): string {
@@ -172,6 +178,10 @@ export class FoxLakeTown implements GameExtension {
   private readonly land: TelloLand
   private readonly start: StreetSpot
   private townWait = TOWN_BUILD_DELAY
+  /** The start card is showing: Montello's build may begin behind it. */
+  private startCard = false
+  /** Where play will start (scene), which Montello's ground and woods stream round until play starts (the player stands in the sealed lake country till then). */
+  private waitingFocus: { x: number; z: number } | null = null
   private townStarted = false
   private townReady = false
   /** `?at=` until it has been done: the map point, and where the player was first put (scene) once they have been. */
@@ -539,7 +549,7 @@ export class FoxLakeTown implements GameExtension {
     this.host.ctx.camera.minZ = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
     if (this.casinoMounted) this.casino.update(dt)
     this.map?.update(dt)
-    this.montello.update(dt)
+    this.montello.update(dt, this.host.playing ? undefined : this.waitingFocus ?? undefined)
     this.jumpToStart()
     this.startMontello(dt)
     this.places?.update(dt)
@@ -576,18 +586,30 @@ export class FoxLakeTown implements GameExtension {
     this.physics.step(dt)
   }
 
+  /** The start card shows: Montello's build may begin behind it. */
+  loaded(): void {
+    this.startCard = true
+  }
+
   /**
-   * Builds Montello's buildings, ground, water and trees once the game is running: a moment after you start, in small
-   * slices between frames (tello/world/Montello.ts), so driving and turning stay smooth while it builds. Its ground
-   * and walls are already solid from the loading screen (`buildSolids`).
+   * Builds Montello's buildings, ground, water and trees while the game runs, in slices between frames
+   * (tello/world/Montello.ts): from the start screen on, round where play will start, in long slices until play starts and
+   * short ones after, so driving and turning stay smooth while the rest goes up. With `?at=` the start point is only
+   * known once play starts, so the build waits for that (and a moment more) as before. Its ground and walls are already
+   * solid from the loading screen (`buildSolids`).
    */
   private startMontello(dt: number): void {
-    if (this.townStarted || !this.host.playing) return
-    this.townWait -= dt
-    if (this.townWait > 0) return
+    if (this.townStarted || (!this.startCard && !this.host.playing)) return
+    if (this.jump || this.opts.trucking) {
+      if (!this.host.playing) return
+      this.townWait -= dt
+      if (this.townWait > 0) return
+    }
     this.townStarted = true
+    const at = this.host.playing ? null : this.spawn()?.at ?? null
+    this.waitingFocus = at ? { x: at.x, z: at.z } : null
     void this.montello
-      .build()
+      .build(undefined, () => (this.host.playing ? BUILD_SLICE_PLAYING : BUILD_SLICE_WAITING), this.waitingFocus ?? undefined)
       .then(() => {
         this.montello.ready()
         this.townReady = true

@@ -250,10 +250,75 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   return at === out.length ? out : out.subarray(0, at)
 }
 
-/** Loads both map files from `base` (the page's `tello/` folder), or the two named files there. A host that already unpacked the grid file is handled too. */
-export async function loadMap(base: string, files = { doc: 'montello.json', grids: 'montello.bin' }): Promise<{ doc: MapDoc; grids: MapGrids }> {
+/**
+ * Reads the grid file from its response, unpacking a gzip download as it arrives into one buffer of the known unpacked
+ * `size`, so unpacking overlaps the download instead of following it. A file that is not gzip (a server that already
+ * unpacked it) is returned as it came.
+ */
+async function readGrids(res: Response, size: number): Promise<Uint8Array> {
+  const source = res.body!.getReader()
+  const first = await source.read()
+  const head = first.value ?? new Uint8Array(0)
+  if (!isGzip(head)) {
+    const parts: Uint8Array[] = [head]
+    let total = head.length
+    for (let r = first; !r.done; ) {
+      r = await source.read()
+      if (r.value) {
+        parts.push(r.value)
+        total += r.value.length
+      }
+    }
+    const raw = new Uint8Array(total)
+    let at = 0
+    for (const part of parts) {
+      raw.set(part, at)
+      at += part.length
+    }
+    return raw
+  }
+  const body = new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(head)
+      if (first.done) controller.close()
+    },
+    async pull(controller) {
+      const r = await source.read()
+      if (r.done) controller.close()
+      else controller.enqueue(r.value)
+    },
+    cancel(reason) {
+      return source.cancel(reason)
+    },
+  })
+  const reader = body.pipeThrough(new DecompressionStream('gzip')).getReader()
+  let out = new Uint8Array(size)
+  let at = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (at + value.length > out.length) {
+      const grown = new Uint8Array(Math.max(out.length * 2, at + value.length))
+      grown.set(out.subarray(0, at))
+      out = grown
+    }
+    out.set(value, at)
+    at += value.length
+  }
+  return at === out.length ? out : out.subarray(0, at)
+}
+
+/**
+ * Loads both map files from `base` (the page's `tello/` folder), or the two named files there. A host that already
+ * unpacked the grid file is handled too. With the grid file's unpacked `size` known, it is unpacked while it downloads.
+ */
+export async function loadMap(base: string, files: { doc: string; grids: string; size?: number } = { doc: 'montello.json', grids: 'montello.bin' }): Promise<{ doc: MapDoc; grids: MapGrids }> {
   const [docRes, binRes] = await Promise.all([fetch(`${base}${files.doc}`), fetch(`${base}${files.grids}`)])
   if (!docRes.ok || !binRes.ok) throw new Error('The Montello map could not be loaded')
+  if (files.size && binRes.body && typeof DecompressionStream === 'function') {
+    const [doc, bytes] = await Promise.all([docRes.json() as Promise<MapDoc>, readGrids(binRes, files.size)])
+    return { doc, grids: parseGrids(bytes) }
+  }
   const [doc, packed] = await Promise.all([docRes.json() as Promise<MapDoc>, binRes.arrayBuffer()])
   let bytes: Uint8Array = new Uint8Array(packed)
   if (isGzip(bytes)) bytes = await gunzip(bytes)

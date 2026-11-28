@@ -117,7 +117,8 @@ export function junctions(land: TelloLand): { x: number; z: number; r: number }[
   return out
 }
 
-export function buildRoads(scene: Scene, land: TelloLand): Mesh[] {
+/** Montello's road surfaces; `pace`, when given, is awaited between roads so a running game keeps drawing frames. */
+export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Promise<void>): Promise<Mesh[]> {
   const detail = detailTexture(scene)
   const asphalt = asphaltTexture(scene, 10)
   const mats: Record<RoadKind | 6, StandardMaterial> = {
@@ -133,7 +134,9 @@ export function buildRoads(scene: Scene, land: TelloLand): Mesh[] {
   const h = (x: number, z: number) => land.heightAt(x, z)
   const pavement = pavementOf(land)
   const profiles = townProfiles(land.doc)
-  land.doc.roads.forEach((road, roadIndex) => {
+  for (let roadIndex = 0; roadIndex < land.doc.roads.length; roadIndex++) {
+    if (pace) await pace()
+    const road = land.doc.roads[roadIndex]
     const prof = profiles.get(road)
     const town = !!prof || isMainLeg(road)
     const stations = stationsOf(road, prof, town)
@@ -236,7 +239,8 @@ export function buildRoads(scene: Scene, land: TelloLand): Mesh[] {
         roundCap(b, land, h, st.x, st.z, r, lift - 0.0005)
       }
     }
-  })
+  }
+  if (pace) await pace()
   for (const fill of junctionFills(land.doc)) {
     const t = fill.tris
     if (!land.seen(t[0], t[1], ROAD_SEEN)) continue
