@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { slickWheel, slickMaterial } from '../slick-tire.js';
-import { dentParts } from '../body-dents.js';
+import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
@@ -30,7 +30,7 @@ import { initRailTest } from '../rail-test';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
 import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH } from '../next/net/protocol';
-import { place as simPlace, resetCar as simResetCar } from '../next/sim/physics';
+import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
 import { ENGINE_IDLE_RPM, createEngineVoice } from './engine-voice.js';
 import { createWorld, standings as simStandings, simulate as simSimulate, raceControl, updateBoosts, beginRace as simBeginRace, buildGrid, formV, forgetFormV } from '../next/sim/race';
@@ -1105,6 +1105,7 @@ function drainSim(){
       const now=performance.now();if(c&&now-c.sndT>150){c.sndT=now;crashSnd(e.v,camera.position.distanceTo(_v.set(e.x,e.y,e.z)));}}
     else if(e.t==='damage'){const c=cars.get(e.id);if(c)deformCar(c,e.lp,e.dir,e.amt);
       if(NET.online){const msg={t:'d',i:e.id,p:e.lp,n:e.dir,a:+e.amt.toFixed(2),z:e.zone};NET.host?sendAll(msg):sendHost(msg);}}
+    else if(e.t==='repair'){const c=cars.get(e.id);if(c)undentParts(c.m.deform);}
     else if(e.t==='lap')submitLap(e.ms);
   }
   WORLD.events.length=0;
@@ -1680,7 +1681,8 @@ function applyUsername(){if(!REC.me)return;myLv={...myLv,name:REC.me.slice(0,20)
 fetchRecords('time-attack');   // the record board is public; its top 20 sets the AI pace baseline (aiBaseline)
 if(!LAB&&REC_TRACK!==TRACK.rec)fetch(`/api/racing?records=1&mode=time-attack&track=${TRACK.rec}`).then(r=>r.ok?r.json():null).then(d=>{if(d)REC.classicAttack=d.records||[];}).catch(()=>{});
 fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');}}).catch(()=>{});
-const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;simResetCar(WORLD,player);return true;},restart:()=>startTestRun()});
+function testReset(){simResetCar(WORLD,player);simRepairCar(WORLD,player);}
+const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
 
 // ===================== INPUT =====================
 const keys={};
@@ -1692,7 +1694,8 @@ addEventListener('keydown',e=>{
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
     if(e.code==='KeyC'&&!e.repeat)camMode=camMode==='chase'?'far':camMode==='far'?'hood':'chase';
     if(e.code==='KeyR'&&!e.repeat&&LABT)LABT.reset();
-    else if(e.code==='KeyR'&&!e.repeat&&player&&(player.speed<6||TT.isTesting())&&mode!=='paused')simResetCar(WORLD,player);
+    else if(e.code==='KeyR'&&!e.repeat&&player&&TT.isTesting()&&mode!=='paused')testReset();
+    else if(e.code==='KeyR'&&!e.repeat&&player&&player.speed<6&&mode!=='paused')simResetCar(WORLD,player);
     if(e.code==='Escape'&&!LAB)togglePause();
   }
   if(e.code==='KeyM'&&!e.repeat)toggleMute();

@@ -26,6 +26,7 @@ export type SimEvent =
   | { t: 'damage'; id: string; lp: [number, number, number]; dir: [number, number, number]; amt: number; zone: Zone }
   | { t: 'lap'; id: string; ms: number }
   | { t: 'reset'; id: string }
+  | { t: 'repair'; id: string }
 
 /** 'classic': the original kinematic model (golden-tested); 'next': the Phase 4 tire and suspension model. */
 export type VehicleModel = 'classic' | 'next'

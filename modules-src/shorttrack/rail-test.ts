@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Controls, SimCar } from './next/sim/car'
 import { STEP } from './next/sim/config'
 import { mod } from './next/sim/math'
-import { place } from './next/sim/physics'
+import { place, repairCar } from './next/sim/physics'
 import { parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
@@ -295,6 +295,7 @@ export function initRailTest(api: RailTestApi) {
     if (!car?.rail) return
     replay = null
     railRecover(W, car, driver)
+    repairCar(W, car)
     lapIncident = true
     syncButtons()
   }

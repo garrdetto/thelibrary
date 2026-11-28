@@ -298,3 +298,9 @@ export function resetCar(w: World, c: SimCar): void {
   c.relLane = null
   w.events.push({ t: 'reset', id: c.id })
 }
+
+/** Clears all of a car's damage (the test resets); the renderer takes the dents out on the `repair` event. */
+export function repairCar(w: World, c: SimCar): void {
+  c.dmg.f = c.dmg.r = c.dmg.l = c.dmg.rt = 0
+  w.events.push({ t: 'repair', id: c.id })
+}
