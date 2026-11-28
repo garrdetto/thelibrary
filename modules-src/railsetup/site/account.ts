@@ -10,12 +10,14 @@ const warned = new Set<string>()
 /**
  * Keeps the original page's saved setups and loaded hardpoints file in the account instead of the browser: signed in,
  * the list comes from `/api/railsetup` and every change the page writes is sent there; signed out, setups last until
- * the page closes. The page's own Save, Load, Delete, Import and Export work unchanged; only `writeSaved` and the
+ * the page closes. The Default Baseline (`builtIn`) is always first in the list and is not stored in the account unless
+ * someone saves their own setup under its name, which then replaces it for them. The page's own Save, Load, Delete, Import and Export work unchanged; only `writeSaved` and the
  * hardpoints file handling are replaced.
  */
-export async function useAccount(p: RailPage, onSaved: () => void) {
+export async function useAccount(p: RailPage, onSaved: () => void, builtIn: Snapshot) {
   const where = document.getElementById('sv-where')
-  p.saved = []
+  const builtInKey = key(builtIn)
+  p.saved = [builtIn]
   p.fillLists()
   const synced = new Map<string, string>()
   let signedIn = false
@@ -37,6 +39,7 @@ export async function useAccount(p: RailPage, onSaved: () => void) {
         const now = new Map(p.saved.map(x => [x.name, key(x)]))
         for (const [name, value] of now) {
           if (synced.get(name) === value) continue
+          if (name === builtIn.name && value === builtInKey) continue
           if (name.trim() !== name || name.length > NAME_MAX) {
             if (!warned.has(name)) { warned.add(name); alert(`"${name.slice(0, 40)}" stays on this page only: names saved to your account can be up to ${NAME_MAX} characters, with no spaces at either end.`) }
             continue
@@ -85,11 +88,12 @@ export async function useAccount(p: RailPage, onSaved: () => void) {
   if (where) where.textContent = signedIn ? 'Saved to your account.' : 'Not signed in: setups stay until you leave this page.'
   if (!signedIn) return
   const local = p.saved
-  p.saved = [...remote.setups, ...local.filter(x => !remote.setups.some(r => r.name === x.name))]
+  const mine = remote.setups.find(x => x.name === builtIn.name)
+  p.saved = [mine ?? builtIn, ...remote.setups.filter(x => x !== mine), ...local.filter(x => x.name !== builtIn.name && !remote.setups.some(r => r.name === x.name))]
   for (const x of remote.setups) synced.set(x.name, key(x))
   p.fillLists()
   onSaved()
-  if (local.length) void sync()
+  if (local.some(x => key(x) !== builtInKey)) void sync()
   if (remote.hardpoints) {
     try {
       p.useHardpoints(remote.hardpoints.hardpoints, remote.hardpoints.name)

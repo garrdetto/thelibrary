@@ -1,14 +1,19 @@
 import type { Lab, Snapshot } from '../sim/lab'
-import { handlingDelta, railHandling, railTrackQuery, railVehicle } from '../sim/vehicle'
+import { DEFAULT_BASELINE_NAME } from '../site/baseline'
+import { handlingDelta, railHandling, railVehicle } from '../sim/vehicle'
 import type { RailHandling } from '../sim/vehicle'
 
 export const BASELINE_NAME = 'Test Drive Baseline'
 
+/** Where the track test reads the setup: `lab` builds it (costly), `key` says cheaply whether it changed, `track` gives the corner radius and banking. */
+export type TrackSource = { lab(): Lab; key(): string; track(): { rad: number; bank: number } }
+
 /**
  * Test on track: opens Short Track Showdown's track test (`shorttrack.html?lab=1`) over the Lab, on a track with the
  * Lab's corner radius and banking, and hands it the current setup as a `RailVehicle`. The page stays loaded while
- * hidden, so going back to the setup and returning only sends the changed setup; a new radius or banking reloads it.
- * `current` builds the Lab from the page as it stands; `baseLab` builds the baseline (null: the page's defaults).
+ * hidden, so going back to the setup and returning only sends the changed setup (nothing is rebuilt when the setup,
+ * name and baseline are unchanged); a new radius or banking reloads it. `baseLab` builds the baseline (null: the page's
+ * defaults).
  */
 export class TrackTest {
   private readonly box: HTMLDivElement
@@ -21,7 +26,7 @@ export class TrackTest {
   private baseHandling: RailHandling | null = null
 
   constructor(
-    private readonly current: () => Lab,
+    private readonly source: TrackSource,
     private readonly baseLab: (base: Snapshot | null) => Lab,
     private readonly name: () => string,
     private readonly onClose: () => void,
@@ -41,7 +46,7 @@ export class TrackTest {
       if (e.data.type === 'rail-test-ready') {
         this.ready = true
         this.sent = ''
-        this.send(this.current())
+        this.send()
       } else if (e.data.type === 'rail-test-close') this.close()
     })
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.box.hidden) this.close() })
@@ -52,8 +57,7 @@ export class TrackTest {
   }
 
   show() {
-    const lab = this.current()
-    const q = railTrackQuery(lab)
+    const q = this.source.track()
     const src = `/modules/shorttrack.html?lab=1&rad=${encodeURIComponent(q.rad)}&bank=${encodeURIComponent(q.bank)}`
     if (src !== this.src) {
       this.src = src
@@ -63,7 +67,7 @@ export class TrackTest {
     }
     this.box.hidden = false
     document.documentElement.classList.add('tt-on')
-    if (this.ready) this.send(lab)
+    if (this.ready) this.send()
     this.frame.focus()
   }
 
@@ -74,15 +78,15 @@ export class TrackTest {
     this.onClose()
   }
 
-  /** The setup the test driver treats as balanced at the limit (null: the page's defaults). */
+  /** The setup the test driver treats as balanced at the limit (null: the page's defaults, the Default Baseline). */
   setBaseline(x: Snapshot | null) {
     this.base = x
     this.baseHandling = null
-    if (this.open) this.send(this.current())
+    if (this.open) this.send()
   }
 
   get baselineName(): string {
-    return this.base ? BASELINE_NAME : 'Lab defaults'
+    return this.base ? BASELINE_NAME : DEFAULT_BASELINE_NAME
   }
 
   /** The setup's handling against the baseline per corner phase (balance points, + tighter). */
@@ -98,12 +102,13 @@ export class TrackTest {
     return handlingDelta(railHandling(lab), this.baseHandling)
   }
 
-  private send(lab: Lab) {
+  private send() {
     if (!this.ready || !this.frame.contentWindow) return
     const name = this.name()
-    const vehicle = { ...railVehicle(lab, name), handling: this.handling(lab) }
-    const key = JSON.stringify(vehicle)
+    const key = `${this.source.key()}|${name}|${this.base ? JSON.stringify(this.base) : ''}`
     if (key === this.sent) return
+    const lab = this.source.lab()
+    const vehicle = { ...railVehicle(lab, name), handling: this.handling(lab) }
     this.sent = key
     this.frame.contentWindow.postMessage({ type: 'rail-setup', vehicle, name }, location.origin)
   }
