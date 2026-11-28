@@ -3,9 +3,11 @@ import type { Env } from '../env.js'
 import { json, parseStored, readJson, readText, requireSameOrigin } from '../http.js'
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
+import { saveStudioPicture, studioItemFor } from './studio.js'
+import { ensurePcTables, queuePcPicture, waitingPcJobs, type PcStudioLink } from '../pc-jobs.js'
 import {
   pcHostOnlineWindowMs, pcImageAspects, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcJobLost,
-  type PcHostReport, type PcImageFile, type PcImageJob, type PcImagesView,
+  type PcHostReport, type PcImageEngine, type PcImageFile, type PcImageJob, type PcImagesView,
 } from '../../lib/pc-images.js'
 
 type JobRow = {
@@ -24,11 +26,14 @@ type JobRow = {
   started_at: number | null
   heartbeat_at: number | null
   finished_at: number | null
+  studio: string | null
+  source_key: string | null
 }
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'] as const
 const maxImageBytes = 8 * 1024 * 1024
 const text = (max: number) => z.string().transform(value => value.trim().slice(0, max))
+const engineOf = (value: string): PcImageEngine => (pcImageEngines as readonly string[]).includes(value) ? value as PcImageEngine : 'claude'
 
 const createInput = z.object({
   action: z.literal('create'),
@@ -59,23 +64,13 @@ const syncInput = z.object({
   wantJob: z.boolean(),
 }).strict()
 
-let tablesReady: Promise<unknown> | null = null
-function ensureTables(env: Env) {
-  tablesReady ??= env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS pc_image_jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, aspect TEXT NOT NULL, engine TEXT NOT NULL DEFAULT 'claude', count INTEGER NOT NULL, status TEXT NOT NULL, note TEXT, error TEXT, images TEXT NOT NULL DEFAULT '[]', cost_usd REAL, host TEXT, created_at INTEGER NOT NULL, started_at INTEGER, heartbeat_at INTEGER, finished_at INTEGER)"),
-    env.DB.prepare('CREATE INDEX IF NOT EXISTS pc_image_jobs_status_idx ON pc_image_jobs (status, created_at)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS pc_bridge_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
-  ]).catch(error => { tablesReady = null; throw error })
-  return tablesReady
-}
-
 function toJob(row: JobRow): PcImageJob {
   const files = parseStored<PcImageFile[]>(row.images, [])
   return {
     id: row.id,
     prompt: row.prompt,
     aspect: row.aspect as PcImageJob['aspect'],
-    engine: row.engine === 'gemini' ? 'gemini' : 'claude',
+    engine: engineOf(row.engine),
     count: row.count,
     status: row.status as PcImageJob['status'],
     note: row.note,
@@ -83,6 +78,7 @@ function toJob(row: JobRow): PcImageJob {
     images: files.map((file, index) => ({ url: `/api/pc-images?image=${row.id}&n=${index}`, type: file.type, bytes: file.bytes })),
     costUsd: row.cost_usd,
     host: row.host,
+    fromStudio: Boolean(row.studio),
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
@@ -97,20 +93,31 @@ async function failLostJobs(env: Env, now: number) {
     .bind('Your PC stopped answering while it was working on this (closed, asleep or restarted). Try again.', now, row.id)))
 }
 
-async function view(env: Env): Promise<PcImagesView> {
-  const now = Date.now()
-  await failLostJobs(env, now)
-  const [host, jobs] = await Promise.all([
-    env.DB.prepare("SELECT value, updated_at FROM pc_bridge_state WHERE key = 'host'").first<{ value: string; updated_at: number }>(),
-    env.DB.prepare('SELECT * FROM pc_image_jobs ORDER BY created_at DESC LIMIT 40').all<JobRow>(),
-  ])
+async function hostState(env: Env, now: number) {
+  const host = await env.DB.prepare("SELECT value, updated_at FROM pc_bridge_state WHERE key = 'host'").first<{ value: string; updated_at: number }>()
   return {
-    now,
     online: Boolean(host && now - host.updated_at < pcHostOnlineWindowMs),
     checkedInAt: host?.updated_at ?? null,
     report: parseStored<PcHostReport | null>(host?.value, null),
-    jobs: jobs.results.map(toJob),
   }
+}
+
+async function view(env: Env): Promise<PcImagesView> {
+  const now = Date.now()
+  await failLostJobs(env, now)
+  const [host, jobs] = await Promise.all([hostState(env, now), env.DB.prepare('SELECT * FROM pc_image_jobs ORDER BY created_at DESC LIMIT 40').all<JobRow>()])
+  return { now, ...host, jobs: jobs.results.map(toJob) }
+}
+
+/** One request, for the Image Studio waiting on it: its state, the PC's check-in, and the studio creation once it is made. */
+async function oneJob(env: Env, id: string) {
+  const now = Date.now()
+  await failLostJobs(env, now)
+  const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(id).first<JobRow>()
+  if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
+  const link = parseStored<PcStudioLink | null>(row.studio, null)
+  const item = row.status === 'done' && link ? await studioItemFor(env, link.userId, link.creationId) : null
+  return json({ now, ...(await hostState(env, now)), job: toJob(row), item })
 }
 
 async function removeFiles(env: Env, row: JobRow | null) {
@@ -125,10 +132,8 @@ async function ownerAction(request: Request, env: Env) {
   const input = parsed.data
   const now = Date.now()
   if (input.action === 'create') {
-    const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running')").first<{ n: number }>()
-    if ((waiting?.n ?? 0) >= 10) return json({ error: 'Ten pictures are already waiting for your PC. Let some finish first.' }, 429)
-    await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at) VALUES (?, ?, ?, ?, ?, 'queued', ?)")
-      .bind(crypto.randomUUID(), input.prompt, input.aspect, input.engine, input.count, now).run()
+    if (await waitingPcJobs(env) >= 10) return json({ error: 'Ten pictures are already waiting for your PC. Let some finish first.' }, 429)
+    await queuePcPicture(env, { prompt: input.prompt, aspect: input.aspect, engine: input.engine, count: input.count })
     return json(await view(env))
   }
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(input.id).first<JobRow>()
@@ -136,8 +141,7 @@ async function ownerAction(request: Request, env: Env) {
   if (input.action === 'cancel') {
     await env.DB.prepare("UPDATE pc_image_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued', 'running')").bind(now, input.id).run()
   } else if (input.action === 'retry') {
-    await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at) VALUES (?, ?, ?, ?, ?, 'queued', ?)")
-      .bind(crypto.randomUUID(), row.prompt, row.aspect, row.engine, row.count, now).run()
+    await queuePcPicture(env, { prompt: row.prompt, aspect: row.aspect as PcImageJob['aspect'], engine: engineOf(row.engine), count: row.count, sourceKey: row.source_key })
   } else {
     await removeFiles(env, row)
     await env.DB.prepare('DELETE FROM pc_image_jobs WHERE id = ?').bind(input.id).run()
@@ -171,18 +175,22 @@ async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
   if (!row || row.status !== 'running') return
   const files: PcImageFile[] = []
+  let first: { bytes: Uint8Array; type: string } | null = null
   for (const [index, image] of result.images.entries()) {
     const bytes = decodeBase64(image.data)
     if (!bytes.length || bytes.length > maxImageBytes || !looksLikeImage(bytes, image.type)) continue
     const key = `pc-images/${row.id}/${index}`
     await env.FILES.put(key, bytes, { metadata: { type: image.type } })
     files.push({ key, type: image.type, bytes: bytes.length })
+    first ??= { bytes, type: image.type }
   }
   const status = files.length ? 'done' : 'failed'
-  const error = status === 'failed' ? (result.error || 'Claude finished without making a picture.') : null
+  const error = status === 'failed' ? (result.error || 'The PC finished without making a picture.') : null
   const saved = await env.DB.prepare("UPDATE pc_image_jobs SET status = ?, note = ?, error = ?, images = ?, cost_usd = ?, finished_at = ? WHERE id = ? AND status = 'running'")
     .bind(status, result.note, error, JSON.stringify(files), result.costUsd, now, row.id).run()
-  if (!saved.meta.changes) await Promise.all(files.map(file => env.FILES.delete(file.key)))
+  if (!saved.meta.changes) { await Promise.all(files.map(file => env.FILES.delete(file.key))); return }
+  const link = parseStored<PcStudioLink | null>(row.studio, null)
+  if (link && first) await saveStudioPicture(env, link, first.bytes, first.type)
 }
 
 async function claimNext(env: Env, host: string, now: number) {
@@ -191,17 +199,30 @@ async function claimNext(env: Env, host: string, now: number) {
     if (!next) return null
     const claimed = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'running', host = ?, started_at = ?, heartbeat_at = ? WHERE id = ? AND status = 'queued'")
       .bind(host, now, now, next.id).run()
-    if (claimed.meta.changes) return { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: next.engine, count: next.count }
+    if (claimed.meta.changes) return { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: engineOf(next.engine), count: next.count, source: Boolean(next.source_key) }
   }
   return null
 }
 
+/** The picture a running request edits, for the PC worker only. */
+async function serveSource(env: Env, id: string) {
+  const row = await env.DB.prepare("SELECT source_key FROM pc_image_jobs WHERE id = ? AND status = 'running'").bind(id).first<{ source_key: string | null }>()
+  if (!row?.source_key) return json({ error: 'There is no picture to edit for this request.' }, 404)
+  const stored = await env.FILES.getWithMetadata<{ mime?: string }>(row.source_key, 'arrayBuffer')
+  if (!stored.value) return json({ error: 'The picture to edit is gone.' }, 404)
+  return new Response(stored.value, { headers: { 'Content-Type': stored.metadata?.mime ?? 'image/png', 'Cache-Control': 'no-store' } })
+}
+
 async function sync(request: Request, env: Env) {
-  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   if (!await tokenMatches(request, env)) return json({ error: 'Unauthorized.' }, 401)
+  await ensurePcTables(env)
+  if (request.method === 'GET') {
+    const source = new URL(request.url).searchParams.get('source') ?? ''
+    return z.string().uuid().safeParse(source).success ? serveSource(env, source) : json({ error: 'Not found.' }, 404)
+  }
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   const parsed = syncInput.safeParse(JSON.parse(await readText(request, 48 * 1024 * 1024)))
   if (!parsed.success) return json({ error: 'The PC update could not be read.' }, 400)
-  await ensureTables(env)
   const now = Date.now()
   const { report, result, wantJob } = parsed.data
   await env.DB.prepare("INSERT INTO pc_bridge_state (key, value, updated_at) VALUES ('host', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
@@ -218,11 +239,12 @@ async function sync(request: Request, env: Env) {
 }
 
 /**
- * Pictures made by Claude Code on the owner's PC.
- * GET `/api/pc-images` (owner): the PC's check-in and the latest requests; `?image=<id>&n=<index>` serves one picture.
+ * Pictures made on the owner's PC with their own subscriptions (Claude Code, ChatGPT through Codex, Gemini through Antigravity).
+ * GET `/api/pc-images` (owner): the PC's check-in and the latest requests; `?image=<id>&n=<index>` serves one picture;
+ * `?job=<id>` is one request plus, for an Image Studio request that is done, its studio creation.
  * POST `/api/pc-images` (owner, same origin): `{ action: 'create', prompt, aspect, engine, count }`, or `{ action: 'cancel' | 'retry' | 'delete', id }`.
- * POST `/api/pc-images/sync` (server-to-server, `Authorization: Bearer AXIOM_RADAR_TOKEN`): the PC worker checks in, returns finished
- * pictures, and is handed the next waiting request.
+ * `/api/pc-images/sync` (server-to-server, `Authorization: Bearer AXIOM_RADAR_TOKEN`): POST checks the PC worker in, takes finished
+ * pictures and hands out the next waiting request; GET `?source=<id>` returns the picture a running request edits.
  */
 export async function pcImages(request: Request, env: Env) {
   const url = new URL(request.url)
@@ -231,7 +253,7 @@ export async function pcImages(request: Request, env: Env) {
   if (site && site !== 'same-origin' && site !== 'none') return json({ error: 'This request is not allowed.' }, 403)
   const user = await currentUser(request, env)
   if (!user?.isOwner) return json({ error: 'Only the owner can make pictures on their PC.' }, 403)
-  await ensureTables(env)
+  await ensurePcTables(env)
   if (request.method === 'POST') return ownerAction(request, env)
   if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
   const image = url.searchParams.get('image')
@@ -240,5 +262,7 @@ export async function pcImages(request: Request, env: Env) {
     if (!z.string().uuid().safeParse(image).success || !Number.isInteger(index) || index < 0 || index >= pcImageMaxCount) return json({ error: 'That picture was not found.' }, 404)
     return serveImage(env, image, index)
   }
+  const job = url.searchParams.get('job')
+  if (job) return z.string().uuid().safeParse(job).success ? oneJob(env, job) : json({ error: 'That picture request no longer exists.' }, 404)
   return json(await view(env))
 }

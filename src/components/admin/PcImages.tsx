@@ -29,8 +29,8 @@ function hostState(view: PcImagesView) {
   if (!view.checkedInAt) return { tone: 'bad', label: 'Not connected yet', hint: 'Your PC has never checked in. Run the one-time setup on the PC (below) and it connects within a few seconds.' }
   if (!view.online) return { tone: 'bad', label: 'PC offline', hint: `Your PC last checked in ${ago(view.now - view.checkedInAt)}. It may be asleep or off. Requests wait here and start as soon as it is back.` }
   if (!view.report?.claude) return { tone: 'bad', label: 'Claude Code not found', hint: 'Your PC is connected but could not find Claude Code. Install it or sign in on the PC.' }
-  if (view.report.busy) return { tone: 'good', label: 'Working', hint: 'Claude Code is making a picture on your PC right now.' }
-  return { tone: 'good', label: 'Connected', hint: view.report.engines.includes('gemini') ? 'Claude Code on your PC is ready to draw pictures or have Gemini paint them.' : 'Claude Code on your PC is ready to draw. Gemini painting needs the GEMINI_API_KEY user variable on the PC (see below).' }
+  if (view.report.busy) return { tone: 'good', label: 'Working', hint: 'Your PC is making a picture right now.' }
+  return { tone: 'good', label: 'Connected', hint: `Your PC is ready: ${view.report.engines.map(engine => pcImageEngineLabels[engine].label).join(', ') || 'no picture tools found'}. The Image Studio can send pictures here too (Make it with → My PC).` }
 }
 
 export default function PcImages() {
@@ -90,13 +90,13 @@ export default function PcImages() {
   if (!view) return error ? <p role="alert" className="adm-error">{error}</p> : <p className="race-loading" role="status"><LoaderCircle className="spin" size={18}/> Checking your PC…</p>
 
   const state = hostState(view)
-  const geminiMissing = Boolean(view.report && !view.report.engines.includes('gemini'))
+  const missing = view.report ? pcImageEngines.filter(option => !view.report!.engines.includes(option)) : []
   return <div className="pci">
     <section className="adm-card pci-host" aria-label="Your PC">
       <div className="pci-host-main">
         <span className="adm-stat-icon"><Monitor size={18} aria-hidden="true"/></span>
         <div>
-          <span className="pci-label">Claude Code on your PC</span>
+          <span className="pci-label">Your PC</span>
           <strong className={`pci-state is-${state.tone}`}>{state.label}</strong>
         </div>
         {view.report && <span className="pci-host-name">{view.report.host}{view.checkedInAt !== null && ` · checked in ${ago(view.now - view.checkedInAt)}`}</span>}
@@ -106,17 +106,13 @@ export default function PcImages() {
         <summary>One-time setup on the PC</summary>
         <p>In PowerShell on the PC, from <code>C:\dev\thelibrary-axiom-radar</code> (it already holds the site token), run:</p>
         <pre><code>git fetch; git merge --ff-only origin/main{'\n'}powershell -ExecutionPolicy Bypass -File scripts\pc-bridge\autostart.ps1</code></pre>
-        <p>That adds a Windows task that keeps the connection running whenever you are signed in. It needs Claude Code signed in and the <code>GEMINI_API_KEY</code> user variable that ai-bridges uses.</p>
+        <p>That adds a Windows task that keeps the connection running whenever you are signed in. It uses what is signed in on the PC: Claude Code, Codex (<code>codex login</code> with ChatGPT) and Antigravity (signed in with Google).</p>
       </details>}
-      {view.checkedInAt !== null && geminiMissing && <details className="pci-setup">
-        <summary>Turn on Gemini painting</summary>
-        <p>Make a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>, then in PowerShell on the PC run this with your key and sign out and back in (or restart the PC):</p>
-        <pre><code>[Environment]::SetEnvironmentVariable('GEMINI_API_KEY', 'your-key', 'User')</code></pre>
-      </details>}
+      {view.checkedInAt !== null && missing.length > 0 && <p className="adm-help pci-wait">Not available on the PC right now: {missing.map(option => pcImageEngineLabels[option].label).join(', ')}. {missing.includes('chatgpt') ? 'ChatGPT needs Codex signed in with ChatGPT (codex login). ' : ''}{missing.includes('gemini') ? 'Gemini needs Antigravity installed and signed in with Google. ' : ''}{missing.includes('claude') ? 'Claude needs Claude Code signed in. ' : ''}</p>}
     </section>
 
     <form className="adm-card pci-form" onSubmit={event => void submit(event)}>
-      <label htmlFor="pci-prompt" className="pci-label">What should Claude make?</label>
+      <label htmlFor="pci-prompt" className="pci-label">What should your PC make?</label>
       <textarea id="pci-prompt" value={prompt} maxLength={pcImagePromptMax} rows={3} placeholder="A cozy lakeside cabin at dusk with a canoe on the dock, painted in watercolor" onChange={event => setPrompt(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void submit(event) }}/>
       <fieldset className="pci-engines">
@@ -127,7 +123,7 @@ export default function PcImages() {
           <span>{pcImageEngineLabels[option].hint}</span>
         </label>)}
       </fieldset>
-      {engine === 'gemini' && geminiMissing && <p className="adm-help pci-wait">Your PC has no Gemini key yet, so Gemini requests fail until you add one (see above).</p>}
+      {missing.includes(engine) && <p className="adm-help pci-wait">{pcImageEngineLabels[engine].label} is not set up on your PC yet, so this would fail (see above).</p>}
       <div className="pci-options">
         <label>Shape <select value={aspect} onChange={event => setAspect(event.target.value as PcImageAspect)}>{pcImageAspects.map(option => <option key={option} value={option}>{option}</option>)}</select></label>
         <label>Pictures <select value={count} onChange={event => setCount(Number(event.target.value))}>{Array.from({ length: pcImageMaxCount }, (_, index) => index + 1).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
@@ -150,7 +146,7 @@ export default function PcImages() {
         <p className="pci-meta">
           {(job.status === 'queued' || job.status === 'running') && <LoaderCircle className="spin" size={14} aria-hidden="true"/>}
           <span className={`pci-status is-${job.status}`}>{pcImageStatusLabels[job.status]}</span>
-          <span>{pcImageEngineLabels[job.engine].label} · {job.aspect} · {job.count} {job.count === 1 ? 'picture' : 'pictures'} · asked {ago(view.now - job.createdAt)}{took(job) ? ` · took ${took(job)}` : ''}{job.costUsd ? ` · $${job.costUsd.toFixed(2)} of Claude usage` : ''}</span>
+          <span>{pcImageEngineLabels[job.engine].label}{job.fromStudio ? ' · from Image Studio' : ''} · {job.aspect} · {job.count} {job.count === 1 ? 'picture' : 'pictures'} · asked {ago(view.now - job.createdAt)}{took(job) ? ` · took ${took(job)}` : ''}{job.costUsd ? ` · $${job.costUsd.toFixed(2)} of plan usage` : ''}</span>
         </p>
         {job.error && <p className="adm-error">{job.error}</p>}
         {job.images.length > 0 && <ul className="pci-images">{job.images.map((image, index) => <li key={image.url}>
