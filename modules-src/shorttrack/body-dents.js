@@ -76,6 +76,7 @@ export function dentParts(parts, L, D, s, v) {
     const t = dentTopology(part);
     if (!part.raw || part.raw.length !== P.length) part.raw = new Float32Array(P.length);
     const raw = part.raw;
+    if (ca && !part.col0) part.col0 = Float32Array.from(ca.array);
     let hit = 0;
     for (let i = 0; i < pa.count; i++) {
       const i3 = i * 3, dx = P[i3] - L[0], dy = (P[i3 + 1] - L[1]) * 0.6, dz = P[i3 + 2] - L[2], d2 = dx * dx + dy * dy + dz * dz;
@@ -104,4 +105,20 @@ export function dentParts(parts, L, D, s, v) {
     g.computeBoundingSphere();
   }
   return moved;
+}
+
+/** Takes every dent and scuff out of the parts: positions, colours and normals go back to how the file had them. */
+export function undentParts(parts) {
+  for (const part of parts) {
+    const g = part.geo, pa = g.attributes.position;
+    if (!part.raw && !part.col0) continue;
+    pa.array.set(part.orig);
+    pa.needsUpdate = true;
+    if (part.raw) part.raw.fill(0);
+    const ca = g.attributes.color;
+    if (ca && part.col0 && part.col0.length === ca.array.length) { ca.array.set(part.col0); ca.needsUpdate = true; }
+    const na = g.attributes.normal, t = part.topo;
+    if (na && t && t.n0 && t.n0.length === na.array.length) { na.array.set(t.n0); na.needsUpdate = true; } else g.computeVertexNormals();
+    g.computeBoundingSphere();
+  }
 }

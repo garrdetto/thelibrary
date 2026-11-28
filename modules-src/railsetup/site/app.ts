@@ -1,6 +1,7 @@
 import type { Snapshot } from '../sim/lab'
 import { BASELINE_NAME, TrackTest } from '../ui/track-test'
 import { useAccount } from './account'
+import { addCornerWeights } from './corners'
 import { DEFAULT_BASELINE_INPUTS, DEFAULT_BASELINE_NAME, defaultBaseline } from './baseline'
 import { labFromPage, pageNum, railPage, readPage } from './page'
 
@@ -18,10 +19,11 @@ function button(id: string, text: string, cls = '', title = ''): HTMLButtonEleme
 
 /**
  * Adds the library's pieces around the original page: the Default Baseline (the page's defaults, loaded at start and
- * pre-saved), the track test and its baseline, account saves and full screen.
+ * pre-saved), corner weights under Scales, the track test and its baseline, account saves and full screen.
  */
 export function startSite() {
   const p = railPage()
+  addCornerWeights(p)
   Object.assign(p.DEF, DEFAULT_BASELINE_INPUTS)
   p.applySnapshot(defaultBaseline())
   const builtIn = p.snapshot(DEFAULT_BASELINE_NAME)
