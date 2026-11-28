@@ -7,8 +7,10 @@ import { parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
 import type { RailState } from './next/sim/railDynamics'
-import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railPhase, railRecover } from './next/sim/railDriver'
-import type { RailDriver } from './next/sim/railDriver'
+import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
+import type { RailDriver, RailSkill } from './next/sim/railDriver'
+import { railTrainer } from './next/sim/railTrainer'
+import type { RailTrainer } from './next/sim/railTrainer'
 import { Pedals, PEDAL_CSS, mountPedalPanel } from './rail-pedals'
 import { CHASSIS_CSS, mountChassis } from './rail-chassis'
 import { createCutaway } from './rail-cutaway'
@@ -141,6 +143,8 @@ export function initRailTest(api: RailTestApi) {
   let cur: Lap | null = null, recTick = 0, selected: Lap | null = null, seq = 0
   const laps: Lap[] = []
   let driver: RailDriver = newRailDriver(T)
+  let practised = '', practising = '', trainer: RailTrainer | null = null, learned: RailSkill | null = null
+  let waiting: { v: RailVehicle; name: string; base: RailVehicle | null } | null = null
   let camMain: CamId = 'chase', multi = false
   let tiles: CamId[] = ['side', 'front', 'nose']
   const extra = [0, 1, 2].map(() => new THREE.PerspectiveCamera(50, 1, 0.05, 1500))
@@ -227,8 +231,41 @@ export function initRailTest(api: RailTestApi) {
     cur = null
   }
 
-  function useVehicle(v: RailVehicle, name: string) {
-    const first = !veh
+  function practise(base: RailVehicle, key: string) {
+    practising = key
+    const t = railTrainer(W.def, base)
+    trainer = t
+    const say = (text: string) => {
+      const wait = root.querySelector('#rtWait')
+      if (wait) wait.textContent = text
+    }
+    if (veh) api.toast('The test driver is practising on the new baseline')
+    const tick = () => {
+      if (trainer !== t) return
+      t.run(12)
+      say(`The test driver is practising on this track: lap ${t.laps} of ${t.total}${Number.isFinite(t.best) ? `, best ${t.best.toFixed(3)} s` : ''}`)
+      if (!t.done) {
+        setTimeout(tick, 4)
+        return
+      }
+      trainer = null
+      practised = key
+      learned = t.skill()
+      const next = waiting
+      waiting = null
+      if (next) useVehicle(next.v, next.name, next.base)
+    }
+    tick()
+  }
+
+  function useVehicle(v: RailVehicle, name: string, base: RailVehicle | null = null) {
+    const own = base ?? { ...v, handling: undefined }, key = JSON.stringify(own)
+    if (key !== practised) {
+      waiting = { v, name, base }
+      if (key !== practising) practise(own, key)
+      return
+    }
+    const first = !veh, fresh = learned != null
     veh = v
     setupName = name || 'Setup'
     $('rtSetup').textContent = setupName
@@ -236,11 +273,12 @@ export function initRailTest(api: RailTestApi) {
     if (!car) car = api.start()
     car.stockCar = true
     startPos(car)
-    driver = first ? newRailDriver(T) : driver
-    if (!first) railDriverRelearn(driver)
+    if (learned) driver = newRailDriver(T, learned)
+    learned = null
+    railDriverRelearn(driver)
     replay = null
     syncButtons()
-    if (!first) api.toast(`Running ${setupName}`)
+    if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName}`)
   }
 
   addEventListener('message', (e) => {
@@ -250,13 +288,13 @@ export function initRailTest(api: RailTestApi) {
       api.toast('That setup could not be read')
       return
     }
-    useVehicle(v, typeof e.data.name === 'string' ? e.data.name.slice(0, 60) : 'Setup')
+    useVehicle(v, typeof e.data.name === 'string' ? e.data.name.slice(0, 60) : 'Setup', e.data.base ? parseRailVehicle(e.data.base) : null)
   })
   post({ type: 'rail-test-ready' })
   setTimeout(() => {
-    if (veh) return
+    if (veh || waiting) return
     void Promise.all([import('../railsetup/sim/lab'), import('../railsetup/sim/vehicle')]).then(([L, V]) => {
-      if (!veh) useVehicle(V.railVehicle(new L.Lab(), 'Lab defaults'), 'Lab defaults')
+      if (!veh && !waiting) useVehicle(V.railVehicle(new L.Lab(), 'Lab defaults'), 'Lab defaults')
     })
   }, window.parent !== window ? 2500 : 300)
 
@@ -458,7 +496,7 @@ export function initRailTest(api: RailTestApi) {
         if (lapStart != null) {
           lapNo++
           closeLap(clock - lapStart)
-          if (lapAuto && auto) railDriverLap(driver, T)
+          if (lapAuto && auto) railDriverLap(driver, T, clock - lapStart)
           else clearDriverLap()
         } else {
           closeLap(null)
