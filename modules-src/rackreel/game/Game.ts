@@ -138,6 +138,8 @@ export interface GameExtension {
   build(host: GameHost): Promise<void>
   /** Everything is loaded: the player, vehicles and party. */
   ready?(host: GameHost): void | Promise<void>
+  /** The loading screen is gone and the start card shows (work can go on behind it). */
+  loaded?(): void
   /** Every frame, playing or not. */
   update?(dt: number): void
   /** The host world sets the clock (a shared world); Rack & Reel's own clock stops advancing. */
@@ -670,6 +672,7 @@ export class Game {
     this.hud.setLoading(1, 'Ready')
     document.getElementById('loading')!.hidden = true
     document.getElementById('start')!.hidden = false
+    this.ext?.loaded?.()
     if (!this.headingOut) this.lobbies.start()
     ;(document.getElementById('start-btn') as HTMLButtonElement).focus()
   }

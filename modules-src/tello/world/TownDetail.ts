@@ -27,7 +27,11 @@ export interface TownDetail {
   signs: number
 }
 
-export async function buildTownDetail(root: TransformNode, mats: Mats, sink: StaticSink, land: TelloLand): Promise<TownDetail> {
+/** `pace`, when given, is awaited between the parts so a running game keeps drawing frames. */
+export async function buildTownDetail(root: TransformNode, mats: Mats, sink: StaticSink, land: TelloLand, pace?: () => Promise<void>): Promise<TownDetail> {
+  const step = async () => {
+    if (pace) await pace()
+  }
   const scene = root.getScene()
   const [places, fields] = await Promise.all([ModelKit.loadOnce(scene, KIT_URL.places), ModelKit.loadOnce(scene, KIT_URL.fields)])
   const M = placeMats(mats)
@@ -36,13 +40,21 @@ export async function buildTownDetail(root: TransformNode, mats: Mats, sink: Sta
   const fieldLayer = new PlaceLayer(fields, M)
   const signs = new Signs()
   const lots = buildLots(decals, layer, sink, land)
+  await step()
   const businesses = buildBusinesses(layer, signs, sink, land)
+  await step()
   const school = buildSchool(layer, signs, sink, land, lots)
+  await step()
   const built = buildBallFields(decals, fieldLayer, sink, land)
+  await step()
   const golf = buildGolf(decals, fieldLayer, signs, sink, land)
+  await step()
   signs.build(mats, layer.chunks, 'tello-business-signs')
+  await step()
   layer.flush(root, 'tello-places')
+  await step()
   fieldLayer.flush(root, 'tello-fields')
+  await step()
   decals.flush(scene, root, 'tello-decal')
   return { lots: { lots: lots.lots, stalls: lots.stalls, lights: lots.lights }, businesses, school, fields: built, golf, signs: signs.count }
 }

@@ -7,6 +7,7 @@
  * every place it meets the town goes through `localToTown` and `SITE`.
  */
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -67,6 +68,19 @@ function placeSpot(spot: MachineSpot): MachineSpot {
 const STAFF_POSE = { stance: 'stand', hands: 'free', speed: 0, crouch: false, castPower: 0, aimPitch: 0, climbPhase: 0 } as const
 /** Past this distance from the casino the bartender and dealer are not animated (they can't be seen). */
 const STAFF_RANGE = 70
+/** Past this distance the marquee bulbs and neon are not animated (too far to see them change). */
+const LIGHTS_RANGE = 600
+/** The machines' screens and toppers are first painted as the player comes within this distance of the casino. */
+const PAINT_RANGE = 160
+
+/**
+ * Sets a glowing material's brightness. The glow is a uniform read every frame, so the field is written directly: the
+ * `emissiveIntensity` setter looks through every mesh in the scene (over ten thousand in Montello) for each material, and
+ * six of them changed every frame. It never reaches zero here, so no shader needs to be re-checked.
+ */
+function glowAt(m: PBRMaterial, k: number): void {
+  ;(m as unknown as { _emissiveIntensity: number })._emissiveIntensity = k
+}
 
 export class CasinoHost {
   private readonly displays: MachineDisplay[] = []
@@ -296,21 +310,29 @@ export class CasinoHost {
   }
 
   /** Marquee bulbs chase round in three groups; the neon breathes and now and then stutters. */
-  private animateLights(dt: number): void {
+  private animateLights(dt: number, far: boolean): void {
     if (!this.lights) return
     this.clock += dt
+    if (far) return
     const step = Math.floor(this.clock * 7) % 3
-    this.lights.chase.forEach((m, i) => (m.emissiveIntensity = i === step ? 3.4 : 0.45))
+    this.lights.chase.forEach((m, i) => glowAt(m, i === step ? 3.4 : 0.45))
     const flicker = Math.sin(this.clock * 23.0) > 0.97 ? 0.35 : 1
-    this.lights.neon.forEach((m, i) => (m.emissiveIntensity = (2.6 + 0.6 * Math.sin(this.clock * 1.7 + i * 2.1)) * (i === 0 ? flicker : 1)))
+    this.lights.neon.forEach((m, i) => glowAt(m, (2.6 + 0.6 * Math.sin(this.clock * 1.7 + i * 2.1)) * (i === 0 ? flicker : 1)))
   }
 
   update(dt: number): void {
-    this.animateLights(dt)
     const cam = this.host.ctx.camera.globalPosition
     const c = this.center()
-    if (Math.hypot(cam.x - c.x, cam.z - c.z) > STAFF_RANGE) return
+    const away = Math.hypot(cam.x - c.x, cam.z - c.z)
+    this.animateLights(dt, away > LIGHTS_RANGE)
+    if (away < PAINT_RANGE) this.paintNext()
+    if (away > STAFF_RANGE) return
     for (const a of this.staff) a.update(dt, STAFF_POSE)
+  }
+
+  /** Paints one machine whose screen has not been drawn yet (one a frame, as the player nears the casino). */
+  private paintNext(): void {
+    for (const d of this.displays) if (d.paint()) return
   }
 
   /** The building's middle in scene coordinates. */
