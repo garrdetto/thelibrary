@@ -1,12 +1,18 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 
-export const imageToolName = 'mcp__ai-bridges__gemini_image'
 const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 export const maxImageBytes = 8 * 1024 * 1024
 
 const clampCount = count => Math.max(1, Math.min(4, Math.round(Number(count) || 1)))
 const quoted = prompt => ['The request, word for word:', '"""', String(prompt).replaceAll('"""', '"'), '"""']
+const plural = count => `${count} picture${count === 1 ? '' : 's'}`
+
+export function shapeWords(aspect) {
+  const [width, height] = String(aspect).split(':').map(Number)
+  if (!width || !height || width === height) return `${aspect} (square)`
+  return `${aspect} (${width > height ? 'landscape, wider than tall' : 'portrait, taller than wide'})`
+}
 
 /** Pixel size of a drawing for an aspect ratio, longest side 1600. */
 export function canvasSize(aspect) {
@@ -15,11 +21,13 @@ export function canvasSize(aspect) {
   return width >= height ? { width: 1600, height: Math.round(1600 * height / width) } : { width: Math.round(1600 * width / height), height: 1600 }
 }
 
-function drawPrompt(job, count) {
+/** What Claude Code is told for a drawing: SVG only, no tools. */
+export function drawPrompt(job) {
+  const count = clampCount(job.count)
   const { width, height } = canvasSize(job.aspect)
   return [
     'You are an illustrator making pictures for the owner of a website, who typed the request below on their site.',
-    `Draw exactly ${count} finished picture${count === 1 ? '' : 's'} for it as SVG.`,
+    `Draw exactly ${plural(count)} for it as SVG.`,
     `Each picture is one complete <svg> element with xmlns="http://www.w3.org/2000/svg", viewBox="0 0 ${width} ${height}", width="${width}" and height="${height}".`,
     'Make it look polished and rich: a full background, layered shapes, gradients, shading and highlights, considered composition and colour. No placeholder boxes.',
     'Use only plain SVG: shapes, paths, gradients, patterns, filters, clip paths and <text>. No <script>, no <foreignObject>, no event attributes, no external links, fonts or images.',
@@ -30,50 +38,40 @@ function drawPrompt(job, count) {
   ].filter(line => line !== '').join('\n')
 }
 
-function paintPrompt(job, count, outDir) {
+/** What Codex (ChatGPT) is told: make the pictures with its image tool and nothing else. */
+export function codexPrompt(job, hasSource) {
+  const count = clampCount(job.count)
   return [
-    'You make pictures for the owner of a website, who typed the request below on their site.',
-    `Use the gemini_image tool to make exactly ${count} picture${count === 1 ? '' : 's'} for it, one tool call per picture.`,
-    `Always pass out_dir "${outDir}" and aspect_ratio "${job.aspect}".`,
-    'Before drawing, turn the request into a clear, detailed picture prompt (subject, setting, composition, lighting, style) that keeps exactly what the owner asked for and adds nothing they would not want.',
-    count > 1 ? 'Make each picture a different take on the request (angle, composition or mood), not copies.' : '',
-    'If the tool fails, try once more with a reworded prompt. Do not do anything else: no other tools, no questions.',
-    'When you are done, reply with one or two plain sentences saying what you made.',
+    `Make exactly ${plural(count)} with your image generation tool for the request below, one image per picture. Shape: ${shapeWords(job.aspect)}.`,
+    hasSource ? 'The attached image is the picture to change: edit it as the request says and keep everything the request does not mention the same.' : '',
+    count > 1 ? 'Make each picture a different take on the request, not copies.' : '',
+    'Do not run commands, read or change files, or do anything other than make the pictures. When done, reply with one plain sentence saying what you made.',
     '',
     ...quoted(job.prompt),
   ].filter(line => line !== '').join('\n')
 }
 
-/**
- * What Claude Code is told for one request. The owner's words are passed as quoted data. A drawing run has no tools at all;
- * a Gemini run has only the Gemini image tool, so a request can make pictures and nothing else.
- * @param {{ prompt: string, aspect: string, engine: string, count: number }} job
- * @param {string} outDir
- */
-export function claudePrompt(job, outDir) {
+/** What the Antigravity agent (Gemini) is told: use its image generation subagent and nothing else. */
+export function antigravityPrompt(job, sourcePath) {
   const count = clampCount(job.count)
-  return job.engine === 'gemini' ? paintPrompt(job, count, outDir) : drawPrompt(job, count)
-}
-
-/**
- * The command line for one headless Claude Code run: no built-in tools, no user settings, plugins or hooks, no saved session.
- * A drawing run gets no MCP servers and one turn; a Gemini run gets only the ai-bridges server and permission for its image tool alone.
- * @param {{ engine: string, mcpConfig: string, model: string, maxTurns: number }} options
- */
-export function claudeArgs({ engine, mcpConfig, model, maxTurns }) {
-  const shared = ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--no-session-persistence']
-  if (engine !== 'gemini') return [...shared, '--max-turns', '1', '--strict-mcp-config']
   return [
-    ...shared,
-    '--max-turns', String(maxTurns),
-    '--strict-mcp-config', '--mcp-config', mcpConfig,
-    '--allowedTools', imageToolName,
-    '--disallowedTools', 'mcp__ai-bridges__ask_chatgpt', 'mcp__ai-bridges__ask_gemini',
-  ]
+    `Use your image generation subagent to make exactly ${plural(count)} for the request below. Shape: ${shapeWords(job.aspect)}.`,
+    sourcePath ? `The picture to change is the file ${sourcePath}: give it to the image generator as the reference and keep everything the request does not mention the same.` : '',
+    count > 1 ? 'Make each picture a different take on the request, not copies.' : '',
+    'Do not run commands, change files, browse or do anything other than make the pictures. When done, reply with one plain sentence saying what you made.',
+    '',
+    ...quoted(job.prompt),
+  ].filter(line => line !== '').join('\n')
 }
 
-export function mcpConfigJson(serverPath) {
-  return JSON.stringify({ mcpServers: { 'ai-bridges': { type: 'stdio', command: 'node', args: [serverPath] } } })
+/** Claude Code's command line for a drawing: no tools at all, no MCP servers, no user settings, plugins or hooks, one turn. */
+export function claudeArgs({ model }) {
+  return ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--no-session-persistence', '--max-turns', '1', '--strict-mcp-config']
+}
+
+/** Codex's command line: read-only sandbox, no saved session, events as JSON lines, prompt on stdin. */
+export function codexArgs({ entry, outDir, sourcePath }) {
+  return [entry, 'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--json', '-C', outDir, ...(sourcePath ? [`--image=${sourcePath}`] : []), '-']
 }
 
 /** Reads Claude Code's `--output-format json` reply: its final words, what it cost and whether it reported an error. */
@@ -93,6 +91,39 @@ export function parseClaudeOutput(stdout) {
   }
 }
 
+/** Reads Codex's JSON-lines events: the thread (whose folder holds the pictures), its last message and any error. */
+export function parseCodexEvents(stdout) {
+  let threadId = null
+  let reply = ''
+  let error = null
+  for (const line of String(stdout ?? '').split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue
+    let event
+    try { event = JSON.parse(line) } catch { continue }
+    if (event.type === 'thread.started' && typeof event.thread_id === 'string') threadId = event.thread_id
+    if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') reply = event.item.text
+    if ((event.type === 'error' || event.type === 'turn.failed') && !error) error = String(event.message ?? event.error?.message ?? 'Codex reported an error.')
+  }
+  return { threadId, reply, error }
+}
+
+/** The conversation id from `agentapi new-conversation`, or its error. */
+export function parseAgentApi(stdout) {
+  try {
+    const data = JSON.parse(String(stdout ?? '').trim())
+    return { conversationId: data.response?.newConversation?.conversationId ?? null, error: data.error ? String(data.error) : null }
+  } catch {
+    return { conversationId: null, error: 'Antigravity did not answer.' }
+  }
+}
+
+/** Picks the running Antigravity hub from its discovery files: the newest one whose process is alive. */
+export function pickHub(hubs, isAlive) {
+  return hubs
+    .filter(hub => Number.isInteger(hub.pid) && Number.isInteger(hub.httpPort) && typeof hub.csrfToken === 'string' && isAlive(hub.pid))
+    .sort((left, right) => (right.mtime ?? 0) - (left.mtime ?? 0))[0] ?? null
+}
+
 const svgPattern = /<svg\b[\s\S]*?<\/svg>/gi
 
 /** The SVG drawings in Claude's reply, made safe to render: no scripts, event handlers, foreign content or links outside the drawing. */
@@ -108,25 +139,30 @@ export function extractSvgs(reply, count) {
     .replace(/@import[^;]*;?/gi, ''))
 }
 
-/** What is left of Claude's reply once the drawings are taken out: its short description. */
+/** What is left of a reply once drawings and file paths are taken out: its short description. */
 export function replyNote(reply) {
-  const note = String(reply ?? '').replace(svgPattern, '').replace(/```[a-z]*/gi, '').replace(/\s+/g, ' ').trim()
+  const note = String(reply ?? '').replace(svgPattern, '').replace(/```[a-z]*/gi, '').replace(/`?[A-Za-z]:\\[^\s`]+`?/g, '').replace(/\s+/g, ' ').trim()
   return note ? note.slice(0, 1_500) : null
 }
 
-/** The pictures Claude saved in the job folder, oldest first, at most `count`, each read as base64 for the upload. */
-export async function collectImages(outDir, count) {
+/** Picture files directly in a folder, oldest first. */
+export async function imageFiles(dir) {
   let names = []
-  try { names = await readdir(outDir) } catch { return [] }
+  try { names = await readdir(dir) } catch { return [] }
   const files = []
   for (const name of names) {
     const type = imageTypes[extname(name).toLowerCase()]
     if (!type) continue
-    const path = join(outDir, name)
-    const info = await stat(path)
-    if (!info.isFile() || info.size === 0 || info.size > maxImageBytes) continue
-    files.push({ path, type, mtime: info.mtimeMs })
+    const path = join(dir, name)
+    const info = await stat(path).catch(() => null)
+    if (!info?.isFile() || info.size === 0 || info.size > maxImageBytes) continue
+    files.push({ path, type, size: info.size, mtime: info.mtimeMs })
   }
-  files.sort((left, right) => left.mtime - right.mtime)
-  return Promise.all(files.slice(0, clampCount(count)).map(async file => ({ type: file.type, data: (await readFile(file.path)).toString('base64') })))
+  return files.sort((left, right) => left.mtime - right.mtime)
+}
+
+/** The pictures in a folder, oldest first, at most `count`, each read as base64 for the upload. */
+export async function collectImages(dir, count) {
+  const files = (await imageFiles(dir)).slice(0, clampCount(count))
+  return Promise.all(files.map(async file => ({ type: file.type, data: (await readFile(file.path)).toString('base64') })))
 }

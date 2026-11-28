@@ -1,20 +1,27 @@
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { appendFile, mkdir, rm, stat, rename } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir, hostname } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readHostSettings } from '../axiom-tracker/host-link.mjs'
-import { canvasSize, claudeArgs, claudePrompt, collectImages, extractSvgs, mcpConfigJson, parseClaudeOutput, replyNote } from './image-job.mjs'
+import {
+  antigravityPrompt, canvasSize, claudeArgs, codexArgs, codexPrompt, collectImages, drawPrompt, extractSvgs, imageFiles,
+  parseAgentApi, parseClaudeOutput, parseCodexEvents, pickHub, replyNote,
+} from './image-job.mjs'
 
-const version = '1.0.0'
+const version = '1.1.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const home = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'pc-bridge')
+const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
+const home = join(localAppData, 'pc-bridge')
 const logFile = join(home, 'image-worker.log')
 const lockPort = Number(process.env.PC_BRIDGE_PORT ?? 8797)
-const aiBridges = process.env.PC_BRIDGE_AI_BRIDGES ?? 'C:/dev/ai-bridges/server.mjs'
-const model = process.env.PC_BRIDGE_MODEL ?? 'sonnet'
+const claudeModel = process.env.PC_BRIDGE_MODEL ?? 'sonnet'
+const antigravityModel = process.env.PC_BRIDGE_ANTIGRAVITY_MODEL ?? 'flash'
+const codexImages = join(homedir(), '.codex', 'generated_images')
+const antigravityData = join(homedir(), '.gemini', 'antigravity')
+const antigravityApp = process.env.PC_BRIDGE_ANTIGRAVITY ?? join(process.env.USER_LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Programs', 'antigravity')
 const idleMs = 4_000
 const busyMs = 5_000
 const jobTimeoutMs = 8 * 60_000
@@ -39,6 +46,18 @@ function holdLock() {
   })
 }
 
+const sleep = ms => new Promise(next => setTimeout(next, ms))
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' }
+}
+
+function killTree(child) {
+  if (!child.pid) return
+  if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {})
+  else child.kill('SIGKILL')
+}
+
 function claudeCommand() {
   const local = join(homedir(), '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude')
   return process.env.PC_BRIDGE_CLAUDE ?? (existsSync(local) ? local : 'claude')
@@ -48,89 +67,170 @@ function claudeVersion() {
   return new Promise(done => execFile(claudeCommand(), ['--version'], { timeout: 30_000, windowsHide: true }, (error, stdout) => done(error ? null : String(stdout).trim().slice(0, 60))))
 }
 
+let codexEntryCache
+function codexEntry() {
+  if (codexEntryCache !== undefined) return codexEntryCache
+  codexEntryCache = null
+  if (process.env.PC_BRIDGE_CODEX_JS && existsSync(process.env.PC_BRIDGE_CODEX_JS)) return (codexEntryCache = process.env.PC_BRIDGE_CODEX_JS)
+  try {
+    const entry = join(execSync('npm root -g', { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).trim(), '@openai', 'codex', 'bin', 'codex.js')
+    if (existsSync(entry)) codexEntryCache = entry
+  } catch {}
+  return codexEntryCache
+}
+
+const languageServer = () => join(antigravityApp, 'resources', 'bin', process.platform === 'win32' ? 'language_server.exe' : 'language_server')
+
 async function loadSharp() {
   try { return (await import('sharp')).default } catch { return null }
 }
 
-function killTree(child) {
-  if (!child.pid) return
-  if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {})
-  else child.kill('SIGKILL')
-}
-
-function runClaude(job, outDir, onTick) {
+/** Runs a program, feeding `input` on stdin; asks `onTick` every few seconds whether to keep going. */
+function run(command, args, { cwd, input = '', env, onTick, timeoutMs = jobTimeoutMs }) {
   return new Promise(done => {
-    const args = claudeArgs({ engine: job.engine, mcpConfig: mcpConfigJson(aiBridges), model, maxTurns: 6 + job.count * 3 })
-    const child = spawn(claudeCommand(), args, { cwd: outDir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'pc-bridge' } })
+    const child = spawn(command, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     let stdout = ''
     let stderr = ''
     let stopped = null
     child.stdout.on('data', chunk => { stdout += chunk })
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4_000) })
     const stop = reason => { if (!stopped) { stopped = reason; killTree(child) } }
-    const timer = setTimeout(() => stop('timeout'), jobTimeoutMs)
-    const ticker = setInterval(() => { void onTick().then(keep => { if (!keep) stop('cancelled') }).catch(() => {}) }, busyMs)
-    child.once('error', error => { clearTimeout(timer); clearInterval(ticker); done({ stdout, stderr: error.message, stopped, code: -1 }) })
-    child.once('close', code => { clearTimeout(timer); clearInterval(ticker); done({ stdout, stderr, stopped, code }) })
-    child.stdin.end(claudePrompt(job, outDir))
+    const timer = setTimeout(() => stop('timeout'), timeoutMs)
+    const ticker = onTick ? setInterval(() => { void onTick().then(keep => { if (!keep) stop('cancelled') }).catch(() => {}) }, busyMs) : null
+    const finish = (code, extra) => { clearTimeout(timer); if (ticker) clearInterval(ticker); done({ stdout, stderr: extra ?? stderr, stopped, code }) }
+    child.once('error', error => finish(-1, error.message))
+    child.once('close', code => finish(code))
+    child.stdin.end(input)
   })
 }
 
-async function renderDrawings(sharp, reply, job, outDir) {
-  if (!sharp) return 0
+const lastLine = text => String(text ?? '').trim().split('\n').pop()?.slice(0, 300) ?? ''
+
+async function claudeDraw(job, outDir, state, onTick) {
+  const result = await run(claudeCommand(), claudeArgs({ model: claudeModel }), { cwd: outDir, input: drawPrompt(job), env: { CLAUDE_CODE_ENTRYPOINT: 'pc-bridge' }, onTick })
+  if (result.stopped) return { stopped: result.stopped }
+  const output = parseClaudeOutput(result.stdout)
   const { width, height } = canvasSize(job.aspect)
-  let made = 0
-  for (const [index, svg] of extractSvgs(reply, job.count).entries()) {
+  for (const [index, svg] of extractSvgs(output.reply, job.count).entries()) {
     try {
-      await sharp(Buffer.from(svg), { density: 96, limitInputPixels: 40_000_000 })
-        .resize(width, height, { fit: 'contain', background: '#ffffff' })
-        .flatten({ background: '#ffffff' })
-        .png({ compressionLevel: 9 })
+      await state.sharp(Buffer.from(svg), { density: 96, limitInputPixels: 40_000_000 })
+        .resize(width, height, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).png({ compressionLevel: 9 })
         .toFile(join(outDir, `drawing-${index + 1}.png`))
-      made++
-    } catch (error) {
-      await log(`drawing ${index + 1} for ${job.id} could not be rendered: ${error.message}`)
-    }
+    } catch (error) { await log(`drawing ${index + 1} for ${job.id} could not be rendered: ${error.message}`) }
   }
-  return made
+  const failure = result.code !== 0 && !output.reply ? `Claude Code could not run on the PC${result.stderr ? `: ${lastLine(result.stderr)}` : '.'}` : null
+  return { note: replyNote(output.reply), costUsd: output.costUsd, failure }
 }
 
-async function makePictures(job, state, sync) {
+async function chatgptMake(job, outDir, sourcePath, onTick) {
+  const entry = codexEntry()
+  if (!entry) return { failure: 'Codex is not installed on the PC (npm install -g @openai/codex, then codex login).' }
+  const result = await run(process.execPath, codexArgs({ entry, outDir, sourcePath }), { cwd: outDir, input: codexPrompt(job, Boolean(sourcePath)), onTick })
+  if (result.stopped) return { stopped: result.stopped }
+  const events = parseCodexEvents(result.stdout)
+  if (events.threadId) {
+    const folder = join(codexImages, events.threadId)
+    for (const file of await imageFiles(folder)) await copyFile(file.path, join(outDir, `chatgpt-${basename(file.path)}`))
+    await rm(folder, { recursive: true, force: true }).catch(() => {})
+  }
+  let failure = null
+  if (result.code !== 0 || events.error) failure = /login|auth|sign in/i.test(`${events.error} ${result.stderr}`) ? 'Codex is not signed in on the PC. Run codex login and sign in with ChatGPT.' : `ChatGPT could not make it${events.error ? `: ${events.error.slice(0, 300)}` : result.stderr ? `: ${lastLine(result.stderr)}` : '.'}`
+  return { note: replyNote(events.reply), costUsd: null, failure }
+}
+
+async function antigravityHubs() {
+  const folder = join(antigravityData, 'daemon')
+  let names = []
+  try { names = (await readdir(folder)).filter(name => /^hub_\d+\.json$/.test(name)) } catch { return [] }
+  const hubs = []
+  for (const name of names) {
+    try {
+      const path = join(folder, name)
+      hubs.push({ ...JSON.parse(await readFile(path, 'utf8')), mtime: (await stat(path)).mtimeMs })
+    } catch {}
+  }
+  return hubs
+}
+
+/** The running Antigravity hub, opening Antigravity first when it is closed (its agent only runs inside the app). */
+async function antigravityHub() {
+  let hub = pickHub(await antigravityHubs(), isAlive)
+  if (hub) return hub
+  const app = join(antigravityApp, process.platform === 'win32' ? 'Antigravity.exe' : 'antigravity')
+  if (!existsSync(app)) return null
+  await log('opening Antigravity for a Gemini picture')
+  spawn(app, [], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
+  for (let waited = 0; waited < 120_000 && !hub; waited += 2_000) {
+    await sleep(2_000)
+    hub = pickHub(await antigravityHubs(), isAlive)
+  }
+  if (hub) await sleep(5_000)
+  return hub
+}
+
+async function geminiMake(job, outDir, sourcePath, onTick) {
+  if (!existsSync(languageServer())) return { failure: 'Antigravity is not installed on the PC.' }
+  const hub = await antigravityHub()
+  if (!hub) return { failure: 'Antigravity did not start on the PC. Open it once and sign in with Google.' }
+  const env = { ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${hub.httpPort}`, ANTIGRAVITY_CSRF_TOKEN: hub.csrfToken }
+  const started = await run(languageServer(), ['agentapi', 'new-conversation', `--model=${antigravityModel}`, '--title=the library picture', antigravityPrompt(job, sourcePath)], { cwd: outDir, env, timeoutMs: 90_000 })
+  const { conversationId, error } = parseAgentApi(started.stdout)
+  if (!conversationId) return { failure: `Antigravity could not start: ${(error ?? lastLine(started.stderr)) || 'no answer'}` }
+  const brain = join(antigravityData, 'brain', conversationId)
+  const deadline = Date.now() + jobTimeoutMs
+  let lastCount = 0
+  let steadySince = Date.now()
+  let lastTick = 0
+  while (Date.now() < deadline) {
+    await sleep(2_000)
+    if (Date.now() - lastTick >= busyMs) { lastTick = Date.now(); if (!await onTick().catch(() => true)) return { stopped: 'cancelled' } }
+    const files = await imageFiles(brain)
+    if (files.length !== lastCount) { lastCount = files.length; steadySince = Date.now() }
+    if (lastCount >= job.count && Date.now() - steadySince > 4_000) break
+    if (lastCount > 0 && Date.now() - steadySince > 90_000) break
+  }
+  for (const file of await imageFiles(brain)) await copyFile(file.path, join(outDir, `gemini-${basename(file.path)}`))
+  return { note: null, costUsd: null, failure: lastCount ? null : 'Gemini did not make a picture within 8 minutes. Check the Antigravity window on the PC.' }
+}
+
+async function fetchSource(settings, job, outDir) {
+  const response = await fetch(`${settings.origin}/api/pc-images/sync?source=${job.id}`, { headers: { Authorization: `Bearer ${settings.token}` }, signal: AbortSignal.timeout(60_000) })
+  if (!response.ok) return null
+  const type = response.headers.get('content-type') ?? 'image/png'
+  const path = join(outDir, `source.${type.includes('jpeg') ? 'jpg' : type.includes('webp') ? 'webp' : 'png'}`)
+  await writeFile(path, Buffer.from(await response.arrayBuffer()))
+  return path
+}
+
+async function makePictures(job, state, settings, sync) {
   const outDir = join(home, 'jobs', job.id)
-  await mkdir(outDir, { recursive: true })
-  await log(`starting ${job.id} (${job.engine}, ${job.count} x ${job.aspect}): ${job.prompt.slice(0, 120)}`)
-  const run = await runClaude(job, outDir, async () => (await sync({ wantJob: false })).keepGoing !== false)
-  if (run.stopped === 'cancelled') { await log(`${job.id} was cancelled on the site`); return null }
-  const output = parseClaudeOutput(run.stdout)
-  let images = []
-  let note = null
-  if (job.engine === 'gemini') {
-    images = await collectImages(outDir, job.count)
-    note = replyNote(output.reply)
-  } else {
-    await renderDrawings(state.sharp, output.reply, job, outDir)
-    images = await collectImages(outDir, job.count)
-    note = replyNote(output.reply)
-  }
+  const picturesDir = join(outDir, 'out')
+  await mkdir(picturesDir, { recursive: true })
+  await log(`starting ${job.id} (${job.engine}, ${job.count} x ${job.aspect}${job.source ? ', edit' : ''}): ${job.prompt.slice(0, 120)}`)
+  const onTick = async () => (await sync({ wantJob: false })).keepGoing !== false
+  const sourcePath = job.source && job.engine !== 'claude' ? await fetchSource(settings, job, outDir) : null
+  const made = job.engine === 'chatgpt' ? await chatgptMake(job, picturesDir, sourcePath, onTick)
+    : job.engine === 'gemini' ? await geminiMake(job, picturesDir, sourcePath, onTick)
+      : await claudeDraw(job, picturesDir, state, onTick)
+  if (made.stopped === 'cancelled') { await log(`${job.id} was cancelled on the site`); return null }
+  const images = await collectImages(picturesDir, job.count)
   let error = null
-  if (!images.length) {
-    if (run.stopped === 'timeout') error = 'Claude took longer than 8 minutes, so the PC stopped it.'
-    else if (run.code !== 0 && !output.reply) error = `Claude Code could not run on the PC${run.stderr ? `: ${run.stderr.trim().split('\n').pop().slice(0, 300)}` : '.'}`
-    else if (job.engine === 'gemini' && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) error = 'The PC has no GEMINI_API_KEY user variable, so Gemini could not paint. Add one, or choose "Claude draws it".'
-    else error = note ? `No picture came back. Claude said: ${note.slice(0, 400)}` : 'No picture came back from Claude.'
-  }
-  await log(`${job.id} finished: ${images.length} picture(s)${error ? `, ${error}` : ''}${output.costUsd ? `, $${output.costUsd.toFixed(3)}` : ''}`)
-  const result = { id: job.id, status: images.length ? 'done' : 'failed', note, error, costUsd: output.costUsd, images }
-  if (images.length) setTimeout(() => { void rm(outDir, { recursive: true, force: true }) }, 60_000)
-  return result
+  if (!images.length) error = made.stopped === 'timeout' ? 'It took longer than 8 minutes, so the PC stopped it.' : made.failure ?? (made.note ? `No picture came back. It said: ${made.note.slice(0, 400)}` : 'No picture came back.')
+  await log(`${job.id} finished: ${images.length} picture(s)${error ? `, ${error}` : ''}${made.costUsd ? `, $${made.costUsd.toFixed(3)}` : ''}`)
+  setTimeout(() => { void rm(outDir, { recursive: true, force: true }) }, 60_000)
+  return { id: job.id, status: images.length ? 'done' : 'failed', note: made.note ?? null, error, costUsd: made.costUsd ?? null, images }
 }
 
 async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
   if (!settings) { await log(`no AXIOM_RADAR_TOKEN in ${root}\\.env or the environment; stopping`); process.exit(1) }
-  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), lastReport: 0 }
-  const engines = () => [state.claude && state.sharp ? 'claude' : null, state.claude && existsSync(aiBridges) && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) ? 'gemini' : null].filter(Boolean)
+  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), lastCheck: Date.now() }
+  const engines = () => [
+    state.claude && state.sharp ? 'claude' : null,
+    codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) ? 'chatgpt' : null,
+    existsSync(languageServer()) && existsSync(join(homedir(), '.gemini', 'oauth_creds.json')) ? 'gemini' : null,
+  ].filter(Boolean)
   await log(`image worker ${version} started (pid ${process.pid}, ${state.claude ?? 'Claude Code not found'}, engines: ${engines().join(', ') || 'none'}, site ${settings.origin})`)
 
   const sync = async ({ wantJob, result }) => {
@@ -149,18 +249,18 @@ async function main() {
   let failures = 0
   for (;;) {
     try {
-      const { job } = await sync({ wantJob: Boolean(state.claude) })
+      const { job } = await sync({ wantJob: engines().length > 0 })
       failures = 0
       if (job) {
         state.busy = job.id
         let result = null
-        try { result = await makePictures(job, state, sync) }
+        try { result = await makePictures(job, state, settings, sync) }
         catch (error) { result = { id: job.id, status: 'failed', note: null, error: `The PC hit an error: ${String(error.message).slice(0, 300)}`, costUsd: null, images: [] }; await log(`${job.id} crashed: ${error.stack ?? error.message}`) }
         state.busy = null
         if (result) {
           for (let attempt = 0; attempt < 3; attempt++) {
             try { await sync({ wantJob: false, result }); break }
-            catch (error) { await log(`sending ${job.id} failed (attempt ${attempt + 1}): ${error.message}`); await new Promise(next => setTimeout(next, 5_000)) }
+            catch (error) { await log(`sending ${job.id} failed (attempt ${attempt + 1}): ${error.message}`); await sleep(5_000) }
           }
         }
         continue
@@ -169,8 +269,8 @@ async function main() {
       failures++
       if (failures === 1 || failures % 30 === 0) await log(`site check-in failed (${failures} in a row): ${error.message}`)
     }
-    await new Promise(next => setTimeout(next, failures ? Math.min(60_000, idleMs * 2 ** Math.min(failures, 4)) : idleMs))
-    if (Date.now() - state.lastReport > 10 * 60_000) { state.lastReport = Date.now(); state.claude = await claudeVersion() ?? state.claude }
+    await sleep(failures ? Math.min(60_000, idleMs * 2 ** Math.min(failures, 4)) : idleMs)
+    if (Date.now() - state.lastCheck > 10 * 60_000) { state.lastCheck = Date.now(); state.claude = await claudeVersion() ?? state.claude; codexEntryCache = undefined }
   }
 }
 

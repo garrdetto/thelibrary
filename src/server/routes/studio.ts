@@ -12,6 +12,8 @@ import type { StudioBlock } from '../studio-ai'
 import { CHAT_CODE_RULE, NO_CODE_MESSAGE, NO_CODE_RULE, looksLikeCode, looksLikeProgram } from '../code-guard'
 import { clichesIn, echoedIdeas, keptLineShare, normalizeLine, readSong, repeatsSong, researchStyle, songSchema, songwriterInstruction, sungLines, validSong } from '../lyrics'
 import type { Creation, Message, SongSettings, StudioMode } from '../../lib/studio-types'
+import { rendererEngine, studioRenderers } from '../../lib/pc-images'
+import { queuePcPicture, waitingPcJobs, type PcStudioLink } from '../pc-jobs'
 
 type CreationRow = {
   id: string; user_id: string; kind: StudioMode; title: string; prompt: string; content: string; messages: string
@@ -35,11 +37,11 @@ async function studioUser(request: Request, env: Env, page?: StudioPage) {
   return user
 }
 
-async function findCreation(env: Env, user: SessionUser, id: string) {
+async function findCreation(env: Env, user: Pick<SessionUser, 'id'>, id: string) {
   return env.DB.prepare('SELECT * FROM creations WHERE id = ? AND user_id = ?').bind(id, user.id).first<CreationRow>()
 }
 
-const imageKey = (user: SessionUser, id: string) => `image/${user.id}/${id}`
+const imageKey = (user: Pick<SessionUser, 'id'>, id: string) => `image/${user.id}/${id}`
 
 export async function library(request: Request, env: Env) {
   const user = await studioUser(request, env)
@@ -119,11 +121,12 @@ const studioInput = z.object({
   selection: z.object({ start: z.number().int().min(0), end: z.number().int().min(1), original: z.string().min(1).max(20000), replacement: z.string().min(1).max(20000) }).optional(),
   teach: z.boolean().default(false),
   settings: songSettingsSchema.optional(),
+  renderer: z.enum(studioRenderers).default('site'),
 })
 
 type NewCreation = { id?: string; kind: StudioMode; title: string; prompt: string; content: string; messages?: Message[]; settings?: SongSettings | null; imageMime?: string | null; parentId?: string | null; tuning?: string[]; research?: Research | null }
 
-async function saveCreation(env: Env, user: SessionUser, item: NewCreation) {
+async function saveCreation(env: Env, user: Pick<SessionUser, 'id'>, item: NewCreation) {
   const row: CreationRow = {
     id: item.id ?? crypto.randomUUID(), user_id: user.id, kind: item.kind, title: item.title, prompt: item.prompt, content: item.content,
     messages: JSON.stringify(item.messages ?? []), settings: item.settings ? JSON.stringify(item.settings) : null, image_mime: item.imageMime ?? null,
@@ -132,6 +135,19 @@ async function saveCreation(env: Env, user: SessionUser, item: NewCreation) {
   await env.DB.prepare('INSERT INTO creations (id, user_id, kind, title, prompt, content, messages, settings, image_mime, parent_id, tuning, research, style_prompt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(row.id, row.user_id, row.kind, row.title, row.prompt, row.content, row.messages, row.settings, row.image_mime, row.parent_id, row.tuning, row.research, row.style_prompt, row.created_at).run()
   return row
+}
+
+/** Saves a picture the owner's PC made for the Image Studio as the studio creation it was queued for. */
+export async function saveStudioPicture(env: Env, link: PcStudioLink, bytes: Uint8Array, mime: string) {
+  const owner = { id: link.userId }
+  if (await findCreation(env, owner, link.creationId)) return
+  await env.FILES.put(imageKey(owner, link.creationId), bytes, { metadata: { mime } })
+  await saveCreation(env, owner, { id: link.creationId, kind: 'image', title: link.title, prompt: link.prompt, content: link.content, imageMime: mime, parentId: link.parentId })
+}
+
+export async function studioItemFor(env: Env, userId: string, id: string) {
+  const row = await findCreation(env, { id: userId }, id)
+  return row ? publicCreation(row) : null
 }
 
 const CHAT_SYSTEM = `You are myWorkHelper, the AI Chat in a creative studio. You are a friendly, knowledgeable conversation partner for any question, idea, writing help, planning, advice or troubleshooting. Be practical, clear and honest, and use readable markdown (headings, lists, bold).
@@ -240,6 +256,24 @@ export async function studio(request: Request, env: Env) {
     const imagePrompt = (plan.imagePrompt || '').trim().slice(0, 4000)
     if (!imagePrompt || looksLikeCode(imagePrompt)) return json({ error: NO_CODE_MESSAGE.image }, 422)
     const noCode = 'Do not draw any code, programming text or terminal windows.'
+    if (body.renderer !== 'site') {
+      if (!user.isOwner) return json({ error: 'Only the owner can make pictures on their PC.' }, 403)
+      if (await waitingPcJobs(env) >= 10) return json({ error: 'Ten pictures are already waiting for your PC. Let some finish first.' }, 429)
+      const title = (plan.title || body.prompt).trim().slice(0, 55)
+      const editing = Boolean(source && previous)
+      const pcPrompt = editing
+        ? `Edit the attached picture.${previous!.content ? ` It was made from this description: ${previous!.content.slice(0, 1500)}` : ''}
+Change: ${imagePrompt}
+Keep everything the change does not mention the same. ${noCode}`
+        : `${imagePrompt}
+${noCode}`
+      const job = await queuePcPicture(env, {
+        prompt: pcPrompt.slice(0, 6000), aspect: body.aspect, engine: rendererEngine[body.renderer], count: 1,
+        studio: { userId: user.id, creationId: id, title, prompt: body.prompt, content: imagePrompt, parentId: body.action === 'revise' ? previous?.id ?? null : null },
+        sourceKey: editing && sourceType ? imageKey(user, previous!.id) : null,
+      })
+      return json({ pending: { job, renderer: body.renderer } }, 202)
+    }
     let painted: { bytes: Uint8Array; mime: string } | null = null
     let geminiError: unknown = null
     const paintWithOpenAI = async () => {

@@ -1,13 +1,25 @@
 export const pcImageAspects = ['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'] as const
 export type PcImageAspect = (typeof pcImageAspects)[number]
 
-export const pcImageEngines = ['claude', 'gemini'] as const
+export const pcImageEngines = ['claude', 'chatgpt', 'gemini'] as const
 export type PcImageEngine = (typeof pcImageEngines)[number]
 
 export const pcImageEngineLabels: Record<PcImageEngine, { label: string; hint: string }> = {
-  claude: { label: 'Claude draws it', hint: 'Claude draws the picture itself as vector art and your PC turns it into a PNG. Clean illustrations, icons, logos-style art and diagrams. Needs nothing but Claude Code.' },
-  gemini: { label: 'Gemini paints it', hint: 'Claude writes a detailed prompt and Gemini paints it through ai-bridges with your own key. Photo-real and painted pictures.' },
+  claude: { label: 'Claude draws it', hint: 'Claude Code draws it as vector art and your PC turns it into a PNG. Clean illustrations, icons and diagrams, on your Claude plan.' },
+  chatgpt: { label: 'ChatGPT makes it', hint: 'Codex on your PC makes it with ChatGPT image generation, on your ChatGPT plan. Photos, paintings and edits.' },
+  gemini: { label: 'Gemini makes it', hint: 'The Antigravity agent on your PC makes it with Gemini image generation, on your Google plan. Antigravity opens on the PC if it is closed.' },
 }
+
+/** How the Image Studio makes a picture: on the site, or on the owner's PC with one of their own subscriptions. */
+export const studioRenderers = ['site', 'pc-chatgpt', 'pc-gemini', 'pc-claude'] as const
+export type StudioRenderer = (typeof studioRenderers)[number]
+export const studioRendererLabels: Record<StudioRenderer, string> = {
+  site: 'This site',
+  'pc-chatgpt': 'My PC · ChatGPT',
+  'pc-gemini': 'My PC · Gemini',
+  'pc-claude': 'My PC · Claude draws',
+}
+export const rendererEngine: Record<Exclude<StudioRenderer, 'site'>, PcImageEngine> = { 'pc-chatgpt': 'chatgpt', 'pc-gemini': 'gemini', 'pc-claude': 'claude' }
 
 export const pcImageStatuses = ['queued', 'running', 'done', 'failed', 'cancelled'] as const
 export type PcImageStatus = (typeof pcImageStatuses)[number]
@@ -31,6 +43,7 @@ export type PcImageJob = {
   images: Array<{ url: string; type: string; bytes: number }>
   costUsd: number | null
   host: string | null
+  fromStudio: boolean
   createdAt: number
   startedAt: number | null
   finishedAt: number | null
@@ -48,7 +61,7 @@ export type PcImagesView = {
 
 export const pcImageStatusLabels: Record<PcImageStatus, string> = {
   queued: 'Waiting for your PC',
-  running: 'Claude is making it on your PC',
+  running: 'Your PC is making it',
   done: 'Done',
   failed: 'Failed',
   cancelled: 'Cancelled',
