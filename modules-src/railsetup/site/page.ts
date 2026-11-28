@@ -15,6 +15,7 @@ export type RailPage = {
   readonly loaded: boolean
   setupEls(): HTMLInputElement[]
   snapshot(name: string): Snapshot
+  applySnapshot(x: Snapshot): void
   fillLists(): void
   useHardpoints(j: unknown, name?: string): void
   replaceWriteSaved(f: () => void): () => void
@@ -83,3 +84,10 @@ export function labFromState(s: PageState, snap: Snapshot | null = null): Lab {
 }
 
 export const labFromPage = (p: RailPage, snap: Snapshot | null = null): Lab => labFromState(readPage(p), snap)
+
+/** A page input as the original's `num` reads it: the box's number, else the page's default. */
+export function pageNum(p: RailPage, id: string): number {
+  const raw = (document.getElementById(id) as HTMLInputElement | null)?.value ?? ''
+  const v = Number(raw)
+  return raw !== '' && Number.isFinite(v) ? v : Number(p.DEF[id])
+}

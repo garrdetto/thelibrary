@@ -1,7 +1,8 @@
 import type { Snapshot } from '../sim/lab'
 import { BASELINE_NAME, TrackTest } from '../ui/track-test'
 import { useAccount } from './account'
-import { labFromPage, railPage } from './page'
+import { DEFAULT_BASELINE_INPUTS, DEFAULT_BASELINE_NAME, defaultBaseline } from './baseline'
+import { labFromPage, pageNum, railPage, readPage } from './page'
 
 const $ = (id: string) => document.getElementById(id)
 
@@ -15,9 +16,15 @@ function button(id: string, text: string, cls = '', title = ''): HTMLButtonEleme
   return b
 }
 
-/** Adds the library's pieces around the original page: the track test, its baseline, account saves and full screen. */
+/**
+ * Adds the library's pieces around the original page: the Default Baseline (the page's defaults, loaded at start and
+ * pre-saved), the track test and its baseline, account saves and full screen.
+ */
 export function startSite() {
   const p = railPage()
+  Object.assign(p.DEF, DEFAULT_BASELINE_INPUTS)
+  p.applySnapshot(defaultBaseline())
+  const builtIn = p.snapshot(DEFAULT_BASELINE_NAME)
 
   const note = [...document.querySelectorAll('#p-setup p.note')].find(n => n.textContent?.includes('Saved on this computer.'))
   if (note) {
@@ -72,12 +79,17 @@ export function startSite() {
     return picked || 'Current setup'
   }
   const writeSaved = () => (window as unknown as { writeSaved: () => void }).writeSaved()
-  const track = new TrackTest(() => labFromPage(p), (base) => labFromPage(p, base), setupName, () => vTrack.focus())
+  const source = {
+    lab: () => labFromPage(p),
+    key: () => JSON.stringify(readPage(p)),
+    track: () => ({ rad: pageNum(p, 'rad'), bank: pageNum(p, 'bank') }),
+  }
+  const track = new TrackTest(source, (base) => labFromPage(p, base), setupName, () => vTrack.focus())
   const baseline = () => p.saved.find(x => x.name === BASELINE_NAME) ?? null
   const showBaseline = () => {
     const b = baseline()
     track.setBaseline(b)
-    baseNote.textContent = `Test drive baseline: ${b ? BASELINE_NAME : 'Lab defaults'}. On the baseline the test driver runs at the limit with balanced handling; changes from it make the car tighter or looser in entry, center and exit.`
+    baseNote.textContent = `Test drive baseline: ${b ? BASELINE_NAME : DEFAULT_BASELINE_NAME}. On the baseline the test driver runs at the limit with balanced handling; changes from it make the car tighter or looser in entry, center and exit.`
     reset.disabled = !b
   }
   showBaseline()
@@ -101,5 +113,5 @@ export function startSite() {
     writeSaved()
     p.fillLists()
   }
-  void useAccount(p, showBaseline)
+  void useAccount(p, showBaseline, builtIn)
 }
