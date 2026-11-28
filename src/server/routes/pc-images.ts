@@ -1,0 +1,244 @@
+import { z } from 'zod'
+import type { Env } from '../env.js'
+import { json, parseStored, readJson, readText, requireSameOrigin } from '../http.js'
+import { currentUser } from '../auth.js'
+import { tokenMatches } from './axiom-radar.js'
+import {
+  pcHostOnlineWindowMs, pcImageAspects, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcJobLost,
+  type PcHostReport, type PcImageFile, type PcImageJob, type PcImagesView,
+} from '../../lib/pc-images.js'
+
+type JobRow = {
+  id: string
+  prompt: string
+  aspect: string
+  engine: string
+  count: number
+  status: string
+  note: string | null
+  error: string | null
+  images: string
+  cost_usd: number | null
+  host: string | null
+  created_at: number
+  started_at: number | null
+  heartbeat_at: number | null
+  finished_at: number | null
+}
+
+const imageTypes = ['image/png', 'image/jpeg', 'image/webp'] as const
+const maxImageBytes = 8 * 1024 * 1024
+const text = (max: number) => z.string().transform(value => value.trim().slice(0, max))
+
+const createInput = z.object({
+  action: z.literal('create'),
+  prompt: z.string().trim().min(3, 'Describe the picture in a few words.').max(pcImagePromptMax, 'That description is too long.'),
+  aspect: z.enum(pcImageAspects),
+  engine: z.enum(pcImageEngines),
+  count: z.number().int().min(1).max(pcImageMaxCount),
+}).strict()
+const jobAction = z.object({ action: z.enum(['cancel', 'delete', 'retry']), id: z.string().uuid() }).strict()
+const ownerInput = z.discriminatedUnion('action', [createInput, jobAction])
+
+const syncInput = z.object({
+  report: z.object({
+    host: text(80),
+    version: text(20),
+    claude: text(60).nullable(),
+    engines: z.array(z.enum(pcImageEngines)).max(pcImageEngines.length),
+    busy: z.string().uuid().nullable(),
+  }).strict(),
+  result: z.object({
+    id: z.string().uuid(),
+    status: z.enum(['done', 'failed']),
+    note: text(1_500).nullable(),
+    error: text(600).nullable(),
+    costUsd: z.number().finite().min(0).max(100).nullable(),
+    images: z.array(z.object({ type: z.enum(imageTypes), data: z.string().max(Math.ceil(maxImageBytes / 3) * 4 + 4) })).max(pcImageMaxCount),
+  }).strict().optional(),
+  wantJob: z.boolean(),
+}).strict()
+
+let tablesReady: Promise<unknown> | null = null
+function ensureTables(env: Env) {
+  tablesReady ??= env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS pc_image_jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, aspect TEXT NOT NULL, engine TEXT NOT NULL DEFAULT 'claude', count INTEGER NOT NULL, status TEXT NOT NULL, note TEXT, error TEXT, images TEXT NOT NULL DEFAULT '[]', cost_usd REAL, host TEXT, created_at INTEGER NOT NULL, started_at INTEGER, heartbeat_at INTEGER, finished_at INTEGER)"),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS pc_image_jobs_status_idx ON pc_image_jobs (status, created_at)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS pc_bridge_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
+  ]).catch(error => { tablesReady = null; throw error })
+  return tablesReady
+}
+
+function toJob(row: JobRow): PcImageJob {
+  const files = parseStored<PcImageFile[]>(row.images, [])
+  return {
+    id: row.id,
+    prompt: row.prompt,
+    aspect: row.aspect as PcImageJob['aspect'],
+    engine: row.engine === 'gemini' ? 'gemini' : 'claude',
+    count: row.count,
+    status: row.status as PcImageJob['status'],
+    note: row.note,
+    error: row.error,
+    images: files.map((file, index) => ({ url: `/api/pc-images?image=${row.id}&n=${index}`, type: file.type, bytes: file.bytes })),
+    costUsd: row.cost_usd,
+    host: row.host,
+    createdAt: row.created_at,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+  }
+}
+
+async function failLostJobs(env: Env, now: number) {
+  const { results } = await env.DB.prepare("SELECT id, status, heartbeat_at, started_at FROM pc_image_jobs WHERE status = 'running'").all<Pick<JobRow, 'id' | 'status' | 'heartbeat_at' | 'started_at'>>()
+  const lost = results.filter(row => pcJobLost(row, now))
+  if (!lost.length) return
+  await env.DB.batch(lost.map(row => env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+    .bind('Your PC stopped answering while it was working on this (closed, asleep or restarted). Try again.', now, row.id)))
+}
+
+async function view(env: Env): Promise<PcImagesView> {
+  const now = Date.now()
+  await failLostJobs(env, now)
+  const [host, jobs] = await Promise.all([
+    env.DB.prepare("SELECT value, updated_at FROM pc_bridge_state WHERE key = 'host'").first<{ value: string; updated_at: number }>(),
+    env.DB.prepare('SELECT * FROM pc_image_jobs ORDER BY created_at DESC LIMIT 40').all<JobRow>(),
+  ])
+  return {
+    now,
+    online: Boolean(host && now - host.updated_at < pcHostOnlineWindowMs),
+    checkedInAt: host?.updated_at ?? null,
+    report: parseStored<PcHostReport | null>(host?.value, null),
+    jobs: jobs.results.map(toJob),
+  }
+}
+
+async function removeFiles(env: Env, row: JobRow | null) {
+  if (!row) return
+  await Promise.all(parseStored<PcImageFile[]>(row.images, []).map(file => env.FILES.delete(file.key)))
+}
+
+async function ownerAction(request: Request, env: Env) {
+  requireSameOrigin(request)
+  const parsed = ownerInput.safeParse(await readJson(request, 6_000))
+  if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? 'That request could not be read.' }, 400)
+  const input = parsed.data
+  const now = Date.now()
+  if (input.action === 'create') {
+    const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running')").first<{ n: number }>()
+    if ((waiting?.n ?? 0) >= 10) return json({ error: 'Ten pictures are already waiting for your PC. Let some finish first.' }, 429)
+    await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at) VALUES (?, ?, ?, ?, ?, 'queued', ?)")
+      .bind(crypto.randomUUID(), input.prompt, input.aspect, input.engine, input.count, now).run()
+    return json(await view(env))
+  }
+  const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(input.id).first<JobRow>()
+  if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
+  if (input.action === 'cancel') {
+    await env.DB.prepare("UPDATE pc_image_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued', 'running')").bind(now, input.id).run()
+  } else if (input.action === 'retry') {
+    await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at) VALUES (?, ?, ?, ?, ?, 'queued', ?)")
+      .bind(crypto.randomUUID(), row.prompt, row.aspect, row.engine, row.count, now).run()
+  } else {
+    await removeFiles(env, row)
+    await env.DB.prepare('DELETE FROM pc_image_jobs WHERE id = ?').bind(input.id).run()
+  }
+  return json(await view(env))
+}
+
+async function serveImage(env: Env, id: string, index: number) {
+  const row = await env.DB.prepare('SELECT images FROM pc_image_jobs WHERE id = ?').bind(id).first<{ images: string }>()
+  const file = parseStored<PcImageFile[]>(row?.images, [])[index]
+  if (!file) return json({ error: 'That picture was not found.' }, 404)
+  const { value: bytes } = await env.FILES.getWithMetadata<{ type?: string }>(file.key, 'arrayBuffer')
+  if (!bytes) return json({ error: 'That picture was not found.' }, 404)
+  return new Response(bytes, { headers: { 'Content-Type': file.type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' } })
+}
+
+function decodeBase64(data: string) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+function looksLikeImage(bytes: Uint8Array, type: string) {
+  if (type === 'image/png') return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+  if (type === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8
+  return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45
+}
+
+async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number) {
+  const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
+  if (!row || row.status !== 'running') return
+  const files: PcImageFile[] = []
+  for (const [index, image] of result.images.entries()) {
+    const bytes = decodeBase64(image.data)
+    if (!bytes.length || bytes.length > maxImageBytes || !looksLikeImage(bytes, image.type)) continue
+    const key = `pc-images/${row.id}/${index}`
+    await env.FILES.put(key, bytes, { metadata: { type: image.type } })
+    files.push({ key, type: image.type, bytes: bytes.length })
+  }
+  const status = files.length ? 'done' : 'failed'
+  const error = status === 'failed' ? (result.error || 'Claude finished without making a picture.') : null
+  const saved = await env.DB.prepare("UPDATE pc_image_jobs SET status = ?, note = ?, error = ?, images = ?, cost_usd = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+    .bind(status, result.note, error, JSON.stringify(files), result.costUsd, now, row.id).run()
+  if (!saved.meta.changes) await Promise.all(files.map(file => env.FILES.delete(file.key)))
+}
+
+async function claimNext(env: Env, host: string, now: number) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const next = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1").first<JobRow>()
+    if (!next) return null
+    const claimed = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'running', host = ?, started_at = ?, heartbeat_at = ? WHERE id = ? AND status = 'queued'")
+      .bind(host, now, now, next.id).run()
+    if (claimed.meta.changes) return { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: next.engine, count: next.count }
+  }
+  return null
+}
+
+async function sync(request: Request, env: Env) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
+  if (!await tokenMatches(request, env)) return json({ error: 'Unauthorized.' }, 401)
+  const parsed = syncInput.safeParse(JSON.parse(await readText(request, 48 * 1024 * 1024)))
+  if (!parsed.success) return json({ error: 'The PC update could not be read.' }, 400)
+  await ensureTables(env)
+  const now = Date.now()
+  const { report, result, wantJob } = parsed.data
+  await env.DB.prepare("INSERT INTO pc_bridge_state (key, value, updated_at) VALUES ('host', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .bind(JSON.stringify(report), now).run()
+  if (result) await saveResult(env, result, now)
+  let keepGoing = true
+  if (report.busy && report.busy !== result?.id) {
+    await env.DB.prepare("UPDATE pc_image_jobs SET heartbeat_at = ? WHERE id = ? AND status = 'running'").bind(now, report.busy).run()
+    const current = await env.DB.prepare('SELECT status FROM pc_image_jobs WHERE id = ?').bind(report.busy).first<{ status: string }>()
+    keepGoing = current?.status === 'running'
+  }
+  const job = wantJob && !report.busy ? await claimNext(env, report.host, now) : null
+  return json({ ok: true, now, keepGoing, job })
+}
+
+/**
+ * Pictures made by Claude Code on the owner's PC.
+ * GET `/api/pc-images` (owner): the PC's check-in and the latest requests; `?image=<id>&n=<index>` serves one picture.
+ * POST `/api/pc-images` (owner, same origin): `{ action: 'create', prompt, aspect, engine, count }`, or `{ action: 'cancel' | 'retry' | 'delete', id }`.
+ * POST `/api/pc-images/sync` (server-to-server, `Authorization: Bearer AXIOM_RADAR_TOKEN`): the PC worker checks in, returns finished
+ * pictures, and is handed the next waiting request.
+ */
+export async function pcImages(request: Request, env: Env) {
+  const url = new URL(request.url)
+  if (url.pathname.endsWith('/sync')) return sync(request, env)
+  const site = request.headers.get('sec-fetch-site')
+  if (site && site !== 'same-origin' && site !== 'none') return json({ error: 'This request is not allowed.' }, 403)
+  const user = await currentUser(request, env)
+  if (!user?.isOwner) return json({ error: 'Only the owner can make pictures on their PC.' }, 403)
+  await ensureTables(env)
+  if (request.method === 'POST') return ownerAction(request, env)
+  if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
+  const image = url.searchParams.get('image')
+  if (image) {
+    const index = Number(url.searchParams.get('n') ?? 0)
+    if (!z.string().uuid().safeParse(image).success || !Number.isInteger(index) || index < 0 || index >= pcImageMaxCount) return json({ error: 'That picture was not found.' }, 404)
+    return serveImage(env, image, index)
+  }
+  return json(await view(env))
+}

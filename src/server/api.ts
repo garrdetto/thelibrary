@@ -49,6 +49,7 @@ import { voice } from './routes/voice'
 import { axiomRadar } from './routes/axiom-radar'
 import { axiomBot } from './routes/axiom-bot'
 import { axiomHost } from './routes/axiom-host'
+import { pcImages } from './routes/pc-images'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 
@@ -121,6 +122,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/admin/axiom/host': axiomHost,
   '/api/admin/axiom/host/sync': axiomHost,
   '/api/admin/axiom/host/command': axiomHost,
+  '/api/pc-images': pcImages,
+  '/api/pc-images/sync': pcImages,
 }
 
 export async function handleApi(request: Request, env: Env) {

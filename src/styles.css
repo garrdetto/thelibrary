@@ -2707,3 +2707,43 @@ html:has(.site-ribbon .ribbon-item:not([hidden])){--tl-ribbon-h:calc(42px + env(
 .standalone-home-tab{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:10;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;background:rgba(14,17,22,.86);color:#f1f3f5;border:1px solid rgba(255,255,255,.18);font:500 12px/1.2 system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .standalone-home-tab:hover{background:rgba(30,35,44,.95)}
 .standalone-home-tab:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pci{display:grid;gap:0;max-width:1100px}
+.pci-host-main{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:10px}
+.pci-host-main>div{display:grid;gap:2px}
+.pci-label{font-size:14px;font-weight:650;color:var(--lib-muted)}
+.pci-state{font-size:18px;color:var(--lib-strong)}
+.pci-state.is-good{color:color-mix(in srgb,#3ccf7a 75%,var(--lib-text))}
+.pci-state.is-warn{color:color-mix(in srgb,#f5b942 80%,var(--lib-text))}
+.pci-state.is-bad{color:color-mix(in srgb,#ff5a5a 75%,var(--lib-text))}
+.pci-host-name{margin-left:auto;font-size:14.5px;color:var(--lib-muted)}
+.pci-host .adm-help{margin:0}
+.pci-setup{margin-top:12px;font-size:15px;line-height:1.55;color:var(--lib-soft)}
+.pci-setup summary{cursor:pointer;font-weight:650;color:var(--lib-strong)}
+.pci-setup pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--lib-input);border:1px solid var(--lib-line);overflow-x:auto;font-size:14px}
+.pci-form{display:grid;gap:10px}
+.pci-form textarea{width:100%;min-height:84px;padding:10px 12px;border:1px solid var(--lib-line);border-radius:10px;background:var(--lib-input);color:inherit;font:inherit;font-size:16px;line-height:1.5;resize:vertical}
+.pci-options{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.pci-options label{display:inline-flex;align-items:center;gap:8px;font-size:15px;color:var(--lib-soft)}
+.pci-options select{min-height:38px;padding:6px 10px;border:1px solid var(--lib-line);border-radius:10px;background:var(--lib-input);color:inherit;font:inherit;font-size:15px}
+.pci-options .adm-btn{margin-left:auto}
+.pci-wait{margin:0}
+.pci-jobs{list-style:none;margin:0;padding:0}
+.pci-job-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pci-prompt{margin:0;font-size:16px;line-height:1.5;color:var(--lib-strong);white-space:pre-wrap;overflow-wrap:anywhere}
+.pci-job-actions{display:flex;gap:2px;flex:none}
+.pci-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 0;font-size:14.5px;color:var(--lib-muted)}
+.pci-status{font-weight:650;color:var(--lib-soft)}
+.pci-status.is-done{color:color-mix(in srgb,#3ccf7a 75%,var(--lib-text))}
+.pci-status.is-failed{color:color-mix(in srgb,#ff5a5a 75%,var(--lib-text))}
+.pci-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:12px 0 0;padding:0;list-style:none}
+.pci-images li{display:grid;gap:6px}
+.pci-images img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--lib-line);background:var(--lib-panel2)}
+.pci-note{margin:10px 0 0;font-size:15px;line-height:1.55;color:var(--lib-soft)}
+@media (max-width:640px){.pci-options .adm-btn{margin-left:0;width:100%}.pci-host-name{margin-left:0;width:100%}}
+.pci-engines{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin:0;padding:0;border:0}
+.pci-engines label{position:relative;display:grid;gap:4px;padding:12px 14px;border:1px solid var(--lib-line);border-radius:12px;background:var(--lib-panel2);cursor:pointer}
+.pci-engines label.is-active{border-color:var(--lib-accent);box-shadow:0 0 0 2px var(--adm-accent-soft)}
+.pci-engines label:focus-within{outline:2px solid var(--lib-accent);outline-offset:2px}
+.pci-engines input{position:absolute;opacity:0;pointer-events:none}
+.pci-engines strong{font-size:15.5px;color:var(--lib-strong)}
+.pci-engines span{font-size:14px;line-height:1.45;color:var(--lib-muted)}
