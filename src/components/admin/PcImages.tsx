@@ -146,7 +146,7 @@ export default function PcImages() {
         <p className="pci-meta">
           {(job.status === 'queued' || job.status === 'running') && <LoaderCircle className="spin" size={14} aria-hidden="true"/>}
           <span className={`pci-status is-${job.status}`}>{pcImageStatusLabels[job.status]}</span>
-          <span>{pcImageEngineLabels[job.engine].label}{job.fromStudio ? ' · from Image Studio' : ''} · {job.aspect} · {job.count} {job.count === 1 ? 'picture' : 'pictures'} · asked {ago(view.now - job.createdAt)}{took(job) ? ` · took ${took(job)}` : ''}{job.costUsd ? ` · $${job.costUsd.toFixed(2)} of plan usage` : ''}</span>
+          <span>{pcImageEngineLabels[job.engine].label}{job.fromStudio ? ' · from Image Studio' : ''}{job.paint ? ' · Short Track paint (Claude directs, ChatGPT paints)' : ''} · {job.aspect} · {job.count} {job.count === 1 ? 'picture' : 'pictures'} · asked {ago(view.now - job.createdAt)}{took(job) ? ` · took ${took(job)}` : ''}{job.costUsd ? ` · $${job.costUsd.toFixed(2)} of plan usage` : ''}</span>
         </p>
         {job.error && <p className="adm-error">{job.error}</p>}
         {job.images.length > 0 && <ul className="pci-images">{job.images.map((image, index) => <li key={image.url}>

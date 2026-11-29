@@ -6,7 +6,7 @@ import type { FieldRef } from '../../modules-src/shorttrack/shared/FieldRefs'
 /** The paint designer always runs on Opus, whatever the studio model overrides say. */
 export const PAINT_MODEL = 'claude-opus-5-5'
 export const PAINT_TOOL = 'paint_scheme'
-export const PAINT_DAILY_LIMIT = 40
+export const PAINT_DAILY_LIMIT = 20
 
 export const PAINT_REFUSAL = 'The AI paint designer only designs paint schemes for your car. Describe colors, stripes, shapes, lettering or a theme.'
 

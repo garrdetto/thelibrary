@@ -44,6 +44,8 @@ export type PcImageJob = {
   costUsd: number | null
   host: string | null
   fromStudio: boolean
+  /** A Short Track Showdown paint job: Claude Code writes the art direction, ChatGPT paints the vehicle's layout sheet. */
+  paint?: boolean
   createdAt: number
   startedAt: number | null
   finishedAt: number | null

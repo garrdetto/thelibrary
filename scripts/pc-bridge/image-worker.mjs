@@ -10,8 +10,9 @@ import {
   antigravityPrompt, canvasSize, claudeArgs, codexArgs, codexPrompt, collectImages, drawPrompt, extractSvgs, imageFiles,
   parseAgentApi, parseClaudeOutput, parseCodexEvents, pickHub, replyNote,
 } from './image-job.mjs'
+import { PAINT_REFUSAL, briefPrompt, paintPrompt, parseBrief, squareUp } from './paint-job.mjs'
 
-const version = '1.1.0'
+const version = '1.2.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
 const home = join(localAppData, 'pc-bridge')
@@ -20,6 +21,7 @@ const lockPort = Number(process.env.PC_BRIDGE_PORT ?? 8797)
 const claudeModel = process.env.PC_BRIDGE_MODEL ?? 'sonnet'
 const antigravityModel = process.env.PC_BRIDGE_ANTIGRAVITY_MODEL ?? 'flash'
 const codexImages = join(homedir(), '.codex', 'generated_images')
+const paintLayouts = join(root, 'scripts', 'pc-bridge', 'paint-layouts')
 const antigravityData = join(homedir(), '.gemini', 'antigravity')
 const antigravityApp = process.env.PC_BRIDGE_ANTIGRAVITY ?? join(process.env.USER_LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Programs', 'antigravity')
 const idleMs = 4_000
@@ -221,6 +223,71 @@ async function makePictures(job, state, settings, sync) {
   return { id: job.id, status: images.length ? 'done' : 'failed', note: made.note ?? null, error, costUsd: made.costUsd ?? null, images }
 }
 
+/** Codex paints one picture from a prompt and a picture to work from; returns the newest picture it made, or why not. */
+async function codexPicture(prompt, sourcePath, outDir, onTick) {
+  const entry = codexEntry()
+  if (!entry) return { failure: 'Codex is not installed on the PC (npm install -g @openai/codex, then codex login).' }
+  const result = await run(process.execPath, codexArgs({ entry, outDir, sourcePath }), { cwd: outDir, input: prompt, onTick })
+  if (result.stopped) return { stopped: result.stopped }
+  const events = parseCodexEvents(result.stdout)
+  let file = null
+  if (events.threadId) {
+    const folder = join(codexImages, events.threadId)
+    const made = await imageFiles(folder)
+    if (made.length) { file = join(outDir, `painted-${Date.now()}-${basename(made.at(-1).path)}`); await copyFile(made.at(-1).path, file) }
+    await rm(folder, { recursive: true, force: true }).catch(() => {})
+  }
+  if (file) return { file }
+  if (result.code !== 0 || events.error) return { failure: /login|auth|sign in/i.test(`${events.error} ${result.stderr}`) ? 'Codex is not signed in on the PC. Run codex login and sign in with ChatGPT.' : `ChatGPT could not paint it${events.error ? `: ${events.error.slice(0, 300)}` : result.stderr ? `: ${lastLine(result.stderr)}` : '.'}` }
+  return { failure: events.reply ? `No picture came back. It said: ${events.reply.slice(0, 300)}` : 'No picture came back.' }
+}
+
+/**
+ * A Short Track Showdown paint job: Claude Code writes the art direction for the driver's words (or refuses what is
+ * not about paint), ChatGPT paints it on the vehicle's layout sheet, and the painted panels are squared up to the layout.
+ */
+async function makePaint(job, state, sync) {
+  const outDir = join(home, 'jobs', job.id)
+  await mkdir(outDir, { recursive: true })
+  const layout = job.layout === 'truck' ? 'truck' : 'car'
+  await log(`starting paint ${job.id} (${layout}): ${job.prompt.slice(0, 120)}`)
+  const onTick = async () => (await sync({ wantJob: false })).keepGoing !== false
+  const done = result => { setTimeout(() => { void rm(outDir, { recursive: true, force: true }) }, 60_000); return { id: job.id, note: null, error: null, costUsd: null, images: [], ...result } }
+  const failed = async error => { await log(`paint ${job.id} failed: ${error}`); return done({ status: 'failed', error }) }
+  if (!state.sharp) return failed('The PC is missing its picture tools (sharp).')
+  let manifest
+  try { manifest = JSON.parse(await readFile(join(paintLayouts, 'layouts.json'), 'utf8')) } catch { return failed('The PC has no paint layouts yet. Update its copy of the site.') }
+  const sheet = join(paintLayouts, `${layout}.png`)
+  if (!existsSync(sheet)) return failed('The PC has no paint layout for this vehicle yet. Update its copy of the site.')
+
+  const asked = await run(claudeCommand(), claudeArgs({ model: claudeModel }), { cwd: outDir, input: briefPrompt({ prompt: job.prompt, layout }), env: { CLAUDE_CODE_ENTRYPOINT: 'pc-bridge' }, onTick, timeoutMs: 4 * 60_000 })
+  if (asked.stopped === 'cancelled') { await log(`paint ${job.id} was cancelled on the site`); return null }
+  const director = parseClaudeOutput(asked.stdout), brief = parseBrief(director.reply)
+  if (!brief) return failed(asked.stopped === 'timeout' ? 'Claude Code took too long to write the art direction.' : `Claude Code could not write the art direction${asked.stderr ? `: ${lastLine(asked.stderr)}` : '.'}`)
+  if (brief.refused) {
+    await log(`paint ${job.id} refused: ${brief.message}`)
+    return done({ status: 'failed', error: brief.message || PAINT_REFUSAL, costUsd: director.costUsd, paint: { refused: true, message: brief.message || PAINT_REFUSAL } })
+  }
+
+  let painted = null, problem = null, body = null
+  for (let attempt = 0; attempt < 2 && !painted; attempt++) {
+    const picture = await codexPicture(paintPrompt(brief, layout), sheet, outDir, onTick)
+    if (picture.stopped === 'cancelled') { await log(`paint ${job.id} was cancelled on the site`); return null }
+    if (picture.stopped === 'timeout') { problem = 'ChatGPT took longer than 8 minutes, so the PC stopped it.'; break }
+    if (!picture.file) { problem = picture.failure; break }
+    const squared = await squareUp(state.sharp, picture.file, manifest, layout)
+    if (squared.kept) { painted = squared.buffer; body = squared.body }
+    else { problem = 'The painter did not keep to the paint layout.'; await log(`paint ${job.id}: layout not kept (sheet ${squared.check.gutter.toFixed(2)}, painted ${squared.check.painted}), ${attempt ? 'giving up' : 'painting again'}`) }
+  }
+  if (!painted) return failed(problem ?? 'No picture came back.')
+  await log(`paint ${job.id} finished: ${brief.name}, ${Math.round(painted.length / 1024)} KB${director.costUsd ? `, $${director.costUsd.toFixed(3)}` : ''}`)
+  return done({
+    status: 'done', note: brief.message || null, costUsd: director.costUsd,
+    images: [{ type: 'image/webp', data: painted.toString('base64') }],
+    paint: { refused: false, name: brief.name, message: brief.message, primary: body ?? brief.primary, secondary: brief.secondary, accent: brief.accent, num: brief.num },
+  })
+}
+
 async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
@@ -254,7 +321,7 @@ async function main() {
       if (job) {
         state.busy = job.id
         let result = null
-        try { result = await makePictures(job, state, settings, sync) }
+        try { result = job.kind === 'paint' ? await makePaint(job, state, sync) : await makePictures(job, state, settings, sync) }
         catch (error) { result = { id: job.id, status: 'failed', note: null, error: `The PC hit an error: ${String(error.message).slice(0, 300)}`, costUsd: null, images: [] }; await log(`${job.id} crashed: ${error.stack ?? error.message}`) }
         state.busy = null
         if (result) {

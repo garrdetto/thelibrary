@@ -4,7 +4,10 @@ import { json, parseStored, readJson, readText, requireSameOrigin } from '../htt
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
 import { saveStudioPicture, studioItemFor } from './studio.js'
-import { ensurePcTables, queuePcPicture, waitingPcJobs, type PcStudioLink } from '../pc-jobs.js'
+import { ensurePcTables, queuePcPicture, waitingPcJobs, workerPaints, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
+import { SKIN_MAX_BYTES, plainLine, saveSkin, type SkinResult } from '../shorttrack-skins.js'
+import { PAINT_REFUSAL } from '../shorttrack-paint.js'
+import type { CustomScheme } from '../../../modules-src/shorttrack/shared/PaintScheme'
 import {
   pcHostOnlineWindowMs, pcImageAspects, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcJobLost,
   type PcHostReport, type PcImageEngine, type PcImageFile, type PcImageJob, type PcImagesView,
@@ -28,7 +31,12 @@ type JobRow = {
   finished_at: number | null
   studio: string | null
   source_key: string | null
+  kind: string | null
+  paint: string | null
 }
+
+/** What a paint job's `note` holds once it is over: the sheet (or the site designer's scheme when the PC could not paint it) and the sentence for the driver. */
+export type PaintNote = { skin?: SkinResult; scheme?: CustomScheme; message?: string; refused?: boolean; final?: boolean }
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'] as const
 const maxImageBytes = 8 * 1024 * 1024
@@ -42,6 +50,14 @@ const createInput = z.object({
   engine: z.enum(pcImageEngines),
   count: z.number().int().min(1).max(pcImageMaxCount),
 }).strict()
+const colourText = z.string().max(9).nullable().optional()
+const paintBrief = z.object({
+  refused: z.boolean(),
+  name: z.string().max(80).nullable().optional(),
+  message: z.string().max(400).nullable().optional(),
+  primary: colourText, secondary: colourText, accent: colourText,
+  num: z.object({ fill: colourText, outline: colourText, accent: colourText, slant: z.boolean().nullable().optional() }).nullable().optional(),
+})
 const jobAction = z.object({ action: z.enum(['cancel', 'delete', 'retry']), id: z.string().uuid() }).strict()
 const ownerInput = z.discriminatedUnion('action', [createInput, jobAction])
 
@@ -60,12 +76,22 @@ const syncInput = z.object({
     error: text(600).nullable(),
     costUsd: z.number().finite().min(0).max(100).nullable(),
     images: z.array(z.object({ type: z.enum(imageTypes), data: z.string().max(Math.ceil(maxImageBytes / 3) * 4 + 4) })).max(pcImageMaxCount),
+    paint: paintBrief.optional(),
   }).strict().optional(),
   wantJob: z.boolean(),
 }).strict()
 
 function toJob(row: JobRow): PcImageJob {
   const files = parseStored<PcImageFile[]>(row.images, [])
+  if (row.kind === 'paint') {
+    const note = parseStored<PaintNote | null>(row.note, null)
+    return {
+      id: row.id, prompt: row.prompt, aspect: '4:3', engine: engineOf(row.engine), count: 1, status: (row.status === 'fallback' ? 'running' : row.status) as PcImageJob['status'],
+      note: note?.message ?? null, error: row.error,
+      images: note?.skin ? [{ url: `/api/shorttrack-paint?skin=${note.skin.id}`, type: 'image/webp', bytes: 0 }] : [],
+      costUsd: row.cost_usd, host: row.host, fromStudio: false, paint: true, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at,
+    }
+  }
   return {
     id: row.id,
     prompt: row.prompt,
@@ -141,6 +167,7 @@ async function ownerAction(request: Request, env: Env) {
   if (input.action === 'cancel') {
     await env.DB.prepare("UPDATE pc_image_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued', 'running')").bind(now, input.id).run()
   } else if (input.action === 'retry') {
+    if (row.kind === 'paint') return json({ error: 'A Short Track paint job is asked for again from the Garage.' }, 400)
     await queuePcPicture(env, { prompt: row.prompt, aspect: row.aspect as PcImageJob['aspect'], engine: engineOf(row.engine), count: row.count, sourceKey: row.source_key })
   } else {
     await removeFiles(env, row)
@@ -171,9 +198,30 @@ function looksLikeImage(bytes: Uint8Array, type: string) {
   return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45
 }
 
+/** A paint job's answer: the painted layout sheet becomes the driver's paint sheet; a refusal or failure is kept for the Garage to read. */
+async function savePaintResult(env: Env, row: JobRow, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number) {
+  const link = parseStored<PcPaintLink | null>(row.paint, null)
+  const fail = (error: string, note: PaintNote | null) => env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', note = ?, error = ?, cost_usd = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+    .bind(note ? JSON.stringify(note) : null, error, result.costUsd, now, row.id).run()
+  if (!link) { await fail('This paint job lost its driver.', { final: true }); return }
+  if (result.paint?.refused) { await fail(plainLine(result.paint.message, 200) || PAINT_REFUSAL, { refused: true }); return }
+  const image = result.images[0], bytes = image ? decodeBase64(image.data) : null
+  if (result.status !== 'done' || !result.paint || !image || !bytes || !bytes.length || bytes.length > SKIN_MAX_BYTES || !looksLikeImage(bytes, image.type)) {
+    await fail(result.error || 'The PC finished without painting it.', null)
+    return
+  }
+  const still = await env.DB.prepare("SELECT status FROM pc_image_jobs WHERE id = ?").bind(row.id).first<{ status: string }>()
+  if (still?.status !== 'running') return
+  const skin = await saveSkin(env, link, row.prompt, result.paint, { bytes, type: image.type }, now)
+  const note: PaintNote = { skin, message: plainLine(result.paint.message, 200) || `Painted: ${skin.name}.` }
+  await env.DB.prepare("UPDATE pc_image_jobs SET status = 'done', note = ?, error = NULL, cost_usd = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+    .bind(JSON.stringify(note), result.costUsd, now, row.id).run()
+}
+
 async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number) {
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
   if (!row || row.status !== 'running') return
+  if (row.kind === 'paint') { await savePaintResult(env, row, result, now); return }
   const files: PcImageFile[] = []
   let first: { bytes: Uint8Array; type: string } | null = null
   for (const [index, image] of result.images.entries()) {
@@ -193,13 +241,17 @@ async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput
   if (link && first) await saveStudioPicture(env, link, first.bytes, first.type)
 }
 
-async function claimNext(env: Env, host: string, now: number) {
+/** Hands out the oldest waiting request; paint jobs only go to a worker new enough to paint (`paints`). */
+async function claimNext(env: Env, host: string, now: number, paints: boolean) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1").first<JobRow>()
+    const next = await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued'${paints ? '' : " AND kind IS NULL"} ORDER BY created_at LIMIT 1`).first<JobRow>()
     if (!next) return null
     const claimed = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'running', host = ?, started_at = ?, heartbeat_at = ? WHERE id = ? AND status = 'queued'")
       .bind(host, now, now, next.id).run()
-    if (claimed.meta.changes) return { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: engineOf(next.engine), count: next.count, source: Boolean(next.source_key) }
+    if (!claimed.meta.changes) continue
+    const base = { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: engineOf(next.engine), count: next.count, source: Boolean(next.source_key) }
+    if (next.kind !== 'paint') return base
+    return { ...base, kind: 'paint' as const, layout: parseStored<PcPaintLink | null>(next.paint, null)?.layout ?? 'car' }
   }
   return null
 }
@@ -234,7 +286,7 @@ async function sync(request: Request, env: Env) {
     const current = await env.DB.prepare('SELECT status FROM pc_image_jobs WHERE id = ?').bind(report.busy).first<{ status: string }>()
     keepGoing = current?.status === 'running'
   }
-  const job = wantJob && !report.busy ? await claimNext(env, report.host, now) : null
+  const job = wantJob && !report.busy ? await claimNext(env, report.host, now, workerPaints(report.version)) : null
   return json({ ok: true, now, keepGoing, job })
 }
 
