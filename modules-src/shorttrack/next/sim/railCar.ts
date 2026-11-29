@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LAB_TRACK } from './config'
 
 /** A lookup on an even grid: `y[i]` is the value at `x0 + i * dx`; outside the grid the end values hold. */
 export type Table = { x0: number; dx: number; y: number[] }
@@ -134,6 +135,6 @@ export function labTrackSpec(q: URLSearchParams): LabTrackSpec {
     const v = Number(q.get(k))
     return q.get(k) != null && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d
   }
-  const bankDeg = num('bank', 12, 0, 20)
-  return { radiusFt: num('rad', 120, 40, 300), bankDeg, straightBankDeg: num('sbank', Math.round(bankDeg / 3 * 2) / 2, 0, 20) }
+  const bankDeg = num('bank', LAB_TRACK.bank, LAB_TRACK.minBank, 20)
+  return { radiusFt: num('rad', LAB_TRACK.radiusFt, 40, 300), bankDeg, straightBankDeg: num('sbank', Math.round(bankDeg * (LAB_TRACK.straightBank / LAB_TRACK.bank) * 2) / 2, 0, 20) }
 }

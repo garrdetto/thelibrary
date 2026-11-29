@@ -21,12 +21,13 @@ export type RailRun = {
   lastPeak: RailState['peak']
   nan: boolean
   wall: number
-  /** Times the car had to be put back on the track. */
+  /** Times the car had to be put back on the track, and the damage it ended with (sum of the four zones). */
   recovered: number
+  damage: number
 }
 
 /** Drives `laps` timed laps with the track test's driver (plus an out lap) and reports what the car did. */
-export function runRail(veh: RailVehicle, spec = { radiusFt: 120, bankDeg: 12, straightBankDeg: 4 }, laps = 6, override?: (t: number) => Controls | null, probe?: (w: World, c: SimCar, d: RailDriver) => void): RailRun {
+export function runRail(veh: RailVehicle, spec = { radiusFt: 120, bankDeg: 12, straightBankDeg: 4 }, laps = 6, override?: (t: number) => Controls | null, probe?: (w: World, c: SimCar, d: RailDriver) => void, driver?: (T: World['track']) => RailDriver): RailRun {
   let clock = 0
   const w = createWorld(labTrack(spec), rng(7), () => clock, 'next')
   const T = w.track
@@ -40,7 +41,7 @@ export function runRail(veh: RailVehicle, spec = { radiusFt: 120, bankDeg: 12, s
   c.rail.omega = 18 / ((veh.rollout[2] + veh.rollout[3]) / (4 * Math.PI))
   w.race.ph = 'attack'
   w.race.mode = 'time-attack'
-  const d = newRailDriver(T)
+  const d = driver ? driver(T) : newRailDriver(T)
   const out: number[] = []
   let lastCross = c.cross, wall = 0, recovered = 0, nan = false, tick = 0, lastPeak = { ...c.rail.peak }
   const acc = { n: 0, roll: 0, pitch: 0, fz: [0, 0, 0, 0], front: 0, rear: 0, speed: 0, under: 0, beta: 0 }
@@ -59,8 +60,9 @@ export function runRail(veh: RailVehicle, spec = { radiusFt: 120, bankDeg: 12, s
     }
     if (c.cross !== lastCross) {
       lastCross = c.cross
-      if (c.lastLap != null && c.cross > 2) out.push(c.lastLap)
-      railDriverLap(d, T)
+      const timed = c.lastLap != null && c.cross > 2
+      if (timed) out.push(c.lastLap as number)
+      railDriverLap(d, T, timed ? (c.lastLap as number) : undefined)
       if (out.length === laps - 1) Object.assign(acc, { n: 0, roll: 0, pitch: 0, fz: [0, 0, 0, 0], front: 0, rear: 0, speed: 0, under: 0, beta: 0 })
       lastPeak = { ...st.peak }
       st.peak = { bottom: 0, bumpT: 0, liftT: 0, noseLift: 0, minClear: Infinity }
@@ -81,7 +83,7 @@ export function runRail(veh: RailVehicle, spec = { radiusFt: 120, bankDeg: 12, s
   }
   const n = Math.max(1, acc.n)
   return {
-    laps: out, best: out.length ? Math.min(...out) : Infinity, nan, wall, recovered,
+    laps: out, best: out.length ? Math.min(...out) : Infinity, nan, wall, recovered, damage: c.dmg.f + c.dmg.r + c.dmg.l + c.dmg.rt,
     turn: { roll: acc.roll / n, pitch: acc.pitch / n, fz: acc.fz.map((f) => f / n), front: acc.front / n, rear: acc.rear / n, speed: acc.speed / n, under: acc.under / n, beta: acc.beta / n },
     peak: c.rail.peak,
     lastPeak,

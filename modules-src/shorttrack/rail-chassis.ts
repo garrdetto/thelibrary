@@ -29,7 +29,7 @@ export const CHASSIS_CSS = `
 #rtIn .st div{width:150px;height:14px;border-radius:7px;background:#263042;position:relative}
 #rtIn .st div::after{content:'';position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px solid #8a96a8}
 #rtIn .st i{position:absolute;top:2px;bottom:2px;border-radius:5px;background:#ffcc00}
-#rtIn .nt{min-height:15px;color:var(--txt);font-size:11.5px;font-weight:800;white-space:nowrap}
+#rtIn .nt{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:6px;color:var(--txt);font-size:12.5px;font-weight:800;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 6px #000}
 #rtIn .nt.w{color:#ffb15a}
 #wrap.lab.replay #rtIn{bottom:156px}
 #rtCh{position:absolute;left:12px;top:72px;width:290px;padding:10px 12px;display:none}

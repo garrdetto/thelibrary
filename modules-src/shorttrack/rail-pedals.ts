@@ -77,7 +77,7 @@ const ROWS: [keyof PedalCurve, string, number, string][] = [
 ]
 
 export const PEDAL_CSS = `
-#rtPed{position:absolute;left:12px;top:72px;width:300px;padding:10px 12px;display:none;max-height:calc(100% - 150px);overflow:auto}
+#rtPed{position:absolute;left:12px;top:var(--rt-top,72px);width:300px;padding:10px 12px;display:none;max-height:calc(100% - 150px);overflow:auto}
 #wrap.lab.ped #rtPed{display:block}
 #rtPed h3{margin:8px 0 4px;font:900 12px "Arial Black",Impact,sans-serif;letter-spacing:.5px;color:var(--acc)}
 #rtPed h3:first-child{margin-top:0}

@@ -164,22 +164,26 @@ export const STEP = 1 / 120
 export const TRUCK_DIM = { FA: 1.62, RA: -1.55 }
 export const TRUCK_SCALE = 0.9
 
-/**
- * The Setup Lab's test track: Thrill Park Speedway's setting with the Lab's corner radius (ft) and banking (°). The
- * overall length stays Thrill Park Speedway's, so the straights shorten as the turns open up and the track keeps to its lot.
- */
+/** The Thrill Park Speedway layout the Setup Lab's test track takes its setting and transitions from. */
 export const LAB_BASE = { L: 163, R: 33.5 }
 
 /** The turn radius (m) the saved park's lot was cleared around; tracks with other radii move the scenery to keep its room. */
 export const PARK_LOT_R = 33.5
 
+/**
+ * The Setup Lab's test track is Dells Raceway Park (Lyndon, near Wisconsin Dells): a 0.333 mile asphalt oval with 9°
+ * turns and 6° straights. The Lab's corner radius reshapes it at the same lap length, no straight is shorter than
+ * 350 ft and no turn banked under 5°.
+ */
+export const LAB_TRACK = { P: 0.3333 * 1609.344, minStraight: 350 * 0.3048, radiusFt: 165, bank: 9, straightBank: 6, minBank: 5 }
+
 export function labTrack(spec: { radiusFt: number; bankDeg: number; straightBankDeg: number }): TrackDef {
-  const base = { ...TRACKS.parkoval, ...LAB_BASE }, R = clamp(spec.radiusFt * 0.3048, 12, 92)
-  const L = Math.max(24, base.L + 2 * (base.R - R)), P = 2 * L + 2 * Math.PI * R
-  const span = (L / 2 + (Math.PI * R) / 2) / (base.L / 2 + (Math.PI * base.R) / 2)
+  const base = { ...TRACKS.parkoval, ...LAB_BASE }, rMax = (LAB_TRACK.P - 2 * LAB_TRACK.minStraight) / (2 * Math.PI)
+  const R = clamp(spec.radiusFt * 0.3048, 12, rMax), L = (LAB_TRACK.P - 2 * Math.PI * R) / 2, P = 2 * L + 2 * Math.PI * R
+  const span = (L / 2 + (Math.PI * R) / 2) / (base.L / 2 + (Math.PI * base.R) / 2), bank = Math.max(LAB_TRACK.minBank, spec.bankDeg)
   return {
     ...base, name: 'Setup Lab Test Track', miles: `${(P / 1609.344).toFixed(2)} mi`, rec: 'labtest', L, R,
-    turnBank: spec.bankDeg, straightBank: Math.min(spec.straightBankDeg, spec.bankDeg),
+    turnBank: bank, straightBank: Math.min(spec.straightBankDeg, bank),
     bankIn: Math.min(base.bankIn, L / 2), bankOut: Math.min(base.bankOut, (Math.PI * R) / 2 - 1),
     grooveHigh: base.grooveHigh, grooveLow: base.grooveLow, minLap: Math.round(base.minLap * span * 0.6),
   }

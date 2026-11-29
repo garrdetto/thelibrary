@@ -7,10 +7,14 @@ import { parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
 import type { RailState } from './next/sim/railDynamics'
-import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railPhase, railRecover } from './next/sim/railDriver'
-import type { RailDriver } from './next/sim/railDriver'
+import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
+import type { RailDriver, RailSkill } from './next/sim/railDriver'
+import { railTrainer } from './next/sim/railTrainer'
+import type { RailTrainer } from './next/sim/railTrainer'
 import { Pedals, PEDAL_CSS, mountPedalPanel } from './rail-pedals'
+import { DRIVER_CSS, mountDriverPanel } from './rail-driver-panel'
 import { CHASSIS_CSS, mountChassis } from './rail-chassis'
+import { LINE_CSS, mountLineMap } from './rail-line-map'
 import { createCutaway } from './rail-cutaway'
 import type { World } from './next/sim/world'
 
@@ -69,7 +73,7 @@ const CSS = `
 #rtTop .grow{flex:1}
 #rtTop .timer{font:900 18px "Arial Black",sans-serif;font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
 #rtTop small{color:var(--dim);font-weight:700}
-#rtTel{position:absolute;right:12px;top:72px;width:300px;max-height:calc(100% - 250px);overflow-y:auto;padding:10px 12px;display:none}
+#rtTel{position:absolute;right:12px;top:var(--rt-top,72px);width:300px;max-height:calc(100% - 250px);overflow-y:auto;padding:10px 12px;display:none}
 #wrap.lab.tel #rtTel{display:block}
 #rtTel h3,#rtLaps h3{margin:10px 0 6px;font:900 12px "Arial Black",Impact,sans-serif;letter-spacing:.5px;color:var(--acc)}
 #rtTel h3:first-child,#rtLaps h3:first-child{margin-top:0}
@@ -131,7 +135,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 export function initRailTest(api: RailTestApi) {
   const W = api.world, T = W.track, cfg = W.cfg
   const style = document.createElement('style')
-  style.textContent = CSS + PEDAL_CSS + CHASSIS_CSS
+  style.textContent = CSS + PEDAL_CSS + DRIVER_CSS + CHASSIS_CSS + LINE_CSS
   document.head.append(style)
   api.wrap.classList.add('lab')
 
@@ -141,6 +145,8 @@ export function initRailTest(api: RailTestApi) {
   let cur: Lap | null = null, recTick = 0, selected: Lap | null = null, seq = 0
   const laps: Lap[] = []
   let driver: RailDriver = newRailDriver(T)
+  let practised = '', practising = '', trainer: RailTrainer | null = null, learned: RailSkill | null = null
+  let waiting: { v: RailVehicle; name: string; base: RailVehicle | null } | null = null
   let camMain: CamId = 'chase', multi = false
   let tiles: CamId[] = ['side', 'front', 'nose']
   const extra = [0, 1, 2].map(() => new THREE.PerspectiveCamera(50, 1, 0.05, 1500))
@@ -162,6 +168,8 @@ export function initRailTest(api: RailTestApi) {
     <button type="button" id="rtLapsBtn" aria-pressed="false">Laps</button>
     <button type="button" id="rtChBtn" aria-pressed="false" title="The Setup Lab's chassis in place of the car body, its suspension moving live (arms, coilovers, axle, links, weight transfer), plus a top view of tire loads, grip in use, travel, roll, pitch and g">Show chassis</button>
     <button type="button" id="rtPedBtn" aria-pressed="false" title="Throttle and brake curves for Drive yourself">Pedals</button>
+    <button type="button" id="rtDrvBtn" aria-pressed="false" title="The test driver's brake and throttle strength and timing: set a mark and it learns on from there">Driver</button>
+    <button type="button" id="rtLineBtn" aria-pressed="false" title="The track from above with the car's line: green on the throttle, red on the brake, grey while rolling">Line</button>
     <span class="grow"></span>
     <span class="setup"><small id="rtSetup"></small></span>
     <span class="timer" id="rtTimer">--.---</span>
@@ -176,6 +184,8 @@ export function initRailTest(api: RailTestApi) {
   </div>
   <div id="rtTiles"></div>
   <div id="rtPed" class="panel" aria-label="Pedal curves"></div>
+  <div id="rtDrv" class="panel" aria-label="Test driver marks"></div>
+  <div id="rtLine" class="panel" aria-label="Driver's line"></div>
   <div id="rtCh" class="panel" aria-label="Chassis"></div>
   <div id="rtIn" class="panel" aria-label="Driver inputs"></div>
   <div id="rtWait" class="panel">Waiting for the setup from Straight Rail Setup Lab…</div>`
@@ -185,7 +195,9 @@ export function initRailTest(api: RailTestApi) {
   const pedals = new Pedals()
   let lastCtl = { thr: 0, brk: 0 }
   mountPedalPanel($('rtPed'), pedals)
+  const drvPanel = mountDriverPanel($('rtDrv'), () => (veh ? driver : null))
   const live = mountChassis($('rtIn'), $('rtCh'))
+  const lineMap = mountLineMap($('rtLine'), T, { nf: NF, x: F.x, z: F.z, thr: F.thr, brk: F.brk })
   const scrub = $<HTMLInputElement>('rtScrub'), trace = $<HTMLCanvasElement>('rtTrace'), tilesBox = $('rtTiles')
 
   const setPressed = (id: string, on: boolean) => {
@@ -227,8 +239,41 @@ export function initRailTest(api: RailTestApi) {
     cur = null
   }
 
-  function useVehicle(v: RailVehicle, name: string) {
-    const first = !veh
+  function practise(base: RailVehicle, key: string) {
+    practising = key
+    const t = railTrainer(W.def, base)
+    trainer = t
+    const say = (text: string) => {
+      const wait = root.querySelector('#rtWait')
+      if (wait) wait.textContent = text
+    }
+    if (veh) api.toast('The test driver is practising on the new baseline')
+    const tick = () => {
+      if (trainer !== t) return
+      t.run(12)
+      say(`The test driver is practising on this track: lap ${t.laps} of ${t.total}${Number.isFinite(t.best) ? `, best ${t.best.toFixed(3)} s` : ''}`)
+      if (!t.done) {
+        setTimeout(tick, 4)
+        return
+      }
+      trainer = null
+      practised = key
+      learned = t.skill()
+      const next = waiting
+      waiting = null
+      if (next) useVehicle(next.v, next.name, next.base)
+    }
+    tick()
+  }
+
+  function useVehicle(v: RailVehicle, name: string, base: RailVehicle | null = null) {
+    const own = base ?? { ...v, handling: undefined }, key = JSON.stringify(own)
+    if (key !== practised) {
+      waiting = { v, name, base }
+      if (key !== practising) practise(own, key)
+      return
+    }
+    const first = !veh, fresh = learned != null
     veh = v
     setupName = name || 'Setup'
     $('rtSetup').textContent = setupName
@@ -236,11 +281,12 @@ export function initRailTest(api: RailTestApi) {
     if (!car) car = api.start()
     car.stockCar = true
     startPos(car)
-    driver = first ? newRailDriver(T) : driver
-    if (!first) railDriverRelearn(driver)
+    if (learned) driver = newRailDriver(T, learned)
+    learned = null
+    railDriverRelearn(driver)
     replay = null
     syncButtons()
-    if (!first) api.toast(`Running ${setupName}`)
+    if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName}`)
   }
 
   addEventListener('message', (e) => {
@@ -250,13 +296,18 @@ export function initRailTest(api: RailTestApi) {
       api.toast('That setup could not be read')
       return
     }
-    useVehicle(v, typeof e.data.name === 'string' ? e.data.name.slice(0, 60) : 'Setup')
+    useVehicle(v, typeof e.data.name === 'string' ? e.data.name.slice(0, 60) : 'Setup', e.data.base ? parseRailVehicle(e.data.base) : null)
   })
   post({ type: 'rail-test-ready' })
   setTimeout(() => {
-    if (veh) return
-    void Promise.all([import('../railsetup/sim/lab'), import('../railsetup/sim/vehicle')]).then(([L, V]) => {
-      if (!veh) useVehicle(V.railVehicle(new L.Lab(), 'Lab defaults'), 'Lab defaults')
+    if (veh || waiting) return
+    void Promise.all([import('../railsetup/sim/lab'), import('../railsetup/sim/vehicle'), import('../railsetup/sim/inputs'), import('../railsetup/site/baseline')]).then(([L, V, I, B]) => {
+      if (veh || waiting) return
+      const lab = new L.Lab()
+      lab.defaults = I.withDefaults(B.DEFAULT_BASELINE_INPUTS, I.APP_DEFAULTS)
+      lab.inputs = { ...lab.defaults }
+      lab.applySnapshot(B.defaultBaseline())
+      useVehicle(V.railVehicle(lab, B.DEFAULT_BASELINE_NAME), B.DEFAULT_BASELINE_NAME)
     })
   }, window.parent !== window ? 2500 : 300)
 
@@ -273,6 +324,8 @@ export function initRailTest(api: RailTestApi) {
   const panelToggle = (btn: string, cls: string) => $(btn).addEventListener('click', () => { const on = !api.wrap.classList.contains(cls); api.wrap.classList.toggle(cls, on); setPressed(btn, on) })
   panelToggle('rtChBtn', 'chassis')
   panelToggle('rtPedBtn', 'ped')
+  panelToggle('rtDrvBtn', 'drv')
+  panelToggle('rtLineBtn', 'line')
   const shift = (e: KeyboardEvent) => { pedals.feather = e.shiftKey }
   addEventListener('keydown', shift)
   addEventListener('keyup', shift)
@@ -289,7 +342,9 @@ export function initRailTest(api: RailTestApi) {
     const lap = laps.find((l) => l.id === +(tr.dataset.id ?? -1))
     if (lap) startReplay(lap)
   })
-  addEventListener('resize', () => layoutTiles())
+  const placePanels = () => root.style.setProperty('--rt-top', `${Math.round($('rtTop').getBoundingClientRect().bottom - api.wrap.getBoundingClientRect().top) + 8}px`)
+  addEventListener('resize', () => { placePanels(); layoutTiles() })
+  requestAnimationFrame(placePanels)
 
   function reset() {
     if (!car?.rail) return
@@ -441,6 +496,7 @@ export function initRailTest(api: RailTestApi) {
     driver.beta.fill(0)
     driver.err.fill(0)
     driver.wall.fill(0)
+    driver.wide = driver.wideSum = driver.wideN = 0
     driver.incident = false
   }
 
@@ -458,7 +514,7 @@ export function initRailTest(api: RailTestApi) {
         if (lapStart != null) {
           lapNo++
           closeLap(clock - lapStart)
-          if (lapAuto && auto) railDriverLap(driver, T)
+          if (lapAuto && auto) railDriverLap(driver, T, clock - lapStart)
           else clearDriverLap()
         } else {
           closeLap(null)
@@ -752,6 +808,8 @@ export function initRailTest(api: RailTestApi) {
     }
     hudT += dt
     if (hudT < 0.1) return
+    if (api.wrap.classList.contains('drv')) drvPanel.update()
+    if (api.wrap.classList.contains('line')) lineMap.draw(replay ? [replay.lap] : [laps.filter((l) => l.time != null).at(-1) ?? null, cur], car)
     hudT = 0
     const st = car.rail, v = st.veh, names = ['LF', 'RF', 'LR', 'RR']
     const bal = ((Math.abs(st.alpha[0]) + Math.abs(st.alpha[1]) - Math.abs(st.alpha[2]) - Math.abs(st.alpha[3])) / 2) * DEG
@@ -773,7 +831,7 @@ export function initRailTest(api: RailTestApi) {
       <div class="row"><span>Body roll</span><b>${(((st.pf + st.pr) / 2) * DEG).toFixed(2)}°</b></div>
       <div class="row"><span title="+ nose up: nose lift on throttle, − dive on the brakes">Pitch</span><b>${st.th >= 0 ? '+' : ''}${(st.th * DEG).toFixed(2)}°${st.th * DEG > 0.6 ? ' nose lift' : st.th * DEG < -0.6 ? ' dive' : ''}</b></div>
       <div class="row"><span>Ride (body)</span><b>${st.z >= 0 ? '+' : ''}${(st.z / IN).toFixed(2)} in</b></div>
-      ${auto && !replay ? `<div class="row"><span title="Where the test driver is in its corner loop">Driver</span><b>${PHASE_NAMES[railPhase(T, car.tp.s)]}</b></div><div class="row"><span>Gas / brake</span><b>${(driver.thr * 100).toFixed(0)}% / ${(driver.brk * 100).toFixed(0)}%</b></div>` : ''}
+      ${auto && !replay ? `<div class="row"><span title="Where the test driver is in its corner loop">Driver</span><b>${PHASE_NAMES[railPhase(T, car.tp.s, driver.line)]}</b></div><div class="row"><span>Gas / brake</span><b>${(driver.thr * 100).toFixed(0)}% / ${(driver.brk * 100).toFixed(0)}%</b></div>` : ''}
       <div class="row"><span>Engine</span><b>${st.rpm.toFixed(0)} rpm · ${st.ratio.toFixed(2)}:1</b></div>
       <div class="row"><span>Downforce</span><b>${((st.downF + st.downR) / LB).toFixed(0)} lb</b></div>
       <h3>BALANCE</h3><div class="rt-bal" role="img" aria-label="Balance ${balShown.toFixed(1)} degrees"><i style="left:${pos}%"></i></div><div class="rt-bal-l"><span>Tight</span><b>${balShown >= 0 ? '+' : ''}${balShown.toFixed(1)}°</b><span>Loose</span></div>
@@ -784,6 +842,10 @@ export function initRailTest(api: RailTestApi) {
 
   syncButtons()
   telOn(api.wrap.clientWidth > 860)
+  if (api.wrap.clientWidth > 860) {
+    api.wrap.classList.add('line')
+    setPressed('rtLineBtn', true)
+  }
   return {
     controls,
     afterStep,

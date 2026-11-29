@@ -86,7 +86,8 @@ export function startSite() {
     key: () => JSON.stringify(readPage(p)),
     track: () => ({ rad: pageNum(p, 'rad'), bank: pageNum(p, 'bank') }),
   }
-  const track = new TrackTest(source, (base) => labFromPage(p, base), setupName, () => vTrack.focus())
+  const track = new TrackTest(source, (base) => labFromPage(p, base ?? builtIn), setupName, () => vTrack.focus())
+  $('reset-all')?.addEventListener('click', () => p.applySnapshot(defaultBaseline()))
   const baseline = () => p.saved.find(x => x.name === BASELINE_NAME) ?? null
   const showBaseline = () => {
     const b = baseline()

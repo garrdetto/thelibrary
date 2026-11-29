@@ -74,9 +74,19 @@ export function handlingTrim(h: RailVehicle['handling'], thr: number, brk: numbe
   const bal = (h.entry * entry + h.center * center + h.exit * exit) * corner * HANDLING_GAIN
   return { f: 1 - clamp(bal, 0, HANDLING_MAX), r: 1 - clamp(-bal, 0, HANDLING_MAX), w }
 }
-const ENGINE = { peak: 720, peakRpm: 5600, limit: 7800, idle: 2600, drag: 55, eff: 0.9, inertia: 0.22 }
-const AERO = { cdA: 0.82, rearClA: 0.55, frontClA: 0.26, groundGain: 1.3, groundH: 0.1, rr: 0.012 }
-const TIRE = { grip: 1.12, C: 1.6, B: Math.tan(Math.PI / 3.2), alphaPk: 0.1, kappaPk: 0.14, sigma: 0.45, campOpt: 1.5, campK: 0.006 }
+/**
+ * The test car's calibration, set on the Lab's Default Baseline at Dells Raceway Park with the practised test driver
+ * (13.5 to 13.8 s laps, about 105 mph before braking; `tests/railDells.test.ts`). `CAL`: brake force per unit of pedal
+ * in g of the car's mass (the driver's most, 60 % pedal, gives 1.35 g and the tires limit it), the track surface's grip
+ * on top of the tire's own (1: the grip is in the car), the most the gearing ever allows (m/s) and the acceleration
+ * `railRatio` counts on down the straight. `ENGINE`: peak torque (N m) and where it is, limiter, idle, engine braking
+ * torque off the throttle, driveline efficiency, inertia and how fast torque falls away from its peak (rpm).
+ * `TIRE.grip` scales the Lab's load-sensitive tire.
+ */
+export const CAL = { brakeG: 2.25, trackGrip: 1, topSpeed: 60, accel: 4.5 }
+export const ENGINE = { peak: 720, peakRpm: 5600, limit: 7800, idle: 2600, drag: 20, eff: 0.9, inertia: 0.22, fall: 3200 }
+export const AERO = { cdA: 0.82, rearClA: 0.55, frontClA: 0.26, groundGain: 1.3, groundH: 0.1, rr: 0.012 }
+export const TIRE = { grip: 1.84, C: 1.6, B: Math.tan(Math.PI / 3.2), alphaPk: 0.1, kappaPk: 0.14, sigma: 0.45, campOpt: 1.5, campK: 0.006 }
 const STOP = { bump: 0.0889, k: 3.0e6, droop: -0.115, ground: 1.6e6, groundC: 2.5e4, scrapeMu: 0.45 }
 const DAMP = 0.42
 const SUB = 4
@@ -92,11 +102,11 @@ const magic = (x: number): number => Math.sin(TIRE.C * Math.atan(TIRE.B * x))
 /** The Lab's tire: grip falls as the load goes up (µ = 1.5 − 0.0004·lb, never below 0.6). */
 export const tireMu = (fzN: number): number => Math.max(0.6, 1.5 - 0.0004 * (fzN / 4.4482216))
 
-/** Overall drive ratio for a track: the engine reaches the limiter near the end of the straights. */
+/** Overall drive ratio for a track: the engine reaches the limiter near the end of the straights, and never past `CAL.topSpeed`. */
 export function railRatio(T: Track, veh: RailVehicle): number {
   const t = Math.tan((T.cfg.turnBank * Math.PI) / 180), mu = 1.1
   const vc = Math.sqrt((G * T.R * (mu + t)) / (1 - mu * t))
-  const vEnd = Math.min(60, Math.sqrt(vc * vc + 2 * 4.5 * (T.L + T.TURN * 0.35)))
+  const vEnd = Math.min(CAL.topSpeed * 0.96, Math.sqrt(vc * vc + 2 * CAL.accel * (T.L + T.TURN * 0.35)))
   const r = (veh.rollout[2] + veh.rollout[3]) / (4 * Math.PI)
   return clamp(((ENGINE.limit * 0.96 * 2 * Math.PI) / 60 / vEnd) * r, 3.2, 9)
 }
@@ -104,7 +114,7 @@ export function railRatio(T: Track, veh: RailVehicle): number {
 function engineTorque(rpm: number): number {
   const x = Math.max(rpm, ENGINE.idle)
   if (x >= ENGINE.limit) return 0
-  const k = (x - ENGINE.peakRpm) / 3200
+  const k = (x - ENGINE.peakRpm) / ENGINE.fall
   return ENGINE.peak * (1 - 0.32 * k * k)
 }
 
@@ -174,7 +184,7 @@ export function stepRailCar(w: World, c: SimCar, dt: number, ctl: Controls): voi
   T.normalAt(tp.s, tp.lat, nrm)
   const nh = Math.hypot(nrm.x, nrm.z), cosT = Math.max(0.5, nrm.y), sinT = Math.min(0.87, nh), tanT = sinT / cosT
   const bx = nh > 1e-6 ? nrm.x / nh : 0, bz = nh > 1e-6 ? nrm.z / nh : 0
-  const surf = apron ? CFG.apronGrip / CFG.grip : 1
+  const surf = (apron ? CFG.apronGrip / CFG.grip : 1) * CAL.trackGrip
   const gripDmg = Math.max(0.8, 1 - 0.0012 * (c.dmg.l + c.dmg.rt) - 0.0006 * (c.dmg.f + c.dmg.r))
 
   const speed0 = Math.hypot(c.vx, c.vz), cn = T.center(tp.s)
@@ -315,7 +325,7 @@ function subStep(w: World, c: SimCar, st: RailState, v: RailVehicle, B: Body, dt
   st.rpm = rpm
   const reverse = brk > 0.05 && thr < 0.05 && u < 0.6
   const drive = reverse ? -brk * 160 * ratio : thr * engineTorque(rpm) * ratio * ENGINE.eff - (1 - thr) * ENGINE.drag * ratio * Math.min(1, Math.abs(u) / 4)
-  const brakeF = reverse ? 0 : brk * B.ms * 1.35 * G
+  const brakeF = reverse ? 0 : brk * B.ms * CAL.brakeG * G
   const steerI = [st.steerL, st.steerR, st.steerRear, st.steerRear]
   const caps = [0, 0, 0, 0], sa = [0, 0, 0, 0], uws = [0, 0, 0, 0], re = [0, 0, 0, 0]
   for (let i = 0; i < 4; i++) {

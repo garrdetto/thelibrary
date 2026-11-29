@@ -2,6 +2,8 @@ import type { Lab, Snapshot } from '../sim/lab'
 import { DEFAULT_BASELINE_NAME } from '../site/baseline'
 import { handlingDelta, railHandling, railVehicle } from '../sim/vehicle'
 import type { RailHandling } from '../sim/vehicle'
+import type { RailVehicle } from '../../shorttrack/next/sim/railCar'
+import { LAB_TRACK } from '../../shorttrack/next/sim/config'
 
 export const BASELINE_NAME = 'Test Drive Baseline'
 
@@ -24,6 +26,7 @@ export class TrackTest {
   private base: Snapshot | null = null
   private baseKey = ''
   private baseHandling: RailHandling | null = null
+  private baseVehicle: RailVehicle | null = null
 
   constructor(
     private readonly source: TrackSource,
@@ -58,7 +61,7 @@ export class TrackTest {
 
   show() {
     const q = this.source.track()
-    const src = `/modules/shorttrack.html?lab=1&rad=${encodeURIComponent(q.rad)}&bank=${encodeURIComponent(q.bank)}`
+    const src = `/modules/shorttrack.html?lab=1&rad=${encodeURIComponent(q.rad)}&bank=${encodeURIComponent(q.bank >= LAB_TRACK.minBank ? q.bank : LAB_TRACK.bank)}`
     if (src !== this.src) {
       this.src = src
       this.ready = false
@@ -97,6 +100,7 @@ export class TrackTest {
       Object.assign(b.inputs, { bank: lab.num('bank') })
       b.recompute()
       this.baseHandling = railHandling(b)
+      this.baseVehicle = railVehicle(b, this.baselineName)
       this.baseKey = key
     }
     return handlingDelta(railHandling(lab), this.baseHandling)
@@ -110,6 +114,6 @@ export class TrackTest {
     const lab = this.source.lab()
     const vehicle = { ...railVehicle(lab, name), handling: this.handling(lab) }
     this.sent = key
-    this.frame.contentWindow.postMessage({ type: 'rail-setup', vehicle, name }, location.origin)
+    this.frame.contentWindow.postMessage({ type: 'rail-setup', vehicle, name, base: this.baseVehicle }, location.origin)
   }
 }

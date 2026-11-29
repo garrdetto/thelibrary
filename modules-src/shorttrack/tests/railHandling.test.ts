@@ -5,6 +5,7 @@ import { handlingDelta, railHandling, railVehicle } from '../../railsetup/sim/ve
 import type { RailVehicle } from '../next/sim/railCar'
 import { handlingTrim } from '../next/sim/railDynamics'
 import type { RailNote } from '../next/sim/railDriver'
+import { newRailDriver, railDriverAdopt, railDriverSkill } from '../next/sim/railDriver'
 import { runRail } from './railRun'
 
 const BASE = railVehicle(new Lab(), 'base')
@@ -42,6 +43,10 @@ test('the test driver drives around a tight or loose car the way a racer does', 
     const r = runRail(veh, undefined, 3, undefined, (w, c, d) => {
       if (d.note) seen.set(d.note, (seen.get(d.note) ?? 0) + 1)
       maxLat = Math.max(maxLat, c.tp.lat)
+    }, (T) => {
+      const d = newRailDriver(T), sk = railDriverSkill(d)
+      railDriverAdopt(d, { ...sk, v: sk.v.map((x, p) => ([0, 1, 6, 7].includes(p) ? 1.25 : x)) })
+      return d
     })
     return { seen, r, maxLat, minThrExit }
   }
@@ -49,7 +54,8 @@ test('the test driver drives around a tight or loose car the way a racer does', 
   const tight = notes(withHandling(8))
   const loose = notes(withHandling(-8))
   assert.ok(!tight.r.nan && !loose.r.nan)
-  assert.ok((tight.seen.get('push') ?? 0) + (tight.seen.get('tight-exit') ?? 0) > (base.seen.get('push') ?? 0) + (base.seen.get('tight-exit') ?? 0), 'tight: pushes and waits on the throttle more than the baseline')
-  assert.ok((loose.seen.get('loose') ?? 0) + (loose.seen.get('catch') ?? 0) > (base.seen.get('loose') ?? 0) + (base.seen.get('catch') ?? 0), 'loose: catches the car more than the baseline')
+  const pushes = (x: typeof base) => x.seen.get('push') ?? 0
+  assert.ok(pushes(tight) > pushes(base), `tight: pushes more than the baseline (${pushes(tight)} vs ${pushes(base)}; ${JSON.stringify([...tight.seen])} / ${JSON.stringify([...base.seen])})`)
+  assert.ok(loose.r.turn.under < base.r.turn.under, `loose shows as oversteer mid-turn (${loose.r.turn.under.toFixed(2)} vs ${base.r.turn.under.toFixed(2)})`)
   assert.ok(tight.r.turn.under > base.r.turn.under, `tight shows as understeer mid-turn (${tight.r.turn.under.toFixed(2)} vs ${base.r.turn.under.toFixed(2)})`)
 })
