@@ -76,12 +76,13 @@ export class TrackTest {
 
   close() {
     if (this.box.hidden) return
+    this.frame.contentWindow?.postMessage({ type: 'rail-test-leave' }, location.origin)
     this.box.hidden = true
     document.documentElement.classList.remove('tt-on')
     this.onClose()
   }
 
-  /** The setup the test driver treats as balanced at the limit (null: the page's defaults, the Default Baseline). */
+  /** The setup the test driver learns its marks on (null: the Default Baseline). */
   setBaseline(x: Snapshot | null) {
     this.base = x
     this.baseHandling = null
@@ -92,15 +93,23 @@ export class TrackTest {
     return this.base ? BASELINE_NAME : DEFAULT_BASELINE_NAME
   }
 
-  /** The setup's handling against the baseline per corner phase (balance points, + tighter). */
+  /**
+   * The setup's handling per corner phase (balance points, + tighter), always measured from the Default Baseline, so a
+   * saved Test Drive Baseline is a car like any other: tighter or looser than the Default Baseline, and the car the
+   * driver learns its marks on.
+   */
   handling(lab: Lab): RailHandling {
     const key = JSON.stringify(lab.rawHardpoints()) + (this.base ? JSON.stringify(this.base.inputs) + JSON.stringify(this.base.adj) + JSON.stringify(this.base.radj) : '') + lab.num('bank') + lab.mrFixedFlag
     if (!this.baseHandling || key !== this.baseKey) {
-      const b = this.baseLab(this.base)
-      Object.assign(b.inputs, { bank: lab.num('bank') })
-      b.recompute()
-      this.baseHandling = railHandling(b)
-      this.baseVehicle = railVehicle(b, this.baselineName)
+      const at = (x: Snapshot | null) => {
+        const l = this.baseLab(x)
+        Object.assign(l.inputs, { bank: lab.num('bank') })
+        l.recompute()
+        return l
+      }
+      const b = at(this.base)
+      this.baseHandling = this.base ? railHandling(at(null)) : railHandling(b)
+      this.baseVehicle = { ...railVehicle(b, this.baselineName), handling: handlingDelta(railHandling(b), this.baseHandling) }
       this.baseKey = key
     }
     return handlingDelta(railHandling(lab), this.baseHandling)

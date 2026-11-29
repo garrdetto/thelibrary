@@ -13,6 +13,8 @@ export type RailPage = {
   readonly HP0: Hardpoints
   readonly DEF: Record<string, string>
   readonly loaded: boolean
+  /** The page's last solve: total weight, cross (RF + LR over the total, rounds and bar preload included) and what rounds and bar preload moved on each corner, lb. */
+  readonly model?: { W: number; cross: number; dStatic: number[] }
   setupEls(): HTMLInputElement[]
   snapshot(name: string): Snapshot
   applySnapshot(x: Snapshot): void

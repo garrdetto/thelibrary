@@ -57,7 +57,7 @@ test('the served page is the original with only the base, car loader, site bundl
 test('the bridge only names things the original page declares', () => {
   const html = originalFile('index.html', dir, m).toString('utf8')
   const bridge = readFileSync(join(dir, 'site', 'bridge.js'), 'utf8')
-  for (const name of ['saved', 'adj', 'radj', 'HP', 'HP0', 'DEF', 'loaded', 'SETUP_EL', 'snapshot', 'applySnapshot', 'fillLists', 'useHardpoints', 'writeSaved']) {
+  for (const name of ['saved', 'adj', 'radj', 'HP', 'HP0', 'DEF', 'loaded', 'model', 'renderer', 'SETUP_EL', 'snapshot', 'applySnapshot', 'fillLists', 'useHardpoints', 'writeSaved']) {
     assert.ok(bridge.includes(name), name)
     assert.ok(new RegExp(`(?:let|const|var|function)\\s+${name}\\b|[,;{(]\\s*${name}\\s*=`).test(html), `${name} is not declared in the original`)
   }

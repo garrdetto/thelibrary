@@ -45,10 +45,17 @@ function openWeightList(sel: HTMLSelectElement) {
   })
 }
 
+/** The car's corner weights as it sits: the scaled ones plus what rounds and bar preload moved on each corner (the model's `dStatic`). */
+export function cornersOnCar(scaled: Corners, moved: readonly number[]): Corners {
+  return [scaled[0] + (moved[0] || 0), scaled[1] + (moved[1] || 0), scaled[2] + (moved[2] || 0), scaled[3] + (moved[3] || 0)]
+}
+
 /**
  * Adds LF, RF, LR and RR corner weights to Scales. Typing the four scale readings sets Weight, Left %, Rear % and
- * Cross % from them; changing those (or loading a setup) updates the corner weights. In Advanced mode the springs set
- * cross, so the corner weights only show the result.
+ * Cross % from them; changing those (or loading a setup) updates the corner weights. Rounds and bar preload move the
+ * weights on the car (the numbers on the 3D model) without changing the scale readings, so the car as it sits is shown
+ * too: in Advanced mode, where the springs set cross, Cross % and the corner weights are the car's own; in Standard
+ * mode a second row and a figure beside Cross % give them next to the readings.
  */
 export function addCornerWeights(p: RailPage) {
   const wt = document.getElementById('wt') as HTMLSelectElement | null
@@ -60,25 +67,48 @@ export function addCornerWeights(p: RailPage) {
   const table = document.createElement('table')
   table.className = 'k rs-corners'
   table.innerHTML = '<thead><tr><th></th>' + CORNERS.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody><tr><td>Corner weights, lb</td>'
-    + CORNERS.map(c => `<td><input type="number" id="cw-${c.toLowerCase()}" aria-label="${c} corner weight, lb" min="1" step="1"></td>`).join('') + '</tr></tbody>'
+    + CORNERS.map(c => `<td><input type="number" id="cw-${c.toLowerCase()}" aria-label="${c} corner weight, lb" min="1" step="1"></td>`).join('') + '</tr><tr id="cw-car" hidden><td>On the car now, lb</td>'
+    + CORNERS.map(c => `<td id="cw-car-${c.toLowerCase()}"></td>`).join('') + '</tr></tbody>'
   const note = document.createElement('p')
   note.className = 'note'
   note.id = 'cw-note'
   crRow.after(table, note)
   const inputs = CORNERS.map(c => box(`cw-${c.toLowerCase()}`) as HTMLInputElement)
+  const carRow = table.querySelector('#cw-car') as HTMLTableRowElement
+  const carCells = CORNERS.map(c => table.querySelector(`#cw-car-${c.toLowerCase()}`) as HTMLTableCellElement)
+  const crBox = box('cr') as HTMLInputElement, crNow = crRow.querySelector('span')
+  let scaledCross = NaN
 
   const advanced = () => (document.getElementById('adv') as HTMLInputElement | HTMLSelectElement | null)?.value === '1'
   const refresh = () => {
-    const adv = advanced()
-    const c = cornersFromScales({ wt: pageNum(p, 'wt'), ls: pageNum(p, 'ls'), rp: pageNum(p, 'rp'), cr: pageNum(p, 'cr') })
+    const adv = advanced(), m = p.model
+    const s = { wt: pageNum(p, 'wt'), ls: pageNum(p, 'ls'), rp: pageNum(p, 'rp'), cr: pageNum(p, 'cr') }
+    const cross = m && Number.isFinite(m.cross) ? m.cross * 100 : s.cr
+    const moved = !!m && m.dStatic.some(x => Math.abs(x) >= 0.5)
+    if (adv && m) {
+      scaledCross = cross - (m.dStatic[1] + m.dStatic[2]) / m.W * 100
+      if (crBox !== document.activeElement && Math.abs(Number(crBox.value) - cross) > 0.004) crBox.value = cross.toFixed(2)
+    }
+    const scaled = cornersFromScales(adv && m ? { ...s, cr: scaledCross } : s)
+    const car = m ? cornersOnCar(scaled, m.dStatic) : scaled
+    const c = adv ? car : scaled
     inputs.forEach((e, i) => {
       e.readOnly = adv
       if (e !== document.activeElement) e.value = Number.isFinite(c[i]) ? String(Math.round(c[i])) : ''
     })
+    carRow.hidden = adv || !moved
+    carCells.forEach((e, i) => { e.textContent = Number.isFinite(car[i]) ? String(Math.round(car[i])) : '' })
+    if (crNow) crNow.textContent = !adv && moved ? `${cross.toFixed(1)} on the car` : ''
     note.textContent = adv
-      ? 'The springs set the cross in Advanced mode; these are the scaled weights they give.'
-      : 'Type your four scale readings: Weight, Left, Rear and Cross (RF + LR over the total) are worked out from them.'
+      ? 'The springs set the cross in Advanced mode. Cross and these corner weights are the car as it sits, rounds and bar preload included: the same numbers as on the 3D model.'
+      : moved
+        ? 'Type your four scale readings: Weight, Left, Rear and Cross (RF + LR over the total) are worked out from them. Rounds and bar preload have moved the car since: the second row and the figure beside Cross are the car as it sits now, as on the 3D model.'
+        : 'Type your four scale readings: Weight, Left, Rear and Cross (RF + LR over the total) are worked out from them.'
   }
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('#m-std') || !advanced() || !Number.isFinite(scaledCross)) return
+    crBox.value = scaledCross.toFixed(2)
+  }, true)
 
   const apply = () => {
     if (advanced()) return

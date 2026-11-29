@@ -15,8 +15,9 @@ import type { World } from './world'
  * toward the wall, lifting if the car would hit it. Its skill is what it learns lap by lap, like a racer chasing a lap
  * time: each lap it tries one change on both turns (more or less corner speed, a later or earlier braking marker, a
  * quicker or gentler throttle on exit) and keeps it only when the lap is faster and clean (no wall, no spin, no reset)
- * without running up off the apron; otherwise it goes back and tries the other way or a smaller step. Its line (where
- * it turns in and how long it holds the apron) is set, not learned. `railTrainer` runs 100 of those laps before the test so it starts as a driver who already
+ * without running up off the apron; otherwise it goes back and tries the other way or a smaller step. It pushes every
+ * lap and reads which way to go from what the car did the lap before (pushed, stepped out, had grip to spare). Its line
+ * (where it turns in and how long it holds the apron) is set, not learned. `railTrainer` runs 100 of those laps before the test so it starts as a driver who already
  * knows the track (its own baseline), then it learns the setup from there. It never reads the setup, so a looser or
  * tighter car shows up as a different line, more sliding and a different lap time, the way a test driver feels it.
  * Fully deterministic.
@@ -69,10 +70,15 @@ export type RailDriver = {
   exitThr: number
   /** Set once it has gone to the brake for the coming turn: until then it stays flat out, after it never goes back to full before the exit. */
   braked: boolean
+  /** What the car did this lap and the lap before (the one it reads its next move from). */
+  feel: RailFeel
+  felt: RailFeel
   /** How far above its line it ran through the apex and the apron hold this lap (m, the mean while above it), from the running sum and count. */
   wide: number
   wideSum: number
   wideN: number
+  /** The same for the lap before. */
+  wideLast: number
 }
 
 /**
@@ -85,7 +91,7 @@ export type RailDriver = {
  */
 export type RailSkill = { v: number[]; best: number; peak?: number }
 /** The search behind it: the step and direction it tries next for each, which directions failed since the last gain, whose turn it is, the change on trial this lap and the least corner speed it may drop to after a setup change. */
-type RailSkillState = RailSkill & { score: number; step: number[]; dir: number[]; tried: number[]; burned: number[]; next: number; trial: { p: number; prev: number; prev2: number } | null; floor: number[] | null; laps: number; gains: number; misses: number }
+type RailSkillState = RailSkill & { score: number; step: number[]; dir: number[]; tried: number[]; burned: number[]; next: number; trial: { p: number; prev: number; prev2: number; why: RailWhy } | null; floor: number[] | null; laps: number; gains: number; misses: number }
 
 /** The two turns of the Lab's oval are the same, so each per-turn mark is learned for both at once: its twin (-1: a shared mark). */
 const twin = (p: number): number => (p < 8 ? p ^ 1 : -1)
@@ -97,6 +103,36 @@ function undo(sk: RailSkillState): void {
   sk.v[t.p] = t.prev
   if (twin(t.p) >= 0) sk.v[twin(t.p)] = t.prev2
   sk.trial = null
+}
+
+/**
+ * What the car did this lap, as the driver felt it, by part of the corner (ticks at 120 Hz unless said): on the way in
+ * from the brake to the apron, the fronts pushing, the rear stepping out, the most grip in use front and rear (0..1) and
+ * how far over its planned speed it reached the apron (m/s); on the apron, the same; and on exit from the apron to the
+ * wall, the rear stepping out or spinning its tires, the fronts pushing on the throttle, lifting for the wall and the
+ * most rear grip in use. It reads its next move from this (`hint`).
+ */
+export type RailFeel = {
+  inPush: number; inLoose: number; inF: number; inR: number; over: number
+  midPush: number; midLoose: number; midF: number; midR: number
+  outLoose: number; outTight: number; outWall: number; outR: number
+}
+const newFeel = (): RailFeel => ({ inPush: 0, inLoose: 0, inF: 0, inR: 0, over: 0, midPush: 0, midLoose: 0, midF: 0, midR: 0, outLoose: 0, outTight: 0, outWall: 0, outR: 0 })
+
+/** Why it is trying a change: what it felt the lap before. */
+export type RailWhy = '' | 'room-in' | 'push-in' | 'loose-in' | 'hot' | 'room-mid' | 'push-mid' | 'loose-mid' | 'room-off' | 'loose-off' | 'wall'
+const WHY_TEXT: Record<RailWhy, string> = {
+  '': '',
+  'room-in': 'it had grip to spare on the way in',
+  'push-in': 'the nose pushed on the way in',
+  'loose-in': 'the rear stepped out on the way in',
+  hot: 'it got to the apron too fast',
+  'room-mid': 'it had grip to spare on the apron',
+  'push-mid': 'the nose pushed up off the apron',
+  'loose-mid': 'the rear slid on the apron',
+  'room-off': 'the rear took the throttle',
+  'loose-off': 'the rear stepped out on the throttle',
+  wall: 'it had to lift for the wall',
 }
 
 export type RailNote = '' | 'push' | 'tight-exit' | 'loose' | 'catch' | 'spin'
@@ -147,6 +183,8 @@ const SKILL_START = [1, 1, 1.1, 1.1, 1.2, 1.2, 1, 1, 1, 1, TURN_IN, HOLD]
 const PICKUP = 0.1
 const SPEED = [0, 1, 6, 7]
 const NS = SKILL_STEP.length
+/** The way each mark is pushed: more corner speed, later braking, more exit throttle and speed, harder braking, the throttle in sooner. */
+const PUSH = [1, 1, 1, 1, 1, 1, 1, 1, 1, -1, 1, 1]
 /** How many of the marks it searches by lap time: the two after them (turn-in and apron hold) are the line, which stays where it is set. */
 const LEARNED = 10
 /** Laps the driver trains on its own before the track test, and the least a lap must gain to count. */
@@ -164,7 +202,7 @@ const RACE_MARGIN = 0.004
 const EXIT_MARGIN = 0.06
 const BURNED = 3
 /** Share of the first practice steps it pushes with in the track test. */
-const LIVE_STEP = 0.2
+const LIVE_STEP = 0.5
 /** Body slip (rad) past which a lap doesn't count as clean (the car was sliding, not driven). */
 const SPIN = 0.12
 
@@ -263,8 +301,7 @@ function turnOf(T: Track, s: number): number {
 }
 
 function newSkill(v?: readonly number[]): RailSkillState {
-  const ones = () => SKILL_STEP.map(() => 1)
-  return { v: v && v.length === NS ? [...v] : SKILL_START.slice(), best: Infinity, score: Infinity, step: [...SKILL_STEP], dir: ones(), tried: SKILL_STEP.map(() => 0), burned: SKILL_STEP.map(() => 0), next: 0, trial: null, floor: null, laps: 0, gains: 0, misses: 0 }
+  return { v: v && v.length === NS ? [...v] : SKILL_START.slice(), best: Infinity, score: Infinity, step: [...SKILL_STEP], dir: [...PUSH], tried: SKILL_STEP.map(() => 0), burned: SKILL_STEP.map(() => 0), next: 0, trial: null, floor: null, laps: 0, gains: 0, misses: 0 }
 }
 
 /** Measures the driver's line: each stretch's phase, turn, curvature, length and nominal corner speed. */
@@ -285,7 +322,7 @@ function measureLine(d: RailDriver): void {
 
 export function newRailDriver(T: Track, skill?: RailSkill): RailDriver {
   const n = Math.ceil(T.P / BIN), f = () => new Float64Array(n)
-  const d: RailDriver = { bin: BIN, T, line: { ...DEFAULT_LINE }, lineKey: '', grip: f(), base: f(), turn: new Uint8Array(n), plan: f(), kappa: f(), ds: f(), phase: new Uint8Array(n), held: new Uint8Array(n), beta: new Float64Array(n), err: new Float64Array(n), wall: new Uint8Array(n), laps: 0, thr: 0, brk: 0, lock: 0, peak: 0, stuck: 0, incident: false, lift: 0, note: '', pushOk: 1.5, ref: null, skill: newSkill(), hurt: 0, hurtLap: 0, exitThr: APEX_THR, braked: false, wide: 0, wideSum: 0, wideN: 0 }
+  const d: RailDriver = { bin: BIN, T, line: { ...DEFAULT_LINE }, lineKey: '', grip: f(), base: f(), turn: new Uint8Array(n), plan: f(), kappa: f(), ds: f(), phase: new Uint8Array(n), held: new Uint8Array(n), beta: new Float64Array(n), err: new Float64Array(n), wall: new Uint8Array(n), laps: 0, thr: 0, brk: 0, lock: 0, peak: 0, stuck: 0, incident: false, lift: 0, note: '', pushOk: 1.5, ref: null, skill: newSkill(), hurt: 0, hurtLap: 0, exitThr: APEX_THR, braked: false, feel: newFeel(), felt: newFeel(), wide: 0, wideSum: 0, wideN: 0, wideLast: 0 }
   if (skill) railDriverAdopt(d, skill)
   else replan(d)
   return d
@@ -322,7 +359,7 @@ export const MARK_RANGE: Record<keyof RailMarks, [number, number]> = {
 export function railDriverSetMarks(d: RailDriver, m: Partial<RailMarks>): void {
   const sk = d.skill
   undo(sk)
-  const put = (p: number, x: number) => { sk.v[p] = clamp(x, SKILL_MIN[p], SKILL_MAX[p]); sk.dir[p] = 1; sk.tried[p] = 0; sk.burned[p] = 0 }
+  const put = (p: number, x: number) => { sk.v[p] = clamp(x, SKILL_MIN[p], SKILL_MAX[p]); sk.dir[p] = PUSH[p]; sk.tried[p] = 0; sk.burned[p] = 0 }
   if (m.brake != null) put(8, m.brake / BRAKE_PEAK)
   if (m.brakeAt != null) { put(2, m.brakeAt / DECEL); put(3, m.brakeAt / DECEL) }
   if (m.throttle != null) { put(4, m.throttle); put(5, m.throttle) }
@@ -348,7 +385,7 @@ export function railDriverTrying(d: RailDriver): string {
     up ? 'harder braking' : 'softer braking', up ? 'later throttle' : 'earlier throttle',
     up ? 'turning in earlier' : 'turning in later', up ? 'holding the apron longer' : 'leaving the apron sooner',
   ][t.p]
-  return what
+  return t.why ? `${what}: ${WHY_TEXT[t.why]}` : what
 }
 
 /** What the driver knows now, to start another driver from (a change still on trial is left out). */
@@ -421,10 +458,62 @@ export function railDriverRelearn(d: RailDriver): void {
   sk.score = Infinity
   sk.step = SKILL_STEP.map((x) => x * LIVE_STEP)
   sk.burned = SKILL_STEP.map(() => 0)
-  sk.dir = SKILL_STEP.map(() => 1)
+  sk.dir = [...PUSH]
   sk.tried = SKILL_STEP.map(() => 0)
   sk.misses = 0
   replan(d)
+}
+
+/** A tenth of a second of something happening in a lap (ticks): from there the driver counts it as felt. */
+const FELT = 12
+/** Grip in use (0..1) under which an end of the car still had some to spare. */
+const SPARE = 0.93
+
+/**
+ * Which way the driver would move mark `p` after what it felt last lap (+ up, - down, 0: no feeling either way), and
+ * why. A car that stepped out or pushed is backed off where it did; one with grip to spare is driven in further, rolled
+ * faster or given the throttle sooner and harder.
+ */
+function hint(d: RailDriver, p: number): [number, RailWhy] {
+  const f = d.felt
+  switch (p) {
+    case 0:
+    case 1:
+      if (f.midLoose > FELT) return [-1, 'loose-mid']
+      if (f.midPush > 3 * FELT || d.wideLast > 2 * DRV.wideOk) return [-1, 'push-mid']
+      return Math.max(f.midF, f.midR) < SPARE ? [1, 'room-mid'] : [0, '']
+    case 2:
+    case 3:
+      if (f.inLoose > FELT) return [-1, 'loose-in']
+      if (f.over > 1) return [-1, 'hot']
+      if (f.inPush > 3 * FELT) return [-1, 'push-in']
+      return [1, Math.max(f.inF, f.inR) < SPARE ? 'room-in' : '']
+    case 4:
+    case 5:
+      if (f.outLoose > FELT) return [-1, 'loose-off']
+      if (f.outWall > FELT) return [-1, 'wall']
+      return [1, f.outR < SPARE ? 'room-off' : '']
+    case 6:
+    case 7:
+      if (f.outWall > FELT) return [-1, 'wall']
+      return f.outLoose > FELT ? [-1, 'loose-off'] : [0, '']
+    case 8:
+      if (f.inLoose > FELT) return [-1, 'loose-in']
+      return f.over > 1 ? [1, 'hot'] : [0, '']
+    case 9:
+      return f.outLoose > 2 * FELT ? [1, 'loose-off'] : [-1, f.outR < SPARE ? 'room-off' : '']
+    default:
+      return [0, '']
+  }
+}
+
+/** The mark it should look at first after last lap: where the car stepped out, got in too fast, pushed off the apron or needed a lift for the wall (-1: nothing pressing, take the next in turn). */
+function pressing(d: RailDriver): number {
+  const f = d.felt
+  if (f.outLoose > FELT) return 4
+  if (f.inLoose > FELT) return 8
+  if (f.over > 1) return 2
+  return f.midLoose > FELT || f.midPush > 3 * FELT || d.wideLast > 2 * DRV.wideOk ? 0 : -1
 }
 
 const clampSkill = (sk: RailSkillState, p: number, x: number) => Math.max(clamp(x, SKILL_MIN[p], SKILL_MAX[p]), sk.floor ? sk.floor[p] : -Infinity)
@@ -443,6 +532,7 @@ export function railDriverLap(d: RailDriver, _T?: Track, time?: number): void {
   for (let i = 0; i < d.beta.length; i++) spin = Math.max(spin, d.beta[i])
   const clean = timed && !d.incident && spin < SPIN && !d.wall.some((x) => x > 0)
   const t = clean ? (time as number) + DRV.wideCost * Math.max(0, d.wide - DRV.wideOk) : Infinity
+  let kept = !sk.trial
   if (sk.trial) {
     const p = sk.trial.p
     if (t < sk.score - GAIN) {
@@ -452,14 +542,15 @@ export function railDriverLap(d: RailDriver, _T?: Track, time?: number): void {
       sk.tried[p] = 0
       sk.gains++
       sk.misses = 0
+      kept = true
     } else {
       undo(sk)
       sk.misses++
       if (!clean) {
         sk.step[p] = Math.max(SKILL_FINE[p], sk.step[p] * 0.5)
-        sk.dir[p] = -1
-        sk.tried[p] = 1
-        sk.burned[p] = BURNED
+        sk.tried[p] = sk.dir[p] > 0 ? 1 : 2
+        sk.dir[p] = -sk.dir[p]
+        if (sk.dir[p] !== PUSH[p]) sk.burned[p] = BURNED
       } else {
         sk.tried[p] |= sk.dir[p] > 0 ? 1 : 2
         if (sk.tried[p] === 3) {
@@ -485,22 +576,30 @@ export function railDriverLap(d: RailDriver, _T?: Track, time?: number): void {
   }
   if (d.hurt > d.hurtLap + 0.5) sk.score = Infinity
   d.hurtLap = d.hurt
+  if (kept) {
+    d.felt = d.feel
+    d.wideLast = d.wide
+  }
   if (Number.isFinite(sk.score)) {
-    for (let k = 0; k < LEARNED && !sk.trial; k++) {
-      const p = sk.next % LEARNED, q = twin(p)
-      sk.next++
+    const first = pressing(d)
+    for (let k = first >= 0 ? -1 : 0; k < LEARNED && !sk.trial; k++) {
+      const p = k < 0 ? first : sk.next % LEARNED, q = twin(p)
+      if (k >= 0) sk.next++
       if (q >= 0 && p > q) continue
-      if (sk.dir[p] > 0 && sk.burned[p] > 0) {
-        sk.burned[p]--
+      const [way, why] = hint(d, p), fresh = way !== 0 && !(sk.tried[p] & (way > 0 ? 1 : 2))
+      if (k < 0 && !fresh) continue
+      if (fresh) sk.dir[p] = way
+      if (sk.dir[p] === PUSH[p] && sk.burned[p] > 0) {
+        if (k >= 0) sk.burned[p]--
         continue
       }
       let x = clampSkill(sk, p, sk.v[p] + sk.dir[p] * sk.step[p])
-      if (x === sk.v[p]) {
+      if (x === sk.v[p] && !fresh) {
         sk.dir[p] = -sk.dir[p]
         x = clampSkill(sk, p, sk.v[p] + sk.dir[p] * sk.step[p])
       }
       if (x === sk.v[p]) continue
-      sk.trial = { p, prev: sk.v[p], prev2: q >= 0 ? sk.v[q] : 0 }
+      sk.trial = { p, prev: sk.v[p], prev2: q >= 0 ? sk.v[q] : 0, why: fresh ? why : '' }
       if (q >= 0) sk.v[q] = clampSkill(sk, q, sk.v[q] + x - sk.v[p])
       sk.v[p] = x
     }
@@ -509,6 +608,7 @@ export function railDriverLap(d: RailDriver, _T?: Track, time?: number): void {
   d.beta.fill(0)
   d.err.fill(0)
   d.wall.fill(0)
+  d.feel = newFeel()
   d.wide = d.wideSum = d.wideN = 0
   d.incident = false
   d.laps++
@@ -623,9 +723,14 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
   const cp = T.center(s), outward = c.vx * cp.nx + c.vz * cp.nz
   const pushing = Math.min(st.use[0], st.use[1]) > 0.97 && excess < -0.03
   const tightest = Math.max(hd?.entry ?? 0, hd?.center ?? 0, hd?.exit ?? 0), save = Math.max(commit, clamp((tightest - PUSH_WALL) / 6, 0, 1))
+  let walled = false
   if (toWall > 0.2 && save < 1) {
     const tEdge = (edge - 0.05) / toWall
-    if (tEdge < 0.6) thr = Math.min(thr, Math.max(clamp((tEdge - 0.15) / 0.45, 0, 1), 0.5 * save))
+    if (tEdge < 0.6) {
+      const cap = Math.max(clamp((tEdge - 0.15) / 0.45, 0, 1), 0.5 * save)
+      walled = cap < 0.5 && cap < thr
+      thr = Math.min(thr, cap)
+    }
   }
   if (outward > 0.3 && pushing && save < 1) {
     const tWall = (T.HW - 1.2 - c.tp.lat) / outward
@@ -637,6 +742,27 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
     thr = Math.min(thr, 0.35)
     brk = 0
     note = 'spin'
+  }
+  if (u > 8) {
+    const f = d.feel, useF = Math.max(st.use[0], st.use[1]), useR = Math.max(st.use[2], st.use[3])
+    const nose = frontUse > 0.95 && excess < -0.02, tail = (!flat && loose > 0) || note === 'catch' || note === 'spin'
+    if (d.held[i]) {
+      if (nose && err > 0.3) f.midPush++
+      if (tail) f.midLoose++
+      f.midF = Math.max(f.midF, useF)
+      f.midR = Math.max(f.midR, useR)
+      if (apexD < (4 - APEX_SPAN * T.TURN)) f.over = Math.max(f.over, u - here)
+    } else if (phase === 'entry' && d.braked) {
+      if (nose && err > 0.3) f.inPush++
+      if (tail) f.inLoose++
+      f.inF = Math.max(f.inF, useF)
+      f.inR = Math.max(f.inR, useR)
+    } else if (phase === 'exit') {
+      if (tail || spin > 0.1) f.outLoose++
+      if (note === 'tight-exit') f.outTight++
+      if (walled) f.outWall++
+      f.outR = Math.max(f.outR, useR)
+    }
   }
   if (brk > 0 && Math.min(st.use[0], st.use[1]) > 0.99) brk *= 0.75
   if (u < 5) brk = 0
