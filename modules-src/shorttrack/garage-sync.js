@@ -2,7 +2,9 @@
 // vehicle's livery, the vehicle last used and the kept schemes. The browser's copy is the working copy, so the
 // Garage opens at once and works signed out; when the page loads, whichever copy was changed last is used, and every
 // change after that is sent a moment later.
-// `o`: { store, signedIn(), snapshot() -> { last, liveries, saved }, adopt(garage), status(text, bad) }.
+// `o`: { store, signedIn(), snapshot() -> { last, liveries, saved }, adopt(garage, first), status(text, bad) }.
+// `adopt` gets `first` true when this browser has never been in step with the account; it returns true when it kept
+// something of this browser's beside the account's copy, which is then sent back.
 export const SAVED_MAX = 12;
 const KEY = 'sts_garage_at';
 const QUIET_MS = 2500;
@@ -41,10 +43,13 @@ export function initGarageSync(o) {
       if (!r.ok) return;
       const garage = (await r.json()).garage;
       if (garage && typeof garage === 'object' && Number(garage.at) > stamp()) {
+        const first = !stamp();
+        let added = false;
         adopting = true;
-        try { o.adopt(garage); } finally { adopting = false; }
+        try { added = o.adopt(garage, first) === true; } finally { adopting = false; }
         o.store.set(KEY, Number(garage.at)); dirty = false; clearTimeout(timer);
         o.status('Your paint is saved on your account.');
+        if (added) touch();
       } else if (!garage || stamp() > Number(garage.at || 0)) {
         if (!stamp()) o.store.set(KEY, Date.now());
         void push();

@@ -162,7 +162,7 @@ async function sheet(id: SkinLayoutId, layout: SkinLayout, parts: Part[], wheels
   }
   const label = (text: string, panel: SkinPanelName) => { const p = layout.panels[panel]; return `<text x="${p.x}" y="${p.y - 13}" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#ffffff">${text}</text>` }
   const frame = (panel: SkinPanelName) => { const p = layout.panels[panel]; return `<rect x="${p.x - 1.5}" y="${p.y - 1.5}" width="${p.w + 3}" height="${p.h + 3}" fill="none" stroke="#111827" stroke-width="3"/>` }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SKIN_SHEET.width}" height="${SKIN_SHEET.height}">${label('LEFT SIDE  ·  front of the vehicle is on the left', 'L')}${label('RIGHT SIDE  ·  front of the vehicle is on the right', 'R')}${label('TOP  ·  seen from above, front on the right', 'T')}${frame('L')}${frame('R')}${frame('T')}</svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SKIN_SHEET.width}" height="${SKIN_SHEET.height}">${label('LEFT SIDE  ·  front of the vehicle is on the left', 'L')}${label('RIGHT SIDE  ·  front of the vehicle is on the right', 'R')}${label('TOP  ·  seen from above, front on the right  ·  hood lettering faces the front', 'T')}${frame('L')}${frame('R')}${frame('T')}</svg>`
   const base = await sharp(Buffer.from(px.buffer), { raw: { width: W, height: H, channels: 4 } }).resize(SKIN_SHEET.width, SKIN_SHEET.height, { kernel: 'lanczos3' }).png().toBuffer()
   const file = join(outDir, `${id}.png`)
   await sharp(base).composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).removeAlpha().png({ compressionLevel: 9 }).toFile(file)

@@ -266,9 +266,14 @@ export class Presenter {
   }
 
   /** Hooks up the classic module's three.js objects and bakes the day sky and its lighting. */
-  attach(inputs: ThreeInputs): void {
+  /**
+   * Takes the page's scene and bakes the sky and its light. The bakes are long, so `pause` is awaited between them:
+   * the page passes one that lets it answer a tap while the track loads.
+   */
+  async attach(inputs: ThreeInputs, pause: () => Promise<void> = () => Promise.resolve()): Promise<void> {
     this.inputs = inputs
     const texture = bakeSky(this.scene, inputs.sky)
+    await pause()
     this.dome = skyDome(this.scene, texture, 1500)
     ;(this.dome.material as PBRMaterial).imageProcessingConfiguration = this.materialIp
     this.dome.layerMask = SCENE_LAYER
@@ -280,9 +285,11 @@ export class Presenter {
     probe.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE
     const probeMat = (this.dome.material as PBRMaterial).clone('sky-day-probe')
     probeMat.reflectionTexture = bakeEnvironmentCube(this.scene, inputs.sky, inputs.ground, 4)
+    await pause()
     // the sun disc carries radiance in the tens of thousands; an unfiltered cube would smear it over whole mip
     // texels and every glossy surface would reflect a blown-out sky, so the reflection copy leaves it out
     probeMat.albedoTexture = bakeSky(this.scene, inputs.sky, 12)
+    await pause()
     probe.cubeTexture.setMaterialForRendering(this.dome, probeMat)
     probe.cubeTexture.sphericalPolynomial = this.irradiance(inputs)
     this.scene.environmentTexture = probe.cubeTexture

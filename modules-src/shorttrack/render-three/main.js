@@ -35,7 +35,7 @@ import { raceLearner } from '../next/sim/aiLearn';
 import { createCockpit, COCKPIT_FITS, COCKPIT_FOV, scaledFit, steeringWheelAngle } from '../cockpit';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
-import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH, RACE_CAMERAS, hostVehicle, raceCamera, cameraLocked } from '../next/net/protocol';
+import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH, RACE_CAMERAS, hostVehicle, raceCamera, cameraLocked, AWAY_MS, stillLoading, holdOver, awayExpired, cleanSid } from '../next/net/protocol';
 import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
 import { ENGINE_IDLE_RPM, createEngineVoice } from './engine-voice.js';
@@ -74,8 +74,573 @@ function normalAt(s,lat,out){
   out.set(by*az-bz*ay,bz*ax-bx*az,bx*ay-by*ax).normalize();if(out.y<0)out.negate();return out;
 }
 
+// ===================== LOADING =====================
+// The menus work as soon as this script runs. The renderer, the track and the vehicles are built after them (everything
+// from RENDERER / SCENE down), a piece at a time with a pause between pieces (bootStep), so a tap is answered while the
+// track loads behind the menu. READY turns true when the track can be drawn; until then anything that needs it waits in
+// whenReady (a race started early starts by itself), and the functions that touch the scene return at once.
+// window.__stBoot holds the timings.
+const wrap=$('wrap'),canvas=$('c');
+let READY=false;const READY_WAIT=[],BOOT={t0:performance.now(),marks:[],pct:0,label:'',want:false,ready:0,frame:0};window.__stBoot=BOOT;
+function bootShow(){
+  const el=$('boot');if(!el)return;
+  if(READY||LAB){el.classList.add('hidden');return;}
+  el.classList.remove('hidden');el.classList.toggle('want',BOOT.want);$('bootFill').style.width=Math.round(BOOT.pct*100)+'%';
+  $('bootTxt').textContent=BOOT.want?`Starting as soon as ${TRACK.name} has loaded…`:`Loading ${TRACK.name}${BOOT.label?' · '+BOOT.label:''}`;
+}
+function whenReady(fn){if(READY){fn();return;}READY_WAIT.push(fn);BOOT.want=true;bootShow();}
+// Building the grid holds the page for a moment, so the tap is answered first: the note is drawn, then the work starts.
+let STARTING=false;
+function startSoon(fn){
+  if(STARTING)return;STARTING=true;
+  whenReady(()=>{toast('Setting the grid…');requestAnimationFrame(()=>setTimeout(()=>{STARTING=false;fn();},0));});
+}
+const breathe=()=>new Promise(next=>setTimeout(next,0));   // a pause inside a long piece, so the page can answer a tap
+async function bootStep(label,pct){BOOT.marks.push([label,Math.round(performance.now()-BOOT.t0)]);BOOT.label=label;BOOT.pct=pct;bootShow();await new Promise(next=>setTimeout(next,0));}
+// One visit to a room keeps one id across the reload onto the room's track, so the host knows the driver who comes back.
+const SID=(()=>{try{let v=cleanSid(sessionStorage.getItem('sts_sid'));if(!v){v=crypto.randomUUID();sessionStorage.setItem('sts_sid',v);}return v;}catch(e){return '';}})();
+// PeerJS is fetched when a room is first wanted, not with the page: just loading it starts the browser's WebRTC
+// machinery, which held the whole page's start for about a second.
+let PEER=null;const peerReady=()=>PEER??=import('../../_shared/peer-global').then(()=>typeof Peer!=='undefined',()=>false);
+// The field held on the grid while every driver's page builds the race (next/net/protocol.ts): `need` is who the host
+// still waits for, `ack` counts a guest's frames before it says it is in.
+const HOLD={on:false,need:new Set(),t0:0,ack:0,said:0};
+let CAR_ASSET=null,CAR_REGIONS=null;
+const carAssetReady=fetch(new URL('shorttrack-car.bin',location.href)).then(r=>{if(!r.ok)throw new Error('car asset '+r.status);return r.arrayBuffer();})
+  .then(async b=>{const t=performance.now(),parts=await parseCarAsset(b);CAR_ASSET=parts;BOOT.marks.push(['car model read',Math.round(performance.now()-t)]);return true;}).catch(()=>false);
+let AIP=null;const AIP_DONE=new Map();
+const AU={ctx:null,on:store.get('sts_snd',true)};
+let COCKPIT=null;
+const PATTERNS=['solid','stripes','twotone','flames','panels','fade','rainbow'];
+const PATTERN_NAMES={skin:'AI paint',custom:'AI design',solid:'Solid',stripes:'Racing stripes',twotone:'Two-tone split',flames:'Flames',panels:'Door panels',fade:'Gradient fade',rainbow:'Rainbow'};
+// The AI field: every car runs a look-alike of the iconic NASCAR scheme its number is known for
+// (iconic-schemes.js: parody names, knockoff logos). lv.scheme names the scheme; the side/hood/atlas painters draw it.
+// lv.custom is an AI-designed scheme (shared/PaintScheme.ts, paint-designer.js), worn while lv.pattern is 'custom'.
+// lv.skin names an AI paint sheet (shared/SkinLayout.ts, garage-skins.js), a picture painted on the vehicle's paint
+// layout, worn while lv.pattern is 'skin'.
+// FIELD_DESIGNS: the AI field's schemes as recreated by the AI paint designer (admin, /api/shorttrack-paint?field=1),
+// keyed by scheme id; a car whose scheme has one wears it instead of the hand-made iconic scheme.
+const FIELD_DESIGNS={};
+function schemeOf(lv){if(lv.pace)return null;if(lv.pattern==='custom'&&lv.custom)return schemeForPainters(lv.custom);
+  if(lv.scheme&&FIELD_DESIGNS[lv.scheme])return schemeForPainters(FIELD_DESIGNS[lv.scheme]);return lv.scheme&&ICONIC[lv.scheme]||null;}
+fetch('/api/shorttrack-paint?field=1',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{
+  for(const [k,v] of Object.entries(d&&d.designs||{})){const sc=ICONIC[k]&&sanitizeScheme(v);if(sc)FIELD_DESIGNS[k]=sc;}}).catch(()=>{});
+const AI_FIELD=ICONIC_FIELD.map(f=>({name:f.name,number:f.number,primary:f.primary,secondary:f.secondary,accent:f.accent,pattern:'solid',
+  numStyle:'block',numFont:'classic',numSlant:!!f.num.slant,numSize:125,numColor:f.num.fill,numOutline:f.num.outline,numAccent:f.num.accent,
+  numDoors:true,numRoof:true,numTail:true,scheme:f.scheme}));
+const RAINBOW=['#e4252b','#f7931e','#ffd400','#2bb24c','#1b75bc','#7b3fa0'];
+function rainbowBands(g,x0,x1,y0,y1){const dy=(y1-y0)/RAINBOW.length;RAINBOW.forEach((c,i)=>{g.fillStyle=c;g.fillRect(x0,y0+i*dy,x1-x0,dy*1.03);});}
+
+const NAMES=['Rusty Vance','Cole Hargrove','Dale Brenner','Jimmy Ashcroft','Tony Kessler','Bobby Lorne','Ricky Dalton','Cal Whitaker','Ward Pruitt','Ned Calloway','Sonny Reyes','Hank Tolliver','Jody Marsh','Kyle Benning','Luke Garrity','Marty Fenn','Dusty Shaw','Ray Corwin','Wes Halloran','Tate Morrow'];
+const PAL=['#d7263d','#1b998b','#2e86de','#f9c80e','#f86624','#662e9b','#141414','#f4f4f4','#43bccd','#0b6e4f','#ff6f91','#c0c0c0','#1d3557','#e9c46a','#8ac926','#ff9f1c'];
+const HEX=/^#[0-9a-f]{6}$/i;
+const DEFAULT_LV={name:'Player',number:'7',primary:'#d7263d',secondary:'#141414',accent:'#f9c80e',pattern:'stripes',numStyle:'block',numFont:'classic',numSlant:true,numSize:125,numColor:'#ffffff',numOutline:'#141414',numAccent:'#f9c80e',numDoors:true,numRoof:true,numTail:true,veh:'truck'};
+const PACE_LV={name:'Pace Car',number:'',primary:'#f4f4f4',secondary:'#141414',accent:'#ffb000',pattern:'stripes',numStyle:'block',numColor:'#111111',numOutline:'#ffffff',pace:true};
+function hexLum(h){const n=parseInt(h.slice(1),16);return(0.299*(n>>16&255)+0.587*(n>>8&255)+0.114*(n&255))/255;}
+const VEHICLES={truck:{name:'Race Truck',desc:'Short-track pickup with a bed wing'},car:{name:'Super Late Model',desc:'Stock car with your paint scheme and numbers'}};
+function cleanLv(l){
+  l=l||{};const d=DEFAULT_LV,col=(v,f)=>HEX.test(v||'')?v:f,bool=(v,f)=>typeof v==='boolean'?v:f;
+  const fd=typeof l.scheme==='string'&&FIELD_DESIGNS[l.scheme];if(fd)l={...l,primary:fd.primary,secondary:fd.secondary,accent:fd.accent,numColor:fd.num.fill,numOutline:fd.num.outline,numAccent:fd.num.accent,numSlant:fd.num.slant};
+  const italic=l.numStyle==='italic',size=parseFloat(l.numSize),custom=l.custom?sanitizeScheme(l.custom):null,skin=cleanSkinRef(l.skin);
+  return {name:(String(l.name||'').replace(/[<>]/g,'').slice(0,20).trim()||'Driver'),number:String(l.number??'').replace(/\D/g,'').slice(0,3),
+    primary:col(l.primary,d.primary),secondary:col(l.secondary,d.secondary),accent:col(l.accent,d.accent),
+    pattern:PATTERNS.includes(l.pattern)||(l.pattern==='custom'&&custom)||(l.pattern==='skin'&&skin)?l.pattern:'solid',
+    numStyle:!italic&&NUM_STYLE_IDS.includes(l.numStyle)?l.numStyle:'block',numFont:NUM_FONT_IDS.includes(l.numFont)?l.numFont:'classic',
+    numSlant:bool(l.numSlant,italic),numSize:Number.isFinite(size)?clamp(Math.round(size/5)*5,60,150):125,
+    numColor:col(l.numColor,'#ffffff'),numOutline:col(l.numOutline,'#111111'),numAccent:col(l.numAccent,col(l.accent,d.accent)),
+    numDoors:bool(l.numDoors,true),numRoof:bool(l.numRoof,true),numTail:bool(l.numTail,true),veh:VEHICLES[l.veh]||carIdOf(String(l.veh||''))?l.veh:'truck',
+    ...(Array.isArray(l.sponsor)&&HEX.test(l.sponsor[1]||'')&&HEX.test(l.sponsor[2]||'')?{sponsor:[String(l.sponsor[0]||'').replace(/[<>]/g,'').slice(0,18),l.sponsor[1],l.sponsor[2]]}:{}),
+    ...(typeof l.scheme==='string'&&ICONIC[l.scheme]?{scheme:l.scheme}:{}),...(custom?{custom}:{}),...(skin?{skin}:{})};
+}
+function hslHex(h,s,l){h=mod(h,1);const f=n=>{const k=(n+h*12)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0');};return '#'+f(0)+f(8)+f(4);}
+function randomPaint(r){
+  const roll=r();if(roll<0.35)return hslHex(r(),0.65+r()*0.35,0.38+r()*0.22);if(roll<0.55){const p=PAL[Math.floor(r()*PAL.length)];return p;}
+  if(roll<0.7)return hslHex(r(),0.1+r()*0.25,r()<0.5?0.08+r()*0.12:0.82+r()*0.14);return hslHex(r(),0.5+r()*0.5,0.2+r()*0.6);
+}
+function randomLivery(r=Math.random,i=0){
+  const pick=a=>a[Math.floor(r()*a.length)],far=(a,b)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16);return Math.hypot((x>>16&255)-(y>>16&255),(x>>8&255)-(y>>8&255),(x&255)-(y&255))>110;};
+  const p=randomPaint(r);let s=randomPaint(r),k=0;while(!far(p,s)&&k++<12)s=randomPaint(r);let a=randomPaint(r);k=0;while((!far(a,p)||a===s)&&k++<12)a=randomPaint(r);
+  const dark=hexLum(p)>0.55,pre0=r()<0.45?pick(NUM_PRESETS):null,pre=pre0&&Math.abs(hexLum(pre0.fill)-hexLum(p))>0.35?pre0:null;
+  return {name:NAMES[i%NAMES.length],number:String(1+Math.floor(r()*98)),primary:p,secondary:s,accent:a,pattern:pick(PATTERNS),
+    numStyle:pick(NUM_STYLE_IDS),numFont:pick(NUM_FONT_IDS),numSlant:r()<0.35,numSize:100+Math.floor(r()*6)*10,
+    numColor:pre?pre.fill:dark?'#111111':'#ffffff',numOutline:pre?pre.outline:dark?'#ffffff':'#111111',numAccent:pre?pre.accent:a,numDoors:true,numRoof:true,numTail:true};
+}
+const numArtOpts=lv=>({text:lv.number,font:lv.numFont,style:lv.numStyle,slant:lv.numSlant,fill:lv.numColor,outline:lv.numOutline,accent:lv.numAccent});
+const chipFont=lv=>{const f=numFontOf(lv.numFont);return `font-family:'TL Fox Dollar', '${f.family}','Arial Black',sans-serif;font-weight:${f.weight};font-style:${f.italic?'italic':'normal'}`;};
+// ===================== RACE STATE =====================
+const cars=WORLD.cars;
+let player=null,menuCar=null,mode='menu',camMode='chase',camH=0,camSnap=true,lastPhase='idle';
+const CAM_MODES=RACE_CAMERAS,CAM_NAMES={chase:'Chase',far:'Far chase',hood:'Hood',incar:'In car'};
+const race=WORLD.race;
+let camPref=store.get('sts_cam','chase');if(!CAM_MODES.includes(camPref))camPref='chase';
+let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('night')==='1',diff:'medium',cam:camPref,veh:''};
+// AI_LEVELS (sim/config.ts) sets each level's corner aim, braking, passing reach, grip and power edge and aggression.
+// pace/vary: lap-time target as a multiple of the track baseline (the average of its top 20 Time Attack laps),
+// with each car drawn within +/- vary of it, so a Hard field runs right at the record-board average.
+// Track baseline: the average of the top 20 Time Attack laps on this track (seconds), or null with too few laps.
+// A new board with fewer than 3 laps borrows the classic board's (the next model laps within 3 % of it).
+function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
+  let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);
+  return l.length>=3?l.reduce((a,b)=>a+b,0)/l.length/1000:null;}
+// ag: chance an AI races a car alongside hard (holds its line, door to door) instead of giving it room
+// Each vehicle (truck, Super Late Model) keeps its own saved paint scheme; 'sts_livery' remembers the last one used.
+const lvKey=v=>'sts_livery_'+v;
+let SYNC=null;   // the Garage's account copy (garage-sync.js), told of every change once it exists
+function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);if(SYNC)SYNC.touch();}
+let myLv=(()=>{const last=cleanLv(store.get('sts_livery',DEFAULT_LV)),own=store.get(lvKey(last.veh),null);return own?cleanLv({...own,veh:last.veh}):last;})();if(!myLv.number)myLv.number='7';saveLv();
+let quality=store.get('sts_q','low');
+
+const MODE_NAMES={'time-attack':'Time Attack','race':'Solo Race','multiplayer':'Online'};
+const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-'+String(Date.now()).slice(-12).padStart(12,'0');
+// Record boards: the next vehicle model races on versioned keys (`prison-v2` ...); the classic boards are read-only.
+const REC_TRACK=WORLD.model==='next'?TRACK.rec+'-v2':TRACK.rec;
+const REC={lists:{},state:{},me:null,warned:false,classicAttack:null};let runLap=0;
+async function fetchRecords(mode){
+  if(LAB){REC.state[mode]='off';REC.lists[mode]=[];return {error:'Lap records aren’t kept on the Setup Lab test track: it changes with the corner radius and banking.'};}
+  REC.state[mode]='loading';
+  try{const r=await fetch(`/api/racing?records=1&mode=${mode}&track=${REC_TRACK}`,{credentials:'same-origin'});
+    if(r.status===401){REC.state[mode]='signedout';return {error:'Sign in on the library to see and set lap records.'};}
+    if(!r.ok){REC.state[mode]='error';console.warn('records',mode,r.status,await r.text().catch(()=>''));
+      return {error:REC.me?`Lap records are unavailable right now (${r.status}).`:'Sign in on the library to see and set lap records.'};}
+    const d=await r.json();REC.lists[mode]=d.records||[];REC.state[mode]='ok';return {records:REC.lists[mode]};}
+  catch(e){REC.state[mode]='error';return {error:'Lap records are saved when this module runs on the library.'};}
+}
+function recRows(list,mine){return '<tr><th>#</th><th>Driver</th><th>Lap</th><th>Date</th></tr>'+(list.length?list.map((r,i)=>`<tr${mine&&r.username===mine?' class="me"':''}><td>${i+1}</td><td>${esc(r.username)}</td><td>${fmtLap(r.milliseconds)}</td><td>${esc(new Date(r.date).toLocaleDateString())}</td></tr>`).join(''):'<tr><td colspan="4">No laps yet. Set the first one.</td></tr>');}
+const fmtLap=ms=>{const t=ms/1000,m=Math.floor(t/60);return (m?m+':'+String((t%60).toFixed(3)).padStart(6,'0'):(t).toFixed(3));};
+async function showRecords(boxId,mode){
+  const box=$(boxId);if(!box)return;box.dataset.mode=mode;
+  box.innerHTML='<div class="rectabs" role="tablist">'+Object.keys(MODE_NAMES).map(m=>`<button role="tab" aria-selected="${m===mode}" class="${m===mode?'on':''}" data-rec="${m}">${MODE_NAMES[m]}</button>`).join('')+'</div><div class="recscroll"><table class="rec"></table></div><p>Loading...</p>';
+  const res=await fetchRecords(mode);if(box.dataset.mode!==mode)return;
+  box.querySelector('table').innerHTML=res.records?recRows(res.records,REC.me):'';
+  box.querySelector('p').textContent=res.error||`Every ${MODE_NAMES[mode]} lap \u00b7 ${TRACK.name}`+(race.mode===mode&&player&&player.bestLap?` \u00b7 your best this session ${fmtLap(player.bestLap*1000)}`:'');
+}
+function submitLap(ms){
+  if(LAB)return;
+  if(ms<=0||WORLD.model!=='next'||TT.blocksLaps())return;
+  const veh=player?.lv.veh||myLv.veh;
+  if(!vehicleCountsForRecords(veh)){if(!REC.offWarned){REC.offWarned=true;toast(`Laps in the ${VEHICLES[veh]?.name||'this vehicle'} don’t count toward records`);}return;}
+  const mode=race.mode;runLap++;const best=(REC.lists[mode]||[])[0];
+  fetch('/api/racing',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'lap',run:RUN_ID,lap:runLap,milliseconds:Math.round(ms),mode,track:REC_TRACK,vehicle:veh})})
+    .then(async r=>{
+      if(r.status===401||(r.status===403&&!REC.me)){if(!REC.warned){REC.warned=true;toast('Sign in on the library to save your lap records');}return;}
+      if(!r.ok){console.warn('lap submit',r.status);return;}
+      const attack=mode==='time-attack';
+      if(attack&&(!best||ms<best.milliseconds))bigMsg('NEW TRACK RECORD',`${MODE_NAMES[mode]} \u00b7 ${fmtLap(ms)}`,3);
+      else if(attack&&((REC.lists[mode]||[]).length<20||ms<REC.lists[mode][19].milliseconds))toast(`Top 20 lap: ${fmtLap(ms)}`);
+      fetchRecords(mode);try{if(window.parent!==window)window.parent.postMessage({type:'tl-lap',track:REC_TRACK,mode},location.origin);}catch(e){}
+    }).catch(()=>{});
+}
+const standings=()=>simStandings(WORLD);
+const nowS=()=>SIM.now();
+function onPhase(ph){
+  const fc={pace:0xffcc00,caution:0xffcc00,green:0x2ec46d,attack:0x2ec46d};
+  flagMat.map=null;flagMat.color.set(fc[ph]??0xffffff);
+  if(ph==='checkered'||ph==='done'){flagMat.map=TEX.checker;flagMat.color.set(0xffffff);}
+  flagMat.needsUpdate=true;
+  if(ph==='green'||ph==='caution'||ph==='checkered')crowdHype=2.2;
+  if(ph==='green'){bigMsg('GREEN FLAG!',player&&race.mode!=='time-attack'?'You have the wheel':'',2.5);say('Green, green, green');}
+  if(ph==='caution'){bigMsg('CAUTION','Slow down and hold your spot',3);say('Caution is out');}
+  if(ph==='checkered')bigMsg('CHECKERED FLAG','',3);
+  if(ph==='done')showResults();
+}
+
+const PREFIX=ROOM_PREFIX;
+const NET={peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false};
+// ===================== HUD / UI =====================
+const E={pos:$('posBig'),lap:$('lapTxt'),times:$('times'),gaps:$('gaps'),board:$('board'),flag:$('flag'),spd:$('spd'),rpm:$('rpm'),dmgTxt:$('dmgTxt'),spot:$('spotter'),big:$('bigmsg'),hud:$('hud'),toast:$('toast'),boost:$('boostTxt')};
+const DZ={};for(const z of ['f','r','l','rt'])DZ[z]=E.hud.querySelector('#dmgCar .'+z);
+const fmt=t=>t==null?'--.---':(+t).toFixed(3);
+function gapStr(d,ref){if(d>=P)return '-'+Math.floor(d/P)+' lap'+(d>=2*P?'s':'');return '+'+(d/ref).toFixed(1)+'s';}
+let bigT=0,spotT=0,toastT=0;
+function bigMsg(t,sub,dur){E.big.innerHTML=esc(t)+(sub?`<small>${esc(sub)}</small>`:'');E.big.style.opacity=1;clearTimeout(bigT);bigT=setTimeout(()=>E.big.style.opacity=0,dur*1000);}
+function toast(m){E.toast.textContent=m;E.toast.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>E.toast.style.opacity=0,2600);}
+function say(msg){
+  E.spot.textContent=msg;E.spot.style.opacity=1;clearTimeout(spotT);spotT=setTimeout(()=>E.spot.style.opacity=0,1500);
+  if(AU.on&&'speechSynthesis' in window){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(msg);u.rate=1.3;u.pitch=0.9;u.volume=0.8;speechSynthesis.speak(u);}catch(e){}}
+}
+function flagState(){
+  const ph=race.ph;if(ph==='attack')return ['TIME ATTACK','#2ec46d','#08210f'];if(ph==='pace')return ['PACE \u00b7 AUTOPILOT','#ffcc00','#111'];
+  if(ph==='caution')return [race.gn?'GREEN NEXT TIME BY':'CAUTION','#ffcc00','#111'];
+  if(ph==='checkered'||ph==='done')return ['CHECKERED','checker','#ff3b3b'];
+  const lead=standings()[0];if(lead&&lead.cross-2===race.laps-1)return ['WHITE FLAG','#f4f4f4','#111'];
+  return ['GREEN','#2ec46d','#08210f'];
+}
+function hudUpdate(){
+  const st=standings(),me=player,i=st.indexOf(me);if(!me)return;
+  E.pos.innerHTML=`P${i+1}<span>/${st.length}</span>`;
+  E.lap.textContent=race.ph==='attack'?(me.cross<2?'ROLL TO THE LINE':`LAP ${me.cross-1}`):race.ph==='pace'?'ROLLING START \u00b7 AI DRIVING':me.fin?'FINISHED':`LAP ${clamp(me.cross-1,1,race.laps)} / ${race.laps}`;
+  E.times.textContent=`Last ${fmt(me.lastLap)} · Best ${fmt(me.bestLap)}`+(me.lapDirty&&me.cross>=2&&race.ph!=='pace'?' · lap not counted':'');
+  const ah=st[i-1],bh=st[i+1],ref=Math.max(15,Math.abs(me.vf));
+  E.gaps.innerHTML=(ah?`&#9650; ${gapStr(ah.prog-me.prog,ref)} to #${esc(ah.lv.number)}`:'Leading')+'<br>'+(bh?`&#9660; ${gapStr(me.prog-bh.prog,ref)} to #${esc(bh.lv.number)}`:'');
+  $('aiTxt').textContent=NET.host?aiLine():'';
+  if(race.ph==='attack'){const L2=REC.lists['time-attack'];E.board.innerHTML=`<div class="row"><b>Top 20 laps \u00b7 ${esc(TRACK.name)}</b></div>`+(L2?L2.length?L2.slice(0,20).map((r,k)=>`<div class="row"><span class="p">${k+1}</span><span class="nm">${esc(r.username)}</span><span class="gp">${fmtLap(r.milliseconds)}</span></div>`).join(''):'<div class="row">No laps yet</div>':(()=>{const s=REC.state['time-attack'];return '<div class="row">'+(s==='loading'||s==null?'Loading laps...':s==='signedout'&&!REC.me?'Sign in on the library to save laps':'Lap records unavailable')+'</div>';})());}
+  else E.board.innerHTML=st.map((c,k)=>`<div class="row${c===me?' me':''}"><span class="p">${k+1}</span><span class="num" style="background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</span><span class="nm">${esc(c.lv.name)}</span><span class="gp">${k===0?'Leader':gapStr(st[0].prog-c.prog,30)}</span></div>`).join('');
+  const [txt,bg,fg]=flagState();E.flag.textContent=txt;E.flag.style.background=bg==='checker'?'repeating-conic-gradient(#111 0 25%,#eee 0 50%) 0 0/14px 14px':bg;E.flag.style.color=fg;
+  if(txt==='WHITE FLAG'&&!race.white){race.white=true;bigMsg('WHITE FLAG','One to go',2);flagMat.color.set(0xffffff);}
+  let tot=0;for(const z in DZ){const v=me.dmg[z];tot+=v;DZ[z].style.background=v<8?'#2a3a2f':v<35?'#8a8a2a':v<65?'#d9a400':'#d62828';}
+  E.dmgTxt.textContent=tot<8?'Car OK':tot<90?'Light damage':tot<200?'Heavy damage':'Car is junk';
+}
+function speedHud(){if(!player)return;E.spd.firstChild.nodeValue=Math.round(Math.abs(player.vf)*2.23694);E.boost.textContent=player.boost>1.0005?`Pack boost +${((player.boost-1)*100).toFixed(1)}% top speed`:'';E.rpm.style.width=(clamp((rpmOf(player)-3000)/6750,0,1)*100).toFixed(1)+'%';}
+const SPOT={l:false,r:false,t:0};
+function spotter(dt){
+  const me=player;if(!me||race.ph==='done')return;const sh=Math.sin(me.h),ch=Math.cos(me.h);let L_=false,R_=false;
+  cars.forEach(o=>{if(o===me||!o.vis)return;const dx=o.x-me.x,dz=o.z-me.z,along=dx*sh+dz*ch,side=-dx*ch+dz*sh;
+    if(Math.abs(along)<5.3*CFG.carScale&&Math.abs(side)<4.5*CFG.carScale&&Math.abs(side)>0.5){if(side>0)R_=true;else L_=true;}});
+  SPOT.t-=dt;let msg=null;
+  if(R_&&!SPOT.r)msg=L_?'Three wide!':'Car outside';else if(L_&&!SPOT.l)msg=R_?'Three wide!':'Car inside';
+  else if((SPOT.l||SPOT.r)&&!L_&&!R_)msg='Clear';else if((L_||R_)&&SPOT.t<=0)msg='Still there';
+  SPOT.l=L_;SPOT.r=R_;if(msg){say(msg);SPOT.t=2.5;}
+}
+function showScreen(id){if(id!=='scrGarage')leaveGarage();for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
+function showResults(){
+  const st=standings();
+  $('resTable').innerHTML='<tr><th>Pos</th><th>#</th><th>Driver</th><th>Laps</th><th>Best</th><th></th></tr>'+st.map((c,i)=>`<tr${c===player?' style="background:rgba(255,204,0,.15)"':''}><td>${i+1}</td><td><b style="display:inline-block;min-width:26px;padding:0 3px;text-align:center;border-radius:3px;background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</b></td><td>${esc(c.lv.name)}</td><td>${clamp(c.cross-2,0,race.laps)}</td><td>${fmt(c.bestLap)}</td><td>${c.fin||race.ph==='attack'?'':'DNF'}</td></tr>`).join('');
+  $('againBtn').classList.toggle('hidden',!NET.host);$('againWait').classList.toggle('hidden',NET.host);$('againBtn').textContent=race.ph==='attack'?'New Time Attack session':'Race again';
+  E.hud.classList.add('hidden');mode='results';showScreen('scrResults');
+
+}
+function renderLobby(){
+  for(const p of NET.players.values())skinSheet(p.lv);
+  $('lobTitle').textContent=(NET.online?'Online lobby':'Solo race')+` \u00b7 ${TRACK.name}`;$('codeBox').classList.toggle('hidden',!NET.online);$('codeTxt').textContent=NET.code;
+  $('plist').innerHTML=[...NET.players.values()].map(p=>`<div><b style="display:inline-block;min-width:30px;padding:0 4px;margin-right:6px;border-radius:3px;text-align:center;background:${p.lv.primary};color:${p.lv.numColor};${chipFont(p.lv)}">${esc(p.lv.number)}</b>${esc(p.lv.name)}${p.id==='host'&&NET.online?' <span style="color:var(--dim)">(host)</span>':''}${p.rd||!NET.online?'':` <span class="lobload">${p.away?'loading the track…':'loading…'}</span>`}</div>`).join('');
+  document.querySelector('[data-steps="lobby"]').innerHTML=NET.host?stepsHtml('multi',4):'';
+  $('hostSum').textContent=`${TRACK.name} \u00b7 ${settings.laps} laps \u00b7 ${settings.ai} AI (${settings.diff||'medium'}) \u00b7 ${settings.night?'night':'day'} \u00b7 ${vehName(myLv.veh)}${NET.online?' for everyone':''}`;
+  {const wait=NET.online?stillLoading(NET.players.values()):[],el=$('lobWait');
+    el.classList.toggle('hidden',!wait.length);
+    el.textContent=wait.length?`${wait.length===1?'1 driver is':wait.length+' drivers are'} still loading${NET.host?NET.armed?'. The race starts when everyone is in; press START again to go without them.':'. START waits for them.':'. The host’s START waits for everyone.'}`:'';
+    $('lobbyStart').innerHTML=NET.armed&&wait.length?'STARTING WHEN ALL ARE IN &middot; START NOW &rarr;':'START RACE &rarr;';}
+  $('lobbyStart').classList.toggle('hidden',!NET.host);
+  $('hostSet').classList.toggle('hidden',!NET.host);$('waitTxt').classList.toggle('hidden',NET.host);$('chatBox').classList.toggle('hidden',!NET.online);
+  $('waitTxt').textContent=NET.racing&&mode==='lobby'?'A race is already running. You will be on the grid for the next one.':`Waiting for the host to start... (${settings.laps} laps, ${settings.night?'night':'day'}, ${settings.diff||'medium'} AI). The host picks the vehicle and camera for everyone: ${vehName(settings.veh)}, ${(CAM_NAMES[settings.cam]||CAM_NAMES.chase).toLowerCase()} camera.`;
+  $('plabel').textContent=NET.online?`Drivers (${NET.players.size}/${CFG.maxCars}) \u2014 invite as many friends as you like`:'Driver';
+}
+function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen('scrLobby');}
+const vehName=v=>VEHICLES[v]?.name||'the host’s vehicle';
+for(const id of ['sCam','lobCam'])$(id).addEventListener('change',e=>{setCamPref(e.target.value);if(id==='lobCam'&&NET.host&&NET.online)broadcastLobby();});
+function backToLobby(){if(NET.host){NET.racing=false;}clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;goLobby();}
+function leaveAll(){resetNet();TT.refresh();clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;mode='menu';showScreen('scrMain');}
+function togglePause(){
+  if(mode==='race'){$('endAttackBtn').classList.toggle('hidden',race.ph!=='attack');mode='paused';$('pauseNote').textContent=NET.online?'The online race keeps running while this menu is open.':'';showScreen('scrPause');}
+  else if(mode==='paused'){mode='race';showScreen(null);}
+}
+function chatLine(n,m){const d=document.createElement('div');d.innerHTML=n?`<b>${esc(n)}:</b> ${esc(m)}`:`<i style="color:var(--dim)">${esc(m)}</i>`;$('chatLog').appendChild(d);$('chatLog').scrollTop=1e6;}
+function sendChat(){const m=$('chatIn').value.trim();if(!m)return;$('chatIn').value='';if(NET.host){const msg={t:'chat',n:myLv.name,m};sendAll(msg);chatLine(msg.n,m);}else sendHost({t:'chat',m});}
+
+// garage
+const G={name:'gName',number:'gNum',pattern:'gPat',primary:'gP1',secondary:'gP2',accent:'gP3',numColor:'gNC',numOutline:'gNO',numAccent:'gNA',numSize:'gSize'};
+const PAINT_KEYS=['name','pattern','primary','secondary','accent'];
+// Two liveries that paint the same body (only the numbers may differ): the model needs its numbers remounted, not a rebuild.
+const samePaint=(a,b)=>PAINT_KEYS.every(k=>a[k]===b[k])&&JSON.stringify(a.custom)===JSON.stringify(b.custom)&&(a.skin?a.skin.id:'')===(b.skin?b.skin.id:'');
+function fillPatterns(){const sig=(myLv.skin?'s:'+myLv.skin.id+myLv.skin.name:'')+(myLv.custom?'c:'+myLv.custom.name:'');const el=$('gPat');if(el.dataset.sig===sig&&el.options.length)return;el.dataset.sig=sig;
+  el.innerHTML=[myLv.skin?`<option value="skin">AI paint: ${esc(myLv.skin.name)}</option>`:'',myLv.custom?`<option value="custom">AI design: ${esc(myLv.custom.name)}</option>`:''].concat(PATTERNS.map(s=>`<option value="${s}">${PATTERN_NAMES[s]}</option>`)).join('');el.value=myLv.pattern;}
+$('gFont').innerHTML=NUM_FONTS.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');
+$('gStyle').innerHTML=NUM_STYLES.map(st=>`<option value="${st.id}">${st.name}</option>`).join('');
+$('gPreset').innerHTML='<option value="">Custom colors</option>'+NUM_PRESETS.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+// Pickers: a list with previous/next buttons; Left/Right arrows step the focused one (Up/Down work natively).
+function garagePick(id,v){
+  if(id==='gPat')return commitGarage({...myLv,pattern:v});
+  if(id==='gFont'){commitGarage({...myLv,numFont:v});loadNumFont(v).then(refreshNumberFonts);return;}
+  if(id==='gStyle')return commitGarage({...myLv,numStyle:v});
+  if(id==='gPreset'){const p=NUM_PRESETS.find(x=>x.id===v);if(p)commitGarage({...myLv,numColor:p.fill,numOutline:p.outline,numAccent:p.accent});}
+}
+function stepPick(id,dir){const el=$(id);if(el.disabled)return;const opts=[...el.options].filter(o=>o.value||id!=='gPreset');if(!opts.length)return;
+  const i=opts.findIndex(o=>o.value===el.value),next=opts[((i<0?(dir>0?-1:0):i)+dir+opts.length)%opts.length];el.value=next.value;garagePick(id,next.value);}
+for(const id of ['gFont','gStyle','gPreset'])$(id).addEventListener('change',e=>garagePick(id,e.target.value));
+// The Garage's sections are tabs (Paint, Number, My schemes); Left/Right move between them, as between a picker's choices.
+const G_TABS=['paint','number','saved'];let gTab='paint',gView='spin';
+function setGarageTab(t,focus){gTab=G_TABS.includes(t)?t:'paint';
+  for(const b of $('scrGarage').querySelectorAll('[data-gtab]')){const on=b.dataset.gtab===gTab;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;$(b.getAttribute('aria-controls')).classList.toggle('hidden',!on);if(on&&focus)b.focus();}
+  gView=gTab==='number'?'door':'spin';GP.auto=true;renderGarage();}
+$('scrGarage').addEventListener('keydown',e=>{const el=e.target,arrow=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(!arrow)return;
+  if(el.dataset.gtab){e.preventDefault();setGarageTab(G_TABS[(G_TABS.indexOf(el.dataset.gtab)+arrow+G_TABS.length)%G_TABS.length],true);}
+  else if(el.tagName==='SELECT'&&el.closest('.gpick')){e.preventDefault();stepPick(el.id,arrow);}});
+const sizeArt=document.createElement('canvas');
+// Kept schemes ("My schemes"): up to SAVED_MAX paint schemes a driver put aside, each the paint and number style
+// without the driver's name, number or vehicle, so one goes on any vehicle. Kept with the liveries on the account.
+const SCHEME_KEYS=['pattern','primary','secondary','accent','custom','skin','numStyle','numFont','numSlant','numSize','numColor','numOutline','numAccent','numDoors','numRoof','numTail'];
+function cleanSaved(list){const seen=new Set();
+  return (Array.isArray(list)?list:[]).slice(0,SAVED_MAX).map(e=>{if(!e||typeof e!=='object')return null;
+    let id=String(e.id||'').replace(/[^a-z0-9]/gi,'').slice(0,16);while(!id||seen.has(id))id=Math.random().toString(36).slice(2,10);seen.add(id);
+    return {id,name:String(e.name||'').replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||'Scheme',lv:cleanLv(e.lv),...(e.auto===true?{auto:true}:{})};}).filter(Boolean);}
+let SAVED=cleanSaved(store.get('sts_saved',[]));
+const schemeLabel=lv=>lv.pattern==='skin'&&lv.skin?`AI paint: ${lv.skin.name}`:lv.pattern==='custom'&&lv.custom?`AI design: ${lv.custom.name}`:PATTERN_NAMES[lv.pattern]||'Solid';
+const sameScheme=(a,b)=>SCHEME_KEYS.every(k=>JSON.stringify(a[k]??null)===JSON.stringify(b[k]??null));
+const saveSaved=()=>{store.set('sts_saved',SAVED);SYNC.touch();renderSaved();};
+function renderSaved(){
+  $('gSavedList').innerHTML=SAVED.map(e=>`<div class="gsavecard${sameScheme(e.lv,myLv)?' on':''}" role="listitem"><button type="button" class="guse" data-guse="${e.id}" aria-label="Use ${esc(e.name)}"><span class="gsw" aria-hidden="true"><i style="background:${e.lv.primary}"></i><i style="background:${e.lv.secondary}"></i><i style="background:${e.lv.accent}"></i></span><span class="gnm">${esc(e.name)}<small>${esc(schemeLabel(e.lv))}</small></span></button><button type="button" class="gdel" data-gdel="${e.id}" aria-label="Delete ${esc(e.name)}">&times;</button></div>`).join('');
+  $('gSavedNote').textContent=SAVED.length?`${SAVED.length} of ${SAVED_MAX} kept. Pick one to put it on this ${myLv.veh==='truck'?'truck':'car'}.`:'Keep a copy of a scheme you like. It stays here for any vehicle.';
+  $('gSaveAdd').disabled=SAVED.length>=SAVED_MAX;}
+function keepScheme(){
+  if(SAVED.length>=SAVED_MAX){$('gSavedNote').textContent=`That is all ${SAVED_MAX}. Delete one to keep another.`;return;}
+  readGarage();const el=$('gSaveName'),name=el.value.replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||schemeLabel(myLv).replace(/^AI (paint|design): /,'').slice(0,24);
+  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});
+  SAVED=cleanSaved([{name,lv},...SAVED]);el.value='';saveSaved();toast(`Kept “${name}”`);}
+// Every AI paint is kept as it is made, so trying another description never loses the last one. When the list is
+// full the oldest one kept this way makes room; schemes the driver kept by hand are never dropped.
+function autoKeep(name){
+  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});if(SAVED.some(e=>sameScheme(e.lv,lv)))return;
+  const list=[{name:String(name||'AI paint').slice(0,24),lv,auto:true},...SAVED];
+  if(list.length>SAVED_MAX){const old=list.map(e=>!!e.auto).lastIndexOf(true);if(old<=0){toast('My schemes is full, so this paint is only on this vehicle');return;}list.splice(old,1);}
+  SAVED=cleanSaved(list);saveSaved();}
+function useScheme(id){const e=SAVED.find(x=>x.id===id);if(!e)return;const l={...myLv};for(const k of SCHEME_KEYS){if(e.lv[k]===undefined)delete l[k];else l[k]=e.lv[k];}commitGarage(l);toast(`Painted with “${e.name}”`);}
+function dropScheme(id,btn){
+  if(!btn.classList.contains('sure')){btn.classList.add('sure');btn.textContent='Delete?';setTimeout(()=>{if(btn.isConnected){btn.classList.remove('sure');btn.innerHTML='&times;';}},3000);return;}
+  SAVED=SAVED.filter(x=>x.id!==id);saveSaved();}
+$('gSaveAdd').addEventListener('click',keepScheme);
+$('gSaveName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();keepScheme();}});
+function renderGarage(){
+  fillPatterns();if(painter)painter.refresh();const n=myLv;$('gNumShow').textContent=n.number?'#'+n.number:'';
+  for(const k in G){const el=$(G[k]);if(document.activeElement!==el&&String(el.value)!==String(n[k]))el.value=n[k];}
+  $('gSizeOut').textContent=n.numSize+'%';
+  for(const [id,v] of [['gFont',n.numFont],['gStyle',n.numStyle]])if(document.activeElement!==$(id)&&$(id).value!==v)$(id).value=v;
+  $('scrGarage').querySelector('[data-gslant]').setAttribute('aria-pressed',n.numSlant);
+  {const p=NUM_PRESETS.find(x=>x.fill===n.numColor&&x.outline===n.numOutline&&x.accent===n.numAccent);$('gPreset').value=p?p.id:'';}
+  for(const b of document.querySelectorAll('[data-gplace]'))b.setAttribute('aria-pressed',!!n[b.dataset.gplace]);
+  for(const b of document.querySelectorAll('[data-gview]'))b.setAttribute('aria-pressed',b.dataset.gview===gView);
+  fillVehSelect($('gVehSel'),n.veh);
+  $('gTailBtn').textContent=n.veh==='truck'?'Tailgate':'Tail';
+  const gar=vehicleGarage(n.veh),custom=!!carIdOf(n.veh||'');
+  for(const el of $('scrGarage').querySelectorAll('#gPat,#gP2,#gP3,[data-gstep^="gPat"]'))el.disabled=!gar.schemes;
+  for(const el of $('scrGarage').querySelectorAll('[data-gnum],#gNum,#gSize,#gFont,#gStyle,#gPreset,[data-gstep^="gFont"],[data-gstep^="gStyle"],[data-gstep^="gPreset"],[data-gslant],[data-gplace],#gNC,#gNO,#gNA'))el.disabled=!gar.numbers;
+  const off=[!gar.schemes&&'paint schemes',!gar.logos&&'sponsor logos',!gar.numbers&&'race numbers'].filter(Boolean);
+  $('gCarNote').textContent=custom&&off.length?`This car keeps its own ${off.join(', ').replace(/, ([^,]*)$/,' and $1')}; the main color is yours.`:'';
+  $('gCarNote').classList.toggle('hidden',!(custom&&off.length));
+  $('gColorNote').textContent=(NUM_STYLES.find(s=>s.id===n.numStyle)||NUM_STYLES[0]).roles;
+  const opts=numArtOpts({...n,number:n.number||'00'});
+  drawNumberPreview($('gNumPrev'),opts,n.primary);
+  const art=drawNumberArt(sizeArt,opts,120),spots=[['numDoors','door','The doors'],['numRoof','roof','The roof'],['numTail','tail',n.veh==='truck'?'The tailgate':'The tail']].filter(([k])=>n[k]);
+  const capped=spots.filter(([,s])=>numberCapped(NUM_SPOTS[s],art,n.numSize/100)).map(([,,name])=>name);
+  $('gSizeNote').textContent=!spots.length?`Turn on a placement to show the number on the ${n.veh==='truck'?'truck':'car'}.`
+    :capped.length?`${capped.join(' and ')} ${capped.length>1?'are':'is'} as full as ${capped.length>1?'they get':'it gets'}, so the number stops growing there past this size.`
+    :'100% is the original number size; 125% is 25% larger.';
+  renderSaved();
+}
+function fillGarage(){renderGarage();}
+let painter=null;
+painter=initPaintDesigner({$,signedIn:()=>!!REC.me,enabled:()=>vehicleGarage(myLv.veh).schemes,layout:()=>skinLayoutFor(myLv.veh),
+  applyScheme:sc=>{commitGarage({...myLv,pattern:'custom',custom:sc,primary:sc.primary,secondary:sc.secondary,accent:sc.accent,numColor:sc.num.fill,numOutline:sc.num.outline,numAccent:sc.num.accent,numSlant:sc.num.slant});autoKeep(sc.name);},
+  applySkin:sk=>{commitGarage({...myLv,pattern:'skin',skin:{id:sk.id,layout:sk.layout,name:sk.name},primary:sk.primary,secondary:sk.secondary,accent:sk.accent,numColor:sk.num.fill,numOutline:sk.num.outline,numAccent:sk.num.accent,numSlant:sk.num.slant});autoKeep(sk.name);}});
+// The account's copy of the Garage: every vehicle's livery kept in this browser, the vehicle in use and the kept schemes.
+function storedLiveries(){const out={};
+  try{for(let i=0;i<localStorage.length&&Object.keys(out).length<11;i++){const k=localStorage.key(i);if(!k||!k.startsWith('sts_livery_'))continue;const veh=k.slice(11),lv=store.get(k,null);if(lv&&(VEHICLES[veh]||carIdOf(veh)))out[veh]=cleanLv({...lv,veh});}}catch(e){}
+  out[myLv.veh]=myLv;return out;}
+SYNC=initGarageSync({store,signedIn:()=>!!REC.me,snapshot:()=>({last:myLv.veh,liveries:storedLiveries(),saved:SAVED}),
+  status:(text,bad)=>{const el=$('gSyncNote');el.textContent=text;el.classList.toggle('bad',!!bad);},
+  adopt:(g,first)=>{
+    // a browser meeting the account's copy for the first time keeps the scheme it had here in My schemes
+    const here=first&&!sameScheme(myLv,cleanLv(DEFAULT_LV))?cleanLv({...myLv,name:'Driver',number:'',veh:'truck'}):null,theirs=Object.values(g.liveries&&typeof g.liveries==='object'?g.liveries:{});
+    for(const [veh,lv] of Object.entries(g.liveries&&typeof g.liveries==='object'?g.liveries:{}))if(lv&&typeof lv==='object'&&(VEHICLES[veh]||carIdOf(veh)))store.set(lvKey(veh),cleanLv({...lv,veh}));
+    SAVED=cleanSaved(g.saved);
+    const keep=!!here&&SAVED.length<SAVED_MAX&&!SAVED.some(e=>sameScheme(e.lv,here))&&!theirs.some(lv=>lv&&typeof lv==='object'&&sameScheme(cleanLv(lv),here));
+    if(keep)SAVED=cleanSaved([{name:'From this device',lv:here,auto:true},...SAVED]);
+    store.set('sts_saved',SAVED);
+    const veh=typeof g.last==='string'&&(VEHICLES[g.last]||carIdOf(g.last))?g.last:myLv.veh,own=store.get(lvKey(veh),null);
+    if(own){myLv=cleanLv({...own,veh,name:REC.me?REC.me.slice(0,20):myLv.name});if(!myLv.number)myLv.number='7';store.set('sts_livery',myLv);}
+    const me=NET.players.get(NET.myId);if(me)me.lv=myLv;
+    renderVehCards();if(mode==='garage')renderGarage();if(mode==='lobby')renderLobby();
+    if(carIdOf(myLv.veh)&&!customCarReady(myLv.veh))Promise.all([ensureCustomCar(myLv.veh),carAssetReady]).then(()=>{if(!player)rebuildMenuCar();});
+    else if(!player)rebuildMenuCar();
+    return keep;}});
+let gT=0,gNumT=0;
+function commitGarage(l){
+  myLv=cleanLv(l);if(!myLv.number)myLv.number='0';saveLv();renderGarage();
+  if(menuCar&&samePaint(menuCar.lv,myLv)){menuCar.lv=myLv;cancelAnimationFrame(gNumT);gNumT=requestAnimationFrame(()=>mountNumbers(menuCar.m,menuCar.lv));return;}
+  clearTimeout(gT);gT=setTimeout(rebuildMenuCar,120);
+}
+function readGarage(){const l={...myLv};for(const k in G)l[k]=$(G[k]).value;if(REC.me)l.name=REC.me;commitGarage(l);}
+function rebuildMenuCar(){if(!READY)return;if(menuCar)menuCar.dispose();menuCar=new Car('menu',myLv,{player:true});menuCar.place(S_LINE+6,-2);menuCar.m.root.visible=!player;}
+// A paint sheet that arrived after its car was built: the car is rebuilt wearing it.
+onSkinReady(id=>{const uses=c=>c&&wearsSkin(c.lv)&&c.lv.skin.id===id;cars.forEach(c=>{if(uses(c))swapCarModel(c);});if(uses(menuCar))rebuildMenuCar();});
+for(const k in G)$(G[k]).addEventListener('input',readGarage);
+$('scrGarage').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.gview){gView=d.gview;GP.auto=true;renderGarage();}
+  else if(d.gtab)setGarageTab(d.gtab);
+  else if(d.guse)useScheme(d.guse);
+  else if(d.gdel)dropScheme(d.gdel,b);
+  else if(d.gstep){const [id,dir]=d.gstep.split(':');stepPick(id,Number(dir));}
+  else if(d.gslant)commitGarage({...myLv,numSlant:!myLv.numSlant});
+  else if(d.gplace)commitGarage({...myLv,[d.gplace]:!myLv[d.gplace]});
+  else if(d.gnum==='rand'){let v;do{v=String(1+Math.floor(Math.random()*99));}while(v===myLv.number);commitGarage({...myLv,number:v});}
+  else if(d.gnum){const t=myLv.number,v=((parseInt(t||'0',10)+Number(d.gnum))%1000+1000)%1000;let s=String(v);if(t.length>s.length)s=s.padStart(t.length,'0');commitGarage({...myLv,number:s.slice(-3)});}
+});
+// The Garage's preview box (#gPrev) is a window in the Garage: the vehicle being painted is drawn into its rectangle on
+// the canvas by a camera of its own (FrameOptions.views on the next renderer, the extra-view pass on the classic one).
+// Spin turns around the vehicle, the other buttons hold an angle, and dragging the box turns it by hand.
+const gCam=new THREE.PerspectiveCamera(30,2,0.2,900),_pp=new THREE.Vector3(),_pl=new THREE.Vector3();
+const GP={yaw:0.75,auto:true,drag:null,live:false};
+const PVIEWS={door:{p:[0.15,6,1.1],l:[0.05,0,0.68],fit:6.1,tall:1.72},roof:{p:[-0.25,0,9],l:[-0.25,0,0.6],fit:6.1,tall:2.7,top:true},rear:{p:[-7.2,2.3,1.9],l:[-1.2,0,0.72],fit:3.4,tall:2.05}};
+function garageView(dt){
+  const c=menuCar,live=on=>{if(GP.live!==on){GP.live=on;$('gPrev').classList.toggle('live',on);}return null;};
+  if(mode!=='garage'||!c||!c.m.root.visible)return live(false);
+  const r=$('gPrev').getBoundingClientRect(),wr=wrap.getBoundingClientRect(),x=Math.round(r.left-wr.left)+2,y=Math.round(r.top-wr.top)+2,w=Math.round(r.width)-4,h=Math.round(r.height)-4;
+  if(w<60||h<50||x<0||y<0||x+w>wr.width+1||y+h>wr.height+1)return live(false);
+  const k=CFG.carScale*Math.max(0.55,c.m.size||1),gy=heightAt(c.tp.s,c.tp.lat),asp=w/h,tan=Math.tan(gCam.fov*Math.PI/360),v=PVIEWS[gView];
+  const fx=Math.sin(c.h),fz=Math.cos(c.h),sx=Math.cos(c.h),sz=-Math.sin(c.h),reach=(wide,tall)=>Math.max(wide*k/(0.9*2*tan*asp),tall*k/(0.84*2*tan));
+  if(v){_pl.set(c.x+(fx*v.l[0]+sx*v.l[1])*k,gy+v.l[2]*k,c.z+(fz*v.l[0]+sz*v.l[1])*k);
+    _pp.set(c.x+(fx*v.p[0]+sx*v.p[1])*k,gy+v.p[2]*k,c.z+(fz*v.p[0]+sz*v.p[1])*k).sub(_pl).setLength(reach(v.fit,v.tall)).add(_pl);
+    if(v.top)gCam.up.set(sx,0,sz);else gCam.up.set(0,1,0);}
+  else{if(GP.auto&&!GP.drag)GP.yaw+=dt*0.38;const d=reach(6.5,3.1),a=c.h+GP.yaw;
+    _pl.set(c.x,gy+0.5*k,c.z);_pp.set(c.x+Math.sin(a)*d*0.975,gy+0.5*k+d*0.22,c.z+Math.cos(a)*d*0.975);gCam.up.set(0,1,0);}
+  if(Math.abs(gCam.aspect-asp)>1e-3){gCam.aspect=asp;gCam.updateProjectionMatrix();}
+  gCam.position.copy(_pp);gCam.lookAt(_pl);gCam.updateMatrixWorld();
+  live(true);
+  return [{camera:gCam,x,y,w,h}];
+}
+{const box=$('gPrev');
+  box.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;GP.drag={x:e.clientX,yaw:GP.yaw};GP.auto=false;gView='spin';try{box.setPointerCapture(e.pointerId);}catch{}box.classList.add('drag');renderGarage();});
+  box.addEventListener('pointermove',e=>{if(GP.drag)GP.yaw=GP.drag.yaw-(e.clientX-GP.drag.x)*0.012;});
+  for(const t of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(t,()=>{GP.drag=null;box.classList.remove('drag');});}
+// The Garage is always lit as day so the paint reads true; the track's day or night comes back on the way out.
+let garageNight=false;
+function enterGarage(){mode='garage';if(settings.night){setNight(false);settings.night=true;garageNight=true;}setGarageTab(gTab);showScreen('scrGarage');}
+function leaveGarage(){if(!garageNight)return;garageNight=false;setNight(true);}
+['sLaps','sAI','sDiff'].forEach(id=>$(id).addEventListener('change',()=>{if(!NET.host)return;readHostSettings();broadcastLobby();}));
+function syncNightToggle(){const b=$('sNight');b.setAttribute('aria-checked',String(!!settings.night));b.classList.toggle('on',!!settings.night);}
+$('sNight').addEventListener('click',()=>{setNight(!settings.night);syncNightToggle();if(NET.host&&NET.online)broadcastLobby();});
+const WIZ={flow:'solo',track:TRACK_ID};
+const FLOW_STEPS={attack:['Mode','Track','Setup'],solo:['Mode','Track','Setup'],multi:['Mode','Host or join','Track','Setup','Lobby']};
+const stepsHtml=(flow,idx)=>FLOW_STEPS[flow].map((n,i)=>`<span class="${i<idx?'done':i===idx?'on':''}">${i+1}. ${n}</span>`).join('');
+function goFlow(f){WIZ.flow=f;WIZ.track=TRACK_ID;if(f==='multi'){setTimeout(peerReady,350);mode='multi';document.querySelector('[data-steps="multi"]').innerHTML=stepsHtml('multi',1);showScreen('scrMulti');return;}showTrack();}
+function renderTrackCards(){$('trackCards').innerHTML=Object.entries(TRACKS).map(([id,t])=>`<button class="tcard${id===WIZ.track?' on':''}" data-track="${id}" aria-pressed="${id===WIZ.track}"><b>${t.name}</b><span>${t.miles} \u00b7 ${t.surface==='dirt'?'Dirt':'Asphalt'} \u00b7 ${t.turnBank}\u00b0 banked turns${t.theme==='prison'?' \u00b7 extra grip':''}</span></button>`).join('');}
+function vehLabel(v){return `${v.name}${v.draft?' (draft)':''}${v.records===false?' · no records':''}`;}
+function fillVehSelect(sel,veh){const sig=Object.keys(VEHICLES).map(k=>k+':'+vehLabel(VEHICLES[k])).join();
+  if(sel.dataset.sig!==sig){sel.dataset.sig=sig;sel.innerHTML=Object.entries(VEHICLES).map(([id,v])=>`<option value="${esc(id)}">${esc(vehLabel(v))}</option>`).join('');}
+  if(sel.value!==veh)sel.value=veh;}
+function renderVehCards(){fillVehSelect($('vehSel'),myLv.veh);const v=VEHICLES[myLv.veh];
+  $('vehNote').textContent=v?[v.desc,v.draft?'Draft: only you can see it':'',v.records===false?'Laps in it don’t count toward records':'Same speed and handling'].filter(Boolean).join(' · '):'';}
+function setVehicle(v){if(!VEHICLES[v]||v===myLv.veh)return;saveLv();const own=store.get(lvKey(v),null);
+  myLv=cleanLv(own?{...own,veh:v,name:myLv.name}:{...myLv,veh:v});saveLv();if(mode==='garage')renderGarage();const me=NET.players.get(NET.myId);if(me)me.lv=myLv;renderVehCards();
+  if(carIdOf(v)&&!customCarReady(v)){Promise.all([ensureCustomCar(v),carAssetReady]).then(([a])=>{if(!a)toast('That car could not load, so the stock car will be used');if(!player)rebuildMenuCar();});return;}
+  if(v==='car'&&!CAR_ASSET){carAssetReady.then(ok=>{if(!ok)toast('The car could not load, so the truck will be used');if(!player)rebuildMenuCar();});return;}if(!player)rebuildMenuCar();}
+// Admin-made cars join the vehicle list once the catalog arrives; a saved choice that's gone falls back to the truck.
+loadCustomCars().then(()=>{
+  for(const [id,v] of customCarEntries())VEHICLES[id]=v;
+  if(carIdOf(myLv.veh)&&!VEHICLES[myLv.veh]){myLv=cleanLv({...myLv,veh:'truck'});saveLv();}
+  renderVehCards();if(mode==='garage')renderGarage();
+  if(carIdOf(myLv.veh))Promise.all([ensureCustomCar(myLv.veh),carAssetReady]).then(()=>{if(!player)rebuildMenuCar();});
+});
+$('vehSel').addEventListener('change',e=>setVehicle(e.target.value));
+$('gVehSel').addEventListener('change',e=>{setVehicle(e.target.value);renderGarage();});
+function showTrack(){mode='track';syncNightToggle();$('trackSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?2:1);renderTrackCards();renderVehCards();showScreen('scrTrack');}
+function showSetup(){mode='setup';const test=WIZ.flow==='attack'&&TT.isTesting(),att=WIZ.flow==='attack'&&!test;$('setupSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?3:2);
+  $('setupTitle').textContent=test?'Track Test setup':att?'Time Attack setup':WIZ.flow==='multi'?'Room setup':'Race setup';$('setupTrack').textContent=`${TRACK.name} \u00b7 ${TRACK.miles} \u00b7 ${DIRT?'dirt':'asphalt'}`;
+  $('raceFields').classList.toggle('hidden',att);$('setupNext').innerHTML=test||att?'START &rarr;':WIZ.flow==='multi'?'OPEN ROOM &rarr;':'START RACE &rarr;';
+  $('sLaps').value=String(settings.laps);$('sAI').value=test?TT.aiCars():settings.ai;syncNightToggle();$('sDiff').value=test?TT.aiDiff():settings.diff||'medium';$('sCam').value=camPref;$('sHostNote').classList.toggle('hidden',WIZ.flow!=='multi');showScreen('scrSetup');}
+async function wizardNext(){readHostSettings();
+  if(myLv.veh==='car'&&!CAR_ASSET&&!(await carAssetReady))toast('The car could not load, so the truck will be used');
+  if(carIdOf(myLv.veh)&&!customCarReady(myLv.veh)){const [a]=await Promise.all([ensureCustomCar(myLv.veh),carAssetReady]);if(!a)toast('That car could not load, so the stock car will be used');}
+  if(WIZ.flow==='attack'&&TT.isTesting()){TT.setAi(settings.ai,settings.diff);startTestRun();}
+  else if(WIZ.flow==='attack')startTimeAttack();
+  else if(WIZ.flow==='solo'){resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});hostStart();}
+  else startHost(true);}
+wrap.addEventListener('click',e=>{const t=e.target.closest('[data-track]');if(!t)return;WIZ.track=t.dataset.track;renderTrackCards();});
+$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=e.target.value;store.set('sts_q',quality);applyQuality();});
+
+function act(a){
+  switch(a){
+    case 'solo':startHost(false);break;
+    case 'attack':startSoon(startTimeAttack);break;
+    case 'records':mode='records';showScreen('scrRecords');showRecords('recMain','time-attack');break;
+    case 'endattack':showResults();break;
+    case 'menu':mode='menu';showScreen('scrMain');break;
+    case 'multi-host':WIZ.flow='multi';showTrack();break;
+    case 'track-back':if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
+    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
+    case 'setup-back':showTrack();break;
+    case 'setup-next':if(WIZ.flow==='multi')wizardNext();else startSoon(wizardNext);break;
+    case 'host':startHost(true);break;
+    case 'join':doJoin();break;
+    case 'garage':enterGarage();break;
+    case 'back':readGarage();mode='menu';showScreen('scrMain');break;
+    case 'save':readGarage();SYNC.push().then(ok=>toast(ok?'Saved to your account':REC.me?'Kept on this device; it is saved to your account when the library is back':'Saved on this device. Sign in on the library to keep it on your account'));mode='menu';showScreen('scrMain');break;
+    case 'rand':{const nm=myLv.name;myLv=cleanLv({...randomLivery(Math.random,0),name:nm,veh:myLv.veh,custom:myLv.custom,skin:myLv.skin});fillGarage();readGarage();}break;
+    case 'fs':if(document.fullscreenElement)document.exitFullscreen();else wrap.requestFullscreen&&wrap.requestFullscreen().catch(()=>{});break;
+    case 'start':pressStart();break;
+    case 'chat':sendChat();break;
+    case 'leave':leaveAll();break;
+    case 'resume':togglePause();break;
+    case 'again':if(race.ph==='attack'){startTimeAttack();break;}if(!NET.online){hostStart();break;}sendAll({t:'back'});backToLobby();break;
+  }
+}
+wrap.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;audioInit();const a=b.dataset.act;if(a.startsWith('flow:'))goFlow(a.slice(5));else act(a);});
+wrap.addEventListener('click',e=>{const t=e.target.closest('[data-rec]');if(!t)return;const box=t.closest('.recbox');if(box)showRecords(box.id,t.dataset.rec);});
+function applyUsername(){if(!REC.me)return;myLv={...myLv,name:REC.me.slice(0,20)};const gn=$('gName');gn.value=myLv.name;gn.disabled=true;gn.title='Your library username is your driver name';
+  const me=NET.players.get(NET.myId);if(me)me.lv=myLv;if(mode==='lobby')renderLobby();if(mode==='garage')renderGarage();if(!player)rebuildMenuCar();}
+fetchRecords('time-attack');   // the record board is public; its top 20 sets the AI pace baseline (aiBaseline)
+if(!LAB&&REC_TRACK!==TRACK.rec)fetch(`/api/racing?records=1&mode=time-attack&track=${TRACK.rec}`).then(r=>r.ok?r.json():null).then(d=>{if(d)REC.classicAttack=d.records||[];}).catch(()=>{});
+fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');SYNC.load();}}).catch(()=>{});
+function testReset(){simResetCar(WORLD,player);simRepairCar(WORLD,player);}
+const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
+
+// ===================== INPUT =====================
+const keys={};
+addEventListener('keydown',e=>{
+  const tag=e.target.tagName;
+  if(tag==='INPUT'||tag==='SELECT'){if(e.key==='Enter'){if(e.target.id==='chatIn')sendChat();if(e.target.id==='joinCode')doJoin();}return;}
+  audioInit();keys[e.code]=true;
+  if(mode==='race'||mode==='paused'||mode==='results'){
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+    if(e.code==='KeyC'&&!e.repeat)nextCam();
+    if(e.code==='KeyR'&&!e.repeat&&LABT)LABT.reset();
+    else if(e.code==='KeyR'&&!e.repeat&&player&&TT.isTesting()&&mode!=='paused')testReset();
+    else if(e.code==='KeyR'&&!e.repeat&&player&&player.speed<6&&mode!=='paused')simResetCar(WORLD,player);
+    if(e.code==='Escape'&&!LAB)togglePause();
+  }
+  if(e.code==='KeyM'&&!e.repeat)toggleMute();
+});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+// The page never scrolls, and neither does the site around it: arrow keys, space and page keys outside text
+// fields, and the mouse wheel anywhere but a panel that still has room to scroll, stop here.
+const SCROLL_KEYS=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','PageUp','PageDown','Home','End'];
+addEventListener('keydown',e=>{const t=e.target,tag=t.tagName;if(tag==='INPUT'&&!['range','color','button','checkbox'].includes(t.type)||tag==='TEXTAREA'||tag==='SELECT')return;
+  if(SCROLL_KEYS.includes(e.code)&&!(tag==='INPUT'&&t.type==='range'&&e.code.startsWith('Arrow')))e.preventDefault();});
+addEventListener('wheel',e=>{for(let el=e.target;el&&el!==document.body;el=el.parentElement){
+  if(el.scrollHeight>el.clientHeight+1&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){const down=e.deltaY>0;
+    if(down?el.scrollTop+el.clientHeight<el.scrollHeight-1:el.scrollTop>0)return;}}
+  e.preventDefault();},{passive:false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
+// Touch controls: two thumb pads appear on touch screens. Left pad steers (left or right half), right pad drives
+// (top half gas, bottom half brake then reverse, the same as the down arrow). A thumb can slide between the two halves.
+const TOUCH={left:false,right:false,gas:false,rev:false},touchPtrs=new Map();
+function touchOn(){wrap.classList.add('touch');}
+if(matchMedia('(pointer: coarse)').matches)touchOn();
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch')touchOn();},{capture:true,passive:true});
+function touchSync(){for(const k in TOUCH)TOUCH[k]=false;for(const v of touchPtrs.values())TOUCH[v.key]=true;
+  for(const el of document.querySelectorAll('#touch [data-tk]'))el.classList.toggle('on',TOUCH[el.dataset.tk]);}
+function touchKey(pad,e){let key=null,best=Infinity;
+  for(const el of pad.children){const r=el.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=dx*dx+dy*dy;if(d<best){best=d;key=el.dataset.tk;}}
+  return key;}
+for(const pad of [$('padSteer'),$('padPedal')]){
+  pad.addEventListener('pointerdown',e=>{e.preventDefault();audioInit();try{pad.setPointerCapture(e.pointerId);}catch{}touchPtrs.set(e.pointerId,{pad,key:touchKey(pad,e)});touchSync();});
+  pad.addEventListener('pointermove',e=>{const p=touchPtrs.get(e.pointerId);if(!p)return;const k=touchKey(pad,e);if(k!==p.key){p.key=k;touchSync();}});
+  const end=e=>{if(touchPtrs.delete(e.pointerId))touchSync();};
+  for(const t of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(t,end);
+  pad.addEventListener('contextmenu',e=>e.preventDefault());
+}
+addEventListener('blur',()=>{touchPtrs.clear();touchSync();});
+$('tPause').addEventListener('click',()=>{if(mode==='race'||mode==='paused'){touchPtrs.clear();touchSync();togglePause();}});
+$('tCam').addEventListener('click',nextCam);
+initEmbedFull();
+addEventListener('resize',resize);
+function playerCtl(){return {thr:!!(keys.ArrowUp||keys.KeyW||TOUCH.gas),brk:!!(keys.ArrowDown||keys.KeyS||TOUCH.rev),steer:((keys.ArrowLeft||keys.KeyA||TOUCH.left)?1:0)-((keys.ArrowRight||keys.KeyD||TOUCH.right)?1:0)};}
+
+// ===================== LIBRARY CHAT INVITES =====================
+function tlPostRoom(code){try{if(window.parent!==window)window.parent.postMessage({type:'tl-room',code},location.origin);}catch(e){}}
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=='tl-host')return;
+  if(NET.host&&NET.online&&NET.code&&NET.peer&&NET.peer.open){tlPostRoom(NET.code);return;}
+  if(['menu','garage','lobby','multi','track','setup','records'].includes(mode))startHost(true);
+});
+
+// ---- the menu is up: the track loads behind it from here ----
+showScreen(LAB?null:'scrMain');bootShow();
+{const room=new URLSearchParams(location.search).get('room');if(room){$('joinCode').value=room.toUpperCase().replace(/[^A-Z]/g,'').slice(0,5);setTimeout(doJoin,60);}}
+{const q=new URLSearchParams(location.search),fl=q.get('flow');if(FLOW_STEPS[fl]&&!q.get('room')){WIZ.flow=fl;WIZ.track=TRACK_ID;q.delete('flow');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''));showSetup();}}
+NUM_FONTS.forEach(f=>loadNumFont(f.id).then(refreshNumberFonts));
+
+await bootStep('starting the renderer',0.06);
 // ===================== RENDERER / SCENE =====================
-const wrap=$('wrap'), canvas=$('c');
 // The next engine draws this same three.js scene with Babylon on WebGPU (WebGL2 fallback): next/render/presenter.ts.
 // If Babylon cannot start at all, the classic three.js renderer draws it instead.
 // The renderer, composer and bloom below become stand-ins that the presenter reads each frame.
@@ -122,6 +687,7 @@ composer.addPass(new RenderPass(scene,camera));
 const bloom=GPU?{enabled:false,strength:0.02,radius:0.25,threshold:0.8}:new UnrealBloomPass(new THREE.Vector2(16,16),0.02,0.25,.80);composer.addPass(bloom);composer.addPass(new OutputPass());
 let useComposer=true;
 
+await bootStep('mixing the track surface',0.24);
 // ===================== TEXTURES =====================
 function canvasTex(w,h,draw,repeat){
   const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');draw(g,w,h);
@@ -143,6 +709,7 @@ TEX.asphalt=canvasTex(512,512,(g,w,h)=>{
 TEX.concrete=canvasTex(256,256,(g,w,h)=>noiseFill(g,w,h,'#8e9196',0.25,9000),true);
 TEX.grass=canvasTex(512,512,(g,w,h)=>{noiseFill(g,w,h,'#4a7d26',0.3,30000);for(let i=0;i<8;i++){g.fillStyle=i%2?'rgba(255,255,255,.05)':'rgba(0,0,0,.06)';g.fillRect(i*w/8,0,w/8,h);}},true);
 TEX.grass.repeat.set(90,90);
+await breathe();
 TEX.wall=canvasTex(1024,128,(g,w,h)=>{
   g.fillStyle='#e9ecef';g.fillRect(0,0,w,h);
   const ads=[['TORQUE','#d62828','#ffffff'],['OVAL OIL','#1d3557','#ffd60a'],['GRIP','#111111','#2ec46d'],['FASTLANE','#f77f00','#111111']];
@@ -168,6 +735,7 @@ const tireSideTex=canvasTex(128,128,(g)=>{
 tireSideTex.userData.shared=true;
 function skyTex(stops){return canvasTex(4,256,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);stops.forEach(([o,c])=>gr.addColorStop(o,c));g.fillStyle=gr;g.fillRect(0,0,w,h);});}
 const SKY_DAY=skyTex([[0,'#3d7fd6'],[0.42,'#8fbbe8'],[0.5,'#dbe7f2'],[1,'#dbe7f2']]);
+await breathe();
 const SKY_NIGHT=canvasTex(2048,1024,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);[[0,'#02040a'],[0.42,'#0b1328'],[0.5,'#26305a'],[1,'#1c2340']].forEach(([o,c])=>gr.addColorStop(o,c));
   g.fillStyle=gr;g.fillRect(0,0,w,h);for(let i=0;i<2600;i++){const y=Math.random()**1.6*h*0.47,a=Math.random();g.fillStyle=`rgba(255,255,${220+Math.random()*35|0},${a*0.9})`;g.fillRect(Math.random()*w,y,a>0.93?2:1,a>0.93?2:1);}});
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1400,48,24),new THREE.MeshBasicMaterial({map:SKY_NIGHT,side:THREE.BackSide,fog:false,depthWrite:false}));
@@ -179,7 +747,9 @@ const cloudTex=canvasTex(1024,1024,(g,w,h)=>{g.clearRect(0,0,w,h);for(let i=0;i<
 cloudTex.repeat.set(3,3);
 const clouds=new THREE.Mesh(new THREE.PlaneGeometry(5000,5000).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({map:cloudTex,transparent:true,depthWrite:false,fog:false,opacity:0.5,alphaMap:canvasTex(256,256,(g,w,h)=>{const gr=g.createRadialGradient(128,128,0,128,128,128);gr.addColorStop(0,'#fff');gr.addColorStop(0.35,'#fff');gr.addColorStop(0.7,'#000');gr.addColorStop(1,'#000');g.fillStyle=gr;g.fillRect(0,0,w,h);})}));
 clouds.position.y=420;scene.add(clouds);
+await breathe();
 TEX.asphaltBump=canvasTex(512,512,(g,w,h)=>noiseFill(g,w,h,'#808080',0.9,60000),true);
+await breathe();
 
 // ---- realistic procedural surfaces: aggregate asphalt with a rubbered groove, slab concrete, mown turf, matching normal maps ----
 function tileNoise(W,H,seed,octs){const r=rng(seed),out=new Float32Array(W*H);
@@ -201,17 +771,22 @@ const band=(u,a,b,f)=>clamp(Math.min((u-a)/f,(b-u)/f),0,1);
     if(groove){if(u>0.9&&st>0.6&&st<0.66)v-=22;
       if(Math.abs(u-0.5)<0.0018)v-=14;v+=(patch[y*N+x]>0.72?5:patch[y*N+x]<0.22?-4:0);}
     return [v-2,v-1,v+1];};
+  await breathe();
   TEX.asphalt=pixelTex(N,N,(x,y)=>asphalt(x,y,true),true);
+  await breathe();
   TEX.asphaltPlain=pixelTex(512,512,(x,y)=>asphalt(x*2,y*2,false),true);
   TEX.asphaltRough=pixelTex(N,N,(x,y)=>{const g=235-(stones[y*N+x]>0.982?40:0);return [0,g,0];},false);
+  await breathe();
   const M=512,bump=tileNoise(M,M,17,[[16,0.35],[4,0.35],[1,0.3]]);
   TEX.asphaltNormal=normalTex(bump,M,M,2.2);
   const cAgg=tileNoise(512,512,41,[[64,0.4],[8,0.3],[2,0.3]]),cr=rng(3);
   TEX.concrete=pixelTex(512,512,(x,y)=>{let v=138+cAgg[y*512+x]*26-(cr()<0.02?10:0);if(x%256<3||y%256<3)v-=46;if(Math.abs(cAgg[y*512+x]-0.55)<0.01)v-=12;return [v-2,v,v+3];},true);
   TEX.concreteNormal=normalTex(tileNoise(256,256,43,[[8,0.5],[2,0.5]]),256,256,1.6);
+  await breathe();
   const gN=tileNoise(N,N,51,[[64,0.35],[8,0.3],[2,0.35]]),gr2=rng(9);
   TEX.grass=pixelTex(N,N,(x,y)=>{const n=gN[y*N+x],blade=gr2(),stripe=(Math.floor(x/(N/8))%2)?8:-6;return [46+n*32+blade*14+stripe*0.4,98+n*44+blade*24+stripe,24+n*14+blade*6];},true);
   TEX.grass.repeat.set(90,90);
+  await breathe();
   TEX.grassNormal=normalTex(tileNoise(256,256,53,[[4,0.5],[1,0.5]]),256,256,3);TEX.grassNormal.repeat.set(900,900);
   if(TRACK.surface==='dirt'){
     const dN=tileNoise(N,N,71,[[128,0.35],[32,0.3],[8,0.2],[2,0.15]]),rut=tileNoise(N,1,73,[[3,0.6],[1,0.4]]),cl=rng(8),clod=new Float32Array(N*N);for(let i=0;i<N*N;i++)clod[i]=cl();
@@ -224,6 +799,7 @@ const band=(u,a,b,f)=>clamp(Math.min((u-a)/f,(b-u)/f),0,1);
   }
 }
 
+await bootStep('laying the track',0.4);
 // ===================== TRACK GEOMETRY =====================
 function ribbon(fa,fb,s0,s1,segs,rep,mode){
   const n=segs+1,pos=new Float32Array(n*6),uv=new Float32Array(n*4),idx=[];
@@ -286,6 +862,7 @@ if(PARK)for(const s of [STAND0,STAND1]){ // Thrill Park Speedway: front-stretch 
   const pos=[];for(let i=1;i<prof.length-2;i++)for(const [lat,y] of [prof[0],prof[i],prof[i+1]])pos.push(c.x+c.nx*lat,y,c.z+c.nz*lat);
   const lo=prof.length-2;for(const [lat,y] of [prof[0],prof[lo],prof[lo+1]])pos.push(c.x+c.nx*lat,y,c.z+c.nz*lat);
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();addMesh(g,riserMat);}
+await bootStep('filling the stands',0.54);
 // ---- crowd: seated fans built from torso+arms, head, legs and caps; they stand and cheer via a vertex shader ----
 const crowdU={uTime:{value:0},uLift:{value:0.6}};
 function crowdMat(){const m=new THREE.MeshStandardMaterial({roughness:.85});
@@ -417,6 +994,7 @@ const BATCH=new URLSearchParams(location.search).get('batch')!=='0';
 if(BATCH)batchStatic(scene,[sky,skyDay,clouds]);
 let parkScenery=null;
 
+await bootStep('setting up the infield',0.68);
 // ===================== EFFECTS =====================
 const MARKS=DIRT?14000:7000;
 const markMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.3,0.9).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:DIRT?0x2a1a10:0x080808,transparent:true,opacity:DIRT?0.42:0.255,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),MARKS);
@@ -489,62 +1067,6 @@ function spawnSmoke(x,y,z,vx,vz,dark,size,tint){const p=smoke[smI];smI=(smI+1)%S
 function updSmoke(dt){for(const p of smoke){if(p.life<=0){p.s.visible=false;continue;}p.life-=dt;const k=1-p.life/p.max;p.s.position.x+=p.vx*dt;p.s.position.y+=p.vy*dt;p.s.position.z+=p.vz*dt;const sc=p.size*(1+k*3);p.s.scale.set(sc,sc,1);p.s.material.opacity=p.op*(1-k);}}
 
 // ===================== LIVERIES =====================
-const PATTERNS=['solid','stripes','twotone','flames','panels','fade','rainbow'];
-const PATTERN_NAMES={skin:'AI paint',custom:'AI design',solid:'Solid',stripes:'Racing stripes',twotone:'Two-tone split',flames:'Flames',panels:'Door panels',fade:'Gradient fade',rainbow:'Rainbow'};
-// The AI field: every car runs a look-alike of the iconic NASCAR scheme its number is known for
-// (iconic-schemes.js: parody names, knockoff logos). lv.scheme names the scheme; the side/hood/atlas painters draw it.
-// lv.custom is an AI-designed scheme (shared/PaintScheme.ts, paint-designer.js), worn while lv.pattern is 'custom'.
-// lv.skin names an AI paint sheet (shared/SkinLayout.ts, garage-skins.js), a picture painted on the vehicle's paint
-// layout, worn while lv.pattern is 'skin'.
-// FIELD_DESIGNS: the AI field's schemes as recreated by the AI paint designer (admin, /api/shorttrack-paint?field=1),
-// keyed by scheme id; a car whose scheme has one wears it instead of the hand-made iconic scheme.
-const FIELD_DESIGNS={};
-function schemeOf(lv){if(lv.pace)return null;if(lv.pattern==='custom'&&lv.custom)return schemeForPainters(lv.custom);
-  if(lv.scheme&&FIELD_DESIGNS[lv.scheme])return schemeForPainters(FIELD_DESIGNS[lv.scheme]);return lv.scheme&&ICONIC[lv.scheme]||null;}
-fetch('/api/shorttrack-paint?field=1',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{
-  for(const [k,v] of Object.entries(d&&d.designs||{})){const sc=ICONIC[k]&&sanitizeScheme(v);if(sc)FIELD_DESIGNS[k]=sc;}}).catch(()=>{});
-const AI_FIELD=ICONIC_FIELD.map(f=>({name:f.name,number:f.number,primary:f.primary,secondary:f.secondary,accent:f.accent,pattern:'solid',
-  numStyle:'block',numFont:'classic',numSlant:!!f.num.slant,numSize:125,numColor:f.num.fill,numOutline:f.num.outline,numAccent:f.num.accent,
-  numDoors:true,numRoof:true,numTail:true,scheme:f.scheme}));
-const RAINBOW=['#e4252b','#f7931e','#ffd400','#2bb24c','#1b75bc','#7b3fa0'];
-function rainbowBands(g,x0,x1,y0,y1){const dy=(y1-y0)/RAINBOW.length;RAINBOW.forEach((c,i)=>{g.fillStyle=c;g.fillRect(x0,y0+i*dy,x1-x0,dy*1.03);});}
-
-const NAMES=['Rusty Vance','Cole Hargrove','Dale Brenner','Jimmy Ashcroft','Tony Kessler','Bobby Lorne','Ricky Dalton','Cal Whitaker','Ward Pruitt','Ned Calloway','Sonny Reyes','Hank Tolliver','Jody Marsh','Kyle Benning','Luke Garrity','Marty Fenn','Dusty Shaw','Ray Corwin','Wes Halloran','Tate Morrow'];
-const PAL=['#d7263d','#1b998b','#2e86de','#f9c80e','#f86624','#662e9b','#141414','#f4f4f4','#43bccd','#0b6e4f','#ff6f91','#c0c0c0','#1d3557','#e9c46a','#8ac926','#ff9f1c'];
-const HEX=/^#[0-9a-f]{6}$/i;
-const DEFAULT_LV={name:'Player',number:'7',primary:'#d7263d',secondary:'#141414',accent:'#f9c80e',pattern:'stripes',numStyle:'block',numFont:'classic',numSlant:true,numSize:125,numColor:'#ffffff',numOutline:'#141414',numAccent:'#f9c80e',numDoors:true,numRoof:true,numTail:true,veh:'truck'};
-const PACE_LV={name:'Pace Car',number:'',primary:'#f4f4f4',secondary:'#141414',accent:'#ffb000',pattern:'stripes',numStyle:'block',numColor:'#111111',numOutline:'#ffffff',pace:true};
-function hexLum(h){const n=parseInt(h.slice(1),16);return(0.299*(n>>16&255)+0.587*(n>>8&255)+0.114*(n&255))/255;}
-const VEHICLES={truck:{name:'Race Truck',desc:'Short-track pickup with a bed wing'},car:{name:'Super Late Model',desc:'Stock car with your paint scheme and numbers'}};
-function cleanLv(l){
-  l=l||{};const d=DEFAULT_LV,col=(v,f)=>HEX.test(v||'')?v:f,bool=(v,f)=>typeof v==='boolean'?v:f;
-  const fd=typeof l.scheme==='string'&&FIELD_DESIGNS[l.scheme];if(fd)l={...l,primary:fd.primary,secondary:fd.secondary,accent:fd.accent,numColor:fd.num.fill,numOutline:fd.num.outline,numAccent:fd.num.accent,numSlant:fd.num.slant};
-  const italic=l.numStyle==='italic',size=parseFloat(l.numSize),custom=l.custom?sanitizeScheme(l.custom):null,skin=cleanSkinRef(l.skin);
-  return {name:(String(l.name||'').replace(/[<>]/g,'').slice(0,20).trim()||'Driver'),number:String(l.number??'').replace(/\D/g,'').slice(0,3),
-    primary:col(l.primary,d.primary),secondary:col(l.secondary,d.secondary),accent:col(l.accent,d.accent),
-    pattern:PATTERNS.includes(l.pattern)||(l.pattern==='custom'&&custom)||(l.pattern==='skin'&&skin)?l.pattern:'solid',
-    numStyle:!italic&&NUM_STYLE_IDS.includes(l.numStyle)?l.numStyle:'block',numFont:NUM_FONT_IDS.includes(l.numFont)?l.numFont:'classic',
-    numSlant:bool(l.numSlant,italic),numSize:Number.isFinite(size)?clamp(Math.round(size/5)*5,60,150):125,
-    numColor:col(l.numColor,'#ffffff'),numOutline:col(l.numOutline,'#111111'),numAccent:col(l.numAccent,col(l.accent,d.accent)),
-    numDoors:bool(l.numDoors,true),numRoof:bool(l.numRoof,true),numTail:bool(l.numTail,true),veh:VEHICLES[l.veh]||carIdOf(String(l.veh||''))?l.veh:'truck',
-    ...(Array.isArray(l.sponsor)&&HEX.test(l.sponsor[1]||'')&&HEX.test(l.sponsor[2]||'')?{sponsor:[String(l.sponsor[0]||'').replace(/[<>]/g,'').slice(0,18),l.sponsor[1],l.sponsor[2]]}:{}),
-    ...(typeof l.scheme==='string'&&ICONIC[l.scheme]?{scheme:l.scheme}:{}),...(custom?{custom}:{}),...(skin?{skin}:{})};
-}
-function hslHex(h,s,l){h=mod(h,1);const f=n=>{const k=(n+h*12)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0');};return '#'+f(0)+f(8)+f(4);}
-function randomPaint(r){
-  const roll=r();if(roll<0.35)return hslHex(r(),0.65+r()*0.35,0.38+r()*0.22);if(roll<0.55){const p=PAL[Math.floor(r()*PAL.length)];return p;}
-  if(roll<0.7)return hslHex(r(),0.1+r()*0.25,r()<0.5?0.08+r()*0.12:0.82+r()*0.14);return hslHex(r(),0.5+r()*0.5,0.2+r()*0.6);
-}
-function randomLivery(r=Math.random,i=0){
-  const pick=a=>a[Math.floor(r()*a.length)],far=(a,b)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16);return Math.hypot((x>>16&255)-(y>>16&255),(x>>8&255)-(y>>8&255),(x&255)-(y&255))>110;};
-  const p=randomPaint(r);let s=randomPaint(r),k=0;while(!far(p,s)&&k++<12)s=randomPaint(r);let a=randomPaint(r);k=0;while((!far(a,p)||a===s)&&k++<12)a=randomPaint(r);
-  const dark=hexLum(p)>0.55,pre0=r()<0.45?pick(NUM_PRESETS):null,pre=pre0&&Math.abs(hexLum(pre0.fill)-hexLum(p))>0.35?pre0:null;
-  return {name:NAMES[i%NAMES.length],number:String(1+Math.floor(r()*98)),primary:p,secondary:s,accent:a,pattern:pick(PATTERNS),
-    numStyle:pick(NUM_STYLE_IDS),numFont:pick(NUM_FONT_IDS),numSlant:r()<0.35,numSize:100+Math.floor(r()*6)*10,
-    numColor:pre?pre.fill:dark?'#111111':'#ffffff',numOutline:pre?pre.outline:dark?'#ffffff':'#111111',numAccent:pre?pre.accent:a,numDoors:true,numRoof:true,numTail:true};
-}
-const numArtOpts=lv=>({text:lv.number,font:lv.numFont,style:lv.numStyle,slant:lv.numSlant,fill:lv.numColor,outline:lv.numOutline,accent:lv.numAccent});
-const chipFont=lv=>{const f=numFontOf(lv.numFont);return `font-family:'TL Fox Dollar', '${f.family}','Arial Black',sans-serif;font-weight:${f.weight};font-style:${f.italic?'italic':'normal'}`;};
 function drawPattern(g,w,h,lv,fl){
   const p1=lv.primary,p2=lv.secondary,a=lv.accent;g.fillStyle=p1;g.fillRect(0,0,w,h);
   const fx=fl?0:w,dir=fl?1:-1;
@@ -631,6 +1153,7 @@ function makeTag(lv){
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false}));s.scale.set(1.2,0.3,1);s.position.y=2.15;s.renderOrder=-1;return s;
 }
 
+await bootStep('opening the garage',0.76);
 // ===================== CAR MODEL =====================
 // Bodies are lofted from smooth superellipse cross-sections (about 3,400 faces for the shell alone), so they read as
 // sculpted sheet metal rather than boxes. Each face picks a material by which way it points (sides carry the livery).
@@ -825,17 +1348,18 @@ function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);retu
   for(const ax of [TM.DIM.FA,TM.DIM.RA]){g.beginPath();g.arc(u(ax),vy(TM.DIM.AY),(TM.DIM.AR+0.035)*pm,0,TAU);g.fill();}
   g.globalCompositeOperation='source-over';
 });}
+// Hood art. Logos and lettering face the front of the vehicle: someone standing in front of it reads them.
 function tmHoodTex(lv){return canvasTex(512,456,(g,w,h)=>{const pz=w/1.6,vx=x=>(1-(x-1.08)/1.42)*h;
   g.textAlign='center';g.textBaseline='middle';
   const sch=schemeOf(lv),sk=skinSheet(lv);
   if(sk){drawSkinTopUp(g,sk,'truck',1.08,2.5,-0.8,0.8,w,h);return;}
   if(sch){   // (x forward, y lateral) metres -> canvas: lateral across, forward up
     g.save();g.setTransform(0,-h/1.42,pz,0,w/2,h*(1+1.08/1.42));
-    drawSchemeHood(g,sch,{x0:1.08,xf:2.5,half:0.8},(cv,f,wm)=>{g.save();g.setTransform(1,0,0,1,0,0);const lw=wm*pz,lh=lw*cv.height/cv.width;g.drawImage(cv,w/2-lw/2,vx(f)-lh/2,lw,lh);g.restore();});
+    drawSchemeHood(g,sch,{x0:1.08,xf:2.5,half:0.8},(cv,f,wm)=>{g.save();g.setTransform(1,0,0,1,0,0);const lw=wm*pz,lh=lw*cv.height/cv.width;g.translate(w/2,vx(f));g.rotate(Math.PI);g.drawImage(cv,-lw/2,-lh/2,lw,lh);g.restore();});
     g.restore();return;}
   if(lv.pattern==='stripes'||lv.pattern==='panels'){g.fillStyle=lv.secondary;g.fillRect(w/2-0.17*pz,0,0.34*pz,h);g.fillStyle=lv.accent;g.fillRect(w/2-0.2*pz,0,0.025*pz,h);g.fillRect(w/2+0.175*pz,0,0.025*pz,h);}
   if(lv.pace){g.font='900 90px Arial Black';g.fillStyle='#111';g.fillText('PACE',w/2,vx(1.8));}
-  else drawSponsor(g,w/2,vx(1.75),1.05*pz,0.3*pz,sponsorOf(lv));});}
+  else drawSponsor(g,w/2,vx(1.75),1.05*pz,0.3*pz,sponsorOf(lv),Math.PI);});}
 function tmRoofTex(){return canvasTex(512,328,(g,w,h)=>{g.textAlign='center';g.textBaseline='middle';
   g.font='900 120px Arial Black';g.fillStyle='#111';g.fillText('PACE',w/2,h/2);});}
 // An AI paint's roof: the stretch of its top panel over the cab (the same patch the pace truck's roof decal covers).
@@ -883,20 +1407,24 @@ function tmGrid(nu,nv,fn){const pos=[],uv=[],idx=[];
   for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1;idx.push(a,b,c,b,d,c);}
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();return geo;}
 function tmCabY(x,z){const h=TM.cabTop(x)-TM.CAB.yb;let y=TM.cabTop(x);for(let i=0;i<5;i++){const zw=TM.CAB.wb*(1-TM.CAB.tb*(y-TM.CAB.yb)/0.5),r=Math.min(1,Math.abs(z)/zw);y=TM.CAB.yb+h*Math.pow(Math.max(0,1-r**TM.CAB.n),1/TM.CAB.n);}return y;}
-let CAR_ASSET=null,CAR_REGIONS=null;
-function parseCarAsset(buf){
+// Read a part at a time, with a pause after each: the body alone takes a good while, and the menu is up by now.
+async function parseCarAsset(buf){
   const dv=new DataView(buf);if(buf.byteLength<8||dv.getUint32(0,true)!==0x31435453)throw new Error('car asset');
   const jl=dv.getUint32(4,true),meta=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,jl)));let o=8+jl;CAR_REGIONS=meta.regions;
   const take=(T,n)=>{const a=new T(buf,o,n);o+=Math.ceil(n*T.BYTES_PER_ELEMENT/4)*4;return a;};
-  return meta.parts.map(p=>{const q=take(Int16Array,p.v*3),n8=take(Int8Array,p.v*3),c8=take(Uint8Array,p.v),uv16=meta.uv?take(Uint16Array,p.v*2):null,idx=take(p.i32?Uint32Array:Uint16Array,p.i);
+  const parts=[];
+  for(const p of meta.parts){const q=take(Int16Array,p.v*3),n8=take(Int8Array,p.v*3),c8=take(Uint8Array,p.v),uv16=meta.uv?take(Uint16Array,p.v*2):null,idx=take(p.i32?Uint32Array:Uint16Array,p.i);
     const pos=new Float32Array(p.v*3),nor=new Float32Array(p.v*3),col=new Float32Array(p.v*3);
     for(let i=0;i<p.v;i++){for(let k=0;k<3;k++){pos[i*3+k]=p.lo[k]+(q[i*3+k]+32768)/65535*(p.hi[k]-p.lo[k]);nor[i*3+k]=n8[i*3+k]/127;}col[i*3]=col[i*3+1]=col[i*3+2]=c8[i]/255;}
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));
     geo.setAttribute('color',new THREE.BufferAttribute(col,3));
     if(uv16){const uv=new Float32Array(p.v*2);for(let i=0;i<uv.length;i++)uv[i]=uv16[i]/65535;geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));}
     geo.setIndex(new THREE.BufferAttribute(idx.slice(),1));for(const [st,ct,mi] of p.groups)geo.addGroup(st,ct,mi);
+    await breathe();
     if(!p.center)splitSpoiler(geo);
-    const out=p.center?slickWheel(THREE,geo):geo;out.computeBoundingSphere();return {center:p.center,geo:out};});
+    const out=p.center?slickWheel(THREE,geo):geo;out.computeBoundingSphere();parts.push({center:p.center,geo:out});
+    await breathe();}
+  return parts;
 }
 // The rear spoiler is clear Lexan: its triangles leave the paint group for their own group (material 6).
 function splitSpoiler(geo){
@@ -907,8 +1435,6 @@ function splitSpoiler(geo){
   const st=out.length;for(const t of sp)out.push(idx[t*3],idx[t*3+1],idx[t*3+2]);groups.push([st,out.length-st,6]);
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(out),1));geo.clearGroups();for(const [s0,ct,mi] of groups)geo.addGroup(s0,ct,mi);
 }
-const carAssetReady=fetch(new URL('shorttrack-car.bin',location.href)).then(r=>{if(!r.ok)throw new Error('car asset '+r.status);return r.arrayBuffer();})
-  .then(b=>{CAR_ASSET=parseCarAsset(b);return true;}).catch(()=>false);
 const CAR_NUM_SPOTS={door:{base:0.3,maxW:1.5,maxH:0.5,x:-0.05,y:0.52},roof:{base:0.36,maxW:1.15,maxH:0.8,x:-0.62},tail:{base:0.17,maxW:0.85,maxH:0.3,y:0.8}};
 // The stock car's own geometry in the livery frame (its .bin frame): projection maps for decals and logo
 // fitting, and per atlas size the texels whose flat art is wrong at a seam (shared/liveryWrap.ts).
@@ -991,7 +1517,7 @@ function carLiveryTex(lv,size,glyphPx,o={}){
       if(!lv.pace&&!sch&&!sk&&!lv.noLogo){const sc=document.createElement('canvas');sc.width=512;sc.height=154;drawSponsor(sc.getContext('2d'),256,77,504,146,sponsorOf(lv));
         const logo=(nm,cx,cy,lw,rot)=>{const f=nm==='T'?{x:cx,y:cy,k:1}:fitDecal(geo,nm,cx,cy,lw,lw*0.3,blocked[nm]);
           region(nm,(sa,sd)=>{g.translate(f.x,f.y);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(sc,-lw*f.k/2,-lw*0.15*f.k,lw*f.k,lw*0.3*f.k);});};
-        logo('L',-1.75,0.62,0.95);logo('R',-1.75,0.62,0.95);logo('T',1.65,0,0.9,Math.PI/2);}
+        logo('L',-1.75,0.62,0.95);logo('R',-1.75,0.62,0.95);logo('T',1.65,0,0.9,-Math.PI/2);}
       if(!art)return;
       const put=(nm,spot,cx,cy,rot,k=1)=>{const [nw,nh]=numberSize(spot,art,lv.numSize/100);region(nm,(sa,sd)=>{g.translate(cx,cy);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(cv,-nw*k/2,-nh*k/2,nw*k,nh*k);});};
       if(lv.numDoors)for(const side of ['L','R'])put(side,S.door,doors[side].x,doors[side].y,0,doors[side].k);
@@ -1176,83 +1702,6 @@ function applyDamageMsg(d){
   const a=clamp(+d.a||0,0,100);c.dmg[d.z]=Math.min(100,c.dmg[d.z]+a);
   if(Array.isArray(d.p)&&Array.isArray(d.n))deformCar(c,d.p.map(Number),d.n.map(Number),a);
 }
-// ===================== RACE STATE =====================
-const cars=WORLD.cars;
-let player=null,menuCar=null,mode='menu',camMode='chase',camH=0,camSnap=true,lastPhase='idle';
-const CAM_MODES=RACE_CAMERAS,CAM_NAMES={chase:'Chase',far:'Far chase',hood:'Hood',incar:'In car'};
-const race=WORLD.race;
-let camPref=store.get('sts_cam','chase');if(!CAM_MODES.includes(camPref))camPref='chase';
-let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('night')==='1',diff:'medium',cam:camPref,veh:''};
-// AI_LEVELS (sim/config.ts) sets each level's corner aim, braking, passing reach, grip and power edge and aggression.
-// pace/vary: lap-time target as a multiple of the track baseline (the average of its top 20 Time Attack laps),
-// with each car drawn within +/- vary of it, so a Hard field runs right at the record-board average.
-// Track baseline: the average of the top 20 Time Attack laps on this track (seconds), or null with too few laps.
-// A new board with fewer than 3 laps borrows the classic board's (the next model laps within 3 % of it).
-function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
-  let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);
-  return l.length>=3?l.reduce((a,b)=>a+b,0)/l.length/1000:null;}
-// ag: chance an AI races a car alongside hard (holds its line, door to door) instead of giving it room
-// Each vehicle (truck, Super Late Model) keeps its own saved paint scheme; 'sts_livery' remembers the last one used.
-const lvKey=v=>'sts_livery_'+v;
-let SYNC=null;   // the Garage's account copy (garage-sync.js), told of every change once it exists
-function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);if(SYNC)SYNC.touch();}
-let myLv=(()=>{const last=cleanLv(store.get('sts_livery',DEFAULT_LV)),own=store.get(lvKey(last.veh),null);return own?cleanLv({...own,veh:last.veh}):last;})();if(!myLv.number)myLv.number='7';saveLv();
-let quality=store.get('sts_q','low');
-
-const MODE_NAMES={'time-attack':'Time Attack','race':'Solo Race','multiplayer':'Online'};
-const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-'+String(Date.now()).slice(-12).padStart(12,'0');
-// Record boards: the next vehicle model races on versioned keys (`prison-v2` ...); the classic boards are read-only.
-const REC_TRACK=WORLD.model==='next'?TRACK.rec+'-v2':TRACK.rec;
-const REC={lists:{},state:{},me:null,warned:false,classicAttack:null};let runLap=0;
-async function fetchRecords(mode){
-  if(LAB){REC.state[mode]='off';REC.lists[mode]=[];return {error:'Lap records aren’t kept on the Setup Lab test track: it changes with the corner radius and banking.'};}
-  REC.state[mode]='loading';
-  try{const r=await fetch(`/api/racing?records=1&mode=${mode}&track=${REC_TRACK}`,{credentials:'same-origin'});
-    if(r.status===401){REC.state[mode]='signedout';return {error:'Sign in on the library to see and set lap records.'};}
-    if(!r.ok){REC.state[mode]='error';console.warn('records',mode,r.status,await r.text().catch(()=>''));
-      return {error:REC.me?`Lap records are unavailable right now (${r.status}).`:'Sign in on the library to see and set lap records.'};}
-    const d=await r.json();REC.lists[mode]=d.records||[];REC.state[mode]='ok';return {records:REC.lists[mode]};}
-  catch(e){REC.state[mode]='error';return {error:'Lap records are saved when this module runs on the library.'};}
-}
-function recRows(list,mine){return '<tr><th>#</th><th>Driver</th><th>Lap</th><th>Date</th></tr>'+(list.length?list.map((r,i)=>`<tr${mine&&r.username===mine?' class="me"':''}><td>${i+1}</td><td>${esc(r.username)}</td><td>${fmtLap(r.milliseconds)}</td><td>${esc(new Date(r.date).toLocaleDateString())}</td></tr>`).join(''):'<tr><td colspan="4">No laps yet. Set the first one.</td></tr>');}
-const fmtLap=ms=>{const t=ms/1000,m=Math.floor(t/60);return (m?m+':'+String((t%60).toFixed(3)).padStart(6,'0'):(t).toFixed(3));};
-async function showRecords(boxId,mode){
-  const box=$(boxId);if(!box)return;box.dataset.mode=mode;
-  box.innerHTML='<div class="rectabs" role="tablist">'+Object.keys(MODE_NAMES).map(m=>`<button role="tab" aria-selected="${m===mode}" class="${m===mode?'on':''}" data-rec="${m}">${MODE_NAMES[m]}</button>`).join('')+'</div><div class="recscroll"><table class="rec"></table></div><p>Loading...</p>';
-  const res=await fetchRecords(mode);if(box.dataset.mode!==mode)return;
-  box.querySelector('table').innerHTML=res.records?recRows(res.records,REC.me):'';
-  box.querySelector('p').textContent=res.error||`Every ${MODE_NAMES[mode]} lap \u00b7 ${TRACK.name}`+(race.mode===mode&&player&&player.bestLap?` \u00b7 your best this session ${fmtLap(player.bestLap*1000)}`:'');
-}
-function submitLap(ms){
-  if(LAB)return;
-  if(ms<=0||WORLD.model!=='next'||TT.blocksLaps())return;
-  const veh=player?.lv.veh||myLv.veh;
-  if(!vehicleCountsForRecords(veh)){if(!REC.offWarned){REC.offWarned=true;toast(`Laps in the ${VEHICLES[veh]?.name||'this vehicle'} don’t count toward records`);}return;}
-  const mode=race.mode;runLap++;const best=(REC.lists[mode]||[])[0];
-  fetch('/api/racing',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'lap',run:RUN_ID,lap:runLap,milliseconds:Math.round(ms),mode,track:REC_TRACK,vehicle:veh})})
-    .then(async r=>{
-      if(r.status===401||(r.status===403&&!REC.me)){if(!REC.warned){REC.warned=true;toast('Sign in on the library to save your lap records');}return;}
-      if(!r.ok){console.warn('lap submit',r.status);return;}
-      const attack=mode==='time-attack';
-      if(attack&&(!best||ms<best.milliseconds))bigMsg('NEW TRACK RECORD',`${MODE_NAMES[mode]} \u00b7 ${fmtLap(ms)}`,3);
-      else if(attack&&((REC.lists[mode]||[]).length<20||ms<REC.lists[mode][19].milliseconds))toast(`Top 20 lap: ${fmtLap(ms)}`);
-      fetchRecords(mode);try{if(window.parent!==window)window.parent.postMessage({type:'tl-lap',track:REC_TRACK,mode},location.origin);}catch(e){}
-    }).catch(()=>{});
-}
-const standings=()=>simStandings(WORLD);
-const nowS=()=>SIM.now();
-function onPhase(ph){
-  const fc={pace:0xffcc00,caution:0xffcc00,green:0x2ec46d,attack:0x2ec46d};
-  flagMat.map=null;flagMat.color.set(fc[ph]??0xffffff);
-  if(ph==='checkered'||ph==='done'){flagMat.map=TEX.checker;flagMat.color.set(0xffffff);}
-  flagMat.needsUpdate=true;
-  if(ph==='green'||ph==='caution'||ph==='checkered')crowdHype=2.2;
-  if(ph==='green'){bigMsg('GREEN FLAG!',player&&race.mode!=='time-attack'?'You have the wheel':'',2.5);say('Green, green, green');}
-  if(ph==='caution'){bigMsg('CAUTION','Slow down and hold your spot',3);say('Caution is out');}
-  if(ph==='checkered')bigMsg('CHECKERED FLAG','',3);
-  if(ph==='done')showResults();
-}
-
 // ===================== RACE SETUP =====================
 // A custom body that finished loading after the race was set up replaces the stand-in stock car in place.
 function swapCarModel(c){
@@ -1261,7 +1710,7 @@ function swapCarModel(c){
   if(c.tag){old.root.remove(c.tag);m.root.add(c.tag);}
   scene.add(m.root);Car.prototype.dispose.call({m:old});c.m=m;c.stockCar=!!m.car;c.fl=m.footprint?.length||1;c.fw=m.footprint?.width||1;
 }
-function clearCars(){AIP=null;dropCockpit();cars.forEach(c=>c.dispose());cars.clear();player=null;}
+function clearCars(){AIP=null;holdEnd();dropCockpit();cars.forEach(c=>c.dispose());cars.clear();player=null;}
 function beginRace(msg){
   clearCars();TT.refresh();if(menuCar)menuCar.m.root.visible=false;
   const attack=!!(msg.set&&msg.set.attack);if(attack)settings.night=!!msg.set.night;else{settings={...settings,...msg.set};delete settings.attack;}setNight(!!settings.night);
@@ -1279,16 +1728,40 @@ function beginRace(msg){
 function hostStart(){
   readHostSettings();
   const field=AI_FIELD.map(l=>cleanLv(l)),byNum=new Map(field.map(l=>[l.number,l]));
-  const humans=[...NET.players.values()].map(p=>({id:p.id,number:p.lv.number}));
+  const humans=[...NET.players.values()].filter(p=>!p.away).map(p=>({id:p.id,number:p.lv.number}));
   const grid=buildGrid(()=>SIM.rand(),humans,field.map(l=>l.number),{ai:settings.ai,diff:settings.diff||'medium'},aiBaseline(),CFG.maxCars)
     .map(({number,...e})=>({...e,lv:hostVehicle(e.ai?byNum.get(number):NET.players.get(e.id).lv,myLv.veh)}));
-  const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);startAiPractice();
+  const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);
+  if(NET.online)holdBegin(new Set(grid.filter(e=>!e.ai&&e.id!=='host'&&NET.conns.has(e.id)).map(e=>e.id)));
+  startAiPractice();
+}
+// START in the lobby. With a driver still loading it arms the start instead: the race begins by itself when everyone
+// is in (autoStart), and a second press starts it without them.
+function pressStart(){
+  if(!READY){NET.armed=true;renderLobby();whenReady(autoStart);return;}
+  if(!NET.armed&&stillLoading(NET.players.values()).length){NET.armed=true;renderLobby();toast('The race starts when everyone has loaded');return;}
+  NET.armed=false;hostStart();
+}
+function autoStart(){if(NET.host&&NET.armed&&READY&&mode==='lobby'&&race.ph==='idle'&&!stillLoading(NET.players.values()).length){NET.armed=false;hostStart();}}
+// The hold on the grid: after `start` nothing moves until every driver's page has built the race and drawn it
+// (a guest answers `ld` three frames in), or LOAD_HOLD_MS has passed. Guests follow the host's `r.h`.
+function holdBegin(need){Object.assign(HOLD,{on:true,need,t0:performance.now(),ack:0,said:0});if(!need.size)holdEnd(true);}
+function holdEnd(go){
+  const was=HOLD.on;Object.assign(HOLD,{on:false,need:new Set(),ack:0});
+  if(go&&was&&player&&race.ph==='pace')bigMsg('ROLLING START',`${TRACK.name} \u00b7 autopilot holds the field two wide \u00b7 you take over at the green`,4);
+}
+function holdTick(now){
+  if(!HOLD.on)return;
+  if(NET.host){if(holdOver(HOLD.need.size,now-HOLD.t0)){holdEnd(true);return;}}
+  else if(HOLD.ack>0&&--HOLD.ack===0)sendHost({t:'ld'});
+  if(now-HOLD.said<400)return;HOLD.said=now;
+  const names=NET.host?[...HOLD.need].map(id=>NET.players.get(id)?.lv.name).filter(Boolean):[];
+  bigMsg(NET.host?'WAITING FOR DRIVERS':'GET READY',NET.host?`${names.slice(0,3).join(', ')||'Drivers'} still loading \u00b7 the field rolls when everyone is in`:'The field rolls when every driver has loaded',1.2);
 }
 // The AI field practises before the green (next/sim/aiPractice.ts): one car of the race's level learns the track
 // alone, headless, in slices of a few milliseconds a frame while the field rolls around, and every AI car then races
 // on what it found. A track, level and vehicle practised once this session is not practised again. Dirt keeps the
 // level's own plan: marks found alone on a clear dirt track put the field in the wall when it races in a pack.
-let AIP=null;const AIP_DONE=new Map();
 function startAiPractice(){
   AIP=null;if(WORLD.model!=='next'||LAB||DIRT||!NET.host)return;
   const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return;
@@ -1323,27 +1796,24 @@ function nextCam(){
 }
 
 // ===================== NETWORK (PeerJS, host-authoritative race control) =====================
-const PREFIX=ROOM_PREFIX;
-const NET={peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map()};
-function resetNet(){const peer=NET.peer;Object.assign(NET,{peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map()});try{peer&&peer.destroy();}catch(e){}}
+function resetNet(){const peer=NET.peer;Object.assign(NET,{peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false});holdEnd();try{peer&&peer.destroy();}catch(e){}}
 function sendAll(msg,except){if(!NET.online||!NET.host)return;for(const [id,c] of NET.conns)if(id!==except&&c.open)try{c.send(msg);}catch(e){}}
 function sendHost(msg){if(NET.hc&&NET.hc.open)try{NET.hc.send(msg);}catch(e){}}
-function broadcastLobby(){sendAll({t:'lobby',players:[...NET.players.values()],set:settings,racing:race.ph!=='idle',track:TRACK_ID});renderLobby();}
+function broadcastLobby(){sendAll({t:'lobby',players:[...NET.players.values()].map(p=>({id:p.id,lv:p.lv,rd:p.rd?1:0,aw:p.away?1:0})),set:settings,racing:race.ph!=='idle',track:TRACK_ID});renderLobby();}
 function makeCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let s='';for(let i=0;i<5;i++)s+=A[Math.floor(Math.random()*A.length)];return s;}
 // Track Test: with AI cars picked (in the TRACK TEST panel or on the setup screen) the test runs as a solo race.
 function startTestRun(){
   const n=TT.aiCars();if(!n){startTimeAttack();return;}
   $('sAI').value=String(n);$('sDiff').value=TT.aiDiff();
-  resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv});hostStart();
+  resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});hostStart();
 }
 function startTimeAttack(){
-  resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv});
+  resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});
   beginRace({t:'start',set:{...settings,attack:true,ai:0},grid:[{id:'host',lv:myLv,ai:false}]});
 }
 function startHost(online){
-  resetNet();NET.host=true;NET.online=online;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv});
+  resetNet();NET.host=true;NET.online=online;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});
   if(!online){goLobby();return;}
-  if(typeof Peer==='undefined'){toast('Online play could not load (PeerJS blocked).');NET.online=false;return;}
   toast('Opening a room...');
   const tryOpen=()=>{
     NET.code=makeCode();const peer=new Peer(PREFIX+NET.code,{debug:0});NET.peer=peer;
@@ -1351,43 +1821,55 @@ function startHost(online){
     peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();tryOpen();}else toast('Network: '+e.type);});
     peer.on('connection',conn=>{conn.on('open',()=>NET.conns.set(conn.peer,conn));conn.on('data',d=>hostRecv(conn,d));conn.on('close',()=>dropPlayer(conn.peer));});
   };
-  tryOpen();
+  peerReady().then(ok=>{if(!NET.host||!NET.online||NET.peer)return;if(!ok){toast('Online play could not load (PeerJS blocked).');NET.online=false;return;}tryOpen();});
 }
 function doJoin(){
   const code=$('joinCode').value.trim().toUpperCase();
   if(code.length!==5){toast('Enter the 5-letter room code');return;}
-  if(typeof Peer==='undefined'){toast('Online play could not load (PeerJS blocked).');return;}
   resetNet();NET.online=true;NET.host=false;toast('Connecting...');
-  const peer=new Peer({debug:0});NET.peer=peer;
-  peer.on('open',id=>{NET.myId=id;NET.code=code;const conn=peer.connect(PREFIX+code,{serialization:'json',reliable:true});NET.hc=conn;
-    conn.on('open',()=>conn.send({t:'hello',lv:myLv,pv:PROTOCOL_VERSION,ph:WORLD.model}));conn.on('data',clientRecv);
-    conn.on('close',()=>{if(NET.hc===conn){toast('Lost connection to the host');leaveAll();}});});
-  peer.on('error',e=>{toast(e.type==='peer-unavailable'?'No room with that code':'Network: '+e.type);if(e.type==='peer-unavailable')leaveAll();});
+  peerReady().then(ok=>{
+    if(!NET.online||NET.host||NET.peer)return;
+    if(!ok){toast('Online play could not load (PeerJS blocked).');NET.online=false;return;}
+    const peer=new Peer({debug:0});NET.peer=peer;
+    peer.on('open',id=>{NET.myId=id;NET.code=code;const conn=peer.connect(PREFIX+code,{serialization:'json',reliable:true});NET.hc=conn;
+      conn.on('open',()=>conn.send({t:'hello',lv:myLv,pv:PROTOCOL_VERSION,ph:WORLD.model,sid:SID,rd:READY?1:0}));conn.on('data',clientRecv);
+      conn.on('close',()=>{if(NET.hc===conn){toast('Lost connection to the host');leaveAll();}});});
+    peer.on('error',e=>{toast(e.type==='peer-unavailable'?'No room with that code':'Network: '+e.type);if(e.type==='peer-unavailable')leaveAll();});
+  });
 }
 function hostRecv(conn,d){
   if(!d||typeof d!=='object')return;const id=conn.peer;
   switch(d.t){
     case 'hello':
       if(!helloAccepted(d,WORLD.model)){try{conn.send({t:'version',pv:PROTOCOL_VERSION,ph:WORLD.model});}catch(e){}setTimeout(()=>conn.close(),3000);return;}
-      if(NET.players.size>=CFG.maxCars&&!NET.players.has(id)){try{conn.send({t:'full'});}catch(e){}setTimeout(()=>conn.close(),3000);return;}
-      NET.conns.set(id,conn);NET.players.set(id,{id,lv:cleanLv(d.lv)});broadcastLobby();chatLine('',NET.players.get(id).lv.name+' joined');break;
+      {const sid=cleanSid(d.sid);let back=false;
+        // a driver coming back from loading the room's track takes their old place
+        if(sid)for(const [oid,p] of NET.players)if(oid!==id&&oid!=='host'&&p.sid===sid){back=true;NET.players.delete(oid);const oc=NET.conns.get(oid);NET.conns.delete(oid);try{oc&&oc.close();}catch(e){}}
+        if(NET.players.size>=CFG.maxCars&&!NET.players.has(id)){try{conn.send({t:'full'});}catch(e){}setTimeout(()=>conn.close(),3000);return;}
+        NET.conns.set(id,conn);NET.players.set(id,{id,lv:cleanLv(d.lv),sid,rd:!!d.rd});broadcastLobby();chatLine('',NET.players.get(id).lv.name+(back?' is back':' joined'));autoStart();}break;
+    case 'rd':{const p=NET.players.get(id);if(p&&!p.rd){p.rd=true;p.away=null;if(race.ph==='idle'){broadcastLobby();autoStart();}}}break;
+    case 'away':{const p=NET.players.get(id);if(!p)return;p.away=performance.now();p.rd=false;if(race.ph==='idle')broadcastLobby();
+      setTimeout(()=>{if(NET.players.get(id)===p&&p.away&&awayExpired(p.away,performance.now()+60))dropPlayer(id,true);},AWAY_MS);}break;
+    case 'ld':HOLD.need.delete(id);break;
     case 's':if(d.s&&d.s.i===id)applyState(d.s);break;
     case 'd':if(d.i===id){applyDamageMsg(d);sendAll(d,id);}break;
     case 'chat':{const p=NET.players.get(id);if(!p)return;const m={t:'chat',n:p.lv.name,m:String(d.m||'').slice(0,120)};sendAll(m);chatLine(m.n,m.m);}break;
   }
 }
-function dropPlayer(id){
-  NET.conns.delete(id);const p=NET.players.get(id);NET.players.delete(id);if(p)chatLine('',p.lv.name+' left');
+function dropPlayer(id,gone){
+  const p=NET.players.get(id);NET.conns.delete(id);
+  if(p&&p.away&&!gone&&!awayExpired(p.away,performance.now()))return;   // loading the room's track: their place is kept
+  NET.players.delete(id);HOLD.need.delete(id);if(p)chatLine('',p.lv.name+' left');
   const c=cars.get(id);if(c){c.vis=false;if(c.lastState)c.lastState.v=0;}
-  if(race.ph==='idle')broadcastLobby();
+  if(race.ph==='idle'){broadcastLobby();autoStart();}
 }
 function clientRecv(d){
   if(!d||typeof d!=='object')return;
   switch(d.t){
-    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);location.search=q.toString();return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv)}]));settings=d.set||settings;setNight(!!settings.night);
+    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);sendHost({t:'away'});toast(`Loading ${TRACKS[d.track].name}…`);setTimeout(()=>{location.search=q.toString();},120);return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv),rd:!!p.rd,away:p.aw?1:0}]));settings=d.set||settings;setNight(!!settings.night);
       if(['menu','garage','multi','track','setup','records'].includes(mode))goLobby();else if(mode==='lobby')renderLobby();break;
-    case 'start':beginRace(d);break;
-    case 'w':if(Array.isArray(d.c))d.c.forEach(applyState);if(d.r){race.ph=d.r.ph;race.laps=d.r.laps;race.fo=d.r.fo||[];race.gn=!!d.r.gn;race.formP=typeof d.r.fp==='number'?d.r.fp:race.ph==='pace'?race.formP:null;}break;
+    case 'start':whenReady(()=>{beginRace(d);if(NET.online&&!NET.host)Object.assign(HOLD,{on:true,need:new Set(),t0:performance.now(),ack:3,said:0});});break;
+    case 'w':if(Array.isArray(d.c))d.c.forEach(applyState);if(d.r){race.ph=d.r.ph;race.laps=d.r.laps;race.fo=d.r.fo||[];race.gn=!!d.r.gn;race.formP=typeof d.r.fp==='number'?d.r.fp:race.ph==='pace'?race.formP:null;if(HOLD.on&&!HOLD.ack&&!d.r.h)holdEnd(true);}break;
     case 'd':applyDamageMsg(d);break;
     case 'chat':chatLine(d.n,d.m);break;
     case 'back':NET.racing=false;backToLobby();break;
@@ -1419,12 +1901,11 @@ function netTick(dt){
   if(!NET.online||!(mode==='race'||mode==='paused'||mode==='results'))return;
   netT+=dt;if(netT<0.05)return;netT=0;
   if(NET.host){const arr=[];cars.forEach(c=>{if(c.local)arr.push(stateOf(c));else if(c.lastState)arr.push(c.lastState);});
-    sendAll({t:'w',c:arr,r:{ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP}});}
+    sendAll({t:'w',c:arr,r:{ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP,h:HOLD.on?1:0}});}
   else if(player)sendHost({t:'s',s:stateOf(player)});
 }
 
 // ===================== AUDIO (synthesized: engine-voice.js is the engine, the rest is filtered noise) =====================
-const AU={ctx:null,on:store.get('sts_snd',true)};
 function audioInit(){
   if(AU.ctx){if(AU.ctx.state==='suspended')AU.ctx.resume();return;}
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();AU.ctx=ctx;
@@ -1462,7 +1943,7 @@ function audioUpdate(){
 
 // ===================== ENVIRONMENT / QUALITY =====================
 function setNight(n){
-  garageNight=false;settings.night=n;sky.visible=n;skyDay.visible=!n;clouds.visible=!n;scene.fog.color.set(n?0x0a0f1e:DAY.fogColor);
+  garageNight=false;settings.night=n;if(!READY)return;sky.visible=n;skyDay.visible=!n;clouds.visible=!n;scene.fog.color.set(n?0x0a0f1e:DAY.fogColor);
   scene.environment=n?null:envDay;envTex=n?envNight:envDay;scene.environmentIntensity=n?1:DAY.envInt;
   hemi.intensity=n?0.4:DAY.hemiInt;hemi.color.set(n?0x8899cc:DAY.hemiSky);hemi.groundColor.set(n?0x402f1a:DAY.hemiGround);
   sun.intensity=n?1.7:DAY.sunInt;sun.color.set(n?0xeef3ff:DAY.sunColor);if(n)SUN_OFF.set(10,130,5);else SUN_OFF.set(...DAY.sunDir);
@@ -1473,7 +1954,7 @@ function setNight(n){
 }
 let adaptRes=null;
 function applyQuality(){
-  const q=quality,dpr=window.devicePixelRatio||1;
+  if(!READY)return;const q=quality,dpr=window.devicePixelRatio||1;
   const maxRatio=q==='low'?Math.min(1,dpr)*0.8:q==='med'?Math.min(1.25,dpr):Math.min(2,dpr);
   if(!adaptRes)adaptRes=createAdaptiveResolution({max:maxRatio,min:Math.min(maxRatio,0.75),apply:r=>{renderer.setPixelRatio(r);resize();}});else adaptRes.setMax(maxRatio);renderer.setPixelRatio(maxRatio);
   const sh=q!=='low';if(renderer.shadowMap.enabled!==sh){renderer.shadowMap.enabled=sh;scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true);});}
@@ -1482,6 +1963,7 @@ function applyQuality(){
   buildCrowd(q==='high'?11000:q==='med'?5000:1500);buildTrees(q==='high'?900:q==='med'?450:150);resize();
 }
 
+await bootStep('pointing the cameras',0.86);
 // ===================== CAMERA / MIRROR =====================
 const mirrorRT=new THREE.WebGLRenderTarget(512,128,{samples:2});
 const mirrorCam=new THREE.PerspectiveCamera(32,4,0.3,700);
@@ -1489,9 +1971,9 @@ mirrorRT.texture.repeat.x=-1;mirrorRT.texture.offset.x=1;   // flip like a real 
 const ovScene=new THREE.Scene(),ovCam=new THREE.OrthographicCamera(0,1,1,0,-1,1);
 const ovQuad=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:mirrorRT.texture,depthTest:false,depthWrite:false}));ovScene.add(ovQuad);
 const MIRROR={x:0,y:11,w:0,h:0};
-if(GPU)GPU.attach({scene,camera,mirrorCam,sun,hemi,skyDay,sky:{turbidity:DAY.turbidity,rayleigh:DAY.rayleigh,mie:DAY.mie,mieG:DAY.mieG,sun:[...DAY.sunDir]},ground:new THREE.Color(0x4f5a2c).toArray(),towers,sparks:SPARKS});
+if(GPU)await GPU.attach({scene,camera,mirrorCam,sun,hemi,skyDay,sky:{turbidity:DAY.turbidity,rayleigh:DAY.rayleigh,mie:DAY.mie,mieG:DAY.mieG,sun:[...DAY.sunDir]},ground:new THREE.Color(0x4f5a2c).toArray(),towers,sparks:SPARKS},breathe);
 function resize(){
-  const w=wrap.clientWidth,h=wrap.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  if(!READY)return;const w=wrap.clientWidth,h=wrap.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
   composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(w,h);
   const MW=Math.round(Math.min(460,w*0.42)),MH=Math.round(MW/4);
   Object.assign(ovCam,{left:0,right:w,top:h,bottom:0});ovCam.updateProjectionMatrix();ovQuad.scale.set(MW,MH,1);ovQuad.position.set(w/2,h-11-MH/2,0);Object.assign(MIRROR,{x:w/2-MW/2,w:MW,h:MH});
@@ -1530,7 +2012,6 @@ function updCamera(dt){
 // ===================== IN-CAR VIEW =====================
 // One cockpit (cockpit.ts) rides in the player's car: built for its body on first use, shown only while a camera sits
 // in the seat, when the body's own interior, cage and window net are hidden and its glass is cleared.
-let COCKPIT=null;
 function dropCockpit(){if(COCKPIT){COCKPIT.view.dispose();COCKPIT=null;}}
 function inCar(c,on,dt){
   const m=c.m;
@@ -1579,375 +2060,6 @@ function carVisual(c,dt){
   if(d.f>55||d.f+d.r+d.l+d.rt>200){c.smokeT-=dt;if(c.smokeT<=0){_v.set(0,1.0,1.7).applyMatrix4(m.root.matrixWorld);spawnSmoke(_v.x,_v.y,_v.z,c.vx,c.vz,true,1.0);c.smokeT=0.08;}}
 }
 
-// ===================== HUD / UI =====================
-const E={pos:$('posBig'),lap:$('lapTxt'),times:$('times'),gaps:$('gaps'),board:$('board'),flag:$('flag'),spd:$('spd'),rpm:$('rpm'),dmgTxt:$('dmgTxt'),spot:$('spotter'),big:$('bigmsg'),hud:$('hud'),toast:$('toast'),boost:$('boostTxt')};
-const DZ={};for(const z of ['f','r','l','rt'])DZ[z]=E.hud.querySelector('#dmgCar .'+z);
-const fmt=t=>t==null?'--.---':(+t).toFixed(3);
-function gapStr(d,ref){if(d>=P)return '-'+Math.floor(d/P)+' lap'+(d>=2*P?'s':'');return '+'+(d/ref).toFixed(1)+'s';}
-let bigT=0,spotT=0,toastT=0;
-function bigMsg(t,sub,dur){E.big.innerHTML=esc(t)+(sub?`<small>${esc(sub)}</small>`:'');E.big.style.opacity=1;clearTimeout(bigT);bigT=setTimeout(()=>E.big.style.opacity=0,dur*1000);}
-function toast(m){E.toast.textContent=m;E.toast.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>E.toast.style.opacity=0,2600);}
-function say(msg){
-  E.spot.textContent=msg;E.spot.style.opacity=1;clearTimeout(spotT);spotT=setTimeout(()=>E.spot.style.opacity=0,1500);
-  if(AU.on&&'speechSynthesis' in window){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(msg);u.rate=1.3;u.pitch=0.9;u.volume=0.8;speechSynthesis.speak(u);}catch(e){}}
-}
-function flagState(){
-  const ph=race.ph;if(ph==='attack')return ['TIME ATTACK','#2ec46d','#08210f'];if(ph==='pace')return ['PACE \u00b7 AUTOPILOT','#ffcc00','#111'];
-  if(ph==='caution')return [race.gn?'GREEN NEXT TIME BY':'CAUTION','#ffcc00','#111'];
-  if(ph==='checkered'||ph==='done')return ['CHECKERED','checker','#ff3b3b'];
-  const lead=standings()[0];if(lead&&lead.cross-2===race.laps-1)return ['WHITE FLAG','#f4f4f4','#111'];
-  return ['GREEN','#2ec46d','#08210f'];
-}
-function hudUpdate(){
-  const st=standings(),me=player,i=st.indexOf(me);if(!me)return;
-  E.pos.innerHTML=`P${i+1}<span>/${st.length}</span>`;
-  E.lap.textContent=race.ph==='attack'?(me.cross<2?'ROLL TO THE LINE':`LAP ${me.cross-1}`):race.ph==='pace'?'ROLLING START \u00b7 AI DRIVING':me.fin?'FINISHED':`LAP ${clamp(me.cross-1,1,race.laps)} / ${race.laps}`;
-  E.times.textContent=`Last ${fmt(me.lastLap)} · Best ${fmt(me.bestLap)}`+(me.lapDirty&&me.cross>=2&&race.ph!=='pace'?' · lap not counted':'');
-  const ah=st[i-1],bh=st[i+1],ref=Math.max(15,Math.abs(me.vf));
-  E.gaps.innerHTML=(ah?`&#9650; ${gapStr(ah.prog-me.prog,ref)} to #${esc(ah.lv.number)}`:'Leading')+'<br>'+(bh?`&#9660; ${gapStr(me.prog-bh.prog,ref)} to #${esc(bh.lv.number)}`:'');
-  $('aiTxt').textContent=NET.host?aiLine():'';
-  if(race.ph==='attack'){const L2=REC.lists['time-attack'];E.board.innerHTML=`<div class="row"><b>Top 20 laps \u00b7 ${esc(TRACK.name)}</b></div>`+(L2?L2.length?L2.slice(0,20).map((r,k)=>`<div class="row"><span class="p">${k+1}</span><span class="nm">${esc(r.username)}</span><span class="gp">${fmtLap(r.milliseconds)}</span></div>`).join(''):'<div class="row">No laps yet</div>':(()=>{const s=REC.state['time-attack'];return '<div class="row">'+(s==='loading'||s==null?'Loading laps...':s==='signedout'&&!REC.me?'Sign in on the library to save laps':'Lap records unavailable')+'</div>';})());}
-  else E.board.innerHTML=st.map((c,k)=>`<div class="row${c===me?' me':''}"><span class="p">${k+1}</span><span class="num" style="background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</span><span class="nm">${esc(c.lv.name)}</span><span class="gp">${k===0?'Leader':gapStr(st[0].prog-c.prog,30)}</span></div>`).join('');
-  const [txt,bg,fg]=flagState();E.flag.textContent=txt;E.flag.style.background=bg==='checker'?'repeating-conic-gradient(#111 0 25%,#eee 0 50%) 0 0/14px 14px':bg;E.flag.style.color=fg;
-  if(txt==='WHITE FLAG'&&!race.white){race.white=true;bigMsg('WHITE FLAG','One to go',2);flagMat.color.set(0xffffff);}
-  let tot=0;for(const z in DZ){const v=me.dmg[z];tot+=v;DZ[z].style.background=v<8?'#2a3a2f':v<35?'#8a8a2a':v<65?'#d9a400':'#d62828';}
-  E.dmgTxt.textContent=tot<8?'Car OK':tot<90?'Light damage':tot<200?'Heavy damage':'Car is junk';
-}
-function speedHud(){if(!player)return;E.spd.firstChild.nodeValue=Math.round(Math.abs(player.vf)*2.23694);E.boost.textContent=player.boost>1.0005?`Pack boost +${((player.boost-1)*100).toFixed(1)}% top speed`:'';E.rpm.style.width=(clamp((rpmOf(player)-3000)/6750,0,1)*100).toFixed(1)+'%';}
-const SPOT={l:false,r:false,t:0};
-function spotter(dt){
-  const me=player;if(!me||race.ph==='done')return;const sh=Math.sin(me.h),ch=Math.cos(me.h);let L_=false,R_=false;
-  cars.forEach(o=>{if(o===me||!o.vis)return;const dx=o.x-me.x,dz=o.z-me.z,along=dx*sh+dz*ch,side=-dx*ch+dz*sh;
-    if(Math.abs(along)<5.3*CFG.carScale&&Math.abs(side)<4.5*CFG.carScale&&Math.abs(side)>0.5){if(side>0)R_=true;else L_=true;}});
-  SPOT.t-=dt;let msg=null;
-  if(R_&&!SPOT.r)msg=L_?'Three wide!':'Car outside';else if(L_&&!SPOT.l)msg=R_?'Three wide!':'Car inside';
-  else if((SPOT.l||SPOT.r)&&!L_&&!R_)msg='Clear';else if((L_||R_)&&SPOT.t<=0)msg='Still there';
-  SPOT.l=L_;SPOT.r=R_;if(msg){say(msg);SPOT.t=2.5;}
-}
-function showScreen(id){if(id!=='scrGarage')leaveGarage();for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
-function showResults(){
-  const st=standings();
-  $('resTable').innerHTML='<tr><th>Pos</th><th>#</th><th>Driver</th><th>Laps</th><th>Best</th><th></th></tr>'+st.map((c,i)=>`<tr${c===player?' style="background:rgba(255,204,0,.15)"':''}><td>${i+1}</td><td><b style="display:inline-block;min-width:26px;padding:0 3px;text-align:center;border-radius:3px;background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</b></td><td>${esc(c.lv.name)}</td><td>${clamp(c.cross-2,0,race.laps)}</td><td>${fmt(c.bestLap)}</td><td>${c.fin||race.ph==='attack'?'':'DNF'}</td></tr>`).join('');
-  $('againBtn').classList.toggle('hidden',!NET.host);$('againWait').classList.toggle('hidden',NET.host);$('againBtn').textContent=race.ph==='attack'?'New Time Attack session':'Race again';
-  E.hud.classList.add('hidden');mode='results';showScreen('scrResults');
-
-}
-function renderLobby(){
-  for(const p of NET.players.values())skinSheet(p.lv);
-  $('lobTitle').textContent=(NET.online?'Online lobby':'Solo race')+` \u00b7 ${TRACK.name}`;$('codeBox').classList.toggle('hidden',!NET.online);$('codeTxt').textContent=NET.code;
-  $('plist').innerHTML=[...NET.players.values()].map(p=>`<div><b style="display:inline-block;min-width:30px;padding:0 4px;margin-right:6px;border-radius:3px;text-align:center;background:${p.lv.primary};color:${p.lv.numColor};${chipFont(p.lv)}">${esc(p.lv.number)}</b>${esc(p.lv.name)}${p.id==='host'&&NET.online?' <span style="color:var(--dim)">(host)</span>':''}</div>`).join('');
-  document.querySelector('[data-steps="lobby"]').innerHTML=NET.host?stepsHtml('multi',4):'';
-  $('hostSum').textContent=`${TRACK.name} \u00b7 ${settings.laps} laps \u00b7 ${settings.ai} AI (${settings.diff||'medium'}) \u00b7 ${settings.night?'night':'day'} \u00b7 ${vehName(myLv.veh)}${NET.online?' for everyone':''}`;
-  $('lobbyStart').classList.toggle('hidden',!NET.host);
-  $('hostSet').classList.toggle('hidden',!NET.host);$('waitTxt').classList.toggle('hidden',NET.host);$('chatBox').classList.toggle('hidden',!NET.online);
-  $('waitTxt').textContent=NET.racing&&mode==='lobby'?'A race is already running. You will be on the grid for the next one.':`Waiting for the host to start... (${settings.laps} laps, ${settings.night?'night':'day'}, ${settings.diff||'medium'} AI). The host picks the vehicle and camera for everyone: ${vehName(settings.veh)}, ${(CAM_NAMES[settings.cam]||CAM_NAMES.chase).toLowerCase()} camera.`;
-  $('plabel').textContent=NET.online?`Drivers (${NET.players.size}/${CFG.maxCars}) \u2014 invite as many friends as you like`:'Driver';
-}
-function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen('scrLobby');}
-const vehName=v=>VEHICLES[v]?.name||'the host’s vehicle';
-for(const id of ['sCam','lobCam'])$(id).addEventListener('change',e=>{setCamPref(e.target.value);if(id==='lobCam'&&NET.host&&NET.online)broadcastLobby();});
-function backToLobby(){if(NET.host){NET.racing=false;}clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;goLobby();}
-function leaveAll(){resetNet();TT.refresh();clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;mode='menu';showScreen('scrMain');}
-function togglePause(){
-  if(mode==='race'){$('endAttackBtn').classList.toggle('hidden',race.ph!=='attack');mode='paused';$('pauseNote').textContent=NET.online?'The online race keeps running while this menu is open.':'';showScreen('scrPause');}
-  else if(mode==='paused'){mode='race';showScreen(null);}
-}
-function chatLine(n,m){const d=document.createElement('div');d.innerHTML=n?`<b>${esc(n)}:</b> ${esc(m)}`:`<i style="color:var(--dim)">${esc(m)}</i>`;$('chatLog').appendChild(d);$('chatLog').scrollTop=1e6;}
-function sendChat(){const m=$('chatIn').value.trim();if(!m)return;$('chatIn').value='';if(NET.host){const msg={t:'chat',n:myLv.name,m};sendAll(msg);chatLine(msg.n,m);}else sendHost({t:'chat',m});}
-
-// garage
-const G={name:'gName',number:'gNum',pattern:'gPat',primary:'gP1',secondary:'gP2',accent:'gP3',numColor:'gNC',numOutline:'gNO',numAccent:'gNA',numSize:'gSize'};
-const PAINT_KEYS=['name','pattern','primary','secondary','accent'];
-// Two liveries that paint the same body (only the numbers may differ): the model needs its numbers remounted, not a rebuild.
-const samePaint=(a,b)=>PAINT_KEYS.every(k=>a[k]===b[k])&&JSON.stringify(a.custom)===JSON.stringify(b.custom)&&(a.skin?a.skin.id:'')===(b.skin?b.skin.id:'');
-function fillPatterns(){const sig=(myLv.skin?'s:'+myLv.skin.id+myLv.skin.name:'')+(myLv.custom?'c:'+myLv.custom.name:'');const el=$('gPat');if(el.dataset.sig===sig&&el.options.length)return;el.dataset.sig=sig;
-  el.innerHTML=[myLv.skin?`<option value="skin">AI paint: ${esc(myLv.skin.name)}</option>`:'',myLv.custom?`<option value="custom">AI design: ${esc(myLv.custom.name)}</option>`:''].concat(PATTERNS.map(s=>`<option value="${s}">${PATTERN_NAMES[s]}</option>`)).join('');el.value=myLv.pattern;}
-$('gFont').innerHTML=NUM_FONTS.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');
-$('gStyle').innerHTML=NUM_STYLES.map(st=>`<option value="${st.id}">${st.name}</option>`).join('');
-$('gPreset').innerHTML='<option value="">Custom colors</option>'+NUM_PRESETS.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
-// Pickers: a list with previous/next buttons; Left/Right arrows step the focused one (Up/Down work natively).
-function garagePick(id,v){
-  if(id==='gPat')return commitGarage({...myLv,pattern:v});
-  if(id==='gFont'){commitGarage({...myLv,numFont:v});loadNumFont(v).then(refreshNumberFonts);return;}
-  if(id==='gStyle')return commitGarage({...myLv,numStyle:v});
-  if(id==='gPreset'){const p=NUM_PRESETS.find(x=>x.id===v);if(p)commitGarage({...myLv,numColor:p.fill,numOutline:p.outline,numAccent:p.accent});}
-}
-function stepPick(id,dir){const el=$(id);if(el.disabled)return;const opts=[...el.options].filter(o=>o.value||id!=='gPreset');if(!opts.length)return;
-  const i=opts.findIndex(o=>o.value===el.value),next=opts[((i<0?(dir>0?-1:0):i)+dir+opts.length)%opts.length];el.value=next.value;garagePick(id,next.value);}
-for(const id of ['gFont','gStyle','gPreset'])$(id).addEventListener('change',e=>garagePick(id,e.target.value));
-// The Garage's sections are tabs (Paint, Number, My schemes); Left/Right move between them, as between a picker's choices.
-const G_TABS=['paint','number','saved'];let gTab='paint',gView='spin';
-function setGarageTab(t,focus){gTab=G_TABS.includes(t)?t:'paint';
-  for(const b of $('scrGarage').querySelectorAll('[data-gtab]')){const on=b.dataset.gtab===gTab;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;$(b.getAttribute('aria-controls')).classList.toggle('hidden',!on);if(on&&focus)b.focus();}
-  gView=gTab==='number'?'door':'spin';GP.auto=true;renderGarage();}
-$('scrGarage').addEventListener('keydown',e=>{const el=e.target,arrow=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(!arrow)return;
-  if(el.dataset.gtab){e.preventDefault();setGarageTab(G_TABS[(G_TABS.indexOf(el.dataset.gtab)+arrow+G_TABS.length)%G_TABS.length],true);}
-  else if(el.tagName==='SELECT'&&el.closest('.gpick')){e.preventDefault();stepPick(el.id,arrow);}});
-const sizeArt=document.createElement('canvas');
-// Kept schemes ("My schemes"): up to SAVED_MAX paint schemes a driver put aside, each the paint and number style
-// without the driver's name, number or vehicle, so one goes on any vehicle. Kept with the liveries on the account.
-const SCHEME_KEYS=['pattern','primary','secondary','accent','custom','skin','numStyle','numFont','numSlant','numSize','numColor','numOutline','numAccent','numDoors','numRoof','numTail'];
-function cleanSaved(list){const seen=new Set();
-  return (Array.isArray(list)?list:[]).slice(0,SAVED_MAX).map(e=>{if(!e||typeof e!=='object')return null;
-    let id=String(e.id||'').replace(/[^a-z0-9]/gi,'').slice(0,16);while(!id||seen.has(id))id=Math.random().toString(36).slice(2,10);seen.add(id);
-    return {id,name:String(e.name||'').replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||'Scheme',lv:cleanLv(e.lv),...(e.auto===true?{auto:true}:{})};}).filter(Boolean);}
-let SAVED=cleanSaved(store.get('sts_saved',[]));
-const schemeLabel=lv=>lv.pattern==='skin'&&lv.skin?`AI paint: ${lv.skin.name}`:lv.pattern==='custom'&&lv.custom?`AI design: ${lv.custom.name}`:PATTERN_NAMES[lv.pattern]||'Solid';
-const sameScheme=(a,b)=>SCHEME_KEYS.every(k=>JSON.stringify(a[k]??null)===JSON.stringify(b[k]??null));
-const saveSaved=()=>{store.set('sts_saved',SAVED);SYNC.touch();renderSaved();};
-function renderSaved(){
-  $('gSavedList').innerHTML=SAVED.map(e=>`<div class="gsavecard${sameScheme(e.lv,myLv)?' on':''}" role="listitem"><button type="button" class="guse" data-guse="${e.id}" aria-label="Use ${esc(e.name)}"><span class="gsw" aria-hidden="true"><i style="background:${e.lv.primary}"></i><i style="background:${e.lv.secondary}"></i><i style="background:${e.lv.accent}"></i></span><span class="gnm">${esc(e.name)}<small>${esc(schemeLabel(e.lv))}</small></span></button><button type="button" class="gdel" data-gdel="${e.id}" aria-label="Delete ${esc(e.name)}">&times;</button></div>`).join('');
-  $('gSavedNote').textContent=SAVED.length?`${SAVED.length} of ${SAVED_MAX} kept. Pick one to put it on this ${myLv.veh==='truck'?'truck':'car'}.`:'Keep a copy of a scheme you like. It stays here for any vehicle.';
-  $('gSaveAdd').disabled=SAVED.length>=SAVED_MAX;}
-function keepScheme(){
-  if(SAVED.length>=SAVED_MAX){$('gSavedNote').textContent=`That is all ${SAVED_MAX}. Delete one to keep another.`;return;}
-  readGarage();const el=$('gSaveName'),name=el.value.replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||schemeLabel(myLv).replace(/^AI (paint|design): /,'').slice(0,24);
-  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});
-  SAVED=cleanSaved([{name,lv},...SAVED]);el.value='';saveSaved();toast(`Kept “${name}”`);}
-// Every AI paint is kept as it is made, so trying another description never loses the last one. When the list is
-// full the oldest one kept this way makes room; schemes the driver kept by hand are never dropped.
-function autoKeep(name){
-  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});if(SAVED.some(e=>sameScheme(e.lv,lv)))return;
-  const list=[{name:String(name||'AI paint').slice(0,24),lv,auto:true},...SAVED];
-  if(list.length>SAVED_MAX){const old=list.map(e=>!!e.auto).lastIndexOf(true);if(old<=0){toast('My schemes is full, so this paint is only on this vehicle');return;}list.splice(old,1);}
-  SAVED=cleanSaved(list);saveSaved();}
-function useScheme(id){const e=SAVED.find(x=>x.id===id);if(!e)return;const l={...myLv};for(const k of SCHEME_KEYS){if(e.lv[k]===undefined)delete l[k];else l[k]=e.lv[k];}commitGarage(l);toast(`Painted with “${e.name}”`);}
-function dropScheme(id,btn){
-  if(!btn.classList.contains('sure')){btn.classList.add('sure');btn.textContent='Delete?';setTimeout(()=>{if(btn.isConnected){btn.classList.remove('sure');btn.innerHTML='&times;';}},3000);return;}
-  SAVED=SAVED.filter(x=>x.id!==id);saveSaved();}
-$('gSaveAdd').addEventListener('click',keepScheme);
-$('gSaveName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();keepScheme();}});
-function renderGarage(){
-  fillPatterns();if(painter)painter.refresh();const n=myLv;$('gNumShow').textContent=n.number?'#'+n.number:'';
-  for(const k in G){const el=$(G[k]);if(document.activeElement!==el&&String(el.value)!==String(n[k]))el.value=n[k];}
-  $('gSizeOut').textContent=n.numSize+'%';
-  for(const [id,v] of [['gFont',n.numFont],['gStyle',n.numStyle]])if(document.activeElement!==$(id)&&$(id).value!==v)$(id).value=v;
-  $('scrGarage').querySelector('[data-gslant]').setAttribute('aria-pressed',n.numSlant);
-  {const p=NUM_PRESETS.find(x=>x.fill===n.numColor&&x.outline===n.numOutline&&x.accent===n.numAccent);$('gPreset').value=p?p.id:'';}
-  for(const b of document.querySelectorAll('[data-gplace]'))b.setAttribute('aria-pressed',!!n[b.dataset.gplace]);
-  for(const b of document.querySelectorAll('[data-gview]'))b.setAttribute('aria-pressed',b.dataset.gview===gView);
-  fillVehSelect($('gVehSel'),n.veh);
-  $('gTailBtn').textContent=n.veh==='truck'?'Tailgate':'Tail';
-  const gar=vehicleGarage(n.veh),custom=!!carIdOf(n.veh||'');
-  for(const el of $('scrGarage').querySelectorAll('#gPat,#gP2,#gP3,[data-gstep^="gPat"]'))el.disabled=!gar.schemes;
-  for(const el of $('scrGarage').querySelectorAll('[data-gnum],#gNum,#gSize,#gFont,#gStyle,#gPreset,[data-gstep^="gFont"],[data-gstep^="gStyle"],[data-gstep^="gPreset"],[data-gslant],[data-gplace],#gNC,#gNO,#gNA'))el.disabled=!gar.numbers;
-  const off=[!gar.schemes&&'paint schemes',!gar.logos&&'sponsor logos',!gar.numbers&&'race numbers'].filter(Boolean);
-  $('gCarNote').textContent=custom&&off.length?`This car keeps its own ${off.join(', ').replace(/, ([^,]*)$/,' and $1')}; the main color is yours.`:'';
-  $('gCarNote').classList.toggle('hidden',!(custom&&off.length));
-  $('gColorNote').textContent=(NUM_STYLES.find(s=>s.id===n.numStyle)||NUM_STYLES[0]).roles;
-  const opts=numArtOpts({...n,number:n.number||'00'});
-  drawNumberPreview($('gNumPrev'),opts,n.primary);
-  const art=drawNumberArt(sizeArt,opts,120),spots=[['numDoors','door','The doors'],['numRoof','roof','The roof'],['numTail','tail',n.veh==='truck'?'The tailgate':'The tail']].filter(([k])=>n[k]);
-  const capped=spots.filter(([,s])=>numberCapped(NUM_SPOTS[s],art,n.numSize/100)).map(([,,name])=>name);
-  $('gSizeNote').textContent=!spots.length?`Turn on a placement to show the number on the ${n.veh==='truck'?'truck':'car'}.`
-    :capped.length?`${capped.join(' and ')} ${capped.length>1?'are':'is'} as full as ${capped.length>1?'they get':'it gets'}, so the number stops growing there past this size.`
-    :'100% is the original number size; 125% is 25% larger.';
-  renderSaved();
-}
-function fillGarage(){renderGarage();}
-let painter=null;
-painter=initPaintDesigner({$,signedIn:()=>!!REC.me,enabled:()=>vehicleGarage(myLv.veh).schemes,layout:()=>skinLayoutFor(myLv.veh),
-  applyScheme:sc=>{commitGarage({...myLv,pattern:'custom',custom:sc,primary:sc.primary,secondary:sc.secondary,accent:sc.accent,numColor:sc.num.fill,numOutline:sc.num.outline,numAccent:sc.num.accent,numSlant:sc.num.slant});autoKeep(sc.name);},
-  applySkin:sk=>{commitGarage({...myLv,pattern:'skin',skin:{id:sk.id,layout:sk.layout,name:sk.name},primary:sk.primary,secondary:sk.secondary,accent:sk.accent,numColor:sk.num.fill,numOutline:sk.num.outline,numAccent:sk.num.accent,numSlant:sk.num.slant});autoKeep(sk.name);}});
-// The account's copy of the Garage: every vehicle's livery kept in this browser, the vehicle in use and the kept schemes.
-function storedLiveries(){const out={};
-  try{for(let i=0;i<localStorage.length&&Object.keys(out).length<11;i++){const k=localStorage.key(i);if(!k||!k.startsWith('sts_livery_'))continue;const veh=k.slice(11),lv=store.get(k,null);if(lv&&(VEHICLES[veh]||carIdOf(veh)))out[veh]=cleanLv({...lv,veh});}}catch(e){}
-  out[myLv.veh]=myLv;return out;}
-SYNC=initGarageSync({store,signedIn:()=>!!REC.me,snapshot:()=>({last:myLv.veh,liveries:storedLiveries(),saved:SAVED}),
-  status:(text,bad)=>{const el=$('gSyncNote');el.textContent=text;el.classList.toggle('bad',!!bad);},
-  adopt:g=>{
-    for(const [veh,lv] of Object.entries(g.liveries&&typeof g.liveries==='object'?g.liveries:{}))if(lv&&typeof lv==='object'&&(VEHICLES[veh]||carIdOf(veh)))store.set(lvKey(veh),cleanLv({...lv,veh}));
-    SAVED=cleanSaved(g.saved);store.set('sts_saved',SAVED);
-    const veh=typeof g.last==='string'&&(VEHICLES[g.last]||carIdOf(g.last))?g.last:myLv.veh,own=store.get(lvKey(veh),null);
-    if(own){myLv=cleanLv({...own,veh,name:REC.me?REC.me.slice(0,20):myLv.name});if(!myLv.number)myLv.number='7';store.set('sts_livery',myLv);}
-    const me=NET.players.get(NET.myId);if(me)me.lv=myLv;
-    renderVehCards();if(mode==='garage')renderGarage();if(mode==='lobby')renderLobby();
-    if(carIdOf(myLv.veh)&&!customCarReady(myLv.veh))Promise.all([ensureCustomCar(myLv.veh),carAssetReady]).then(()=>{if(!player)rebuildMenuCar();});
-    else if(!player)rebuildMenuCar();}});
-let gT=0,gNumT=0;
-function commitGarage(l){
-  myLv=cleanLv(l);if(!myLv.number)myLv.number='0';saveLv();renderGarage();
-  if(menuCar&&samePaint(menuCar.lv,myLv)){menuCar.lv=myLv;cancelAnimationFrame(gNumT);gNumT=requestAnimationFrame(()=>mountNumbers(menuCar.m,menuCar.lv));return;}
-  clearTimeout(gT);gT=setTimeout(rebuildMenuCar,120);
-}
-function readGarage(){const l={...myLv};for(const k in G)l[k]=$(G[k]).value;if(REC.me)l.name=REC.me;commitGarage(l);}
-function rebuildMenuCar(){if(menuCar)menuCar.dispose();menuCar=new Car('menu',myLv,{player:true});menuCar.place(S_LINE+6,-2);menuCar.m.root.visible=!player;}
-// A paint sheet that arrived after its car was built: the car is rebuilt wearing it.
-onSkinReady(id=>{const uses=c=>c&&wearsSkin(c.lv)&&c.lv.skin.id===id;cars.forEach(c=>{if(uses(c))swapCarModel(c);});if(uses(menuCar))rebuildMenuCar();});
-for(const k in G)$(G[k]).addEventListener('input',readGarage);
-$('scrGarage').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.gview){gView=d.gview;GP.auto=true;renderGarage();}
-  else if(d.gtab)setGarageTab(d.gtab);
-  else if(d.guse)useScheme(d.guse);
-  else if(d.gdel)dropScheme(d.gdel,b);
-  else if(d.gstep){const [id,dir]=d.gstep.split(':');stepPick(id,Number(dir));}
-  else if(d.gslant)commitGarage({...myLv,numSlant:!myLv.numSlant});
-  else if(d.gplace)commitGarage({...myLv,[d.gplace]:!myLv[d.gplace]});
-  else if(d.gnum==='rand'){let v;do{v=String(1+Math.floor(Math.random()*99));}while(v===myLv.number);commitGarage({...myLv,number:v});}
-  else if(d.gnum){const t=myLv.number,v=((parseInt(t||'0',10)+Number(d.gnum))%1000+1000)%1000;let s=String(v);if(t.length>s.length)s=s.padStart(t.length,'0');commitGarage({...myLv,number:s.slice(-3)});}
-});
-// The Garage's preview box (#gPrev) is a window in the Garage: the vehicle being painted is drawn into its rectangle on
-// the canvas by a camera of its own (FrameOptions.views on the next renderer, the extra-view pass on the classic one).
-// Spin turns around the vehicle, the other buttons hold an angle, and dragging the box turns it by hand.
-const gCam=new THREE.PerspectiveCamera(30,2,0.2,900),_pp=new THREE.Vector3(),_pl=new THREE.Vector3();
-const GP={yaw:0.75,auto:true,drag:null,live:false};
-const PVIEWS={door:{p:[0.15,6,1.1],l:[0.05,0,0.68],fit:6.1,tall:1.72},roof:{p:[-0.25,0,9],l:[-0.25,0,0.6],fit:6.1,tall:2.7,top:true},rear:{p:[-7.2,2.3,1.9],l:[-1.2,0,0.72],fit:3.4,tall:2.05}};
-function garageView(dt){
-  const c=menuCar,live=on=>{if(GP.live!==on){GP.live=on;$('gPrev').classList.toggle('live',on);}return null;};
-  if(mode!=='garage'||!c||!c.m.root.visible)return live(false);
-  const r=$('gPrev').getBoundingClientRect(),wr=wrap.getBoundingClientRect(),x=Math.round(r.left-wr.left)+2,y=Math.round(r.top-wr.top)+2,w=Math.round(r.width)-4,h=Math.round(r.height)-4;
-  if(w<60||h<50||x<0||y<0||x+w>wr.width+1||y+h>wr.height+1)return live(false);
-  const k=CFG.carScale*Math.max(0.55,c.m.size||1),gy=heightAt(c.tp.s,c.tp.lat),asp=w/h,tan=Math.tan(gCam.fov*Math.PI/360),v=PVIEWS[gView];
-  const fx=Math.sin(c.h),fz=Math.cos(c.h),sx=Math.cos(c.h),sz=-Math.sin(c.h),reach=(wide,tall)=>Math.max(wide*k/(0.9*2*tan*asp),tall*k/(0.84*2*tan));
-  if(v){_pl.set(c.x+(fx*v.l[0]+sx*v.l[1])*k,gy+v.l[2]*k,c.z+(fz*v.l[0]+sz*v.l[1])*k);
-    _pp.set(c.x+(fx*v.p[0]+sx*v.p[1])*k,gy+v.p[2]*k,c.z+(fz*v.p[0]+sz*v.p[1])*k).sub(_pl).setLength(reach(v.fit,v.tall)).add(_pl);
-    if(v.top)gCam.up.set(sx,0,sz);else gCam.up.set(0,1,0);}
-  else{if(GP.auto&&!GP.drag)GP.yaw+=dt*0.38;const d=reach(6.5,3.1),a=c.h+GP.yaw;
-    _pl.set(c.x,gy+0.5*k,c.z);_pp.set(c.x+Math.sin(a)*d*0.975,gy+0.5*k+d*0.22,c.z+Math.cos(a)*d*0.975);gCam.up.set(0,1,0);}
-  if(Math.abs(gCam.aspect-asp)>1e-3){gCam.aspect=asp;gCam.updateProjectionMatrix();}
-  gCam.position.copy(_pp);gCam.lookAt(_pl);gCam.updateMatrixWorld();
-  live(true);
-  return [{camera:gCam,x,y,w,h}];
-}
-{const box=$('gPrev');
-  box.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;GP.drag={x:e.clientX,yaw:GP.yaw};GP.auto=false;gView='spin';try{box.setPointerCapture(e.pointerId);}catch{}box.classList.add('drag');renderGarage();});
-  box.addEventListener('pointermove',e=>{if(GP.drag)GP.yaw=GP.drag.yaw-(e.clientX-GP.drag.x)*0.012;});
-  for(const t of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(t,()=>{GP.drag=null;box.classList.remove('drag');});}
-// The Garage is always lit as day so the paint reads true; the track's day or night comes back on the way out.
-let garageNight=false;
-function enterGarage(){mode='garage';if(settings.night){setNight(false);settings.night=true;garageNight=true;}setGarageTab(gTab);showScreen('scrGarage');}
-function leaveGarage(){if(!garageNight)return;garageNight=false;setNight(true);}
-['sLaps','sAI','sDiff'].forEach(id=>$(id).addEventListener('change',()=>{if(!NET.host)return;readHostSettings();broadcastLobby();}));
-function syncNightToggle(){const b=$('sNight');b.setAttribute('aria-checked',String(!!settings.night));b.classList.toggle('on',!!settings.night);}
-$('sNight').addEventListener('click',()=>{setNight(!settings.night);syncNightToggle();if(NET.host&&NET.online)broadcastLobby();});
-const WIZ={flow:'solo',track:TRACK_ID};
-const FLOW_STEPS={attack:['Mode','Track','Setup'],solo:['Mode','Track','Setup'],multi:['Mode','Host or join','Track','Setup','Lobby']};
-const stepsHtml=(flow,idx)=>FLOW_STEPS[flow].map((n,i)=>`<span class="${i<idx?'done':i===idx?'on':''}">${i+1}. ${n}</span>`).join('');
-function goFlow(f){WIZ.flow=f;WIZ.track=TRACK_ID;if(f==='multi'){mode='multi';document.querySelector('[data-steps="multi"]').innerHTML=stepsHtml('multi',1);showScreen('scrMulti');return;}showTrack();}
-function renderTrackCards(){$('trackCards').innerHTML=Object.entries(TRACKS).map(([id,t])=>`<button class="tcard${id===WIZ.track?' on':''}" data-track="${id}" aria-pressed="${id===WIZ.track}"><b>${t.name}</b><span>${t.miles} \u00b7 ${t.surface==='dirt'?'Dirt':'Asphalt'} \u00b7 ${t.turnBank}\u00b0 banked turns${t.theme==='prison'?' \u00b7 extra grip':''}</span></button>`).join('');}
-function vehLabel(v){return `${v.name}${v.draft?' (draft)':''}${v.records===false?' · no records':''}`;}
-function fillVehSelect(sel,veh){const sig=Object.keys(VEHICLES).map(k=>k+':'+vehLabel(VEHICLES[k])).join();
-  if(sel.dataset.sig!==sig){sel.dataset.sig=sig;sel.innerHTML=Object.entries(VEHICLES).map(([id,v])=>`<option value="${esc(id)}">${esc(vehLabel(v))}</option>`).join('');}
-  if(sel.value!==veh)sel.value=veh;}
-function renderVehCards(){fillVehSelect($('vehSel'),myLv.veh);const v=VEHICLES[myLv.veh];
-  $('vehNote').textContent=v?[v.desc,v.draft?'Draft: only you can see it':'',v.records===false?'Laps in it don’t count toward records':'Same speed and handling'].filter(Boolean).join(' · '):'';}
-function setVehicle(v){if(!VEHICLES[v]||v===myLv.veh)return;saveLv();const own=store.get(lvKey(v),null);
-  myLv=cleanLv(own?{...own,veh:v,name:myLv.name}:{...myLv,veh:v});saveLv();if(mode==='garage')renderGarage();const me=NET.players.get(NET.myId);if(me)me.lv=myLv;renderVehCards();
-  if(carIdOf(v)&&!customCarReady(v)){Promise.all([ensureCustomCar(v),carAssetReady]).then(([a])=>{if(!a)toast('That car could not load, so the stock car will be used');if(!player)rebuildMenuCar();});return;}
-  if(v==='car'&&!CAR_ASSET){carAssetReady.then(ok=>{if(!ok)toast('The car could not load, so the truck will be used');if(!player)rebuildMenuCar();});return;}if(!player)rebuildMenuCar();}
-// Admin-made cars join the vehicle list once the catalog arrives; a saved choice that's gone falls back to the truck.
-loadCustomCars().then(()=>{
-  for(const [id,v] of customCarEntries())VEHICLES[id]=v;
-  if(carIdOf(myLv.veh)&&!VEHICLES[myLv.veh]){myLv=cleanLv({...myLv,veh:'truck'});saveLv();}
-  renderVehCards();if(mode==='garage')renderGarage();
-  if(carIdOf(myLv.veh))Promise.all([ensureCustomCar(myLv.veh),carAssetReady]).then(()=>{if(!player)rebuildMenuCar();});
-});
-$('vehSel').addEventListener('change',e=>setVehicle(e.target.value));
-$('gVehSel').addEventListener('change',e=>{setVehicle(e.target.value);renderGarage();});
-function showTrack(){mode='track';syncNightToggle();$('trackSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?2:1);renderTrackCards();renderVehCards();showScreen('scrTrack');}
-function showSetup(){mode='setup';const test=WIZ.flow==='attack'&&TT.isTesting(),att=WIZ.flow==='attack'&&!test;$('setupSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?3:2);
-  $('setupTitle').textContent=test?'Track Test setup':att?'Time Attack setup':WIZ.flow==='multi'?'Room setup':'Race setup';$('setupTrack').textContent=`${TRACK.name} \u00b7 ${TRACK.miles} \u00b7 ${DIRT?'dirt':'asphalt'}`;
-  $('raceFields').classList.toggle('hidden',att);$('setupNext').innerHTML=test||att?'START &rarr;':WIZ.flow==='multi'?'OPEN ROOM &rarr;':'START RACE &rarr;';
-  $('sLaps').value=String(settings.laps);$('sAI').value=test?TT.aiCars():settings.ai;syncNightToggle();$('sDiff').value=test?TT.aiDiff():settings.diff||'medium';$('sCam').value=camPref;$('sHostNote').classList.toggle('hidden',WIZ.flow!=='multi');showScreen('scrSetup');}
-async function wizardNext(){readHostSettings();
-  if(myLv.veh==='car'&&!CAR_ASSET&&!(await carAssetReady))toast('The car could not load, so the truck will be used');
-  if(carIdOf(myLv.veh)&&!customCarReady(myLv.veh)){const [a]=await Promise.all([ensureCustomCar(myLv.veh),carAssetReady]);if(!a)toast('That car could not load, so the stock car will be used');}
-  if(WIZ.flow==='attack'&&TT.isTesting()){TT.setAi(settings.ai,settings.diff);startTestRun();}
-  else if(WIZ.flow==='attack')startTimeAttack();
-  else if(WIZ.flow==='solo'){resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv});hostStart();}
-  else startHost(true);}
-wrap.addEventListener('click',e=>{const t=e.target.closest('[data-track]');if(!t)return;WIZ.track=t.dataset.track;renderTrackCards();});
-$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=e.target.value;store.set('sts_q',quality);applyQuality();});
-
-function act(a){
-  switch(a){
-    case 'solo':startHost(false);break;
-    case 'attack':startTimeAttack();break;
-    case 'records':mode='records';showScreen('scrRecords');showRecords('recMain','time-attack');break;
-    case 'endattack':showResults();break;
-    case 'menu':mode='menu';showScreen('scrMain');break;
-    case 'multi-host':WIZ.flow='multi';showTrack();break;
-    case 'track-back':if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
-    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
-    case 'setup-back':showTrack();break;
-    case 'setup-next':wizardNext();break;
-    case 'host':startHost(true);break;
-    case 'join':doJoin();break;
-    case 'garage':enterGarage();break;
-    case 'back':readGarage();mode='menu';showScreen('scrMain');break;
-    case 'save':readGarage();SYNC.push().then(ok=>toast(ok?'Saved to your account':REC.me?'Kept on this device; it is saved to your account when the library is back':'Saved on this device. Sign in on the library to keep it on your account'));mode='menu';showScreen('scrMain');break;
-    case 'rand':{const nm=myLv.name;myLv=cleanLv({...randomLivery(Math.random,0),name:nm,veh:myLv.veh,custom:myLv.custom,skin:myLv.skin});fillGarage();readGarage();}break;
-    case 'fs':if(document.fullscreenElement)document.exitFullscreen();else wrap.requestFullscreen&&wrap.requestFullscreen().catch(()=>{});break;
-    case 'start':hostStart();break;
-    case 'chat':sendChat();break;
-    case 'leave':leaveAll();break;
-    case 'resume':togglePause();break;
-    case 'again':if(race.ph==='attack'){startTimeAttack();break;}if(!NET.online){hostStart();break;}sendAll({t:'back'});backToLobby();break;
-  }
-}
-wrap.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;audioInit();const a=b.dataset.act;if(a.startsWith('flow:'))goFlow(a.slice(5));else act(a);});
-wrap.addEventListener('click',e=>{const t=e.target.closest('[data-rec]');if(!t)return;const box=t.closest('.recbox');if(box)showRecords(box.id,t.dataset.rec);});
-function applyUsername(){if(!REC.me)return;myLv={...myLv,name:REC.me.slice(0,20)};const gn=$('gName');gn.value=myLv.name;gn.disabled=true;gn.title='Your library username is your driver name';
-  const me=NET.players.get(NET.myId);if(me)me.lv=myLv;if(mode==='lobby')renderLobby();if(mode==='garage')renderGarage();if(!player)rebuildMenuCar();}
-fetchRecords('time-attack');   // the record board is public; its top 20 sets the AI pace baseline (aiBaseline)
-if(!LAB&&REC_TRACK!==TRACK.rec)fetch(`/api/racing?records=1&mode=time-attack&track=${TRACK.rec}`).then(r=>r.ok?r.json():null).then(d=>{if(d)REC.classicAttack=d.records||[];}).catch(()=>{});
-fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');SYNC.load();}}).catch(()=>{});
-function testReset(){simResetCar(WORLD,player);simRepairCar(WORLD,player);}
-const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
-
-// ===================== INPUT =====================
-const keys={};
-addEventListener('keydown',e=>{
-  const tag=e.target.tagName;
-  if(tag==='INPUT'||tag==='SELECT'){if(e.key==='Enter'){if(e.target.id==='chatIn')sendChat();if(e.target.id==='joinCode')doJoin();}return;}
-  audioInit();keys[e.code]=true;
-  if(mode==='race'||mode==='paused'||mode==='results'){
-    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
-    if(e.code==='KeyC'&&!e.repeat)nextCam();
-    if(e.code==='KeyR'&&!e.repeat&&LABT)LABT.reset();
-    else if(e.code==='KeyR'&&!e.repeat&&player&&TT.isTesting()&&mode!=='paused')testReset();
-    else if(e.code==='KeyR'&&!e.repeat&&player&&player.speed<6&&mode!=='paused')simResetCar(WORLD,player);
-    if(e.code==='Escape'&&!LAB)togglePause();
-  }
-  if(e.code==='KeyM'&&!e.repeat)toggleMute();
-});
-addEventListener('keyup',e=>{keys[e.code]=false;});
-// The page never scrolls, and neither does the site around it: arrow keys, space and page keys outside text
-// fields, and the mouse wheel anywhere but a panel that still has room to scroll, stop here.
-const SCROLL_KEYS=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','PageUp','PageDown','Home','End'];
-addEventListener('keydown',e=>{const t=e.target,tag=t.tagName;if(tag==='INPUT'&&!['range','color','button','checkbox'].includes(t.type)||tag==='TEXTAREA'||tag==='SELECT')return;
-  if(SCROLL_KEYS.includes(e.code)&&!(tag==='INPUT'&&t.type==='range'&&e.code.startsWith('Arrow')))e.preventDefault();});
-addEventListener('wheel',e=>{for(let el=e.target;el&&el!==document.body;el=el.parentElement){
-  if(el.scrollHeight>el.clientHeight+1&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){const down=e.deltaY>0;
-    if(down?el.scrollTop+el.clientHeight<el.scrollHeight-1:el.scrollTop>0)return;}}
-  e.preventDefault();},{passive:false});
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
-// Touch controls: two thumb pads appear on touch screens. Left pad steers (left or right half), right pad drives
-// (top half gas, bottom half brake then reverse, the same as the down arrow). A thumb can slide between the two halves.
-const TOUCH={left:false,right:false,gas:false,rev:false},touchPtrs=new Map();
-function touchOn(){wrap.classList.add('touch');}
-if(matchMedia('(pointer: coarse)').matches)touchOn();
-addEventListener('pointerdown',e=>{if(e.pointerType==='touch')touchOn();},{capture:true,passive:true});
-function touchSync(){for(const k in TOUCH)TOUCH[k]=false;for(const v of touchPtrs.values())TOUCH[v.key]=true;
-  for(const el of document.querySelectorAll('#touch [data-tk]'))el.classList.toggle('on',TOUCH[el.dataset.tk]);}
-function touchKey(pad,e){let key=null,best=Infinity;
-  for(const el of pad.children){const r=el.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=dx*dx+dy*dy;if(d<best){best=d;key=el.dataset.tk;}}
-  return key;}
-for(const pad of [$('padSteer'),$('padPedal')]){
-  pad.addEventListener('pointerdown',e=>{e.preventDefault();audioInit();try{pad.setPointerCapture(e.pointerId);}catch{}touchPtrs.set(e.pointerId,{pad,key:touchKey(pad,e)});touchSync();});
-  pad.addEventListener('pointermove',e=>{const p=touchPtrs.get(e.pointerId);if(!p)return;const k=touchKey(pad,e);if(k!==p.key){p.key=k;touchSync();}});
-  const end=e=>{if(touchPtrs.delete(e.pointerId))touchSync();};
-  for(const t of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(t,end);
-  pad.addEventListener('contextmenu',e=>e.preventDefault());
-}
-addEventListener('blur',()=>{touchPtrs.clear();touchSync();});
-$('tPause').addEventListener('click',()=>{if(mode==='race'||mode==='paused'){touchPtrs.clear();touchSync();togglePause();}});
-$('tCam').addEventListener('click',nextCam);
-initEmbedFull();
-addEventListener('resize',resize);
-function playerCtl(){return {thr:!!(keys.ArrowUp||keys.KeyW||TOUCH.gas),brk:!!(keys.ArrowDown||keys.KeyS||TOUCH.rev),steer:((keys.ArrowLeft||keys.KeyA||TOUCH.left)?1:0)-((keys.ArrowRight||keys.KeyD||TOUCH.right)?1:0)};}
-
 // ===================== MAIN LOOP =====================
 // ?autopilot=1 hands the player's car to the AI (scripts/shorttrack-play.mjs drives real laps with it)
 const AUTOPILOT=new URLSearchParams(location.search).get('autopilot')==='1';
@@ -1960,7 +2072,8 @@ function simulate(dt){
 }
 function frame(now){
   requestAnimationFrame(frame);CLASSIC_STATUS.frames++;const rawDt=(now-lastT)/1000,dt=Math.min(0.1,rawDt);lastT=now;if(parkScenery)parkScenery.update(dt);if(adaptRes&&!document.hidden)adaptRes.update(rawDt);
-  const simOn=!SIM.frozen&&(mode==='race'||mode==='results'||(mode==='paused'&&NET.online))&&!(LABT&&LABT.replaying());
+  holdTick(now);
+  const simOn=!SIM.frozen&&!HOLD.on&&(mode==='race'||mode==='results'||(mode==='paused'&&NET.online))&&!(LABT&&LABT.replaying());
   if(simOn){
     acc+=dt;let n=0;while(acc>=STEP&&n<24){simulate(STEP);acc-=STEP;n++;}if(n>=24)acc=0;drainSim();
     cars.forEach(c=>{if(!c.local)interp(c,now);});
@@ -1979,6 +2092,7 @@ function frame(now){
   if(focus){sun.target.position.set(focus.x,0,focus.z);sun.position.copy(sun.target.position).add(SUN_OFF);sun.target.updateMatrixWorld();}
   crowdU.uTime.value=now/1000;crowdU.uLift.value=lerp(crowdU.uLift.value,crowdHype,1-Math.exp(-dt*2));crowdHype=Math.max(0.6,crowdHype-dt*0.25);
   const mirrorOn=!!player&&(mode==='race'||mode==='paused')&&!LAB,labViews=(LABT?LABT.views():null)||garageView(dt);
+  if(!BOOT.frame){BOOT.frame=Math.round(performance.now()-BOOT.t0);wrap.classList.add('live');}
   if(GPU){GPU.frame({quality,exposure:renderer.toneMappingExposure,bloom:{...bloom,enabled:bloom.enabled&&useComposer},shadows:renderer.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,night:!!settings.night,mirror:mirrorOn?MIRROR:null,views:labViews||undefined});return;}
   renderer.shadowMap.needsUpdate=true;renderer.setRenderTarget(null);if(useComposer)composer.render(dt);else renderer.render(scene,camera);
   if(labViews){const H=wrap.clientHeight;renderer.autoClear=false;renderer.setScissorTest(true);
@@ -2018,20 +2132,14 @@ function recordRace(o){
       fields:'id,x,z,h,vx,vz,av,steer,cross,sp,dmgF,dmgR,dmgL,dmgRt,boost,paceK',order:[...cars.keys()]},
     laps,speed:Array.from(sum,(s,i)=>cnt[i]?+(s/cnt[i]).toFixed(3):null),states};
 }
-if(new URLSearchParams(location.search).get('record')==='1')window.__stsRecord=recordRace;
-
-// ===================== LIBRARY CHAT INVITES =====================
-function tlPostRoom(code){try{if(window.parent!==window)window.parent.postMessage({type:'tl-room',code},location.origin);}catch(e){}}
-addEventListener('message',e=>{
-  if(e.origin!==location.origin||!e.data||e.data.type!=='tl-host')return;
-  if(NET.host&&NET.online&&NET.code&&NET.peer&&NET.peer.open){tlPostRoom(NET.code);return;}
-  if(['menu','garage','lobby','multi','track','setup','records'].includes(mode))startHost(true);
-});
 
 // ===================== INIT =====================
-{const room=new URLSearchParams(location.search).get('room');if(room){$('joinCode').value=room.toUpperCase().replace(/[^A-Z]/g,'').slice(0,5);setTimeout(doJoin,300);}}
+await bootStep('rolling out your vehicle',0.94);
 if(PARK)createParkSpeedway(quality==='low'?320:520).then(p=>{parkScenery=p;p.root.position.z=PARK_DZ;scene.add(p.root);p.setNight(settings.night);}).catch(e=>console.warn('Thrill Park scenery unavailable',e));
-rebuildMenuCar();applyQuality();setNight(settings.night);showScreen(LAB?null:'scrMain');requestAnimationFrame(frame);
+READY=true;BOOT.ready=Math.round(performance.now()-BOOT.t0);
+rebuildMenuCar();applyQuality();
+if(mode==='garage'&&settings.night){setNight(false);settings.night=true;garageNight=true;}else setNight(settings.night);
+requestAnimationFrame(frame);
 if(LAB){
   const labLv=()=>({...myLv,veh:'car'});
   const startLabRun=()=>{resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:labLv()});
@@ -2042,5 +2150,9 @@ if(LAB){
   window.__stLab={state:()=>LABT.debug(),replay:n=>LABT.replayLap(n),ff(sec){if(!player||LABT.replaying())return;for(let i=0;i<sec*120;i++)simulate(STEP);WORLD.events.length=0;}};
 }
 carAssetReady.then(ok=>{if(ok&&myLv.veh==='car'&&!player)rebuildMenuCar();});
-NUM_FONTS.forEach(f=>loadNumFont(f.id).then(refreshNumberFonts));
-{const q=new URLSearchParams(location.search),fl=q.get('flow');if(FLOW_STEPS[fl]&&!q.get('room')){WIZ.flow=fl;WIZ.track=TRACK_ID;q.delete('flow');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''));showSetup();}}
+// The track is up: the lobby hears it, and whatever was started while it loaded starts now.
+bootShow();
+if(new URLSearchParams(location.search).get('record')==='1')window.__stsRecord=recordRace;
+{const me=NET.players.get(NET.myId);if(me)me.rd=true;
+  if(NET.online&&!NET.host)sendHost({t:'rd'});else if(NET.host&&mode==='lobby'){broadcastLobby();autoStart();}
+  for(const fn of READY_WAIT.splice(0))fn();}
