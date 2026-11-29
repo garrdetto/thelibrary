@@ -3,7 +3,7 @@ import type { Env } from './env.js'
 import { parseStored } from './http.js'
 import { looksLikeCode } from './code-guard.js'
 import type { PcPaintLink } from './pc-jobs.js'
-import { SCHEME_BRAND_PATTERN, sanitizeScheme } from '../../modules-src/shorttrack/shared/PaintScheme'
+import { sanitizeScheme } from '../../modules-src/shorttrack/shared/PaintScheme'
 import { cleanSkinRef, isSkinLayout, type SkinLayoutId } from '../../modules-src/shorttrack/shared/SkinLayout'
 
 /**
@@ -89,7 +89,7 @@ export type PaintBrief = { refused: boolean; name?: string | null; message?: str
 
 const colour = (value: unknown, fallback: string) => typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : fallback
 
-/** A short plain line from the PC (a scheme's name or the sentence for the driver): no code, markup or real brand names. */
+/** A short plain line from the PC (a scheme's name or the sentence for the driver): no code or markup. */
 export function plainLine(value: unknown, max: number) {
   if (typeof value !== 'string') return ''
   const line = value.replace(/\s+/g, ' ').trim().slice(0, max)
@@ -98,7 +98,7 @@ export function plainLine(value: unknown, max: number) {
 
 export function skinName(value: unknown) {
   const name = plainLine(value, 32)
-  return name && PLAIN.test(name) && !SCHEME_BRAND_PATTERN.test(name) ? name : 'AI paint'
+  return name && PLAIN.test(name) ? name : 'AI paint'
 }
 
 export function paletteOf(brief: PaintBrief): SkinPalette {
