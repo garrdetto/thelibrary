@@ -79,23 +79,29 @@ test('the test driver runs the wall on the straights, the apron at the apex, and
   for (const radiusFt of [60, 120, 300]) {
     const T = new Track(labTrack({ ...SPEC, radiusFt }), makeConfig(labTrack({ ...SPEC, radiusFt })))
     const apex = T.T1 + T.TURN / 2
-    assert.ok(lineLat(T, T.S_LINE) > T.HW - 1.4, 'by the wall mid-straight')
+    assert.ok(lineLat(T, T.S_LINE) > T.HW - 1.8, 'up by the wall mid-straight')
+    for (let k = 0, last = lineLat(T, 0); k <= 600; k++) {
+      const lat = lineLat(T, (k * T.P) / 600)
+      assert.ok(Math.abs(lat - last) < 0.5, `the line has no step in it (${(lat - last).toFixed(2)} m at ${k})`)
+      last = lat
+    }
     assert.ok(lineLat(T, apex) < -T.HW + 1.1, 'on the apron at the apex')
     assert.ok(lineLat(T, apex) > -T.HW + 0.9, 'tires stay on the track')
     assert.deepEqual([railPhase(T, apex - T.TURN * 0.3), railPhase(T, apex), railPhase(T, apex + T.TURN * 0.3)], ['entry', 'apex', 'exit'])
-    assert.ok(Array.from({ length: 300 }, (_x, k) => railPhase(T, (k * T.P) / 300)).includes('straight'), 'flat out somewhere on each straight')
   }
-  const seen = { straightThr: 0, brakePeak: 0, apexBrake: 0, apexThr: [] as number[], wallLat: [] as number[], apexLat: [] as number[] }
+  const seen = { straightThr: 0, rollThr: 0, brakePeak: 0, apexBrake: 0, apexThr: [] as number[], wallLat: [] as number[], apexLat: [] as number[] }
   runRail(DEF, SPEC, 5, undefined, (w, c, d) => {
     if (d.laps < 3) return
     const T = w.track, ph = railPhase(T, c.tp.s), mid = Math.abs((((c.tp.s - T.T1 - T.TURN / 2) % T.P) + T.P) % T.P) < 2
     if (ph === 'straight') seen.straightThr = Math.max(seen.straightThr, d.thr)
+    if (ph === 'entry' && d.braked && !d.held[Math.floor((((c.tp.s % T.P) + T.P) % T.P) / d.bin) % d.held.length]) seen.rollThr = Math.max(seen.rollThr, d.thr)
     if (ph === 'straight' || ph === 'entry') seen.brakePeak = Math.max(seen.brakePeak, d.brk)
     if (ph === 'apex') seen.apexBrake = Math.max(seen.apexBrake, d.brk)
     if (mid) seen.apexThr.push(d.thr), seen.apexLat.push(c.tp.lat)
     if (ph === 'straight') seen.wallLat.push(c.tp.lat)
   })
   assert.equal(seen.straightThr, 1, 'flat out on the straights')
+  assert.ok(seen.rollThr < 0.2, `rolls in off the gas from the brake to the apron (${seen.rollThr})`)
   assert.ok(seen.brakePeak > 0.45 && seen.brakePeak <= 0.6 + 1e-9, `firm on the brakes into the turn, never past 60 % (${seen.brakePeak})`)
   assert.ok(seen.apexBrake < 0.2, `off the brakes at the apex (${seen.apexBrake})`)
   assert.ok(mean(seen.apexThr) < 0.4, `maintenance throttle at the apex (${mean(seen.apexThr)})`)

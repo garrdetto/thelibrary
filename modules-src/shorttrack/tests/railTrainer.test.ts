@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Lab } from '../../railsetup/sim/lab'
 import { railVehicle } from '../../railsetup/sim/vehicle'
 import { labTrack } from '../next/sim/config'
-import { newRailDriver, railDriverRelearn, railPhase, TRAIN_LAPS } from '../next/sim/railDriver'
+import { newRailDriver, railDriverRelearn, TRAIN_LAPS } from '../next/sim/railDriver'
 import type { RailSkill } from '../next/sim/railDriver'
 import { railTrainer } from '../next/sim/railTrainer'
 import { runRail } from './railRun'
@@ -55,12 +55,12 @@ test('it learns a new setup from its practice and shows the difference in lap ti
   assert.ok(Math.min(...b.laps) > Math.min(...a.laps) + 0.02, `the tighter setup is slower: ${Math.min(...b.laps).toFixed(2)} vs ${Math.min(...a.laps).toFixed(2)} s`)
 })
 
-test('on the straights the body stays about a foot off the outside wall', () => {
+test('the body never gets closer than about a foot to the outside wall, and comes within a car width of it on each straight', () => {
   let edge = Infinity
   runRail(BASE, SPEC, 6, undefined, (w, c) => {
     const T = w.track
-    if (railPhase(T, c.tp.s) !== 'straight') return
     edge = Math.min(edge, T.HW + 0.1 - c.tp.lat - 0.95 * w.cfg.carScale)
   })
   assert.ok(edge > 0.2, `closest ${(edge / 0.0254).toFixed(1)} in`)
+  assert.ok(edge < 2.2, `furthest out it still left ${edge.toFixed(2)} m`)
 })

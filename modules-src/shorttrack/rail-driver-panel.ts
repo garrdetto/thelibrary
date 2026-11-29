@@ -7,7 +7,7 @@ import { MARK_RANGE, railDriverMarks, railDriverSetMarks, railDriverTrying } fro
  * (it times itself again and keeps trying changes around the new mark).
  */
 export const DRIVER_CSS = `
-#rtDrv{position:absolute;left:12px;top:108px;width:300px;padding:10px 12px;display:none;max-height:calc(100% - 190px);overflow:auto}
+#rtDrv{position:absolute;left:12px;top:var(--rt-top,108px);width:300px;padding:10px 12px;display:none;max-height:calc(100% - 190px);overflow:auto}
 #wrap.lab.drv #rtDrv{display:block}
 #wrap.lab.drv.ped #rtDrv{left:324px}
 #rtDrv h3{margin:0 0 4px;font:900 12px "Arial Black",Impact,sans-serif;letter-spacing:.5px;color:var(--acc)}

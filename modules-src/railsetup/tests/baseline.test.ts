@@ -37,8 +37,9 @@ test('it meets the 2026 ASA Midwest Tour Super Late Model rules the Lab can show
   assert.ok(n('ls') <= 58, 'left side at most 58.0 %')
   assert.equal(n('rbar'), 0, 'no rear sway bar')
   for (const c of ['lf', 'rf', 'lr', 'rr']) assert.ok(n('ww' + c) === 10, 'steel 15 x 10 wheels')
-  for (const c of ['tclf', 'tclr']) assert.ok(n(c) >= 84.75 && n(c) <= 85.75, `${c}: ST1 left chalk 84 3/4 – 85 3/4`)
-  for (const c of ['tcrf', 'tcrr']) assert.ok(n(c) >= 86.25 && n(c) <= 87.25, `${c}: ST2 right chalk 86 1/4 – 87 1/4`)
+  assert.ok(n('tclf') >= 84.75 && n('tclf') <= 85.75, 'LF: ST1 left chalk 84 3/4 – 85 3/4')
+  assert.ok(n('tcrf') >= 86.25 && n('tcrf') <= 87.25, 'RF: ST2 right chalk 86 1/4 – 87 1/4')
+  assert.equal(n('tcrr') - n('tclr'), 3.25, '3 1/4 in of rear stagger, as the owner runs')
   assert.ok(n('blf') > 0 && n('brf') > 0, 'front bump springs')
   assert.ok(n('lf') < 650 && n('rf') < 700, 'front springs well under the modelled car\'s conventional 650/700')
 })
@@ -57,7 +58,9 @@ test('Advanced mode puts it at the recorded ride heights and cross, every frame 
   assert.ok(Math.abs((m.loads[0] + m.loads[2]) / W * 100 - n('ls')) < 0.05)
   assert.ok(Math.abs((m.loads[2] + m.loads[3]) / W * 100 - n('rp')) < 0.05)
   assert.deepEqual(lab.warnings(), [])
-  assert.ok(Math.abs(m.stg) < 0.05, 'rear stagger rolls true at the set corner radius')
+  assert.ok(m.stg > 0.5 && m.stg < 1, `more rear stagger than rolls true at the set corner radius, to help the car turn (${m.stg.toFixed(2)} in)`)
+  assert.ok(m.hr > 11 && m.hr < 13, `track bar at 11 1/4 and 12 1/4 in: rear roll center ${m.hr.toFixed(2)} in`)
+  assert.ok(m.asq > 0.3 && m.asq < 0.7, `3rd link set for forward bite: anti-squat ${(m.asq * 100).toFixed(0)} %`)
 })
 
 test('on 18° of banking the fronts ride the bump springs on entry and through the center, and come off on exit', () => {
