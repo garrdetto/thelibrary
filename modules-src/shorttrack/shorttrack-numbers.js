@@ -56,11 +56,15 @@ export const numFamily = f => `"${f.family}", "Arial Black", Impact, sans-serif`
 export const numCssFont = (f, px) => `${f.italic ? 'italic ' : ''}${f.weight} ${px}px ${numFamily(f)}`;
 
 const sheetLink = typeof document !== 'undefined' ? document.querySelector('link[data-num-fonts]') : null;
+// The page asks for the fonts' style sheet without waiting for it (media="print" in index.html, so it never holds up
+// the menu); it is switched on here once it has arrived.
+const useSheet = () => { if (sheetLink && sheetLink.media === 'print') sheetLink.media = 'all'; };
 const sheetReady = new Promise(resolve => {
-  if (!sheetLink || sheetLink.sheet) { resolve(); return; }
-  sheetLink.addEventListener('load', () => resolve(), { once: true });
+  if (!sheetLink) { resolve(); return; }
+  if (sheetLink.sheet) { useSheet(); resolve(); return; }
+  sheetLink.addEventListener('load', () => { useSheet(); resolve(); }, { once: true });
   sheetLink.addEventListener('error', () => resolve(), { once: true });
-  setTimeout(resolve, 8000);
+  setTimeout(() => { useSheet(); resolve(); }, 8000);
 });
 const settled = new Set();
 const pending = new Map();

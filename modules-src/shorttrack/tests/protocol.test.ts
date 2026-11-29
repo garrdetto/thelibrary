@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PROTOCOL_VERSION, RACE_CAMERAS, cameraLocked, helloAccepted, hostVehicle, raceCamera } from '../next/net/protocol'
+import { AWAY_MS, LOAD_HOLD_MS, PROTOCOL_VERSION, RACE_CAMERAS, awayExpired, cameraLocked, cleanSid, helloAccepted, holdOver, hostVehicle, raceCamera, stillLoading } from '../next/net/protocol'
 
 test('hello: the host accepts only its own protocol version', () => {
   assert.equal(helloAccepted({ t: 'hello', lv: {}, pv: PROTOCOL_VERSION }), true)
@@ -31,4 +31,33 @@ test('a race runs on the host’s choices: every car is the host’s vehicle and
   assert.equal(cameraLocked('multiplayer', true), true, 'online, the host’s camera is everyone’s')
   assert.equal(cameraLocked('race', false), false, 'a solo race leaves the camera to the driver')
   assert.equal(cameraLocked('time-attack', false), false)
+})
+
+test('START waits for every driver whose page is still loading', () => {
+  const drivers = [{ id: 'host', rd: true }, { id: 'a', rd: 1 }, { id: 'b', rd: 0 }, { id: 'c' }, { id: 'd', rd: false, away: 5 }]
+  assert.deepEqual(stillLoading(drivers).map((d) => d.id), ['b', 'c', 'd'])
+  assert.deepEqual(stillLoading([{ id: 'host', rd: true }]), [])
+  assert.deepEqual(stillLoading(new Map([['x', { id: 'x', rd: true }]]).values()), [])
+})
+
+test('the field leaves the grid when everyone has built the race, or when the wait runs out', () => {
+  assert.equal(holdOver(0, 0), true)
+  assert.equal(holdOver(2, 1000), false)
+  assert.equal(holdOver(2, LOAD_HOLD_MS - 1), false)
+  assert.equal(holdOver(2, LOAD_HOLD_MS), true)
+})
+
+test('a driver who left to load the track keeps their place for a while', () => {
+  assert.equal(awayExpired(null, 1e9), false)
+  assert.equal(awayExpired(undefined, 1e9), false)
+  assert.equal(awayExpired(1000, 1000 + AWAY_MS - 1), false)
+  assert.equal(awayExpired(1000, 1000 + AWAY_MS), true)
+})
+
+test('a visit id is plain and bounded', () => {
+  assert.equal(cleanSid('0f6a1c2e-9b3d-4e5f-8a7b-1c2d3e4f5a6b'), '0f6a1c2e-9b3d-4e5f-8a7b-1c2d3e4f5a6b')
+  assert.equal(cleanSid('short'), '')
+  assert.equal(cleanSid('x'.repeat(41)), '')
+  assert.equal(cleanSid('has space in it'), '')
+  assert.equal(cleanSid(12345678), '')
 })

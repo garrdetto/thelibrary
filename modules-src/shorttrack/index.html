@@ -6,7 +6,7 @@
 <title>Short Track Showdown</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" data-num-fonts href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&amp;family=Bebas+Neue&amp;family=Russo+One&amp;family=Bungee&amp;family=Bungee+Inline&amp;family=Black+Ops+One&amp;family=Orbitron:wght@900&amp;family=Graduate&amp;family=Alfa+Slab+One&amp;family=Faster+One&amp;family=Michroma&amp;family=Kanit:ital,wght@1,900&amp;family=Permanent+Marker&amp;family=Teko:wght@600&amp;family=Audiowide&amp;family=Anton&amp;family=Press+Start+2P&amp;family=Rye&amp;family=Fredoka:wght@700&amp;text=0123456789&amp;display=swap">
+<link rel="stylesheet" data-num-fonts media="print" href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&amp;family=Bebas+Neue&amp;family=Russo+One&amp;family=Bungee&amp;family=Bungee+Inline&amp;family=Black+Ops+One&amp;family=Orbitron:wght@900&amp;family=Graduate&amp;family=Alfa+Slab+One&amp;family=Faster+One&amp;family=Michroma&amp;family=Kanit:ital,wght@1,900&amp;family=Permanent+Marker&amp;family=Teko:wght@600&amp;family=Audiowide&amp;family=Anton&amp;family=Press+Start+2P&amp;family=Rye&amp;family=Fredoka:wght@700&amp;text=0123456789&amp;display=swap">
 <!--
   Short Track Showdown - single-file 3D stock race-truck short-track module for the library.
   Multiplayer is peer-to-peer over WebRTC (PeerJS public broker). One player hosts and shares
@@ -16,8 +16,17 @@
 :root{--panel:rgba(10,14,22,.80);--line:rgba(255,255,255,.12);--txt:#eef2f7;--dim:#9aa7b8;--acc:#ffcc00}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#000;color:var(--txt);font-family:'TL Fox Dollar', system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
-#wrap{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#000;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-canvas#c{display:block;width:100%;height:100%}
+#wrap{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#0b0e14 radial-gradient(120% 90% at 70% 40%,#263247 0%,#111723 55%,#07090d 100%);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas#c{display:block;width:100%;height:100%;opacity:0;transition:opacity .45s ease}
+#wrap.live canvas#c{opacity:1}
+@media (prefers-reduced-motion:reduce){canvas#c{transition:none}}
+#boot{position:absolute;right:16px;bottom:16px;width:min(340px,calc(100% - 32px));padding:10px 14px;pointer-events:none;z-index:8}
+#bootTxt{display:block;font-size:12.5px;line-height:1.35;font-weight:700;color:var(--dim)}
+#boot.want #bootTxt{color:var(--acc)}
+.bootbar{height:5px;margin-top:7px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+.bootbar i{display:block;height:100%;width:0;border-radius:3px;background:var(--acc);transition:width .35s ease}
+@media (prefers-reduced-motion:reduce){.bootbar i{transition:none}}
+.lobload{color:var(--acc);font-size:12px;font-weight:700}
 .hidden{display:none!important}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(6px)}
 #hud{position:absolute;inset:0;pointer-events:none}
@@ -299,6 +308,7 @@ input[type=color]{padding:2px;height:38px}
     <h2 id="lobTitle">Race lobby</h2>
     <div id="codeBox"><p style="margin:0">Room code &mdash; share it with friends</p><div class="code" id="codeTxt"></div></div>
     <label class="f" id="plabel">Drivers</label><div id="plist"></div>
+    <p id="lobWait" class="vnote hidden" role="status" aria-live="polite"></p>
     <div id="hostSet"><p id="hostSum" style="margin-top:12px"></p>
       <label class="f" for="lobCam">Camera for the race</label><select id="lobCam"><option value="chase">Chase</option><option value="far">Far chase</option><option value="hood">Hood</option><option value="incar">In car</option></select></div>
     <p id="waitTxt" class="hidden" style="margin-top:12px"></p>
@@ -317,6 +327,7 @@ input[type=color]{padding:2px;height:38px}
     <p id="againWait" class="hidden" style="margin-top:10px">Waiting for the host&hellip;</p>
     <div class="nav"><button class="btn navb" data-act="leave">&larr; MENU</button><button class="btn pri navb hidden" data-act="again" id="againBtn">RACE AGAIN &rarr;</button></div></div>
 </div>
+<div id="boot" class="panel" role="status" aria-live="polite"><span id="bootTxt">Loading the track&hellip;</span><div class="bootbar" aria-hidden="true"><i id="bootFill"></i></div></div>
 <div id="toast" class="panel"></div>
 </div>
 <script type="module" src="./index.ts"></script>
