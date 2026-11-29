@@ -3,7 +3,7 @@ import type { Controls, SimCar } from './next/sim/car'
 import { STEP } from './next/sim/config'
 import { mod } from './next/sim/math'
 import { place, repairCar } from './next/sim/physics'
-import { parseRailVehicle } from './next/sim/railCar'
+import { lookup, parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
 import type { RailState } from './next/sim/railDynamics'
@@ -16,6 +16,8 @@ import { DRIVER_CSS, mountDriverPanel } from './rail-driver-panel'
 import { CHASSIS_CSS, mountChassis } from './rail-chassis'
 import { LINE_CSS, mountLineMap } from './rail-line-map'
 import { createCutaway } from './rail-cutaway'
+import { COCKPIT_FOV } from './cockpit'
+import type { Cockpit } from './cockpit'
 import type { World } from './next/sim/world'
 
 /**
@@ -34,6 +36,8 @@ export type RailTestApi = {
   wrap: HTMLElement
   camera: THREE.PerspectiveCamera
   carScale: number
+  /** Shows or hides the cockpit in the player's car; while shown it returns it, turned to the car's steering. */
+  incar(c: LabCar, on: boolean, dt: number): Cockpit | null
   /** Starts the run with the Super Late Model and returns the player's car. */
   start(): LabCar
   /** The keyboard and touch controls. */
@@ -50,6 +54,9 @@ const NF = 36
 const REC_HZ = 60
 const MAX_LAPS = 24
 const IN = 0.0254, LB = 4.4482216, DEG = 180 / Math.PI
+/** Session highs: loads are averaged over this long (s) so a single tick's spike doesn't count, and nothing counts for `HIGH_WAIT` s after the car is placed or hits something. */
+const HIGH_TAU = 0.05
+const HIGH_WAIT = 1
 
 type LapStats = { minClear: number; bottomT: number; bumpT: number; liftT: number; maxRoll: number; maxPitch: number; minPitch: number; balance: number; balN: number; top: number; low: number }
 const PHASE_NAMES = { straight: 'Straight, on the wall', entry: 'Corner entry', apex: 'Apex, on the apron', exit: 'Corner exit' } as const
@@ -89,6 +96,9 @@ const CSS = `
 .rt-c .tv u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffcc00}
 .rt-c .tv s{position:absolute;top:0;bottom:0;right:0;width:6px;background:#ff5a5a;opacity:.7}
 .rt-c small{color:var(--dim)}
+.rt-c .hi{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rt-c .hi b{color:var(--txt);font-weight:800}
+.rt-c .hi.top b{color:var(--acc)}
 .chip{display:inline-block;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:900;margin:2px 3px 0 0;background:#263042;color:var(--dim)}
 .chip.y{background:#ffcc00;color:#111}.chip.r{background:#ff5a5a;color:#111}.chip.b{background:#4fb3ff;color:#111}
 .rt-bal{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,#ff7a5a,#263042 40%,#263042 60%,#4fb3ff);margin:6px 0 2px}
@@ -149,6 +159,29 @@ export function initRailTest(api: RailTestApi) {
   let practised = '', practising = '', told = '', trainer: RailTrainer | null = null, baseSkill: RailSkill | null = null
   let waiting: { v: RailVehicle; name: string; base: RailVehicle | null } | null = null
   let camMain: CamId = 'chase', multi = false
+  /** The highest tire load and spring load at the shock each corner has carried since this setup went on track, N. */
+  const high = { tire: [0, 0, 0, 0], shock: [0, 0, 0, 0] }, eased = { tire: [NaN, NaN, NaN, NaN], shock: [NaN, NaN, NaN, NaN] }
+  let highWait = HIGH_WAIT, highDmg = 0
+  const clearHighs = () => {
+    high.tire.fill(0)
+    high.shock.fill(0)
+    highWait = HIGH_WAIT
+  }
+  const shockLoad = (st: RailState, i: number) => (st.veh.shock ? lookup(st.veh.shock[i], st.travel[i]) : NaN)
+  function trackHighs(c: LabCar) {
+    const st = c.rail as RailState, k = 1 - Math.exp(-STEP / HIGH_TAU), dmg = c.dmg.f + c.dmg.r + c.dmg.l + c.dmg.rt
+    if (dmg > highDmg) highWait = HIGH_WAIT
+    highDmg = dmg
+    for (let i = 0; i < 4; i++) {
+      const s = shockLoad(st, i)
+      eased.tire[i] = highWait > 0 || Number.isNaN(eased.tire[i]) ? st.fz[i] : eased.tire[i] + (st.fz[i] - eased.tire[i]) * k
+      eased.shock[i] = highWait > 0 || Number.isNaN(eased.shock[i]) ? s : eased.shock[i] + (s - eased.shock[i]) * k
+      if (highWait > 0) continue
+      high.tire[i] = Math.max(high.tire[i], eased.tire[i])
+      if (Number.isFinite(eased.shock[i])) high.shock[i] = Math.max(high.shock[i], eased.shock[i])
+    }
+    if (highWait > 0) highWait -= STEP
+  }
   let tiles: CamId[] = ['side', 'front', 'nose']
   const extra = [0, 1, 2].map(() => new THREE.PerspectiveCamera(50, 1, 0.05, 1500))
   const camState = new Map<THREE.PerspectiveCamera, { pos: THREE.Vector3; look: THREE.Vector3; snap: boolean }>()
@@ -284,6 +317,7 @@ export function initRailTest(api: RailTestApi) {
     car.stockCar = true
     startPos(car)
     fromBaseline()
+    clearHighs()
     replay = null
     syncButtons()
     if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName} from the driver's baseline marks`)
@@ -302,6 +336,7 @@ export function initRailTest(api: RailTestApi) {
     fromBaseline()
     repairCar(W, car)
     startPos(car)
+    clearHighs()
     lapIncident = false
     syncButtons()
   }
@@ -370,6 +405,7 @@ export function initRailTest(api: RailTestApi) {
     replay = null
     railRecover(W, car, driver)
     repairCar(W, car)
+    highWait = HIGH_WAIT
     lapIncident = true
     syncButtons()
   }
@@ -524,8 +560,10 @@ export function initRailTest(api: RailTestApi) {
     clock += STEP
     if (auto && driver.stuck > 2) {
       railRecover(W, car, driver)
+      highWait = HIGH_WAIT
       lapIncident = true
     }
+    trackHighs(car)
     if (car.cross !== lastCross) {
       const forward = car.cross > lastCross
       lastCross = car.cross
@@ -688,7 +726,7 @@ export function initRailTest(api: RailTestApi) {
   })
   const local = (c: LabCar, x: number, y: number, z: number, out: THREE.Vector3) => out.set(x, y, z).applyQuaternion(c.m.root.quaternion).add(c.m.root.position)
 
-  function aim(cam: THREE.PerspectiveCamera, id: CamId, c: LabCar, dt: number) {
+  function aim(cam: THREE.PerspectiveCamera, id: CamId, c: LabCar, dt: number, seat: Cockpit | null) {
     let s = camState.get(cam)
     if (!s) camState.set(cam, (s = { pos: new THREE.Vector3(), look: new THREE.Vector3(), snap: true }))
     const pos = new THREE.Vector3(), look = new THREE.Vector3()
@@ -720,10 +758,14 @@ export function initRailTest(api: RailTestApi) {
         break
       }
       case 'incar':
-        local(c, 0.32, 1.05, -0.35, pos)
-        local(c, 0.32, 0.9, 20, look)
-        up = new THREE.Vector3(0, 1, 0).applyQuaternion(c.m.body.getWorldQuaternion(new THREE.Quaternion()))
-        fov = 62
+        up = new THREE.Vector3()
+        if (seat) seat.pose(pos, look, up)
+        else {
+          local(c, 0.34, 1.045, -0.4, pos)
+          local(c, 0.34, 0.9, 20, look)
+          up.set(0, 1, 0).applyQuaternion(c.m.body.getWorldQuaternion(new THREE.Quaternion()))
+        }
+        fov = COCKPIT_FOV
         break
       case 'side':
         local(c, 6.5, 0.7, 0.2, pos)
@@ -803,8 +845,9 @@ export function initRailTest(api: RailTestApi) {
 
   function camera(dt: number): boolean {
     if (!car) return false
-    aim(api.camera, camMain, car, dt)
-    if (multi) tiles.forEach((id, i) => aim(extra[i], id, car as LabCar, dt))
+    const seat = api.incar(car, camMain === 'incar' || (multi && tiles.includes('incar')), dt)
+    aim(api.camera, camMain, car, dt, seat)
+    if (multi) tiles.forEach((id, i) => aim(extra[i], id, car as LabCar, dt, seat))
     return true
   }
 
@@ -842,7 +885,10 @@ export function initRailTest(api: RailTestApi) {
       const tr = st.travel[i] / IN, bt = v.bumpTravel[i] < 1 ? v.bumpTravel[i] / IN : null
       const loadPct = Math.min(100, (st.fz[i] / LB / 1800) * 100), x = (t: number) => Math.max(0, Math.min(100, ((t + 2) / 6) * 100))
       const chips = [st.bump[i] ? '<span class="chip y">BUMP SPRING</span>' : '', st.stop[i] ? '<span class="chip r">BOTTOMED</span>' : '', st.fz[i] <= 0 ? '<span class="chip b">LIFTED</span>' : ''].join('')
-      return `<div class="rt-c"><div class="nm"><span>${names[i]}</span><span>${(st.fz[i] / LB).toFixed(0)} lb</span></div><div class="bar"><i style="width:${loadPct}%"></i></div>
+      const sh = shockLoad(st, i), lbs = (n: number) => Math.round(n / LB).toLocaleString('en-US')
+      const highs = `<div class="hi top" title="Session high: the highest load this tire has carried since this setup went on track"><span>High</span><b>${high.tire[i] > 0 ? lbs(high.tire[i]) + ' lb' : '—'}</b></div>`
+        + (Number.isFinite(sh) ? `<div class="hi" title="What the coil spring and bump spring carry at the shock, the load a spring smasher reads at this travel, and its highest this session"><span>Shock ${lbs(sh)}</span><b>high ${high.shock[i] > 0 ? lbs(high.shock[i]) : '—'}</b></div>` : '')
+      return `<div class="rt-c"><div class="nm"><span>${names[i]}</span><span>${(st.fz[i] / LB).toFixed(0)} lb</span></div><div class="bar"><i style="width:${loadPct}%"></i></div>${highs}
         <div class="tv" title="Wheel travel −2 to +4 in; dashed line: bump spring; red: end of travel">${bt != null ? `<u style="left:${x(bt)}%"></u>` : ''}<s></s><i style="left:calc(${x(tr)}% - 1px)"></i></div>
         <small>${tr >= 0 ? '+' : ''}${tr.toFixed(2)} in travel</small><div>${chips}</div></div>`
     }).join('')
@@ -880,7 +926,7 @@ export function initRailTest(api: RailTestApi) {
     hud,
     reset,
     ready: () => !!veh,
-    debug: () => ({ laps: laps.map((l) => ({ n: l.n, time: l.time, setup: l.setup, driver: l.driver, incident: l.incident, samples: l.len })), replaying: !!replay, setup: setupName, driver: { best: driver.skill.best, trying: railDriverTrying(driver), laps: driver.skill.laps, gains: driver.skill.gains, handling: veh?.handling ?? null } }),
+    debug: () => ({ highs: { tire: high.tire.map((n) => n / LB), shock: high.shock.map((n) => n / LB) }, laps: laps.map((l) => ({ n: l.n, time: l.time, setup: l.setup, driver: l.driver, incident: l.incident, samples: l.len })), replaying: !!replay, setup: setupName, driver: { best: driver.skill.best, trying: railDriverTrying(driver), laps: driver.skill.laps, gains: driver.skill.gains, handling: veh?.handling ?? null } }),
     replayLap: (n: number) => startReplay(laps.find((l) => l.n === n && l.time != null) ?? null),
   }
 }

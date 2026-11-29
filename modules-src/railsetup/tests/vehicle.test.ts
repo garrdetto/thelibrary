@@ -53,3 +53,21 @@ test('setup changes reach the car on track', () => {
   const bar = railVehicle(lab({ bar: 2 }), 'x')
   assert.ok(bar.barF > base.barF, 'a bigger bar is a stiffer bar')
 })
+
+test('the load at the shock is what the coil spring and bump spring carry there', () => {
+  const l = lab(), v = railVehicle(l, 'x'), shock = v.shock
+  assert.ok(shock, 'the car carries the table')
+  if (!shock) return
+  const unf = l.num('unf') * LB
+  for (const i of [0, 1]) {
+    const atRest = lookup(shock[i], 0), sprung = v.staticLoad[i] - unf / 2
+    assert.ok(atRest > sprung * 1.2 && atRest < sprung * 2.2, `corner ${i}: more than its sprung load at the wheel, by the motion ratio (${(atRest / LB).toFixed(0)} lb against ${(sprung / LB).toFixed(0)} lb)`)
+    const gap = v.bumpTravel[i], rate = (a: number, b: number) => (lookup(shock[i], b) - lookup(shock[i], a)) / (b - a)
+    assert.ok(lookup(shock[i], 0.02) > atRest && lookup(shock[i], -0.02) < atRest, 'rises in bump, falls in droop')
+    assert.ok(rate(gap + 0.012, gap + 0.03) > rate(-0.03, -0.012) * 2, 'the bump spring adds its rate past its gap')
+  }
+  for (const i of [2, 3]) assert.ok(lookup(shock[i], 0) > 0 && lookup(shock[i], 0.03) > lookup(shock[i], 0), 'rear springs too')
+  const more = railVehicle(lab({ blf: l.num('blf') * 2 }), 'x').shock
+  assert.ok(more && lookup(more[0], 0.06) > lookup(shock[0], 0.06) + 100, 'a stiffer LF bump spring carries more at the same travel')
+  assert.ok(parseRailVehicle(JSON.parse(JSON.stringify({ ...v, shock: undefined }))), 'a car from an older Lab page, without the table, is still accepted')
+})
