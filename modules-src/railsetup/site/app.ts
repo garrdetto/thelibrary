@@ -92,7 +92,7 @@ export function startSite() {
   const showBaseline = () => {
     const b = baseline()
     track.setBaseline(b)
-    baseNote.textContent = `Test drive baseline: ${b ? BASELINE_NAME : DEFAULT_BASELINE_NAME}. On the baseline the test driver runs at the limit with balanced handling; changes from it make the car tighter or looser in entry, center and exit.`
+    baseNote.textContent = `Test drive baseline: ${b ? BASELINE_NAME : DEFAULT_BASELINE_NAME}. The test driver learns its marks on the baseline, starts every setup from them and pushes harder each lap. Setups read tighter or looser than the Default Baseline in entry, center and exit; the baseline is a safe start, not the fastest setup.`
     reset.disabled = !b
   }
   showBaseline()

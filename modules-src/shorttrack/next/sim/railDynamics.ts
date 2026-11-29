@@ -62,17 +62,27 @@ export const HANDLING_GAIN = 0.025
 const HANDLING_MAX = 0.4
 
 /**
- * How the setup's handling change acts right now: the corner phase comes from the pedals (braking = entry, throttle
- * past 0.3 = exit, between = center) and only counts while the car is cornering. A tight phase takes grip off the
- * fronts, a loose one off the rears, so the baseline setup stays balanced at the limit.
+ * Where the Lab's Default Baseline sits against a neutral car, in balance points per corner phase (+ = tight): a safe
+ * starting setup, a little tight all the way around, not the fastest one. Handling is measured from it.
+ */
+export const BASELINE_BALANCE = { entry: 1, center: 2, exit: 1.5 }
+
+/**
+ * How the setup's handling acts right now: the corner phase comes from the pedals (braking = entry, throttle past 0.3
+ * = exit, between = center) and only counts while the car is cornering. `h` is the setup's balance against the Default
+ * Baseline; with `BASELINE_BALANCE` that gives its balance against neutral. A tight phase takes grip off the fronts,
+ * a loose one off the rears, both as a share of what the Default Baseline has (which runs at 1 and 1). So freeing the
+ * baseline up toward neutral gives the fronts grip back and the car turns better; past neutral the rears let go.
  */
 export function handlingTrim(h: RailVehicle['handling'], thr: number, brk: number, ay: number): { f: number; r: number; w: { entry: number; center: number; exit: number } } {
   const entry = clamp(brk / 0.15, 0, 1), exit = clamp((thr - 0.3) / 0.4, 0, 1) * (1 - entry), center = Math.max(0, 1 - entry - exit)
   const w = { entry, center, exit }
   if (!h) return { f: 1, r: 1, w }
   const corner = clamp((Math.abs(ay) - 2) / 5, 0, 1)
-  const bal = (h.entry * entry + h.center * center + h.exit * exit) * corner * HANDLING_GAIN
-  return { f: 1 - clamp(bal, 0, HANDLING_MAX), r: 1 - clamp(-bal, 0, HANDLING_MAX), w }
+  const base = BASELINE_BALANCE.entry * entry + BASELINE_BALANCE.center * center + BASELINE_BALANCE.exit * exit
+  const bal = h.entry * entry + h.center * center + h.exit * exit + base
+  const lose = (x: number) => clamp(x * corner * HANDLING_GAIN, 0, HANDLING_MAX)
+  return { f: (1 - lose(bal)) / (1 - lose(base)), r: 1 - lose(-bal), w }
 }
 /**
  * The test car's calibration, set on the Lab's Default Baseline at Dells Raceway Park with the practised test driver

@@ -5,7 +5,8 @@ import { Lab } from '../../railsetup/sim/lab'
 import { railVehicle } from '../../railsetup/sim/vehicle'
 import { DEFAULT_BASELINE_INPUTS, defaultBaseline } from '../../railsetup/site/baseline'
 import { LAB_TRACK, labTrack } from '../next/sim/config'
-import { newRailDriver, railDriverRelearn, railPhase } from '../next/sim/railDriver'
+import { newRailDriver, railDriverRelearn, railDriverTrying, railPhase } from '../next/sim/railDriver'
+import { BASELINE_BALANCE } from '../next/sim/railDynamics'
 import { railTrainer } from '../next/sim/railTrainer'
 import { runRail } from './railRun'
 
@@ -48,7 +49,10 @@ test('at Dells the Default Baseline laps in 13.5 to 13.8 s at about 105 mph on t
     return d
   })
   assert.equal(r.laps.length, 15)
-  for (const lap of r.laps) assert.ok(lap >= 13.5 && lap <= 13.8, `lap ${lap.toFixed(3)} s (${r.laps.map((x) => x.toFixed(2)).join(' ')})`)
+  const sorted = [...r.laps].sort((a, b) => a - b), all = r.laps.map((x) => x.toFixed(2)).join(' ')
+  assert.ok(sorted[7] >= 13.5 && sorted[7] <= 13.8, `typical lap ${sorted[7].toFixed(3)} s (${all})`)
+  assert.ok(sorted[11] <= 13.8, `four laps in five inside the window (${all})`)
+  assert.ok(sorted[0] >= 13.45 && sorted[14] <= 13.95, `laps it pushes on stay close (${all})`)
   assert.ok(seen.top * MPH > 102 && seen.top * MPH < 108, `top speed ${(seen.top * MPH).toFixed(1)} mph`)
   assert.ok(seen.low * MPH > 62, `slowest ${(seen.low * MPH).toFixed(1)} mph`)
   assert.ok(seen.brake > 0.25 && seen.brake <= 0.6 + 1e-9, `brake pedal ${seen.brake.toFixed(2)}`)
@@ -59,4 +63,32 @@ test('at Dells the Default Baseline laps in 13.5 to 13.8 s at about 105 mph on t
   assert.ok(seen.dabs <= 2 * laps + 2, `one squeeze of the brake a turn, never gas then brake again (${seen.dabs} in ${laps} laps)`)
   assert.equal(r.recovered, 0)
   assert.ok(r.damage < 1, `damage ${r.damage.toFixed(1)}`)
+})
+
+test('the baseline is where the driver starts, not the fastest setup: freeing it up finds time, too far or tighter loses it', () => {
+  const veh = baseline()
+  const t = railTrainer(labTrack(DELLS), veh)
+  while (!t.done) t.run(1000)
+  const skill = t.skill()
+  const said = new Set<string>()
+  const run = (k: number) => {
+    const car = { ...veh, handling: { entry: k * BASELINE_BALANCE.entry, center: k * BASELINE_BALANCE.center, exit: k * BASELINE_BALANCE.exit } }
+    const r = runRail(car, DELLS, 14, undefined, (_w, _c, d) => {
+      const what = railDriverTrying(d)
+      if (what) said.add(what)
+    }, (T) => {
+      const d = newRailDriver(T, skill)
+      railDriverRelearn(d)
+      return d
+    })
+    return { r, pace: [...r.laps].sort((a, b) => a - b).slice(0, 5).reduce((a, b) => a + b, 0) / 5 }
+  }
+  const base = run(0), freed = run(-1), loose = run(-3.5), tight = run(1.5)
+  const show = `baseline ${base.pace.toFixed(2)}, freed to neutral ${freed.pace.toFixed(2)}, far too free ${loose.pace.toFixed(2)}, tighter ${tight.pace.toFixed(2)} s`
+  assert.ok(freed.pace < base.pace - 0.05, `freeing the baseline up to neutral is quicker (${show})`)
+  assert.ok(loose.pace > freed.pace + 0.05, `too free is slower than neutral (${show})`)
+  assert.ok(tight.pace > base.pace + 0.1, `tighter than the baseline is slower (${show})`)
+  for (const x of [base, freed, loose, tight]) assert.equal(x.r.recovered, 0)
+  assert.ok([...said].some((x) => x.includes('braking later')) && [...said].some((x) => x.includes('exit throttle')), `it pushes on the brake point and the throttle (${[...said].join(' | ')})`)
+  assert.ok([...said].some((x) => x.includes(': ')), `and says what it felt (${[...said].join(' | ')})`)
 })

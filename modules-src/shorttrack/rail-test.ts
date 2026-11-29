@@ -7,7 +7,7 @@ import { parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
 import type { RailState } from './next/sim/railDynamics'
-import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
+import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railDriverTrying, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
 import type { RailDriver, RailSkill } from './next/sim/railDriver'
 import { railTrainer } from './next/sim/railTrainer'
 import type { RailTrainer } from './next/sim/railTrainer'
@@ -102,6 +102,7 @@ const CSS = `
 #rtLaps tbody tr{cursor:pointer}
 #rtLaps .empty{color:var(--dim)}
 #rtNote{color:var(--dim);margin:6px 0 0}
+#rtTel .rt-try{color:var(--acc);margin:4px 0 2px;font-weight:700}
 #rtRep{position:absolute;left:12px;right:12px;bottom:12px;padding:10px 12px;display:none;flex-direction:column;gap:8px}
 #wrap.lab.replay #rtRep{display:flex}
 #wrap.lab.replay #rtLaps{bottom:150px}
@@ -145,7 +146,7 @@ export function initRailTest(api: RailTestApi) {
   let cur: Lap | null = null, recTick = 0, selected: Lap | null = null, seq = 0
   const laps: Lap[] = []
   let driver: RailDriver = newRailDriver(T)
-  let practised = '', practising = '', trainer: RailTrainer | null = null, learned: RailSkill | null = null
+  let practised = '', practising = '', told = '', trainer: RailTrainer | null = null, baseSkill: RailSkill | null = null
   let waiting: { v: RailVehicle; name: string; base: RailVehicle | null } | null = null
   let camMain: CamId = 'chase', multi = false
   let tiles: CamId[] = ['side', 'front', 'nose']
@@ -258,7 +259,7 @@ export function initRailTest(api: RailTestApi) {
       }
       trainer = null
       practised = key
-      learned = t.skill()
+      baseSkill = t.skill()
       const next = waiting
       waiting = null
       if (next) useVehicle(next.v, next.name, next.base)
@@ -273,7 +274,8 @@ export function initRailTest(api: RailTestApi) {
       if (key !== practising) practise(own, key)
       return
     }
-    const first = !veh, fresh = learned != null
+    const first = !veh, fresh = told !== practised
+    told = practised
     veh = v
     setupName = name || 'Setup'
     $('rtSetup').textContent = setupName
@@ -281,15 +283,31 @@ export function initRailTest(api: RailTestApi) {
     if (!car) car = api.start()
     car.stockCar = true
     startPos(car)
-    if (learned) driver = newRailDriver(T, learned)
-    learned = null
-    railDriverRelearn(driver)
+    fromBaseline()
     replay = null
     syncButtons()
-    if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName}`)
+    if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName} from the driver's baseline marks`)
+  }
+
+  /** Puts the driver back on the marks it learned on the baseline: every setup, and every return to the test, starts from them. */
+  function fromBaseline() {
+    if (baseSkill) driver = newRailDriver(T, baseSkill)
+    railDriverRelearn(driver)
+  }
+
+  /** Leaving the test: the driver forgets what it found on this setup and the car goes back to the line, repaired. */
+  function leave() {
+    if (!car || !veh) return
+    replay = null
+    fromBaseline()
+    repairCar(W, car)
+    startPos(car)
+    lapIncident = false
+    syncButtons()
   }
 
   addEventListener('message', (e) => {
+    if (e.origin === location.origin && e.data?.type === 'rail-test-leave') leave()
     if (e.origin !== location.origin || !e.data || e.data.type !== 'rail-setup') return
     const v = parseRailVehicle(e.data.vehicle)
     if (!v) {
@@ -330,8 +348,9 @@ export function initRailTest(api: RailTestApi) {
   addEventListener('keydown', shift)
   addEventListener('keyup', shift)
   addEventListener('blur', () => { pedals.feather = false })
-  $('rtBack').addEventListener('click', () => post({ type: 'rail-test-close' }))
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ type: 'rail-test-close' }) })
+  const back = () => { leave(); post({ type: 'rail-test-close' }) }
+  $('rtBack').addEventListener('click', back)
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') back() })
   $('rtPlay').addEventListener('click', () => { if (replay) { replay.playing = !replay.playing; $('rtPlay').textContent = replay.playing ? 'Pause' : 'Play' } })
   $('rtSpeed').addEventListener('change', (e) => { if (replay) replay.speed = +(e.target as HTMLSelectElement).value })
   $('rtLive').addEventListener('click', () => stopReplay())
@@ -796,6 +815,10 @@ export function initRailTest(api: RailTestApi) {
   }
 
   // ---------- telemetry ----------
+  const trying = () => {
+    const t = railDriverTrying(driver)
+    return t ? `This lap: ${t}` : Number.isFinite(driver.skill.best) ? 'This lap: its best marks so far' : 'This lap: timing the car on its baseline marks'
+  }
   let hudT = 0
   function hud(dt: number) {
     if (!car?.rail) return
@@ -831,7 +854,7 @@ export function initRailTest(api: RailTestApi) {
       <div class="row"><span>Body roll</span><b>${(((st.pf + st.pr) / 2) * DEG).toFixed(2)}°</b></div>
       <div class="row"><span title="+ nose up: nose lift on throttle, − dive on the brakes">Pitch</span><b>${st.th >= 0 ? '+' : ''}${(st.th * DEG).toFixed(2)}°${st.th * DEG > 0.6 ? ' nose lift' : st.th * DEG < -0.6 ? ' dive' : ''}</b></div>
       <div class="row"><span>Ride (body)</span><b>${st.z >= 0 ? '+' : ''}${(st.z / IN).toFixed(2)} in</b></div>
-      ${auto && !replay ? `<div class="row"><span title="Where the test driver is in its corner loop">Driver</span><b>${PHASE_NAMES[railPhase(T, car.tp.s, driver.line)]}</b></div><div class="row"><span>Gas / brake</span><b>${(driver.thr * 100).toFixed(0)}% / ${(driver.brk * 100).toFixed(0)}%</b></div>` : ''}
+      ${auto && !replay ? `<div class="row"><span title="Where the test driver is in its corner loop">Driver</span><b>${PHASE_NAMES[railPhase(T, car.tp.s, driver.line)]}</b></div><div class="row"><span>Gas / brake</span><b>${(driver.thr * 100).toFixed(0)}% / ${(driver.brk * 100).toFixed(0)}%</b></div><p class="rt-try">${esc(trying())}</p>` : ''}
       <div class="row"><span>Engine</span><b>${st.rpm.toFixed(0)} rpm · ${st.ratio.toFixed(2)}:1</b></div>
       <div class="row"><span>Downforce</span><b>${((st.downF + st.downR) / LB).toFixed(0)} lb</b></div>
       <h3>BALANCE</h3><div class="rt-bal" role="img" aria-label="Balance ${balShown.toFixed(1)} degrees"><i style="left:${pos}%"></i></div><div class="rt-bal-l"><span>Tight</span><b>${balShown >= 0 ? '+' : ''}${balShown.toFixed(1)}°</b><span>Loose</span></div>
@@ -857,7 +880,7 @@ export function initRailTest(api: RailTestApi) {
     hud,
     reset,
     ready: () => !!veh,
-    debug: () => ({ laps: laps.map((l) => ({ n: l.n, time: l.time, setup: l.setup, driver: l.driver, incident: l.incident, samples: l.len })), replaying: !!replay, setup: setupName }),
+    debug: () => ({ laps: laps.map((l) => ({ n: l.n, time: l.time, setup: l.setup, driver: l.driver, incident: l.incident, samples: l.len })), replaying: !!replay, setup: setupName, driver: { best: driver.skill.best, trying: railDriverTrying(driver), laps: driver.skill.laps, gains: driver.skill.gains, handling: veh?.handling ?? null } }),
     replayLap: (n: number) => startReplay(laps.find((l) => l.n === n && l.time != null) ?? null),
   }
 }
