@@ -39,6 +39,12 @@ export function railVehicle(src: Lab, name: string): RailVehicle {
     return 1
   }
   const sbase = v('rsb')
+  const rS = loads[2] + loads[3] - Ur, rD = (loads[3] - loads[2]) * lab.TR / sbase
+  const sprung = [loads[0] - Uf / 2, loads[1] - Uf / 2, (rS - rD) / 2, (rS + rD) / 2]
+  const atShock = (q: Spring, i: number, t: number) => {
+    const s = q.T ? tblAt(q.T, 's', t) : q.mr * t, mr0 = q.T ? tblAt(q.T, 'mr', 0) : q.mr
+    return Math.max(0, sprung[i] / mr0 + q.k * s + q.kb * Math.max(0, s - q.gap))
+  }
   const Krb = Math.max(0, m.Krear - (v('lr') + v('rr')) * lab.MRR * lab.MRR * (sbase / 2) ** 2)
   const fr = lab.frontRollAll(lab.kc.L, lab.kc.R), rr = lab.rearRollAll(lab.RG), rh = lab.rearHeaveAll(lab.RG, lab.MRTR)
   const curves = lab.curves as NonNullable<Lab['curves']>
@@ -62,6 +68,7 @@ export function railVehicle(src: Lab, name: string): RailVehicle {
     trackR: lab.TR * IN,
     springY: [lab.HF.L * IN, -lab.HF.R * IN, (sbase / 2) * IN, -(sbase / 2) * IN],
     spring: quad(i => grid(MRG, IN, MRG.map(t => force(C[i], t) * LB))),
+    shock: quad(i => grid(MRG, IN, MRG.map(t => atShock(C[i], i, t) * LB))),
     bumpTravel: quad(i => bumpAt(C[i])),
     staticLoad: quad(i => loads[i] * LB),
     barF: m.Kb * INLB,

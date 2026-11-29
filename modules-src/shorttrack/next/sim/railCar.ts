@@ -40,6 +40,11 @@ export type RailVehicle = {
   springY: Quad<number>
   /** Wheel force added by the spring, bump spring and coilover motion ratio, N, against wheel travel (m, + = bump). */
   spring: Quad<Table>
+  /**
+   * What each coil spring and bump spring carry at the shock, N, against wheel travel (m): the load a spring smasher
+   * reads at that travel. Missing from setups posted by an older Lab page.
+   */
+  shock?: Quad<Table>
   /** Wheel travel at which each bump spring starts to work, m (1 = no bump spring). */
   bumpTravel: Quad<number>
   /** Tire loads with the car at rest on flat ground, N. */
@@ -96,6 +101,7 @@ export const railVehicleSchema = z.object({
   trackR: z.number().min(1).max(2.5),
   springY: quadNum,
   spring: z.tuple([table, table, table, table]),
+  shock: z.tuple([table, table, table, table]).optional(),
   bumpTravel: quadNum,
   staticLoad: quadNum,
   barF: z.number().finite().min(0),
