@@ -23,7 +23,8 @@ import { spoilerTriangles } from '../shared/carClear';
 import { buildLiveryGeo, fitDecal, planAtlas, upsamplePlan, applyAtlas, wrapContext } from '../shared/liveryWrap';
 import { sanitizeScheme, schemeForPainters } from '../shared/PaintScheme';
 import { initPaintDesigner } from '../paint-designer.js';
-import { skinSheet, onSkinReady, wearsSkin, drawSkinSide, drawSkinTop, drawSkinTopUp, drawSkinEnd } from '../garage-skins.js';
+import { skinSheet, skinKey, preloadFieldSheets, onSkinReady, drawSkinSide, drawSkinTop, drawSkinTopUp, drawSkinEnd } from '../garage-skins.js';
+import { fieldSheetFor } from '../shared/FieldSheets';
 import { cleanSkinRef, skinLayoutFor } from '../shared/SkinLayout';
 import { initGarageSync, SAVED_MAX } from '../garage-sync.js';
 import { initTrackTest } from '../track-test.js';
@@ -120,6 +121,9 @@ const PATTERN_NAMES={skin:'AI paint',custom:'AI design',solid:'Solid',stripes:'R
 // layout, worn while lv.pattern is 'skin'.
 // FIELD_DESIGNS: the AI field's schemes as recreated by the AI paint designer (admin, /api/shorttrack-paint?field=1),
 // keyed by scheme id; a car whose scheme has one wears it instead of the hand-made iconic scheme.
+// Above both: a car whose scheme has a painted sheet (shared/FieldSheets.ts, the real car's scheme painted on the
+// paint layouts) wears the sheet, with the sheet's colours for its plain paint and numbers; the shapes are what it
+// shows until the sheet has arrived.
 const FIELD_DESIGNS={};
 function schemeOf(lv){if(lv.pace)return null;if(lv.pattern==='custom'&&lv.custom)return schemeForPainters(lv.custom);
   if(lv.scheme&&FIELD_DESIGNS[lv.scheme])return schemeForPainters(FIELD_DESIGNS[lv.scheme]);return lv.scheme&&ICONIC[lv.scheme]||null;}
@@ -141,6 +145,8 @@ const VEHICLES={truck:{name:'Race Truck',desc:'Short-track pickup with a bed win
 function cleanLv(l){
   l=l||{};const d=DEFAULT_LV,col=(v,f)=>HEX.test(v||'')?v:f,bool=(v,f)=>typeof v==='boolean'?v:f;
   const fd=typeof l.scheme==='string'&&FIELD_DESIGNS[l.scheme];if(fd)l={...l,primary:fd.primary,secondary:fd.secondary,accent:fd.accent,numColor:fd.num.fill,numOutline:fd.num.outline,numAccent:fd.num.accent,numSlant:fd.num.slant};
+  const fs=typeof l.scheme==='string'&&l.pattern!=='custom'&&l.pattern!=='skin'?fieldSheetFor(l.scheme,skinLayoutFor(String(l.veh||'truck'))):null;
+  if(fs){const c=fs.sheet;l={...l,primary:c.primary,secondary:c.secondary,accent:c.accent,numColor:c.num.fill,numOutline:c.num.outline,numAccent:c.num.accent,numSlant:c.num.slant};}
   const italic=l.numStyle==='italic',size=parseFloat(l.numSize),custom=l.custom?sanitizeScheme(l.custom):null,skin=cleanSkinRef(l.skin);
   return {name:(String(l.name||'').replace(/[<>]/g,'').slice(0,20).trim()||'Driver'),number:String(l.number??'').replace(/\D/g,'').slice(0,3),
     primary:col(l.primary,d.primary),secondary:col(l.secondary,d.secondary),accent:col(l.accent,d.accent),
@@ -291,7 +297,7 @@ function spotter(dt){
   else if((SPOT.l||SPOT.r)&&!L_&&!R_)msg='Clear';else if((L_||R_)&&SPOT.t<=0)msg='Still there';
   SPOT.l=L_;SPOT.r=R_;if(msg){say(msg);SPOT.t=2.5;}
 }
-function showScreen(id){if(id!=='scrGarage')leaveGarage();for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
+function showScreen(id){if(id!=='scrGarage')leaveGarage();wrap.classList.toggle('in-garage',id==='scrGarage');for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
 function showResults(){
   const st=standings();
   $('resTable').innerHTML='<tr><th>Pos</th><th>#</th><th>Driver</th><th>Laps</th><th>Best</th><th></th></tr>'+st.map((c,i)=>`<tr${c===player?' style="background:rgba(255,204,0,.15)"':''}><td>${i+1}</td><td><b style="display:inline-block;min-width:26px;padding:0 3px;text-align:center;border-radius:3px;background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</b></td><td>${esc(c.lv.name)}</td><td>${clamp(c.cross-2,0,race.laps)}</td><td>${fmt(c.bestLap)}</td><td>${c.fin||race.ph==='attack'?'':'DNF'}</td></tr>`).join('');
@@ -301,6 +307,7 @@ function showResults(){
 }
 function renderLobby(){
   for(const p of NET.players.values())skinSheet(p.lv);
+  preloadFieldSheets(skinLayoutFor((NET.host?myLv.veh:settings.veh)||myLv.veh));
   $('lobTitle').textContent=(NET.online?'Online lobby':'Solo race')+` \u00b7 ${TRACK.name}`;$('codeBox').classList.toggle('hidden',!NET.online);$('codeTxt').textContent=NET.code;
   $('plist').innerHTML=[...NET.players.values()].map(p=>`<div><b style="display:inline-block;min-width:30px;padding:0 4px;margin-right:6px;border-radius:3px;text-align:center;background:${p.lv.primary};color:${p.lv.numColor};${chipFont(p.lv)}">${esc(p.lv.number)}</b>${esc(p.lv.name)}${p.id==='host'&&NET.online?' <span style="color:var(--dim)">(host)</span>':''}${p.rd||!NET.online?'':` <span class="lobload">${p.away?'loading the track…':'loading…'}</span>`}</div>`).join('');
   document.querySelector('[data-steps="lobby"]').innerHTML=NET.host?stepsHtml('multi',4):'';
@@ -450,7 +457,7 @@ function commitGarage(l){
 function readGarage(){const l={...myLv};for(const k in G)l[k]=$(G[k]).value;if(REC.me)l.name=REC.me;commitGarage(l);}
 function rebuildMenuCar(){if(!READY)return;if(menuCar)menuCar.dispose();menuCar=new Car('menu',myLv,{player:true});menuCar.place(S_LINE+6,-2);menuCar.m.root.visible=!player;}
 // A paint sheet that arrived after its car was built: the car is rebuilt wearing it.
-onSkinReady(id=>{const uses=c=>c&&wearsSkin(c.lv)&&c.lv.skin.id===id;cars.forEach(c=>{if(uses(c))swapCarModel(c);});if(uses(menuCar))rebuildMenuCar();});
+onSkinReady(key=>{const uses=c=>c&&skinKey(c.lv)===key;cars.forEach(c=>{if(uses(c))swapCarModel(c);});if(uses(menuCar))rebuildMenuCar();});
 for(const k in G)$(G[k]).addEventListener('input',readGarage);
 $('scrGarage').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -523,7 +530,7 @@ loadCustomCars().then(()=>{
 $('vehSel').addEventListener('change',e=>setVehicle(e.target.value));
 $('gVehSel').addEventListener('change',e=>{setVehicle(e.target.value);renderGarage();});
 function showTrack(){mode='track';syncNightToggle();$('trackSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?2:1);renderTrackCards();renderVehCards();showScreen('scrTrack');}
-function showSetup(){mode='setup';const test=WIZ.flow==='attack'&&TT.isTesting(),att=WIZ.flow==='attack'&&!test;$('setupSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?3:2);
+function showSetup(){mode='setup';preloadFieldSheets(skinLayoutFor(myLv.veh));const test=WIZ.flow==='attack'&&TT.isTesting(),att=WIZ.flow==='attack'&&!test;$('setupSteps').innerHTML=stepsHtml(WIZ.flow,WIZ.flow==='multi'?3:2);
   $('setupTitle').textContent=test?'Track Test setup':att?'Time Attack setup':WIZ.flow==='multi'?'Room setup':'Race setup';$('setupTrack').textContent=`${TRACK.name} \u00b7 ${TRACK.miles} \u00b7 ${DIRT?'dirt':'asphalt'}`;
   $('raceFields').classList.toggle('hidden',att);$('setupNext').innerHTML=test||att?'START &rarr;':WIZ.flow==='multi'?'OPEN ROOM &rarr;':'START RACE &rarr;';
   $('sLaps').value=String(settings.laps);$('sAI').value=test?TT.aiCars():settings.ai;syncNightToggle();$('sDiff').value=test?TT.aiDiff():settings.diff||'medium';$('sCam').value=camPref;$('sHostNote').classList.toggle('hidden',WIZ.flow!=='multi');showScreen('scrSetup');}
