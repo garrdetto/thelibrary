@@ -108,7 +108,7 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 
 - Shared engines are the single authority, used by both browser and server: `server/racing-engine.mjs` (racing), `server/park/` (Thrill Park), `modules-src/bushleague/sim/` (Bush League). Change rules there, never in the UI. A change to `server/` needs the multiplayer service redeployed; bump `/version` in `server/index.mjs` and note it in `server/README.md`.
 - Keep online simulations free of randomness outside their seeded streams so replays stay identical.
-- Every module is original: no names, characters, art, logos, uniforms or branding from commercial games, real teams, real brands or vehicles.
+- Every module is original: no names, characters, art, logos, uniforms or branding from commercial games, real teams, real brands or vehicles. One exception, from the owner: paint on Short Track Showdown's cars and trucks (a driver's AI paint, and the AI field's schemes) may carry real sponsor names and logos; real people's names stay off. See `docs/agents/modules/shorttrack.md`.
 
 ## Development
 

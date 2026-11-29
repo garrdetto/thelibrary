@@ -53,7 +53,6 @@ canvas#c{display:block;width:100%;height:100%}
 #mirrorFrame{position:absolute;top:8px;left:50%;transform:translateX(-50%);border:3px solid #1b1b1b;border-radius:10px;box-shadow:0 3px 12px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.15)}
 #menus{position:absolute;inset:0;pointer-events:none}
 .scr{position:absolute;left:24px;top:24px;max-height:calc(100% - 48px);width:min(480px,calc(100% - 48px));padding:22px;overflow:auto;pointer-events:auto}
-#scrGarage{width:min(800px,calc(100% - 48px))}
 .gcols{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
 .scr h1{font:900 34px/1 "Arial Black",Impact,sans-serif;margin:0 0 6px;letter-spacing:-1px}
 .scr h1 em{color:var(--acc);font-style:normal}
@@ -100,9 +99,36 @@ input[type=color]{padding:2px;height:38px}
 .nav{display:flex;justify-content:space-between;gap:10px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 .nav .navb{width:auto;margin:0;min-width:120px;text-align:center;letter-spacing:.5px}
 #toast{position:absolute;left:50%;top:16px;transform:translateX(-50%);padding:10px 16px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
-#scrGarage{width:min(680px,calc(100% - 48px))}
+#scrGarage{width:min(640px,calc(100% - 48px));padding:0;display:flex;flex-direction:column;gap:10px;overflow:visible}
+#scrGarage.hidden{display:none!important}
+.gprev{position:relative;flex:0 0 auto;height:min(36vh,250px);min-height:120px;border:2px solid rgba(255,255,255,.28);border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,.5),inset 0 0 0 1px rgba(0,0,0,.6);cursor:grab;touch-action:none}
+.gprev.drag{cursor:grabbing}
+.gprevnote{position:absolute;inset:0;margin:0!important;display:grid;place-items:center;background:var(--panel);border-radius:6px;font-size:14px!important;color:var(--dim)}
+.gprev.live .gprevnote{display:none}
+.gprev .gview{position:absolute;left:8px;top:8px;margin:0;gap:4px}
+.gprev .gview button{flex:0 0 auto;padding:5px 11px;font-size:11.5px;background:rgba(10,14,22,.72);backdrop-filter:blur(4px)}
+.gcard{flex:0 0 auto;padding:14px 18px}
+.ghead{display:flex;align-items:center;gap:12px;margin:0 0 10px}.ghead h2{margin:0;flex:0 0 auto}.ghead .gveh{flex:1;min-width:0;margin:0}
+.gtabs{display:flex;gap:6px;margin:0 0 4px;padding:3px;border-radius:9px;background:#0e131b;border:1px solid var(--line)}
+.gtabs button{flex:1;padding:8px 6px;border:0;border-radius:7px;background:none;color:var(--dim);font:800 13px 'TL Fox Dollar', system-ui;cursor:pointer}
+.gtabs button[aria-selected="true"]{background:var(--acc);color:#111}
+.gtabs button:hover:not([aria-selected="true"]){color:var(--txt)}
+.gpane{min-height:210px}
+.gbar{height:6px;margin:8px 0 0;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.gbar i{display:block;height:100%;width:0;border-radius:3px;background:var(--acc);transition:width .6s linear}
+@media (prefers-reduced-motion:reduce){.gbar i{transition:none}}
+.gsaved{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 0}
+.gsavecard{display:flex;align-items:stretch;gap:0;border:1px solid var(--line);border-radius:8px;background:#161d28;overflow:hidden}
+.gsavecard.on{border-color:var(--acc)}
+.gsavecard .guse{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px;border:0;background:none;color:var(--txt);font:700 12.5px 'TL Fox Dollar', system-ui;text-align:left;cursor:pointer}
+.gsavecard .guse:hover{background:#1f2836}
+.gsavecard .gsw{flex:0 0 auto;display:flex;border-radius:4px;overflow:hidden;border:1px solid rgba(255,255,255,.25)}.gsavecard .gsw i{display:block;width:9px;height:20px}
+.gsavecard .gnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gsavecard .gnm small{display:block;font-weight:600;font-size:10.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis}
+.gsavecard .gdel{flex:0 0 auto;min-width:34px;padding:0 8px;border:0;border-left:1px solid var(--line);background:none;color:var(--dim);font:800 12px 'TL Fox Dollar', system-ui;cursor:pointer}
+.gsavecard .gdel:hover,.gsavecard .gdel.sure{background:#5a1a1a;color:#fff}
+.scr p.gsync{margin:8px 0 0;text-align:right}
 .gview,.gplace{display:flex;gap:6px}
-.gview{margin:0 0 4px}.gveh{margin:0 0 10px}
 .gview button,.gplace button,.numrow button{flex:1;padding:8px 6px;border:1px solid var(--line);border-radius:7px;background:#1a2230;color:var(--txt);font:800 12.5px 'TL Fox Dollar', system-ui;cursor:pointer}
 .gview button:hover,.gplace button:hover,.numrow button:hover{border-color:#5a6577}
 .gview button[aria-pressed="true"],.gplace button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#111}
@@ -118,15 +144,14 @@ input[type=color]{padding:2px;height:38px}
 .scr p.gnote{font-size:12px;line-height:1.45;margin:6px 0 0}
 #scrGarage button:focus-visible,#scrGarage input:focus-visible,#scrGarage select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #scrGarage :is(button,input,select):disabled{opacity:.4;cursor:not-allowed}
-#scrGarage{overflow:hidden auto;overscroll-behavior:contain;padding:16px 20px}
-#scrGarage h2{margin-bottom:8px}#scrGarage .nav{margin-top:12px;padding-top:10px}#scrGarage .f{margin-top:8px}#scrGarage .gsec{margin-top:10px;padding-top:8px}
+#scrGarage .nav{margin-top:12px;padding-top:10px}#scrGarage .f{margin-top:8px}#scrGarage .gsec{margin-top:12px;padding-top:10px}
 .gpick{display:flex;gap:6px;align-items:stretch}.gpick select{flex:1;min-width:0;margin:0}
 .gpick button{flex:0 0 34px;border:1px solid var(--line);border-radius:7px;background:#161d28;color:var(--txt);cursor:pointer;font-size:12px}
 .gpick button:hover:not(:disabled){border-color:#5a6577}.gpick .gslant{flex:0 0 auto;padding:0 10px;font-weight:700}
 .gpick .gslant[aria-pressed="true"]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:#2a2614}
-.gai input{flex:1;min-width:0;margin:0}.gpick #gAiGo{flex:0 0 auto;padding:0 12px;font-weight:800;background:var(--acc);color:#111;border-color:var(--acc)}
+.gai input{flex:1;min-width:0;margin:0}.gpick #gAiGo,.gpick #gSaveAdd{flex:0 0 auto;padding:0 12px;font-weight:800;background:var(--acc);color:#111;border-color:var(--acc)}
 .scr p.gnote.bad{color:#ff8a80}
-.gnumprev{display:block;width:100%;height:64px;border-radius:8px;border:1px solid var(--line)}
+.gnumprev{display:block;width:100%;height:56px;margin-top:8px;border-radius:8px;border:1px solid var(--line)}
 /* touch controls (phones and tablets): steer with the left thumb, gas and reverse with the right */
 #touch{display:none}
 #wrap.touch #touch{display:block}
@@ -152,7 +177,8 @@ input[type=color]{padding:2px;height:38px}
 #wrap.touch #spotter{bottom:calc(min(190px,23vw,46vh) + env(safe-area-inset-bottom))}
 @media (max-height:420px){#wrap.touch #tl{padding:6px 10px;min-width:0}#wrap.touch #posBig{font-size:28px}}
 @media (max-width:700px){#board{display:none}#bigmsg{font-size:28px}#keys{display:none}
-  #scrGarage{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:58%;padding:16px}.gcols{grid-template-columns:1fr}}
+  #scrGarage{left:8px;right:8px;top:8px;bottom:8px;width:auto;max-height:none}.gprev{height:30vh}.gcols{grid-template-columns:1fr}.gcard{padding:12px 14px}#scrGarage .nav{gap:6px}#scrGarage .nav .navb{min-width:0;flex:1;padding:12px 6px}.gpane{min-height:0;max-height:36vh;overflow:auto;scrollbar-width:none}.gpane::-webkit-scrollbar{display:none}}
+@media (max-height:540px) and (min-width:701px){#scrGarage{flex-direction:row;align-items:stretch;width:min(980px,calc(100% - 48px))}.gprev{flex:1 1 0;height:auto;min-height:0;min-width:200px}.gcard{flex:0 0 min(560px,60%);padding:12px 16px}.gpane{min-height:0;max-height:calc(100vh - 250px);overflow:auto;scrollbar-width:none}.gpane::-webkit-scrollbar{display:none}}
 </style>
 <script vite-ignore src="module-fit.js" data-fit=".scr"></script>
 </head>
@@ -183,7 +209,7 @@ input[type=color]{padding:2px;height:38px}
       <button class="tile" data-act="flow:attack"><b>TIME ATTACK</b><span>Solo against the clock</span></button>
       <button class="tile" data-act="flow:solo"><b>SOLO RACE</b><span>You against the AI field</span></button>
       <button class="tile" data-act="flow:multi"><b>MULTIPLAYER</b><span>Host or join an online room</span></button>
-      <button class="tile" data-act="garage"><b>GARAGE</b><span>Pick, paint and number your truck or car</span></button>
+      <button class="tile" data-act="garage"><b>GARAGE</b><span>Paint and number your truck or car, and watch it change</span></button>
     </div>
     <div class="subrow"><button class="btn slim" data-act="records">Lap records</button><button class="btn slim" data-act="fs">Fullscreen</button><button class="btn slim tl-full-only" data-tl-exit-full>Exit full screen</button></div>
     <label class="f">Graphics quality</label>
@@ -220,37 +246,53 @@ input[type=color]{padding:2px;height:38px}
     <p id="sHostNote" class="vnote hidden">Everyone in the room races in your vehicle with this camera.</p>
     <div class="nav"><button class="btn navb" data-act="setup-back">&larr; BACK</button><button class="btn pri navb" data-act="setup-next" id="setupNext">START &rarr;</button></div>
   </div>
-  <div id="scrGarage" class="scr panel hidden">
-    <h2>Garage</h2>
-    <div class="gcols"><div>
-    <label class="f" for="gVehSel">Vehicle</label>
-    <select id="gVehSel" class="gveh"></select>
-    <div class="gview" role="group" aria-label="Camera"><button type="button" data-gview="door" aria-pressed="true">Door</button><button type="button" data-gview="roof" aria-pressed="false">Roof</button><button type="button" data-gview="rear" aria-pressed="false">Rear</button><button type="button" data-gview="spin" aria-pressed="false">Spin</button></div>
-    <label class="f" for="gName">Driver name</label><input id="gName" maxlength="20">
-    <p class="gnote hidden" id="gCarNote" role="status"></p>
-    <label class="f" for="gPat">Paint scheme</label><div class="gpick"><button type="button" data-gstep="gPat:-1" aria-label="Previous paint scheme">&#9664;</button><select id="gPat"></select><button type="button" data-gstep="gPat:1" aria-label="Next paint scheme">&#9654;</button></div>
-    <div class="row2"><div><label class="f" for="gP1">Primary</label><input type="color" id="gP1"></div><div><label class="f" for="gP2">Secondary</label><input type="color" id="gP2"></div><div><label class="f" for="gP3">Accent</label><input type="color" id="gP3"></div></div>
-    <label class="f" for="gAiPrompt">AI paint designer</label>
-    <div class="gpick gai"><input id="gAiPrompt" placeholder="e.g. matte black with neon green lightning" autocomplete="off" aria-describedby="gAiNote"><button type="button" id="gAiGo">Paint it</button></div>
-    <p class="gnote" id="gAiNote" role="status" aria-live="polite"></p>
-    <div class="gsec">Race number <b id="gNumShow"></b></div>
-    <label class="f" for="gNum">Number</label>
-    <div class="numrow"><input id="gNum" maxlength="3" inputmode="numeric" autocomplete="off" aria-describedby="gNumHelp"><button type="button" data-gnum="-1" aria-label="Number down one">&minus;</button><button type="button" data-gnum="1" aria-label="Number up one">+</button><button type="button" class="wide" data-gnum="rand">Random</button></div>
-    <p class="gnote" id="gNumHelp">Up to three digits; leading zeros stay. Left and right arrows step through any list.</p>
-    </div><div>
-    <canvas id="gNumPrev" class="gnumprev" aria-hidden="true"></canvas>
-    <label class="f" for="gFont">Font</label><div class="gpick"><button type="button" data-gstep="gFont:-1" aria-label="Previous font">&#9664;</button><select id="gFont"></select><button type="button" data-gstep="gFont:1" aria-label="Next font">&#9654;</button></div>
-    <label class="f" for="gStyle">Style</label><div class="gpick"><button type="button" data-gstep="gStyle:-1" aria-label="Previous style">&#9664;</button><select id="gStyle"></select><button type="button" data-gstep="gStyle:1" aria-label="Next style">&#9654;</button><button type="button" class="gslant" data-gslant="1" aria-pressed="false">Slant</button></div>
-    <label class="f" for="gPreset">Number colors</label><div class="gpick"><button type="button" data-gstep="gPreset:-1" aria-label="Previous color set">&#9664;</button><select id="gPreset"></select><button type="button" data-gstep="gPreset:1" aria-label="Next color set">&#9654;</button></div>
-    <div class="row2"><div><label class="f" for="gNC">Fill</label><input type="color" id="gNC"></div><div><label class="f" for="gNO">Outline</label><input type="color" id="gNO"></div><div><label class="f" for="gNA">Accent</label><input type="color" id="gNA"></div></div>
-    <p class="gnote" id="gColorNote"></p>
-    <div class="f" id="gPlaceL">Placement</div>
-    <div class="gplace" role="group" aria-labelledby="gPlaceL"><button type="button" data-gplace="numDoors" aria-pressed="true">Doors</button><button type="button" data-gplace="numRoof" aria-pressed="true">Roof</button><button type="button" data-gplace="numTail" aria-pressed="true" id="gTailBtn">Tailgate</button></div>
-    <label class="f" for="gSize">Size</label>
-    <div class="gsize"><input type="range" id="gSize" min="60" max="150" step="5" aria-describedby="gSizeNote"><output id="gSizeOut" for="gSize"></output></div>
-    <p class="gnote" id="gSizeNote"></p>
-    </div></div>
-    <div class="nav"><button class="btn navb" data-act="back">&larr; BACK</button><button class="btn navb" data-act="rand">RANDOMIZE</button><button class="btn pri navb" data-act="back">SAVE &#10003;</button></div>
+  <div id="scrGarage" class="scr hidden">
+    <div class="gprev" id="gPrev">
+      <p class="gprevnote" id="gPrevNote" role="status">Loading your vehicle&hellip;</p>
+      <div class="gview" role="group" aria-label="Preview angle"><button type="button" data-gview="spin" aria-pressed="true">Spin</button><button type="button" data-gview="door" aria-pressed="false">Side</button><button type="button" data-gview="roof" aria-pressed="false">Top</button><button type="button" data-gview="rear" aria-pressed="false">Rear</button></div>
+    </div>
+    <div class="gcard panel">
+      <div class="ghead"><h2>Garage</h2><select id="gVehSel" class="gveh" aria-label="Vehicle"></select></div>
+      <div class="gtabs" role="tablist" aria-label="Garage sections"><button type="button" role="tab" id="gTabPaint" data-gtab="paint" aria-controls="gPanePaint" aria-selected="true">Paint</button><button type="button" role="tab" id="gTabNumber" data-gtab="number" aria-controls="gPaneNumber" aria-selected="false" tabindex="-1">Number</button><button type="button" role="tab" id="gTabSaved" data-gtab="saved" aria-controls="gPaneSaved" aria-selected="false" tabindex="-1">My schemes</button></div>
+      <div class="gpane" id="gPanePaint" role="tabpanel" aria-labelledby="gTabPaint">
+        <p class="gnote hidden" id="gCarNote" role="status"></p>
+        <label class="f" for="gPat">Paint scheme</label><div class="gpick"><button type="button" data-gstep="gPat:-1" aria-label="Previous paint scheme">&#9664;</button><select id="gPat"></select><button type="button" data-gstep="gPat:1" aria-label="Next paint scheme">&#9654;</button></div>
+        <div class="row2"><div><label class="f" for="gP1">Primary</label><input type="color" id="gP1"></div><div><label class="f" for="gP2">Secondary</label><input type="color" id="gP2"></div><div><label class="f" for="gP3">Accent</label><input type="color" id="gP3"></div></div>
+        <div class="gsec">AI paint shop</div>
+        <label class="f" for="gAiPrompt">Describe the paint you want</label>
+        <div class="gpick gai"><input id="gAiPrompt" placeholder="e.g. matte black with neon green lightning" autocomplete="off" aria-describedby="gAiNote"><button type="button" id="gAiGo">Paint it</button></div>
+        <div class="gbar hidden" id="gAiBar" role="progressbar" aria-label="Painting" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <p class="gnote" id="gAiNote" role="status" aria-live="polite"></p>
+      </div>
+      <div class="gpane hidden" id="gPaneNumber" role="tabpanel" aria-labelledby="gTabNumber">
+        <div class="gcols"><div>
+          <label class="f" for="gNum">Race number <b id="gNumShow"></b></label>
+          <div class="numrow"><input id="gNum" maxlength="3" inputmode="numeric" autocomplete="off" aria-describedby="gNumHelp"><button type="button" data-gnum="-1" aria-label="Number down one">&minus;</button><button type="button" data-gnum="1" aria-label="Number up one">+</button><button type="button" class="wide" data-gnum="rand">Random</button></div>
+          <p class="gnote" id="gNumHelp">Up to three digits; leading zeros stay.</p>
+          <canvas id="gNumPrev" class="gnumprev" aria-hidden="true"></canvas>
+          <label class="f" for="gFont">Font</label><div class="gpick"><button type="button" data-gstep="gFont:-1" aria-label="Previous font">&#9664;</button><select id="gFont"></select><button type="button" data-gstep="gFont:1" aria-label="Next font">&#9654;</button></div>
+          <label class="f" for="gStyle">Style</label><div class="gpick"><button type="button" data-gstep="gStyle:-1" aria-label="Previous style">&#9664;</button><select id="gStyle"></select><button type="button" data-gstep="gStyle:1" aria-label="Next style">&#9654;</button><button type="button" class="gslant" data-gslant="1" aria-pressed="false">Slant</button></div>
+        </div><div>
+          <label class="f" for="gPreset">Number colors</label><div class="gpick"><button type="button" data-gstep="gPreset:-1" aria-label="Previous color set">&#9664;</button><select id="gPreset"></select><button type="button" data-gstep="gPreset:1" aria-label="Next color set">&#9654;</button></div>
+          <div class="row2"><div><label class="f" for="gNC">Fill</label><input type="color" id="gNC"></div><div><label class="f" for="gNO">Outline</label><input type="color" id="gNO"></div><div><label class="f" for="gNA">Accent</label><input type="color" id="gNA"></div></div>
+          <p class="gnote" id="gColorNote"></p>
+          <div class="f" id="gPlaceL">Placement</div>
+          <div class="gplace" role="group" aria-labelledby="gPlaceL"><button type="button" data-gplace="numDoors" aria-pressed="true">Doors</button><button type="button" data-gplace="numRoof" aria-pressed="true">Roof</button><button type="button" data-gplace="numTail" aria-pressed="true" id="gTailBtn">Tailgate</button></div>
+          <label class="f" for="gSize">Size</label>
+          <div class="gsize"><input type="range" id="gSize" min="60" max="150" step="5" aria-describedby="gSizeNote"><output id="gSizeOut" for="gSize"></output></div>
+          <p class="gnote" id="gSizeNote"></p>
+        </div></div>
+      </div>
+      <div class="gpane hidden" id="gPaneSaved" role="tabpanel" aria-labelledby="gTabSaved">
+        <label class="f" for="gName">Driver name</label><input id="gName" maxlength="20">
+        <label class="f" for="gSaveName">Keep this scheme</label>
+        <div class="gpick gai"><input id="gSaveName" maxlength="24" placeholder="Name it, e.g. Friday night" autocomplete="off"><button type="button" id="gSaveAdd">Keep a copy</button></div>
+        <div class="gsaved" id="gSavedList" role="list" aria-label="Your kept schemes"></div>
+        <p class="gnote" id="gSavedNote" role="status" aria-live="polite"></p>
+      </div>
+      <div class="nav"><button class="btn navb" data-act="back">&larr; BACK</button><button class="btn navb" data-act="rand">RANDOMIZE</button><button class="btn pri navb" data-act="save">SAVE &#10003;</button></div>
+      <p class="gnote gsync" id="gSyncNote" role="status" aria-live="polite"></p>
+    </div>
   </div>
   <div id="scrLobby" class="scr panel hidden">
     <div class="steps" data-steps="lobby"></div>

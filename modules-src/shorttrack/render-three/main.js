@@ -23,6 +23,9 @@ import { spoilerTriangles } from '../shared/carClear';
 import { buildLiveryGeo, fitDecal, planAtlas, upsamplePlan, applyAtlas, wrapContext } from '../shared/liveryWrap';
 import { sanitizeScheme, schemeForPainters } from '../shared/PaintScheme';
 import { initPaintDesigner } from '../paint-designer.js';
+import { skinSheet, onSkinReady, wearsSkin, drawSkinSide, drawSkinTop, drawSkinTopUp, drawSkinEnd } from '../garage-skins.js';
+import { cleanSkinRef, skinLayoutFor } from '../shared/SkinLayout';
+import { initGarageSync, SAVED_MAX } from '../garage-sync.js';
 import { initTrackTest } from '../track-test.js';
 import { TRACKS, AI_LEVELS, trackIdOf, labTrack, labParkShift } from '../next/sim/config';
 import { labTrackSpec } from '../next/sim/railCar';
@@ -487,10 +490,12 @@ function updSmoke(dt){for(const p of smoke){if(p.life<=0){p.s.visible=false;cont
 
 // ===================== LIVERIES =====================
 const PATTERNS=['solid','stripes','twotone','flames','panels','fade','rainbow'];
-const PATTERN_NAMES={custom:'AI design',solid:'Solid',stripes:'Racing stripes',twotone:'Two-tone split',flames:'Flames',panels:'Door panels',fade:'Gradient fade',rainbow:'Rainbow'};
+const PATTERN_NAMES={skin:'AI paint',custom:'AI design',solid:'Solid',stripes:'Racing stripes',twotone:'Two-tone split',flames:'Flames',panels:'Door panels',fade:'Gradient fade',rainbow:'Rainbow'};
 // The AI field: every car runs a look-alike of the iconic NASCAR scheme its number is known for
 // (iconic-schemes.js: parody names, knockoff logos). lv.scheme names the scheme; the side/hood/atlas painters draw it.
 // lv.custom is an AI-designed scheme (shared/PaintScheme.ts, paint-designer.js), worn while lv.pattern is 'custom'.
+// lv.skin names an AI paint sheet (shared/SkinLayout.ts, garage-skins.js), a picture painted on the vehicle's paint
+// layout, worn while lv.pattern is 'skin'.
 // FIELD_DESIGNS: the AI field's schemes as recreated by the AI paint designer (admin, /api/shorttrack-paint?field=1),
 // keyed by scheme id; a car whose scheme has one wears it instead of the hand-made iconic scheme.
 const FIELD_DESIGNS={};
@@ -514,16 +519,16 @@ const VEHICLES={truck:{name:'Race Truck',desc:'Short-track pickup with a bed win
 function cleanLv(l){
   l=l||{};const d=DEFAULT_LV,col=(v,f)=>HEX.test(v||'')?v:f,bool=(v,f)=>typeof v==='boolean'?v:f;
   const fd=typeof l.scheme==='string'&&FIELD_DESIGNS[l.scheme];if(fd)l={...l,primary:fd.primary,secondary:fd.secondary,accent:fd.accent,numColor:fd.num.fill,numOutline:fd.num.outline,numAccent:fd.num.accent,numSlant:fd.num.slant};
-  const italic=l.numStyle==='italic',size=parseFloat(l.numSize),custom=l.custom?sanitizeScheme(l.custom):null;
+  const italic=l.numStyle==='italic',size=parseFloat(l.numSize),custom=l.custom?sanitizeScheme(l.custom):null,skin=cleanSkinRef(l.skin);
   return {name:(String(l.name||'').replace(/[<>]/g,'').slice(0,20).trim()||'Driver'),number:String(l.number??'').replace(/\D/g,'').slice(0,3),
     primary:col(l.primary,d.primary),secondary:col(l.secondary,d.secondary),accent:col(l.accent,d.accent),
-    pattern:PATTERNS.includes(l.pattern)||(l.pattern==='custom'&&custom)?l.pattern:'solid',
+    pattern:PATTERNS.includes(l.pattern)||(l.pattern==='custom'&&custom)||(l.pattern==='skin'&&skin)?l.pattern:'solid',
     numStyle:!italic&&NUM_STYLE_IDS.includes(l.numStyle)?l.numStyle:'block',numFont:NUM_FONT_IDS.includes(l.numFont)?l.numFont:'classic',
     numSlant:bool(l.numSlant,italic),numSize:Number.isFinite(size)?clamp(Math.round(size/5)*5,60,150):125,
     numColor:col(l.numColor,'#ffffff'),numOutline:col(l.numOutline,'#111111'),numAccent:col(l.numAccent,col(l.accent,d.accent)),
     numDoors:bool(l.numDoors,true),numRoof:bool(l.numRoof,true),numTail:bool(l.numTail,true),veh:VEHICLES[l.veh]||carIdOf(String(l.veh||''))?l.veh:'truck',
     ...(Array.isArray(l.sponsor)&&HEX.test(l.sponsor[1]||'')&&HEX.test(l.sponsor[2]||'')?{sponsor:[String(l.sponsor[0]||'').replace(/[<>]/g,'').slice(0,18),l.sponsor[1],l.sponsor[2]]}:{}),
-    ...(typeof l.scheme==='string'&&ICONIC[l.scheme]?{scheme:l.scheme}:{}),...(custom?{custom}:{})};
+    ...(typeof l.scheme==='string'&&ICONIC[l.scheme]?{scheme:l.scheme}:{}),...(custom?{custom}:{}),...(skin?{skin}:{})};
 }
 function hslHex(h,s,l){h=mod(h,1);const f=n=>{const k=(n+h*12)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0');};return '#'+f(0)+f(8)+f(4);}
 function randomPaint(r){
@@ -792,8 +797,9 @@ const TRK_REAR=TM.DIM.RA*TM_S*TRUCK_SCALE,TRK_HALF=0.83*TM_S*TRUCK_SCALE;
 function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);return canvasTex(W,H,(g,w,h)=>{
   const u=x=>left?(TM_X1-x)/TM_L*w:(x-TM_X0)/TM_L*w,vy=y=>(1-(y-TM_Y0)/(TM_Y1-TM_Y0))*h,pm=w/TM_L,front=left?0:w,dir=left?1:-1;
   g.textAlign='center';g.textBaseline='middle';
-  const p2=lv.secondary,a=lv.accent,sch=schemeOf(lv);
-  if(sch){   // metres on this side: x forward, y up (same frame as u()/vy())
+  const p2=lv.secondary,a=lv.accent,sch=schemeOf(lv),sk=skinSheet(lv);
+  if(sk)drawSkinSide(g,sk,left?'L':'R',0,0,w,h);
+  else if(sch){   // metres on this side: x forward, y up (same frame as u()/vy())
     const ax=(left?-1:1)*w/TM_L,dy=-h/(TM_Y1-TM_Y0);
     g.save();g.setTransform(ax,0,0,dy,left?TM_X1*w/TM_L:-TM_X0*w/TM_L,h*TM_Y1/(TM_Y1-TM_Y0));
     drawSchemeSide(g,sch,{xf:TM_X1,xr:TM_X0,yb:0.24,yt:1.04},Math.sign(ax),Math.sign(dy));g.restore();}
@@ -808,7 +814,7 @@ function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);retu
     case 'fade':{const gr=g.createLinearGradient(u(1.0),0,u(-2.8),0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,p2);g.fillStyle=gr;g.fillRect(0,0,w,h);}break;
   }
   if(lv.pace){g.font=`900 ${0.32*pm}px Arial Black,Impact,sans-serif`;g.fillStyle='#111';g.fillText('PACE TRUCK',u(-0.4),vy(0.66),w*0.5);}
-  else{
+  else if(!sk){
     if(!sch)drawSponsor(g,u(-2.38),vy(0.7),0.66*pm,0.26*pm,sponsorOf(lv));
     const cols=['#ffd60a','#ffffff','#111111','#2e86de','#ffffff','#d62828','#ffffff','#0b6e4f'],txt=['#111','#d62828','#fff','#fff','#1d3557','#fff','#111','#fff'];
     for(let i=0;i<8;i++){const cx=u(1.05)+(i%2?1:-1)*0.035*pm,cy=vy(0.62)+Math.floor(i/2)*0.075*pm;g.fillStyle=cols[i];g.fillRect(cx-0.03*pm,cy-0.03*pm,0.06*pm,0.06*pm);
@@ -821,7 +827,8 @@ function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);retu
 });}
 function tmHoodTex(lv){return canvasTex(512,456,(g,w,h)=>{const pz=w/1.6,vx=x=>(1-(x-1.08)/1.42)*h;
   g.textAlign='center';g.textBaseline='middle';
-  const sch=schemeOf(lv);
+  const sch=schemeOf(lv),sk=skinSheet(lv);
+  if(sk){drawSkinTopUp(g,sk,'truck',1.08,2.5,-0.8,0.8,w,h);return;}
   if(sch){   // (x forward, y lateral) metres -> canvas: lateral across, forward up
     g.save();g.setTransform(0,-h/1.42,pz,0,w/2,h*(1+1.08/1.42));
     drawSchemeHood(g,sch,{x0:1.08,xf:2.5,half:0.8},(cv,f,wm)=>{g.save();g.setTransform(1,0,0,1,0,0);const lw=wm*pz,lh=lw*cv.height/cv.width;g.drawImage(cv,w/2-lw/2,vx(f)-lh/2,lw,lh);g.restore();});
@@ -831,6 +838,9 @@ function tmHoodTex(lv){return canvasTex(512,456,(g,w,h)=>{const pz=w/1.6,vx=x=>(
   else drawSponsor(g,w/2,vx(1.75),1.05*pz,0.3*pz,sponsorOf(lv));});}
 function tmRoofTex(){return canvasTex(512,328,(g,w,h)=>{g.textAlign='center';g.textBaseline='middle';
   g.font='900 120px Arial Black';g.fillStyle='#111';g.fillText('PACE',w/2,h/2);});}
+// An AI paint's roof: the stretch of its top panel over the cab (the same patch the pace truck's roof decal covers).
+const TM_ROOF={x0:-0.55,x1:0.22,half:0.6};
+function tmSkinRoofTex(sk){return canvasTex(512,328,(g,w,h)=>drawSkinTopUp(g,sk,'truck',TM_ROOF.x0,TM_ROOF.x1,-TM_ROOF.half,TM_ROOF.half,w,h));}
 const NUM_PX={low:160,med:208,high:256};
 function mountNumbers(m,lv){
   if(m.custom){const px=m.crisp?320:NUM_PX[quality]||208;
@@ -933,7 +943,9 @@ function carLiveryTex(lv,size,glyphPx,o={}){
     const p2=lv.secondary,ac=lv.accent,band=(y0,y1,c)=>{g.fillStyle=c;g.fillRect(-4,y0,8,y1-y0);};
     const centre=(half,edge)=>{g.fillStyle=p2;g.fillRect(-4,-half,8,half*2);g.fillStyle=ac;g.fillRect(-4,-half-edge,8,edge);g.fillRect(-4,half,8,edge);};
     const vcentre=(half,edge)=>{g.fillStyle=p2;g.fillRect(-half,-1,half*2,4);g.fillStyle=ac;g.fillRect(-half-edge,-1,edge,4);g.fillRect(half,-1,edge,4);};
-    const sch=schemeOf(lv);
+    const sch=schemeOf(lv),sk=skinSheet(lv);
+    // an AI paint sheet fills each region with its own panel, in canvas pixels (the region's clip stays on)
+    const panel=(nm,fn)=>region(nm,()=>{const [,[rx,ry,rw,rh]]=R[nm];g.setTransform(1,0,0,1,0,0);fn(rx*w,ry*h,rw*w,rh*h);});
     const E={xf:Math.max(R.L[3],R.L[4]),xr:Math.min(R.L[3],R.L[4]),yb:0.24,yt:0.86};
     // race numbers first, so the side logos are fitted around them
     const S=CAR_NUM_SPOTS,cv=document.createElement('canvas'),art=lv.number?drawNumberArt(cv,numArtOpts(lv),glyphPx):null,blocked={L:[],R:[]},doors={};
@@ -941,7 +953,12 @@ function carLiveryTex(lv,size,glyphPx,o={}){
       for(const side of ['L','R']){const f=fitDecal(geo,side,S.door.x,S.door.y,nw,nh,[],0.5);doors[side]={...f,nw,nh};blocked[side].push({x:f.x,y:f.y,w:nw*f.k+0.08,h:nh*f.k+0.06});}}
     const fitFor=side=>(x,y,wm,hm)=>fitDecal(geo,side,x,y,wm,hm,blocked[side]);
     const paint=layer=>{const base=layer==='base';
-      if(sch){
+      if(sk){
+        if(base){for(const side of ['L','R'])panel(side,(x,y,ww,hh)=>drawSkinSide(g,sk,side,x,y,ww,hh));
+          panel('T',(x,y,ww,hh)=>drawSkinTop(g,sk,x,y,ww,hh));
+          for(const end of ['B','F'])panel(end,(x,y,ww,hh)=>drawSkinEnd(g,sk,end,x,y,ww,hh));}
+      }
+      else if(sch){
         const Y=s=>E.yb+s*(E.yt-E.yb);
         for(const side of ['L','R'])region(side,(sa,sd)=>drawSchemeSide(g,sch,E,sa,sd,{layer,fit:fitFor(side)}));
         region('T',(sa,sd)=>{
@@ -963,15 +980,15 @@ function carLiveryTex(lv,size,glyphPx,o={}){
           case 'rainbow':rainbowBands(g,-4,4,0.78,0.3);break;
           case 'fade':{const gr=g.createLinearGradient(1.0,0,-2.8,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,p2);g.fillStyle=gr;g.fillRect(-4,-1,8,4);}break;
         }});
-      if(!sch&&base)region('T',()=>{
+      if(!sch&&!sk&&base)region('T',()=>{
         if(lv.pattern==='stripes'||lv.pattern==='panels')centre(0.17,0.025);
         else if(lv.pattern==='fade'){const gr=g.createLinearGradient(1.0,0,-2.8,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,p2);g.fillStyle=gr;g.fillRect(-4,-2,8,4);}});
-      if(!sch&&base)for(const end of ['B','F'])region(end,()=>{
+      if(!sch&&!sk&&base)for(const end of ['B','F'])region(end,()=>{
         if(lv.pattern==='stripes'||lv.pattern==='panels')vcentre(0.17,0.025);
         else if(lv.pattern==='twotone'){band(-1,0.5,p2);band(0.5,0.525,ac);}
         else if(lv.pattern==='fade'&&end==='B'){g.fillStyle=p2;g.fillRect(-2,-1,4,4);}});
       if(base)return;
-      if(!lv.pace&&!sch&&!lv.noLogo){const sc=document.createElement('canvas');sc.width=512;sc.height=154;drawSponsor(sc.getContext('2d'),256,77,504,146,sponsorOf(lv));
+      if(!lv.pace&&!sch&&!sk&&!lv.noLogo){const sc=document.createElement('canvas');sc.width=512;sc.height=154;drawSponsor(sc.getContext('2d'),256,77,504,146,sponsorOf(lv));
         const logo=(nm,cx,cy,lw,rot)=>{const f=nm==='T'?{x:cx,y:cy,k:1}:fitDecal(geo,nm,cx,cy,lw,lw*0.3,blocked[nm]);
           region(nm,(sa,sd)=>{g.translate(f.x,f.y);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(sc,-lw*f.k/2,-lw*0.15*f.k,lw*f.k,lw*0.3*f.k);});};
         logo('L',-1.75,0.62,0.95);logo('R',-1.75,0.62,0.95);logo('T',1.65,0,0.9,Math.PI/2);}
@@ -1005,7 +1022,7 @@ function mountCarLivery(m,lv){
 const FULL_GARAGE={schemes:true,logos:true,numbers:true};
 function liveryGarage(lv,rec){return lv&&lv.pattern!=='custom'&&typeof lv.scheme==='string'&&ICONIC[lv.scheme]?FULL_GARAGE:carGarage(rec);}
 function customLiveryLv(lv,rec){const gar=liveryGarage(lv,rec),N=rec.numbers;
-  return {...lv,pattern:gar.schemes?lv.pattern:'solid',scheme:gar.schemes?lv.scheme:undefined,custom:gar.schemes?lv.custom:undefined,noLogo:!gar.logos,
+  return {...lv,pattern:gar.schemes?lv.pattern:'solid',scheme:gar.schemes?lv.scheme:undefined,custom:gar.schemes?lv.custom:undefined,skin:gar.schemes?lv.skin:undefined,noLogo:!gar.logos,
     number:gar.numbers?lv.number:'',numDoors:lv.numDoors&&!N.door,numRoof:lv.numRoof&&!N.roof,numTail:lv.numTail&&!N.tail};}
 // `a` is the prepared custom car (custom-cars.js): its own projection map fits the logos and numbers to its
 // panels, and both livery layers go back so the bake can wrap them over its seams.
@@ -1093,7 +1110,8 @@ function buildCar(lv,o={}){
       return [x,y,s*(TM.sideZ(x,y)+0.006),left?a:1-a,b];});
     decals.push(new THREE.Mesh(geo,decalMat(tmSideTex(lv,left))));}
   decals.push(new THREE.Mesh(tmGrid(24,30,(a,b)=>{const z=-0.8+a*1.6,x=1.08+b*1.42;return [x,TM.topY(x,z)+0.005,z,a,b];}),decalMat(tmHoodTex(lv))));
-  if(lv.pace)decals.push(new THREE.Mesh(tmGrid(24,16,(a,b)=>{const z=-0.6+a*1.2,x=-0.55+b*0.77;return [x,tmCabY(x,z)+0.006,z,a,b];}),decalMat(tmRoofTex())));
+  const roofSkin=lv.pace?null:skinSheet(lv);
+  if(lv.pace||roofSkin)decals.push(new THREE.Mesh(tmGrid(24,16,(a,b)=>{const z=-TM_ROOF.half+a*2*TM_ROOF.half,x=TM_ROOF.x0+b*(TM_ROOF.x1-TM_ROOF.x0);return [x,tmCabY(x,z)+0.006,z,a,b];}),decalMat(roofSkin?tmSkinRoofTex(roofSkin):tmRoofTex())));
   for(const d of decals){d.receiveShadow=true;g.add(d);}
   const deform=[{geo:bodyMesh.geometry,orig:Float32Array.from(bodyMesh.geometry.attributes.position.array),scuff:true},...decals.map(d=>({geo:d.geometry,orig:Float32Array.from(d.geometry.attributes.position.array)}))];
   const wheels=[];
@@ -1176,7 +1194,8 @@ function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseco
 // ag: chance an AI races a car alongside hard (holds its line, door to door) instead of giving it room
 // Each vehicle (truck, Super Late Model) keeps its own saved paint scheme; 'sts_livery' remembers the last one used.
 const lvKey=v=>'sts_livery_'+v;
-function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);}
+let SYNC=null;   // the Garage's account copy (garage-sync.js), told of every change once it exists
+function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);if(SYNC)SYNC.touch();}
 let myLv=(()=>{const last=cleanLv(store.get('sts_livery',DEFAULT_LV)),own=store.get(lvKey(last.veh),null);return own?cleanLv({...own,veh:last.veh}):last;})();if(!myLv.number)myLv.number='7';saveLv();
 let quality=store.get('sts_q','low');
 
@@ -1443,7 +1462,7 @@ function audioUpdate(){
 
 // ===================== ENVIRONMENT / QUALITY =====================
 function setNight(n){
-  settings.night=n;sky.visible=n;skyDay.visible=!n;clouds.visible=!n;scene.fog.color.set(n?0x0a0f1e:DAY.fogColor);
+  garageNight=false;settings.night=n;sky.visible=n;skyDay.visible=!n;clouds.visible=!n;scene.fog.color.set(n?0x0a0f1e:DAY.fogColor);
   scene.environment=n?null:envDay;envTex=n?envNight:envDay;scene.environmentIntensity=n?1:DAY.envInt;
   hemi.intensity=n?0.4:DAY.hemiInt;hemi.color.set(n?0x8899cc:DAY.hemiSky);hemi.groundColor.set(n?0x402f1a:DAY.hemiGround);
   sun.intensity=n?1.7:DAY.sunInt;sun.color.set(n?0xeef3ff:DAY.sunColor);if(n)SUN_OFF.set(10,130,5);else SUN_OFF.set(...DAY.sunDir);
@@ -1480,27 +1499,12 @@ function resize(){
 }
 function setFov(f){if(Math.abs(camera.fov-f)>0.05){camera.fov=lerp(camera.fov,f,0.12);camera.updateProjectionMatrix();}}
 const CAM_ZOOM=0.8,_gp=new THREE.Vector3(),_gl=new THREE.Vector3(),menuLook=new THREE.Vector3();
-const GVIEWS={door:{p:[0.2,6.0,1.25],l:[0.1,0,0.75],fit:6.8},roof:{p:[-2.7,0,4.6],l:[-0.15,0,1.35],fit:2.4},rear:{p:[-8.0,1.0,1.45],l:[-2.4,0,0.8],fit:2.6}};
-let gView='door',viewShift='',viewAvail=1;
-function applyViewShift(){
-  let x=0,y=0;const w=wrap.clientWidth,h=wrap.clientHeight;
-  if(mode==='garage'){const r=$('scrGarage').getBoundingClientRect(),wr=wrap.getBoundingClientRect();
-    if(w>700)x=Math.round(Math.max(0,r.right-wr.left)/2);else y=Math.round(Math.max(0,wr.bottom-r.top)/2);}
-  viewAvail=Math.max(0.3,(w-2*x)/w);
-  const key=x+','+y+','+w+','+h;if(key===viewShift)return;viewShift=key;
-  if(x||y)camera.setViewOffset(w,h,-x,y,w,h);else camera.clearViewOffset();
-}
 function updCamera(dt){
   const inRace=player&&(mode==='race'||mode==='paused'||mode==='results');
   if(LABT&&inRace&&LABT.camera(dt))return;
   if(!inRace&&COCKPIT)COCKPIT.view.root.visible=false;
-  applyViewShift();
-  if(!inRace){const c=menuCar;if(!c)return;const y=heightAt(c.tp.s,c.tp.lat),v=mode==='garage'?GVIEWS[gView]:null;
-    if(v){const fx=Math.sin(c.h),fz=Math.cos(c.h),sx=Math.cos(c.h),sz=-Math.sin(c.h);
-      _gp.set(c.x+fx*v.p[0]+sx*v.p[1],y+v.p[2],c.z+fz*v.p[0]+sz*v.p[1]);_gl.set(c.x+fx*v.l[0]+sx*v.l[1],y+v.l[2],c.z+fz*v.l[0]+sz*v.l[1]);
-      const d=_gp.distanceTo(_gl),need=v.fit/(0.86*viewAvail*2*Math.tan(22.5*Math.PI/180)*camera.aspect);
-      if(need>d)_gp.sub(_gl).multiplyScalar(need/d).add(_gl);}
-    else{const t=performance.now()/1000*0.22,r=7.5*CAM_ZOOM;_gp.set(c.x+Math.sin(t)*r,y+0.7+1.5*CAM_ZOOM,c.z+Math.cos(t)*r);_gl.set(c.x,y+0.7,c.z);}
+  if(!inRace){const c=menuCar;if(!c)return;const y=heightAt(c.tp.s,c.tp.lat);
+    {const t=performance.now()/1000*0.22,r=7.5*CAM_ZOOM;_gp.set(c.x+Math.sin(t)*r,y+0.7+1.5*CAM_ZOOM,c.z+Math.cos(t)*r);_gl.set(c.x,y+0.7,c.z);}
     if(camera.position.distanceToSquared(_gp)>900){camera.position.copy(_gp);menuLook.copy(_gl);}
     else{const k=1-Math.exp(-dt*4.5);camera.position.lerp(_gp,k);menuLook.lerp(_gl,k);}
     camera.up.set(0,1,0);camera.lookAt(menuLook);setFov(45);return;}
@@ -1620,7 +1624,7 @@ function spotter(dt){
   else if((SPOT.l||SPOT.r)&&!L_&&!R_)msg='Clear';else if((L_||R_)&&SPOT.t<=0)msg='Still there';
   SPOT.l=L_;SPOT.r=R_;if(msg){say(msg);SPOT.t=2.5;}
 }
-function showScreen(id){for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
+function showScreen(id){if(id!=='scrGarage')leaveGarage();for(const s of document.querySelectorAll('.scr'))s.classList.toggle('hidden',s.id!==id);}
 function showResults(){
   const st=standings();
   $('resTable').innerHTML='<tr><th>Pos</th><th>#</th><th>Driver</th><th>Laps</th><th>Best</th><th></th></tr>'+st.map((c,i)=>`<tr${c===player?' style="background:rgba(255,204,0,.15)"':''}><td>${i+1}</td><td><b style="display:inline-block;min-width:26px;padding:0 3px;text-align:center;border-radius:3px;background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</b></td><td>${esc(c.lv.name)}</td><td>${clamp(c.cross-2,0,race.laps)}</td><td>${fmt(c.bestLap)}</td><td>${c.fin||race.ph==='attack'?'':'DNF'}</td></tr>`).join('');
@@ -1629,6 +1633,7 @@ function showResults(){
 
 }
 function renderLobby(){
+  for(const p of NET.players.values())skinSheet(p.lv);
   $('lobTitle').textContent=(NET.online?'Online lobby':'Solo race')+` \u00b7 ${TRACK.name}`;$('codeBox').classList.toggle('hidden',!NET.online);$('codeTxt').textContent=NET.code;
   $('plist').innerHTML=[...NET.players.values()].map(p=>`<div><b style="display:inline-block;min-width:30px;padding:0 4px;margin-right:6px;border-radius:3px;text-align:center;background:${p.lv.primary};color:${p.lv.numColor};${chipFont(p.lv)}">${esc(p.lv.number)}</b>${esc(p.lv.name)}${p.id==='host'&&NET.online?' <span style="color:var(--dim)">(host)</span>':''}</div>`).join('');
   document.querySelector('[data-steps="lobby"]').innerHTML=NET.host?stepsHtml('multi',4):'';
@@ -1653,8 +1658,10 @@ function sendChat(){const m=$('chatIn').value.trim();if(!m)return;$('chatIn').va
 // garage
 const G={name:'gName',number:'gNum',pattern:'gPat',primary:'gP1',secondary:'gP2',accent:'gP3',numColor:'gNC',numOutline:'gNO',numAccent:'gNA',numSize:'gSize'};
 const PAINT_KEYS=['name','pattern','primary','secondary','accent'];
-function fillPatterns(){const has=!!myLv.custom,sig=has?'c:'+myLv.custom.name:'';const el=$('gPat');if(el.dataset.sig===sig&&el.options.length)return;el.dataset.sig=sig;
-  el.innerHTML=(has?[`<option value="custom">AI design: ${esc(myLv.custom.name)}</option>`]:[]).concat(PATTERNS.map(s=>`<option value="${s}">${PATTERN_NAMES[s]}</option>`)).join('');el.value=myLv.pattern;}
+// Two liveries that paint the same body (only the numbers may differ): the model needs its numbers remounted, not a rebuild.
+const samePaint=(a,b)=>PAINT_KEYS.every(k=>a[k]===b[k])&&JSON.stringify(a.custom)===JSON.stringify(b.custom)&&(a.skin?a.skin.id:'')===(b.skin?b.skin.id:'');
+function fillPatterns(){const sig=(myLv.skin?'s:'+myLv.skin.id+myLv.skin.name:'')+(myLv.custom?'c:'+myLv.custom.name:'');const el=$('gPat');if(el.dataset.sig===sig&&el.options.length)return;el.dataset.sig=sig;
+  el.innerHTML=[myLv.skin?`<option value="skin">AI paint: ${esc(myLv.skin.name)}</option>`:'',myLv.custom?`<option value="custom">AI design: ${esc(myLv.custom.name)}</option>`:''].concat(PATTERNS.map(s=>`<option value="${s}">${PATTERN_NAMES[s]}</option>`)).join('');el.value=myLv.pattern;}
 $('gFont').innerHTML=NUM_FONTS.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');
 $('gStyle').innerHTML=NUM_STYLES.map(st=>`<option value="${st.id}">${st.name}</option>`).join('');
 $('gPreset').innerHTML='<option value="">Custom colors</option>'+NUM_PRESETS.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
@@ -1668,9 +1675,48 @@ function garagePick(id,v){
 function stepPick(id,dir){const el=$(id);if(el.disabled)return;const opts=[...el.options].filter(o=>o.value||id!=='gPreset');if(!opts.length)return;
   const i=opts.findIndex(o=>o.value===el.value),next=opts[((i<0?(dir>0?-1:0):i)+dir+opts.length)%opts.length];el.value=next.value;garagePick(id,next.value);}
 for(const id of ['gFont','gStyle','gPreset'])$(id).addEventListener('change',e=>garagePick(id,e.target.value));
-$('scrGarage').addEventListener('keydown',e=>{const el=e.target;if(el.tagName!=='SELECT'||!el.closest('.gpick'))return;
-  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stepPick(el.id,e.key==='ArrowLeft'?-1:1);}});
+// The Garage's sections are tabs (Paint, Number, My schemes); Left/Right move between them, as between a picker's choices.
+const G_TABS=['paint','number','saved'];let gTab='paint',gView='spin';
+function setGarageTab(t,focus){gTab=G_TABS.includes(t)?t:'paint';
+  for(const b of $('scrGarage').querySelectorAll('[data-gtab]')){const on=b.dataset.gtab===gTab;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;$(b.getAttribute('aria-controls')).classList.toggle('hidden',!on);if(on&&focus)b.focus();}
+  gView=gTab==='number'?'door':'spin';GP.auto=true;renderGarage();}
+$('scrGarage').addEventListener('keydown',e=>{const el=e.target,arrow=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(!arrow)return;
+  if(el.dataset.gtab){e.preventDefault();setGarageTab(G_TABS[(G_TABS.indexOf(el.dataset.gtab)+arrow+G_TABS.length)%G_TABS.length],true);}
+  else if(el.tagName==='SELECT'&&el.closest('.gpick')){e.preventDefault();stepPick(el.id,arrow);}});
 const sizeArt=document.createElement('canvas');
+// Kept schemes ("My schemes"): up to SAVED_MAX paint schemes a driver put aside, each the paint and number style
+// without the driver's name, number or vehicle, so one goes on any vehicle. Kept with the liveries on the account.
+const SCHEME_KEYS=['pattern','primary','secondary','accent','custom','skin','numStyle','numFont','numSlant','numSize','numColor','numOutline','numAccent','numDoors','numRoof','numTail'];
+function cleanSaved(list){const seen=new Set();
+  return (Array.isArray(list)?list:[]).slice(0,SAVED_MAX).map(e=>{if(!e||typeof e!=='object')return null;
+    let id=String(e.id||'').replace(/[^a-z0-9]/gi,'').slice(0,16);while(!id||seen.has(id))id=Math.random().toString(36).slice(2,10);seen.add(id);
+    return {id,name:String(e.name||'').replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||'Scheme',lv:cleanLv(e.lv),...(e.auto===true?{auto:true}:{})};}).filter(Boolean);}
+let SAVED=cleanSaved(store.get('sts_saved',[]));
+const schemeLabel=lv=>lv.pattern==='skin'&&lv.skin?`AI paint: ${lv.skin.name}`:lv.pattern==='custom'&&lv.custom?`AI design: ${lv.custom.name}`:PATTERN_NAMES[lv.pattern]||'Solid';
+const sameScheme=(a,b)=>SCHEME_KEYS.every(k=>JSON.stringify(a[k]??null)===JSON.stringify(b[k]??null));
+const saveSaved=()=>{store.set('sts_saved',SAVED);SYNC.touch();renderSaved();};
+function renderSaved(){
+  $('gSavedList').innerHTML=SAVED.map(e=>`<div class="gsavecard${sameScheme(e.lv,myLv)?' on':''}" role="listitem"><button type="button" class="guse" data-guse="${e.id}" aria-label="Use ${esc(e.name)}"><span class="gsw" aria-hidden="true"><i style="background:${e.lv.primary}"></i><i style="background:${e.lv.secondary}"></i><i style="background:${e.lv.accent}"></i></span><span class="gnm">${esc(e.name)}<small>${esc(schemeLabel(e.lv))}</small></span></button><button type="button" class="gdel" data-gdel="${e.id}" aria-label="Delete ${esc(e.name)}">&times;</button></div>`).join('');
+  $('gSavedNote').textContent=SAVED.length?`${SAVED.length} of ${SAVED_MAX} kept. Pick one to put it on this ${myLv.veh==='truck'?'truck':'car'}.`:'Keep a copy of a scheme you like. It stays here for any vehicle.';
+  $('gSaveAdd').disabled=SAVED.length>=SAVED_MAX;}
+function keepScheme(){
+  if(SAVED.length>=SAVED_MAX){$('gSavedNote').textContent=`That is all ${SAVED_MAX}. Delete one to keep another.`;return;}
+  readGarage();const el=$('gSaveName'),name=el.value.replace(/[<>]/g,'').replace(/\s+/g,' ').trim().slice(0,24)||schemeLabel(myLv).replace(/^AI (paint|design): /,'').slice(0,24);
+  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});
+  SAVED=cleanSaved([{name,lv},...SAVED]);el.value='';saveSaved();toast(`Kept “${name}”`);}
+// Every AI paint is kept as it is made, so trying another description never loses the last one. When the list is
+// full the oldest one kept this way makes room; schemes the driver kept by hand are never dropped.
+function autoKeep(name){
+  const lv=cleanLv({...myLv,name:'Driver',number:'',veh:'truck'});if(SAVED.some(e=>sameScheme(e.lv,lv)))return;
+  const list=[{name:String(name||'AI paint').slice(0,24),lv,auto:true},...SAVED];
+  if(list.length>SAVED_MAX){const old=list.map(e=>!!e.auto).lastIndexOf(true);if(old<=0){toast('My schemes is full, so this paint is only on this vehicle');return;}list.splice(old,1);}
+  SAVED=cleanSaved(list);saveSaved();}
+function useScheme(id){const e=SAVED.find(x=>x.id===id);if(!e)return;const l={...myLv};for(const k of SCHEME_KEYS){if(e.lv[k]===undefined)delete l[k];else l[k]=e.lv[k];}commitGarage(l);toast(`Painted with “${e.name}”`);}
+function dropScheme(id,btn){
+  if(!btn.classList.contains('sure')){btn.classList.add('sure');btn.textContent='Delete?';setTimeout(()=>{if(btn.isConnected){btn.classList.remove('sure');btn.innerHTML='&times;';}},3000);return;}
+  SAVED=SAVED.filter(x=>x.id!==id);saveSaved();}
+$('gSaveAdd').addEventListener('click',keepScheme);
+$('gSaveName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();keepScheme();}});
 function renderGarage(){
   fillPatterns();if(painter)painter.refresh();const n=myLv;$('gNumShow').textContent=n.number?'#'+n.number:'';
   for(const k in G){const el=$(G[k]);if(document.activeElement!==el&&String(el.value)!==String(n[k]))el.value=n[k];}
@@ -1693,32 +1739,85 @@ function renderGarage(){
   drawNumberPreview($('gNumPrev'),opts,n.primary);
   const art=drawNumberArt(sizeArt,opts,120),spots=[['numDoors','door','The doors'],['numRoof','roof','The roof'],['numTail','tail',n.veh==='truck'?'The tailgate':'The tail']].filter(([k])=>n[k]);
   const capped=spots.filter(([,s])=>numberCapped(NUM_SPOTS[s],art,n.numSize/100)).map(([,,name])=>name);
-  $('gSizeNote').textContent=!spots.length?`Turn on a placement below to show the number on the ${n.veh==='truck'?'truck':'car'}.`
+  $('gSizeNote').textContent=!spots.length?`Turn on a placement to show the number on the ${n.veh==='truck'?'truck':'car'}.`
     :capped.length?`${capped.join(' and ')} ${capped.length>1?'are':'is'} as full as ${capped.length>1?'they get':'it gets'}, so the number stops growing there past this size.`
     :'100% is the original number size; 125% is 25% larger.';
+  renderSaved();
 }
 function fillGarage(){renderGarage();}
 let painter=null;
-painter=initPaintDesigner({$,signedIn:()=>!!REC.me,enabled:()=>vehicleGarage(myLv.veh).schemes,
-  apply:sc=>commitGarage({...myLv,pattern:'custom',custom:sc,primary:sc.primary,secondary:sc.secondary,accent:sc.accent,numColor:sc.num.fill,numOutline:sc.num.outline,numAccent:sc.num.accent,numSlant:sc.num.slant})});
+painter=initPaintDesigner({$,signedIn:()=>!!REC.me,enabled:()=>vehicleGarage(myLv.veh).schemes,layout:()=>skinLayoutFor(myLv.veh),
+  applyScheme:sc=>{commitGarage({...myLv,pattern:'custom',custom:sc,primary:sc.primary,secondary:sc.secondary,accent:sc.accent,numColor:sc.num.fill,numOutline:sc.num.outline,numAccent:sc.num.accent,numSlant:sc.num.slant});autoKeep(sc.name);},
+  applySkin:sk=>{commitGarage({...myLv,pattern:'skin',skin:{id:sk.id,layout:sk.layout,name:sk.name},primary:sk.primary,secondary:sk.secondary,accent:sk.accent,numColor:sk.num.fill,numOutline:sk.num.outline,numAccent:sk.num.accent,numSlant:sk.num.slant});autoKeep(sk.name);}});
+// The account's copy of the Garage: every vehicle's livery kept in this browser, the vehicle in use and the kept schemes.
+function storedLiveries(){const out={};
+  try{for(let i=0;i<localStorage.length&&Object.keys(out).length<11;i++){const k=localStorage.key(i);if(!k||!k.startsWith('sts_livery_'))continue;const veh=k.slice(11),lv=store.get(k,null);if(lv&&(VEHICLES[veh]||carIdOf(veh)))out[veh]=cleanLv({...lv,veh});}}catch(e){}
+  out[myLv.veh]=myLv;return out;}
+SYNC=initGarageSync({store,signedIn:()=>!!REC.me,snapshot:()=>({last:myLv.veh,liveries:storedLiveries(),saved:SAVED}),
+  status:(text,bad)=>{const el=$('gSyncNote');el.textContent=text;el.classList.toggle('bad',!!bad);},
+  adopt:g=>{
+    for(const [veh,lv] of Object.entries(g.liveries&&typeof g.liveries==='object'?g.liveries:{}))if(lv&&typeof lv==='object'&&(VEHICLES[veh]||carIdOf(veh)))store.set(lvKey(veh),cleanLv({...lv,veh}));
+    SAVED=cleanSaved(g.saved);store.set('sts_saved',SAVED);
+    const veh=typeof g.last==='string'&&(VEHICLES[g.last]||carIdOf(g.last))?g.last:myLv.veh,own=store.get(lvKey(veh),null);
+    if(own){myLv=cleanLv({...own,veh,name:REC.me?REC.me.slice(0,20):myLv.name});if(!myLv.number)myLv.number='7';store.set('sts_livery',myLv);}
+    const me=NET.players.get(NET.myId);if(me)me.lv=myLv;
+    renderVehCards();if(mode==='garage')renderGarage();if(mode==='lobby')renderLobby();
+    if(carIdOf(myLv.veh)&&!customCarReady(myLv.veh))Promise.all([ensureCustomCar(myLv.veh),carAssetReady]).then(()=>{if(!player)rebuildMenuCar();});
+    else if(!player)rebuildMenuCar();}});
 let gT=0,gNumT=0;
 function commitGarage(l){
   myLv=cleanLv(l);if(!myLv.number)myLv.number='0';saveLv();renderGarage();
-  if(menuCar&&PAINT_KEYS.every(k=>menuCar.lv[k]===myLv[k])&&JSON.stringify(menuCar.lv.custom)===JSON.stringify(myLv.custom)){menuCar.lv=myLv;cancelAnimationFrame(gNumT);gNumT=requestAnimationFrame(()=>mountNumbers(menuCar.m,menuCar.lv));return;}
+  if(menuCar&&samePaint(menuCar.lv,myLv)){menuCar.lv=myLv;cancelAnimationFrame(gNumT);gNumT=requestAnimationFrame(()=>mountNumbers(menuCar.m,menuCar.lv));return;}
   clearTimeout(gT);gT=setTimeout(rebuildMenuCar,120);
 }
 function readGarage(){const l={...myLv};for(const k in G)l[k]=$(G[k]).value;if(REC.me)l.name=REC.me;commitGarage(l);}
 function rebuildMenuCar(){if(menuCar)menuCar.dispose();menuCar=new Car('menu',myLv,{player:true});menuCar.place(S_LINE+6,-2);menuCar.m.root.visible=!player;}
+// A paint sheet that arrived after its car was built: the car is rebuilt wearing it.
+onSkinReady(id=>{const uses=c=>c&&wearsSkin(c.lv)&&c.lv.skin.id===id;cars.forEach(c=>{if(uses(c))swapCarModel(c);});if(uses(menuCar))rebuildMenuCar();});
 for(const k in G)$(G[k]).addEventListener('input',readGarage);
 $('scrGarage').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.gview){gView=d.gview;renderGarage();}
+  if(d.gview){gView=d.gview;GP.auto=true;renderGarage();}
+  else if(d.gtab)setGarageTab(d.gtab);
+  else if(d.guse)useScheme(d.guse);
+  else if(d.gdel)dropScheme(d.gdel,b);
   else if(d.gstep){const [id,dir]=d.gstep.split(':');stepPick(id,Number(dir));}
   else if(d.gslant)commitGarage({...myLv,numSlant:!myLv.numSlant});
   else if(d.gplace)commitGarage({...myLv,[d.gplace]:!myLv[d.gplace]});
   else if(d.gnum==='rand'){let v;do{v=String(1+Math.floor(Math.random()*99));}while(v===myLv.number);commitGarage({...myLv,number:v});}
   else if(d.gnum){const t=myLv.number,v=((parseInt(t||'0',10)+Number(d.gnum))%1000+1000)%1000;let s=String(v);if(t.length>s.length)s=s.padStart(t.length,'0');commitGarage({...myLv,number:s.slice(-3)});}
 });
+// The Garage's preview box (#gPrev) is a window in the Garage: the vehicle being painted is drawn into its rectangle on
+// the canvas by a camera of its own (FrameOptions.views on the next renderer, the extra-view pass on the classic one).
+// Spin turns around the vehicle, the other buttons hold an angle, and dragging the box turns it by hand.
+const gCam=new THREE.PerspectiveCamera(30,2,0.2,900),_pp=new THREE.Vector3(),_pl=new THREE.Vector3();
+const GP={yaw:0.75,auto:true,drag:null,live:false};
+const PVIEWS={door:{p:[0.15,6,1.1],l:[0.05,0,0.68],fit:6.1,tall:1.72},roof:{p:[-0.25,0,9],l:[-0.25,0,0.6],fit:6.1,tall:2.7,top:true},rear:{p:[-7.2,2.3,1.9],l:[-1.2,0,0.72],fit:3.4,tall:2.05}};
+function garageView(dt){
+  const c=menuCar,live=on=>{if(GP.live!==on){GP.live=on;$('gPrev').classList.toggle('live',on);}return null;};
+  if(mode!=='garage'||!c||!c.m.root.visible)return live(false);
+  const r=$('gPrev').getBoundingClientRect(),wr=wrap.getBoundingClientRect(),x=Math.round(r.left-wr.left)+2,y=Math.round(r.top-wr.top)+2,w=Math.round(r.width)-4,h=Math.round(r.height)-4;
+  if(w<60||h<50||x<0||y<0||x+w>wr.width+1||y+h>wr.height+1)return live(false);
+  const k=CFG.carScale*Math.max(0.55,c.m.size||1),gy=heightAt(c.tp.s,c.tp.lat),asp=w/h,tan=Math.tan(gCam.fov*Math.PI/360),v=PVIEWS[gView];
+  const fx=Math.sin(c.h),fz=Math.cos(c.h),sx=Math.cos(c.h),sz=-Math.sin(c.h),reach=(wide,tall)=>Math.max(wide*k/(0.9*2*tan*asp),tall*k/(0.84*2*tan));
+  if(v){_pl.set(c.x+(fx*v.l[0]+sx*v.l[1])*k,gy+v.l[2]*k,c.z+(fz*v.l[0]+sz*v.l[1])*k);
+    _pp.set(c.x+(fx*v.p[0]+sx*v.p[1])*k,gy+v.p[2]*k,c.z+(fz*v.p[0]+sz*v.p[1])*k).sub(_pl).setLength(reach(v.fit,v.tall)).add(_pl);
+    if(v.top)gCam.up.set(sx,0,sz);else gCam.up.set(0,1,0);}
+  else{if(GP.auto&&!GP.drag)GP.yaw+=dt*0.38;const d=reach(6.5,3.1),a=c.h+GP.yaw;
+    _pl.set(c.x,gy+0.5*k,c.z);_pp.set(c.x+Math.sin(a)*d*0.975,gy+0.5*k+d*0.22,c.z+Math.cos(a)*d*0.975);gCam.up.set(0,1,0);}
+  if(Math.abs(gCam.aspect-asp)>1e-3){gCam.aspect=asp;gCam.updateProjectionMatrix();}
+  gCam.position.copy(_pp);gCam.lookAt(_pl);gCam.updateMatrixWorld();
+  live(true);
+  return [{camera:gCam,x,y,w,h}];
+}
+{const box=$('gPrev');
+  box.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;GP.drag={x:e.clientX,yaw:GP.yaw};GP.auto=false;gView='spin';try{box.setPointerCapture(e.pointerId);}catch{}box.classList.add('drag');renderGarage();});
+  box.addEventListener('pointermove',e=>{if(GP.drag)GP.yaw=GP.drag.yaw-(e.clientX-GP.drag.x)*0.012;});
+  for(const t of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(t,()=>{GP.drag=null;box.classList.remove('drag');});}
+// The Garage is always lit as day so the paint reads true; the track's day or night comes back on the way out.
+let garageNight=false;
+function enterGarage(){mode='garage';if(settings.night){setNight(false);settings.night=true;garageNight=true;}setGarageTab(gTab);showScreen('scrGarage');}
+function leaveGarage(){if(!garageNight)return;garageNight=false;setNight(true);}
 ['sLaps','sAI','sDiff'].forEach(id=>$(id).addEventListener('change',()=>{if(!NET.host)return;readHostSettings();broadcastLobby();}));
 function syncNightToggle(){const b=$('sNight');b.setAttribute('aria-checked',String(!!settings.night));b.classList.toggle('on',!!settings.night);}
 $('sNight').addEventListener('click',()=>{setNight(!settings.night);syncNightToggle();if(NET.host&&NET.online)broadcastLobby();});
@@ -1775,9 +1874,10 @@ function act(a){
     case 'setup-next':wizardNext();break;
     case 'host':startHost(true);break;
     case 'join':doJoin();break;
-    case 'garage':mode='garage';showScreen('scrGarage');fillGarage();break;
+    case 'garage':enterGarage();break;
     case 'back':readGarage();mode='menu';showScreen('scrMain');break;
-    case 'rand':{const nm=myLv.name;myLv=cleanLv({...randomLivery(Math.random,0),name:nm,custom:myLv.custom});fillGarage();readGarage();}break;
+    case 'save':readGarage();SYNC.push().then(ok=>toast(ok?'Saved to your account':REC.me?'Kept on this device; it is saved to your account when the library is back':'Saved on this device. Sign in on the library to keep it on your account'));mode='menu';showScreen('scrMain');break;
+    case 'rand':{const nm=myLv.name;myLv=cleanLv({...randomLivery(Math.random,0),name:nm,veh:myLv.veh,custom:myLv.custom,skin:myLv.skin});fillGarage();readGarage();}break;
     case 'fs':if(document.fullscreenElement)document.exitFullscreen();else wrap.requestFullscreen&&wrap.requestFullscreen().catch(()=>{});break;
     case 'start':hostStart();break;
     case 'chat':sendChat();break;
@@ -1792,7 +1892,7 @@ function applyUsername(){if(!REC.me)return;myLv={...myLv,name:REC.me.slice(0,20)
   const me=NET.players.get(NET.myId);if(me)me.lv=myLv;if(mode==='lobby')renderLobby();if(mode==='garage')renderGarage();if(!player)rebuildMenuCar();}
 fetchRecords('time-attack');   // the record board is public; its top 20 sets the AI pace baseline (aiBaseline)
 if(!LAB&&REC_TRACK!==TRACK.rec)fetch(`/api/racing?records=1&mode=time-attack&track=${TRACK.rec}`).then(r=>r.ok?r.json():null).then(d=>{if(d)REC.classicAttack=d.records||[];}).catch(()=>{});
-fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');}}).catch(()=>{});
+fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');SYNC.load();}}).catch(()=>{});
 function testReset(){simResetCar(WORLD,player);simRepairCar(WORLD,player);}
 const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
 
@@ -1878,7 +1978,7 @@ function frame(now){
   const focus=player&&simOn?player:menuCar;
   if(focus){sun.target.position.set(focus.x,0,focus.z);sun.position.copy(sun.target.position).add(SUN_OFF);sun.target.updateMatrixWorld();}
   crowdU.uTime.value=now/1000;crowdU.uLift.value=lerp(crowdU.uLift.value,crowdHype,1-Math.exp(-dt*2));crowdHype=Math.max(0.6,crowdHype-dt*0.25);
-  const mirrorOn=!!player&&(mode==='race'||mode==='paused')&&!LAB,labViews=LABT?LABT.views():null;
+  const mirrorOn=!!player&&(mode==='race'||mode==='paused')&&!LAB,labViews=(LABT?LABT.views():null)||garageView(dt);
   if(GPU){GPU.frame({quality,exposure:renderer.toneMappingExposure,bloom:{...bloom,enabled:bloom.enabled&&useComposer},shadows:renderer.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,night:!!settings.night,mirror:mirrorOn?MIRROR:null,views:labViews||undefined});return;}
   renderer.shadowMap.needsUpdate=true;renderer.setRenderTarget(null);if(useComposer)composer.render(dt);else renderer.render(scene,camera);
   if(labViews){const H=wrap.clientHeight;renderer.autoClear=false;renderer.setScissorTest(true);
