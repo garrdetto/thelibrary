@@ -1,4 +1,5 @@
 import type { SimCar } from './car'
+import { STEP } from './config'
 import type { Difficulty } from './config'
 import { clamp } from './math'
 import type { World } from './world'
@@ -14,11 +15,14 @@ import type { World } from './world'
  * other way, then in a smaller step. After a change is taken back the next lap only times the car again, so each
  * trial is judged against a lap driven on the same marks.
  *
- * In the race every AI car starts on its level's share of what practice found, in the same car as the drivers (no
- * extra grip or power), and steps up when a driver is quicker: on any lap it had clear track and still lapped slower
- * than the quickest driver's best (times its level's `chase`), it takes a bigger share of what it learned, enough to
- * close the gap, up to `CHASE_TOP` of it. That is the learning the drivers see: the field gets quicker lap by lap until it
- * can race them.
+ * A practice lap is scored on its time and on how tidy it was (`WIDE_COST`, `SLIDE_COST`), so what the field learns
+ * is a lap it can hold the racing line on: in practice that is braking a touch sooner, no slide on the way in, and
+ * back to the throttle earlier.
+ *
+ * In the race every AI car starts on its level's share of what practice found and steps up when a driver is quicker:
+ * when the best of its last few laps is slower than the quickest driver's best (times its level's `chase`), it takes
+ * a bigger share of what it learned, enough to close the gap, and once it uses all of it, a little pace trim. That is
+ * the learning the drivers see: the field gets quicker until it can race them.
  */
 export const MARK_KEYS = ['bk', 'en', 'md', 'pk', 'ex'] as const
 export type MarkKey = (typeof MARK_KEYS)[number]
@@ -26,41 +30,43 @@ export type AiMarks = Record<MarkKey, number>
 
 /** The level's own plan, untouched. */
 export const MARK_START: AiMarks = { bk: 1, en: 1, md: 1, pk: 0.55, ex: 1 }
-export const MARK_MIN: AiMarks = { bk: 0.7, en: 0.9, md: 0.9, pk: 0.15, ex: 0 }
-export const MARK_MAX: AiMarks = { bk: 2.6, en: 1.35, md: 1.3, pk: 0.75, ex: 9 }
+export const MARK_MIN: AiMarks = { bk: 0.7, en: 0.9, md: 0.9, pk: 0.3, ex: 0 }
+export const MARK_MAX: AiMarks = { bk: 1.6, en: 1.3, md: 1.3, pk: 0.75, ex: 5 }
 export const MARK_STEP: AiMarks = { bk: 0.12, en: 0.025, md: 0.02, pk: 0.07, ex: 0.75 }
 /** The way that pushes: brake later, carry more speed, pick the throttle up sooner, gain more on exit. */
 const PUSH: AiMarks = { bk: 1, en: 1, md: 1, pk: -1, ex: 1 }
 /** A lap has to be this much quicker (s) to count, and a change that failed both ways rests this many rounds. */
 const GAIN = 0.004
 const REST = 2
+/**
+ * A practice lap is scored on more than its time, so the field learns a lap it can hold the groove on: it pays
+ * `WIDE_COST` seconds for every metre it ran off the racing line on average, and `SLIDE_COST` seconds for every
+ * second it spent sliding. A change that is quicker only by running wide or sliding is not kept.
+ */
+export const WIDE_COST = 2
+export const SLIDE_COST = 1.5
 
 /**
  * By level: the share of what practice found a car starts on when the track has no record laps to aim at, and the
  * lap it goes after when a driver is quicker than it (a multiple of that driver's best lap).
  */
 export const AI_LEARN: Record<Difficulty, { share: number; chase: number }> = {
-  easy: { share: 0.28, chase: 1.03 },
-  medium: { share: 0.45, chase: 1.012 },
-  hard: { share: 0.55, chase: 0.995 },
+  easy: { share: 0.5, chase: 1.03 },
+  medium: { share: 0.75, chase: 1.012 },
+  hard: { share: 1, chase: 0.995 },
 }
 /**
- * Stepping up: the least and most share a car adds on one lap, the most a level starts on and the most a car ever
- * races on (the rest was found alone on a clear track and is too near the edge for traffic), and the pace trim it may
- * reach once it is there.
+ * Stepping up: the least and most share a car adds at a time, the most pace trim a car may reach once it uses all it
+ * learned, and the most trim it adds at a time.
  */
-export const CHASE_SHARE: [number, number] = [0.04, 0.2]
-export const START_TOP = 0.5
-export const CHASE_TOP = 0.7
+export const CHASE_SHARE: [number, number] = [0.05, 0.25]
 export const CHASE_MAX = 1.1
-const CHASE_TRIM = 0.015
+const CHASE_TRIM = 0.02
 /** A car within this of the lap it is after leaves its marks alone. */
 const CHASE_NEAR = 1.002
-/** It judges itself on the best of this many laps after stepping up, and no lap counts for this long (s) after a green flag, while the field is bunched. */
+/** It judges itself on the best of this many laps after stepping up, and the first laps after a green flag don't count, while the field is bunched. */
 export const CHASE_LAPS = 3
-const GREEN_WAIT = 30
-/** Off the groove, door to door or close behind a car it drives this much of its share: the marks were learned alone on the groove. */
-export const TRAFFIC_SHARE = 0.6
+const GREEN_SKIP = 2
 
 export type AiLearn = {
   m: AiMarks
@@ -76,6 +82,19 @@ export type AiLearn = {
   timing: boolean
   /** Something this lap (traffic, a hit, a caution) makes its time no measure of the car. */
   dirty: boolean
+  /**
+   * In practice: how far the car was from the racing line this lap, summed over time (m·s), how long it slid (s), and
+   * how far off the line the level's own plan runs on average (m), which is not held against a lap.
+   */
+  wide: number
+  slide: number
+  line: number
+  /**
+   * Its own clock (s of simulated time, so a page that is slowed in a background tab doesn't read as slow laps), when
+   * the lap started on it, and the laps still to skip after a green flag.
+   */
+  clock: number
+  skip: number
   /** When the lap started, the damage the car had then, and the laps and kept changes or steps up so far. */
   t0: number | null
   dmg: number
@@ -89,8 +108,6 @@ export type AiLearn = {
   found: AiMarks | null
   share: number
   span: number
-  /** The marks it drives off the groove or with a car alongside (`TRAFFIC_SHARE` of its share). */
-  safe: AiMarks | null
   /** The lap it goes after when a driver is quicker (see `AI_LEARN`), its quickest lap since it last stepped up and how many laps that is. */
   chase: number
   own: number
@@ -101,8 +118,8 @@ export function newAiLearn(marks: AiMarks = MARK_START): AiLearn {
   const zero = (): AiMarks => ({ bk: 0, en: 0, md: 0, pk: 0, ex: 0 })
   return {
     m: { ...marks }, best: Infinity, trial: null, step: { ...MARK_STEP }, dir: { ...PUSH }, miss: zero(), rest: zero(),
-    next: 0, timing: true, dirty: true, t0: null, dmg: 0, laps: 0, gains: 0, band: false, frozen: false,
-    found: null, share: 0, span: 1, safe: null, chase: 0, own: Infinity, seen: 0,
+    next: 0, timing: true, dirty: true, wide: 0, slide: 0, line: -1, clock: 0, skip: GREEN_SKIP, t0: null, dmg: 0, laps: 0, gains: 0, band: false, frozen: false,
+    found: null, share: 0, span: 1, chase: 0, own: Infinity, seen: 0,
   }
 }
 
@@ -115,8 +132,8 @@ export function marksShare(m: AiMarks, share: number): AiMarks {
 
 /** A race car's learner: it drives `share` of what practice found and steps up when a driver is quicker. */
 export function raceLearner(found: AiMarks, share: number, span: number, chase: number): AiLearn {
-  const s = clamp(share, 0, CHASE_TOP)
-  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), safe: marksShare(found, s * TRAFFIC_SHARE), chase }
+  const s = clamp(share, 0, 1)
+  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), chase }
 }
 
 /** Starts the next trial: the next mark that isn't resting and has room to move. */
@@ -191,10 +208,9 @@ export function aiChaseLap(L: AiLearn, c: SimCar, lap: number | null, quickest: 
   if (!L.found || !(L.chase > 0) || !Number.isFinite(quickest) || L.seen < CHASE_LAPS) return false
   const want = quickest * L.chase
   if (L.own <= want * CHASE_NEAR) return false
-  if (L.share < CHASE_TOP) {
-    L.share = Math.min(CHASE_TOP, L.share + clamp((L.own - want) / L.span, CHASE_SHARE[0], CHASE_SHARE[1]))
+  if (L.share < 1) {
+    L.share = Math.min(1, L.share + clamp((L.own - want) / L.span, CHASE_SHARE[0], CHASE_SHARE[1]))
     L.m = marksShare(L.found, L.share)
-    L.safe = marksShare(L.found, L.share * TRAFFIC_SHARE)
   } else if ((c.paceK || 1) < CHASE_MAX) {
     c.paceK = Math.min(CHASE_MAX, (c.paceK || 1) * (1 + Math.min(CHASE_TRIM, L.own / want - 1)))
     apply(c)
@@ -211,13 +227,26 @@ const damage = (c: SimCar) => c.dmg.f + c.dmg.r + c.dmg.l + c.dmg.rt
 export function aiLearnStep(w: World, c: SimCar, oldSp: number, nsp: number, apply: (c: SimCar) => void): void {
   const L = c.learn
   if (!L || !c.ai || !c.local || c.isPace) return
+  L.clock += STEP
   if (!(oldSp > w.track.P - 60 && nsp < 60)) return
-  const now = w.now(), lap = L.t0 != null ? now - L.t0 : null, d = damage(c)
-  L.t0 = now
-  if (d > L.dmg || w.race.ph !== 'green' || c.fin || now - w.race.greenT < GREEN_WAIT) L.dirty = true
+  const lap = L.t0 != null ? L.clock - L.t0 : null, d = damage(c)
+  L.t0 = L.clock
+  if (w.race.ph !== 'green' || c.fin) {
+    L.dirty = true
+    L.skip = GREEN_SKIP
+  } else if (L.skip > 0) {
+    L.skip--
+    L.dirty = true
+  }
+  if (d > L.dmg) L.dirty = true
   L.dmg = d
   if (!L.found) {
-    aiLearnLap(L, lap)
+    const off = lap ? L.wide / lap : 0
+    if (lap != null && !L.dirty && L.line < 0) L.line = off
+    const score = lap == null ? null : lap + WIDE_COST * Math.max(0, off - Math.max(0, L.line)) + SLIDE_COST * L.slide
+    L.wide = 0
+    L.slide = 0
+    aiLearnLap(L, score)
     return
   }
   let quickest = Infinity

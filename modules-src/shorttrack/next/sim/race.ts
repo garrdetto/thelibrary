@@ -45,7 +45,7 @@ export function forgetFormV(w: World): void {
   formCache.delete(w)
 }
 
-/** How much quicker than `Config.paceSpeed` the field comes to the green on the next vehicle model (the classic model keeps its pace). */
+/** How much quicker the field comes to the green on the next vehicle model: its formation speed and the turn speeds that limit it, times this (the classic model keeps its pace). */
 export const NEXT_PACE_LAP = 1.25
 export const paceLap = (w: World): number => (w.model === 'next' ? NEXT_PACE_LAP : 1)
 
@@ -57,12 +57,13 @@ export function formV(w: World): number {
   let v = formCache.get(w)
   if (v === undefined) {
     const T = w.track, R = T.R
-    v = w.cfg.aiPaceSpeed * paceLap(w)
+    v = w.cfg.aiPaceSpeed
     const { outer, inner } = gridLanes(w)
     for (const lat of [inner, outer]) for (let i = 0; i <= 8; i++) {
       const s = T.T1 + (T.TURN * i) / 8
       v = Math.min(v, ((0.9 * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat))) * R) / (R + lat))
     }
+    v *= paceLap(w)
     formCache.set(w, v)
   }
   return v
@@ -80,13 +81,13 @@ function slotErr(w: World, c: SimCar): number {
 export function formSpeed(w: World, c: SimCar): number {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2, k = inTurn ? (R + lat) / R : 1
   let v = (formV(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
-  if (inTurn) v = Math.min(v, 0.95 * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
+  if (inTurn) v = Math.min(v, 0.95 * paceLap(w) * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
   return v
 }
 
 export function rollAt(w: World, c: SimCar, v: number): void {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2
-  const vMax = inTurn ? Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)) * 0.9 : v, sp = Math.min(v, vMax)
+  const vMax = inTurn ? Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)) * 0.9 * paceLap(w) : v, sp = Math.min(v, vMax)
   c.vx = Math.sin(c.h) * sp
   c.vz = Math.cos(c.h) * sp
   c.vf = sp

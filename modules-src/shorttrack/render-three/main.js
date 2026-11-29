@@ -1546,6 +1546,7 @@ function inCar(c,on,dt){
 }
 
 // ===================== CAR VISUALS =====================
+const BODY_LEAN=0.016;
 function carVisual(c,dt){
   const m=c.m;m.root.visible=c.vis;if(!c.vis)return;
   const tp=c.tp,n=normalAt(tp.s,tp.lat,_n),y=heightAt(tp.s,tp.lat);
@@ -1553,8 +1554,9 @@ function carVisual(c,dt){
   _f.set(Math.sin(c.h),0,Math.cos(c.h));_f.addScaledVector(n,-_f.dot(n)).normalize();_x.crossVectors(n,_f);_m.makeBasis(_x,n,_f);m.root.quaternion.setFromRotationMatrix(_m);
   m.root.updateMatrixWorld();
   const vf=c.vx*Math.sin(c.h)+c.vz*Math.cos(c.h),idt=1/Math.max(dt,1e-3),k=1-Math.exp(-dt*5);
-  c.aLong=lerp(c.aLong,(vf-c.prevVf)*idt,k);c.aLat=lerp(c.aLat,vf*wrapA(c.h-c.prevH)*idt,k);c.prevVf=vf;c.prevH=c.h;c.vf=vf;
-  m.body.rotation.z=clamp(c.aLat*0.0035,-0.07,0.07);m.body.rotation.x=clamp(-c.aLong*0.004,-0.04,0.04);
+  c.aLong=lerp(c.aLong,clamp((vf-c.prevVf)*idt,-30,30),k*0.5);c.aLat=lerp(c.aLat,clamp(vf*wrapA(c.h-c.prevH)*idt,-40,40),k*0.5);c.prevVf=vf;c.prevH=c.h;c.vf=vf;
+  // a little lean only: the wheels hang on the body, so more than a degree lifts them off the track
+  m.body.rotation.z=clamp(c.aLat*0.001,-BODY_LEAN,BODY_LEAN);m.body.rotation.x=clamp(-c.aLong*0.001,-BODY_LEAN*0.6,BODY_LEAN*0.6);
   c.wheelRot+=vf*dt/0.34;for(const w of m.wheels){if(w.spinZ)w.w.rotation.z=-c.wheelRot;else w.w.rotation.x=c.wheelRot;if(w.front)w.pivot.rotation.y=c.steer*0.45;}
   if(c.rail&&LABT)LABT.visual(c);
   const lk=damageLookK()/1.5,dv=c.dmg,d={f:Math.min(100,dv.f*lk),r:Math.min(100,dv.r*lk),l:Math.min(100,dv.l*lk),rt:Math.min(100,dv.rt*lk)};
