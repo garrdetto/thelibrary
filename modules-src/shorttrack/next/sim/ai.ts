@@ -2,7 +2,7 @@ import { speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, lerp, mod, wrapA } from './math'
 import { resetCar } from './physics'
-import { capFor, formSpeed } from './race'
+import { capFor, formSpeed, paceLap } from './race'
 import type { World } from './world'
 
 /**
@@ -10,7 +10,22 @@ import type { World } from './world'
  * across); AI_GAP adds a safety margin; AI_PASS is the lane width used to pull alongside; AI_SHIFT how fast (m/s)
  * the AI moves across the track; AI_CORNER the share of the real grip limit used in the turns.
  */
-type AiConsts = { AI_TOUCH: number; AI_GAP: number; AI_PASS: number; AI_SHIFT: number; AI_CORNER: number; CAR_LEN: number; AI_LINE_MAX: number; SIDE_LEN: number; SIDE_TIGHT: number; SIDE_ROOM: number }
+type AiConsts = { AI_TOUCH: number; AI_GAP: number; AI_PASS: number; AI_SHIFT: number; AI_CORNER: number; CAR_LEN: number; AI_LINE_MAX: number; SIDE_LEN: number; SIDE_TIGHT: number; SIDE_ROOM: number; SIDE_SHIFT: number }
+
+/**
+ * Asphalt on the next vehicle model: cars race each other tight and move across the track smoothly. `NEXT_SHIFT` is
+ * how fast (m/s) a car changes lane; with a car alongside it only moves when the two would be closer than a door's
+ * width plus `NEXT_SIDE.tight` (`room` more when it chooses to give room), and then at `NEXT_SIDE.shift` m/s, not in
+ * a swerve. The classic model keeps its wider gaps and quicker moves for its recorded traces.
+ */
+export const NEXT_SHIFT = 1.4
+export const NEXT_SIDE = { tight: 0.3, room: 0.35, shift: 1.2 }
+/**
+ * Passing without weaving (same model and surface): a car pulls out only once it has been held up for `held` s
+ * within `near` car lengths of the car ahead, stays in its lane at least `stay` s, waits `back` s after coming back to
+ * the groove before pulling out again, and ignores lane corrections smaller than `dead` m.
+ */
+export const NEXT_PASS = { near: 3, held: 0.7, stay: 4, back: 3, dead: 0.2 }
 
 const cache = new WeakMap<World, Map<string, AiConsts>>()
 
@@ -21,10 +36,10 @@ export function aiConsts(w: World, c?: Pick<SimCar, 'fl' | 'fw'>): AiConsts {
   if (!byCar) cache.set(w, (byCar = new Map()))
   let k = byCar.get(key)
   if (!k) {
-    const CS = w.cfg.carScale, DIRT = w.track.dirt, room = (DIRT ? 1.0 : 0.6) * Math.min(1, fw * 1.4) + (w.model === 'next' && !DIRT ? 0.35 : 0), AI_TOUCH = 2 * CS * fw, AI_GAP = AI_TOUCH + room
+    const CS = w.cfg.carScale, DIRT = w.track.dirt, tight = w.model === 'next' && !DIRT, room = (DIRT ? 1.0 : 0.6) * Math.min(1, fw * 1.4), AI_TOUCH = 2 * CS * fw, AI_GAP = AI_TOUCH + room
     k = {
-      AI_TOUCH, AI_GAP, AI_PASS: AI_GAP + 0.9 * Math.min(1, fw * 1.4), AI_SHIFT: DIRT ? 2.2 : 2.8, AI_CORNER: DIRT ? 0.975 : 0.998, CAR_LEN: 5.5 * CS * fl, AI_LINE_MAX: w.track.LINE_MAX - 0.5,
-      SIDE_LEN: 6.6 * CS * fl, SIDE_TIGHT: AI_GAP + 0.2, SIDE_ROOM: Math.min(1, fw * 1.4),
+      AI_TOUCH, AI_GAP, AI_PASS: AI_GAP + 0.9 * Math.min(1, fw * 1.4), AI_SHIFT: DIRT ? 2.2 : tight ? NEXT_SHIFT : 2.8, AI_CORNER: DIRT ? 0.975 : 0.998, CAR_LEN: 5.5 * CS * fl, AI_LINE_MAX: w.track.LINE_MAX - 0.5,
+      SIDE_LEN: 6.6 * CS * fl, SIDE_TIGHT: tight ? AI_TOUCH + NEXT_SIDE.tight : AI_GAP + 0.2, SIDE_ROOM: tight ? NEXT_SIDE.room : Math.min(1, fw * 1.4), SIDE_SHIFT: tight ? NEXT_SIDE.shift : 4.5,
     }
     byCar.set(key, k)
   }
@@ -132,12 +147,12 @@ function startLane(w: World, c: SimCar, gl: number): number {
 
 export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   const CFG = w.cfg, T = w.track, race = w.race, DIRT = T.dirt, P = T.P, R = T.R, T1 = T.T1, T2 = T.T2, TURN = T.TURN, HW = T.HW
-  const { AI_GAP, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT } = aiConsts(w, c)
+  const { AI_GAP, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT, SIDE_SHIFT } = aiConsts(w, c)
   const s = c.tp.s, v = c.vf, ph = race.ph
   let lane: number, target: number
   if (c.isPace) {
     lane = c.pitting ? -HW - 3.5 : -1.6
-    target = c.pitting ? 32 : ph === 'pace' && race.formP != null ? formSpeed(w, c) : ph === 'pace' ? CFG.paceSpeed + 0.3 : CFG.cautionSpeed - 1
+    target = c.pitting ? 32 : ph === 'pace' && race.formP != null ? formSpeed(w, c) : ph === 'pace' ? CFG.paceSpeed * paceLap(w) + 0.3 : CFG.cautionSpeed - 1
   } else {
     const slow = ph === 'pace' || ph === 'caution' || c.fin
     c.laneT -= dt
@@ -176,15 +191,16 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
         c.heldT = 0
       }
       if (c.laneT <= 0) {
-        if (c.passOff === 0 && ahead && aheadD < (c.passD || 20) && ahead.vf < v + 1) {
+        const calm = next && !DIRT
+        if (c.passOff === 0 && ahead && aheadD < (calm ? Math.min(c.passD || 20, CAR_LEN * NEXT_PASS.near) : c.passD || 20) && ahead.vf < v + 1 && (!calm || c.heldT > NEXT_PASS.held)) {
           const pl = passLane(w, c, ahead, gl)
           if (pl != null) {
             c.passOff = pl - gl
-            c.laneT = c.laneCD || 3
-          } else c.laneT = 0.35
+            c.laneT = calm ? Math.max(NEXT_PASS.stay, c.laneCD || 3) : c.laneCD || 3
+          } else c.laneT = calm ? 1 : 0.35
         } else if (c.passOff !== 0 && laneClear(w, c, onLine(gl)) && (!ahead || aheadD > 25)) {
           c.passOff = 0
-          c.laneT = (c.laneCD || 3) * 0.66
+          c.laneT = calm ? NEXT_PASS.back : (c.laneCD || 3) * 0.66
         }
       }
     }
@@ -196,12 +212,13 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
       const t = Math.tan(b), lim = Math.sqrt(((CFG.g * (muP + t)) / Math.max(0.05, 1 - muP * t)) * (R + laneNow)) * AI_CORNER
       return Math.min(lim, Math.sqrt(((CFG.g * (mu + t)) / (1 - mu * t)) * (R + laneNow)) * 0.95 * c.skill * aiCornerK(c))
     }
-    const vE = vAt(T.bankAt(T1)), vM = vAt((CFG.turnBank * Math.PI) / 180)
+    const M = next && c.learn ? c.learn.m : null
+    const vE = vAt(T.bankAt(T1)) * (M ? M.en : 1), vM = vAt((CFG.turnBank * Math.PI) / 180) * (M ? M.md : 1)
     if (inT1 || inT2) {
-      target = into < 0.2 ? lerp(vE, vM, into / 0.2) : into > 0.55 ? vM * 1.04 : vM
+      target = into < 0.2 ? lerp(vE, vM, into / 0.2) : into > (M ? M.pk : 0.55) ? vM * (1 + 0.04 * (M ? M.ex : 1)) : vM
     } else {
       const dT = (s < T1 ? T1 : T2) - s
-      target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * Math.max(0, dT - 6))
+      target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1) * Math.max(0, dT - 6))
     }
     if (ph === 'pace' && race.formP != null && !c.fin) target = Math.min(target, formSpeed(w, c))
     if (ahead) {
@@ -259,8 +276,9 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     lane = sb.lane
     target *= sb.lift
     if (c.relLane == null) c.relLane = c.tp.lat - base
-    const rate = (c.evadeT > 0 ? 7 : sb.lane !== want ? 4.5 : AI_SHIFT) * dt
-    c.relLane += clamp(lane - base - c.relLane, -rate, rate)
+    const rate = (c.evadeT > 0 ? 7 : sb.lane !== want ? SIDE_SHIFT : AI_SHIFT) * dt
+    const move = lane - base - c.relLane
+    if (w.model !== 'next' || DIRT || c.evadeT > 0 || Math.abs(move) > NEXT_PASS.dead) c.relLane += clamp(move, -rate, rate)
     lane = clamp(base + c.relLane, T.LINE_MIN, AI_LINE_MAX)
   }
   const tx = tg.x + tg.nx * lane, tz = tg.z + tg.nz * lane
@@ -268,6 +286,10 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   const delta = Math.atan(((2 * Math.sin(alpha)) / dist) * CFG.wheelbase), sm = CFG.steerLow / (1 + Math.abs(v) * CFG.steerSpeed)
   const sliding = !c.isPace && (DIRT ? Math.abs(c.av) > 0.8 : Math.abs(c.av) > 0.32 || c.slip > 2.6)
   const steer = clamp(delta / sm - (sliding ? clamp(c.av * 0.6, -0.5, 0.5) : 0), -1, 1)
+  if (c.learn && !c.learn.found && !c.isPace) {
+    c.learn.wide += Math.abs(c.tp.lat - (T.grooveLat(s) + c.passOff)) * dt
+    if (sliding) c.learn.slide += dt
+  }
   const brkAt = !c.isPace && c.aiTurn && !c.brkTight ? 5 : c.brkAt || 2.5
   return { thr: !sliding && v < target - 0.2, brk: !sliding && v > target + brkAt, steer }
 }
@@ -280,7 +302,7 @@ const PACE_K: [number, number] = [0.82, 1.1]
 
 export function aiPace(w: World, c: SimCar, oldSp: number, nsp: number): void {
   const race = w.race, P = w.track.P
-  if (!c.ai || !c.local || !c.lapTgt || c.isPace) return
+  if (!c.ai || !c.local || !c.lapTgt || c.isPace || (c.learn && !c.learn.band)) return
   if (race.ph !== 'green' || c.fin) {
     c.paceCk = null
     return

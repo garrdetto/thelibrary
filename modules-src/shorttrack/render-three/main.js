@@ -27,6 +27,8 @@ import { initTrackTest } from '../track-test.js';
 import { TRACKS, AI_LEVELS, trackIdOf, labTrack, labParkShift } from '../next/sim/config';
 import { labTrackSpec } from '../next/sim/railCar';
 import { initRailTest } from '../rail-test';
+import { aiPractice, adoptPractice } from '../next/sim/aiPractice';
+import { raceLearner } from '../next/sim/aiLearn';
 import { createCockpit, COCKPIT_FITS, COCKPIT_FOV, scaledFit, steeringWheelAngle } from '../cockpit';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
@@ -1240,7 +1242,7 @@ function swapCarModel(c){
   if(c.tag){old.root.remove(c.tag);m.root.add(c.tag);}
   scene.add(m.root);Car.prototype.dispose.call({m:old});c.m=m;c.stockCar=!!m.car;c.fl=m.footprint?.length||1;c.fw=m.footprint?.width||1;
 }
-function clearCars(){dropCockpit();cars.forEach(c=>c.dispose());cars.clear();player=null;}
+function clearCars(){AIP=null;dropCockpit();cars.forEach(c=>c.dispose());cars.clear();player=null;}
 function beginRace(msg){
   clearCars();TT.refresh();if(menuCar)menuCar.m.root.visible=false;
   const attack=!!(msg.set&&msg.set.attack);if(attack)settings.night=!!msg.set.night;else{settings={...settings,...msg.set};delete settings.attack;}setNight(!!settings.night);
@@ -1261,7 +1263,36 @@ function hostStart(){
   const humans=[...NET.players.values()].map(p=>({id:p.id,number:p.lv.number}));
   const grid=buildGrid(()=>SIM.rand(),humans,field.map(l=>l.number),{ai:settings.ai,diff:settings.diff||'medium'},aiBaseline(),CFG.maxCars)
     .map(({number,...e})=>({...e,lv:hostVehicle(e.ai?byNum.get(number):NET.players.get(e.id).lv,myLv.veh)}));
-  const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);
+  const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);startAiPractice();
+}
+// The AI field practises before the green (next/sim/aiPractice.ts): one car of the race's level learns the track
+// alone, headless, in slices of a few milliseconds a frame while the field rolls around, and every AI car then races
+// on what it found. A track, level and vehicle practised once this session is not practised again. Dirt keeps the
+// level's own plan: marks found alone on a clear dirt track put the field in the wall when it races in a pack.
+let AIP=null;const AIP_DONE=new Map();
+function startAiPractice(){
+  AIP=null;if(WORLD.model!=='next'||LAB||DIRT||!NET.host)return;
+  const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return;
+  const diff=settings.diff||'medium',base=aiBaseline(),target=base?base*AI_LEVELS[diff].pace:null;
+  const key=[TRACK_ID,diff,target?target.toFixed(3):'-',ai.stockCar,ai.fl,ai.fw,TT.isTesting()?JSON.stringify(CFG):''].join('|'),done=AIP_DONE.get(key);
+  if(done){fieldAdopt(done);return;}
+  AIP={key,job:aiPractice(WORLD.def,'next',diff,target,{cfg:{...CFG},stockCar:ai.stockCar,fl:ai.fl,fw:ai.fw})};
+}
+function aiPracticeFrame(){
+  if(!AIP)return;AIP.job.run(5);if(!AIP.job.done)return;
+  const r=AIP.job.result();if(!TT.isTesting())AIP_DONE.set(AIP.key,r);AIP=null;fieldAdopt(r);toast(`The AI field practised ${r.laps} laps here and found ${(r.lap0-r.lap).toFixed(1)} s a lap`);
+}
+// With ?autopilot=1 (a demo: the AI drives the player's car too) that car runs on as much of the practice as a car may race on, so
+// there is a quick driver for the field to go after.
+function fieldAdopt(r){
+  adoptPractice(WORLD,r);
+  if(AUTOPILOT&&player&&!player.learn){const A=AI_LEVELS.hard;Object.assign(player,{skill:A.sk[0],aiDecel:A.dc,passD:A.pass,laneCD:A.lc,aggr:A.ag});player.learn=raceLearner(r.found,1,1,0);}
+}
+// What the field has learned, for the running order box: how much of its practice it is racing on.
+function aiLine(){
+  if(AIP)return `AI field practising \u00b7 lap ${AIP.job.laps}`;
+  let n=0,sum=0,top=0;for(const c of cars.values())if(c.ai&&c.learn&&c.learn.found){n++;sum+=c.learn.share;top=Math.max(top,c.learn.share);}
+  return n?`AI field racing on ${Math.round(sum/n*100)}% of its practice (quickest ${Math.round(top*100)}%)`:'';
 }
 function readHostSettings(){settings.laps=+$('sLaps').value||25;settings.ai=clamp(parseInt($('sAI').value)||0,0,19);settings.diff=AI_LEVELS[$('sDiff').value]?$('sDiff').value:'medium';settings.veh=myLv.veh;settings.cam=camPref;}
 // The camera a driver last picked is remembered; in a race it is the host's to choose (settings.cam), like the vehicle.
@@ -1515,6 +1546,7 @@ function inCar(c,on,dt){
 }
 
 // ===================== CAR VISUALS =====================
+const BODY_LEAN=0.016;
 function carVisual(c,dt){
   const m=c.m;m.root.visible=c.vis;if(!c.vis)return;
   const tp=c.tp,n=normalAt(tp.s,tp.lat,_n),y=heightAt(tp.s,tp.lat);
@@ -1522,8 +1554,9 @@ function carVisual(c,dt){
   _f.set(Math.sin(c.h),0,Math.cos(c.h));_f.addScaledVector(n,-_f.dot(n)).normalize();_x.crossVectors(n,_f);_m.makeBasis(_x,n,_f);m.root.quaternion.setFromRotationMatrix(_m);
   m.root.updateMatrixWorld();
   const vf=c.vx*Math.sin(c.h)+c.vz*Math.cos(c.h),idt=1/Math.max(dt,1e-3),k=1-Math.exp(-dt*5);
-  c.aLong=lerp(c.aLong,(vf-c.prevVf)*idt,k);c.aLat=lerp(c.aLat,vf*wrapA(c.h-c.prevH)*idt,k);c.prevVf=vf;c.prevH=c.h;c.vf=vf;
-  m.body.rotation.z=clamp(c.aLat*0.0035,-0.07,0.07);m.body.rotation.x=clamp(-c.aLong*0.004,-0.04,0.04);
+  c.aLong=lerp(c.aLong,clamp((vf-c.prevVf)*idt,-30,30),k*0.5);c.aLat=lerp(c.aLat,clamp(vf*wrapA(c.h-c.prevH)*idt,-40,40),k*0.5);c.prevVf=vf;c.prevH=c.h;c.vf=vf;
+  // a little lean only: the wheels hang on the body, so more than a degree lifts them off the track
+  m.body.rotation.z=clamp(c.aLat*0.001,-BODY_LEAN,BODY_LEAN);m.body.rotation.x=clamp(-c.aLong*0.001,-BODY_LEAN*0.6,BODY_LEAN*0.6);
   c.wheelRot+=vf*dt/0.34;for(const w of m.wheels){if(w.spinZ)w.w.rotation.z=-c.wheelRot;else w.w.rotation.x=c.wheelRot;if(w.front)w.pivot.rotation.y=c.steer*0.45;}
   if(c.rail&&LABT)LABT.visual(c);
   const lk=damageLookK()/1.5,dv=c.dmg,d={f:Math.min(100,dv.f*lk),r:Math.min(100,dv.r*lk),l:Math.min(100,dv.l*lk),rt:Math.min(100,dv.rt*lk)};
@@ -1568,6 +1601,7 @@ function hudUpdate(){
   E.times.textContent=`Last ${fmt(me.lastLap)} · Best ${fmt(me.bestLap)}`+(me.lapDirty&&me.cross>=2&&race.ph!=='pace'?' · lap not counted':'');
   const ah=st[i-1],bh=st[i+1],ref=Math.max(15,Math.abs(me.vf));
   E.gaps.innerHTML=(ah?`&#9650; ${gapStr(ah.prog-me.prog,ref)} to #${esc(ah.lv.number)}`:'Leading')+'<br>'+(bh?`&#9660; ${gapStr(me.prog-bh.prog,ref)} to #${esc(bh.lv.number)}`:'');
+  $('aiTxt').textContent=NET.host?aiLine():'';
   if(race.ph==='attack'){const L2=REC.lists['time-attack'];E.board.innerHTML=`<div class="row"><b>Top 20 laps \u00b7 ${esc(TRACK.name)}</b></div>`+(L2?L2.length?L2.slice(0,20).map((r,k)=>`<div class="row"><span class="p">${k+1}</span><span class="nm">${esc(r.username)}</span><span class="gp">${fmtLap(r.milliseconds)}</span></div>`).join(''):'<div class="row">No laps yet</div>':(()=>{const s=REC.state['time-attack'];return '<div class="row">'+(s==='loading'||s==null?'Loading laps...':s==='signedout'&&!REC.me?'Sign in on the library to save laps':'Lap records unavailable')+'</div>';})());}
   else E.board.innerHTML=st.map((c,k)=>`<div class="row${c===me?' me':''}"><span class="p">${k+1}</span><span class="num" style="background:${c.lv.primary};color:${c.lv.numColor};${chipFont(c.lv)}">${esc(c.lv.number)}</span><span class="nm">${esc(c.lv.name)}</span><span class="gp">${k===0?'Leader':gapStr(st[0].prog-c.prog,30)}</span></div>`).join('');
   const [txt,bg,fg]=flagState();E.flag.textContent=txt;E.flag.style.background=bg==='checker'?'repeating-conic-gradient(#111 0 25%,#eee 0 50%) 0 0/14px 14px':bg;E.flag.style.color=fg;
@@ -1836,6 +1870,7 @@ function frame(now){
     if(race.ph!==lastPhase){lastPhase=race.ph;onPhase(race.ph);}
   }
   if(LABT){if(LABT.replaying())LABT.replayFrame(dt);LABT.hud(dt);}
+  aiPracticeFrame();
   cars.forEach(c=>carVisual(c,dt));if(menuCar&&menuCar.m.root.visible)carVisual(menuCar,dt);
   updSparks(dt);updSmoke(dt);updCamera(dt);audioUpdate();netTick(dt);
   if(mode==='race'||mode==='paused'){spotter(dt);hudT+=dt;if(hudT>0.1){hudT=0;hudUpdate();}speedHud();}

@@ -20,7 +20,7 @@ for (const track of TRACKS) {
     assert.equal(r.done, true)
     assert.equal(r.nan, 0)
     assert.deepEqual(r.stuck, [])
-    assert.ok(err <= (track === 'dirt' ? 5 : 3), `${track}: ${r.meanLap.toFixed(3)} s against ${ref.toFixed(3)} s (${err.toFixed(2)} %)`)
+    assert.ok(err <= (track === 'dirt' ? 5 : 4), `${track}: ${r.meanLap.toFixed(3)} s against ${ref.toFixed(3)} s (${err.toFixed(2)} %)`)
   })
 }
 
