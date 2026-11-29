@@ -1,3 +1,4 @@
+import type { AiLearn } from './aiLearn'
 import type { Dyn } from './dynamics'
 import type { RailState } from './railDynamics'
 import type { TrackPos } from './track'
@@ -41,6 +42,8 @@ export type SimCar = {
   hitGripF: number; hitGripR: number; hitGripT: number; hitHoldT: number
   /** State of the Phase 4 vehicle model (`World.model === 'next'`). */
   dyn?: Dyn
+  /** What an AI driver has learned and is trying (`aiLearn.ts`); without it the car drives its level's plan to a lap target. */
+  learn?: AiLearn
   /** The Setup Lab's car on the track test (`railDynamics.ts`): when set, it replaces both vehicle models. */
   rail?: RailState
 }

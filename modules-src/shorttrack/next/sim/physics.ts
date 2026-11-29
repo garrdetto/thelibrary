@@ -3,7 +3,8 @@ import { speedOf } from './car'
 import type { Controls, SimCar, Zone } from './car'
 import { clamp, lerp, mod } from './math'
 import type { World } from './world'
-import { AI_TOUCH, aiPace, sgnDs } from './ai'
+import { AI_TOUCH, aiPace, aiPaceApply, sgnDs } from './ai'
+import { aiLearnStep } from './aiLearn'
 import { stepCarNext } from './dynamics'
 import { stepRailCar } from './railDynamics'
 
@@ -107,6 +108,7 @@ function finishStep(w: World, c: SimCar): void {
   if (!c.isPace) {
     const P = T.P, nsp = mod(c.tp.s - T.S_LINE, P)
     aiPace(w, c, c.sp, nsp)
+    aiLearnStep(w, c, c.sp, nsp, aiPaceApply)
     if (c.sp > P - 60 && nsp < 60) lineCross(w, c)
     else if (c.sp < 60 && nsp > P - 60) c.cross--
     c.sp = nsp

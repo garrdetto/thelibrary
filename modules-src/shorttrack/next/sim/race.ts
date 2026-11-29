@@ -45,6 +45,10 @@ export function forgetFormV(w: World): void {
   formCache.delete(w)
 }
 
+/** How much quicker than `Config.paceSpeed` the field comes to the green on the next vehicle model (the classic model keeps its pace). */
+export const NEXT_PACE_LAP = 1.25
+export const paceLap = (w: World): number => (w.model === 'next' ? NEXT_PACE_LAP : 1)
+
 /**
  * The formation moves as one rigid block, so its speed is the slowest one both files can hold through the turns
  * (measured on the centerline); the outside file runs proportionally faster there to stay door to door.
@@ -53,7 +57,7 @@ export function formV(w: World): number {
   let v = formCache.get(w)
   if (v === undefined) {
     const T = w.track, R = T.R
-    v = w.cfg.aiPaceSpeed
+    v = w.cfg.aiPaceSpeed * paceLap(w)
     const { outer, inner } = gridLanes(w)
     for (const lat of [inner, outer]) for (let i = 0; i <= 8; i++) {
       const s = T.T1 + (T.TURN * i) / 8
@@ -92,7 +96,7 @@ export function capFor(w: World, c: SimCar): number | null {
   const race = w.race, CFG = w.cfg
   if (c.isPace) return null
   if (race.ph === 'pace') {
-    if (race.formP == null) return c.ai ? CFG.aiPaceSpeed : CFG.paceSpeed
+    if (race.formP == null) return (c.ai ? CFG.aiPaceSpeed : CFG.paceSpeed) * paceLap(w)
     return c.ai ? null : formSpeed(w, c) + 0.6
   }
   if (race.ph === 'caution') return CFG.cautionSpeed

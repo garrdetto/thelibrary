@@ -2,7 +2,7 @@ import { speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, lerp, mod, wrapA } from './math'
 import { resetCar } from './physics'
-import { capFor, formSpeed } from './race'
+import { capFor, formSpeed, paceLap } from './race'
 import type { World } from './world'
 
 /**
@@ -137,7 +137,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   let lane: number, target: number
   if (c.isPace) {
     lane = c.pitting ? -HW - 3.5 : -1.6
-    target = c.pitting ? 32 : ph === 'pace' && race.formP != null ? formSpeed(w, c) : ph === 'pace' ? CFG.paceSpeed + 0.3 : CFG.cautionSpeed - 1
+    target = c.pitting ? 32 : ph === 'pace' && race.formP != null ? formSpeed(w, c) : ph === 'pace' ? CFG.paceSpeed * paceLap(w) + 0.3 : CFG.cautionSpeed - 1
   } else {
     const slow = ph === 'pace' || ph === 'caution' || c.fin
     c.laneT -= dt
@@ -196,12 +196,13 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
       const t = Math.tan(b), lim = Math.sqrt(((CFG.g * (muP + t)) / Math.max(0.05, 1 - muP * t)) * (R + laneNow)) * AI_CORNER
       return Math.min(lim, Math.sqrt(((CFG.g * (mu + t)) / (1 - mu * t)) * (R + laneNow)) * 0.95 * c.skill * aiCornerK(c))
     }
-    const vE = vAt(T.bankAt(T1)), vM = vAt((CFG.turnBank * Math.PI) / 180)
+    const M = next && c.learn ? ((c.passOff !== 0 || c.sideId != null || c.startHoldT > 0 || (ahead && gap < 20)) && c.learn.safe) || c.learn.m : null
+    const vE = vAt(T.bankAt(T1)) * (M ? M.en : 1), vM = vAt((CFG.turnBank * Math.PI) / 180) * (M ? M.md : 1)
     if (inT1 || inT2) {
-      target = into < 0.2 ? lerp(vE, vM, into / 0.2) : into > 0.55 ? vM * 1.04 : vM
+      target = into < 0.2 ? lerp(vE, vM, into / 0.2) : into > (M ? M.pk : 0.55) ? vM * (1 + 0.04 * (M ? M.ex : 1)) : vM
     } else {
       const dT = (s < T1 ? T1 : T2) - s
-      target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * Math.max(0, dT - 6))
+      target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1) * Math.max(0, dT - 6))
     }
     if (ph === 'pace' && race.formP != null && !c.fin) target = Math.min(target, formSpeed(w, c))
     if (ahead) {
@@ -280,7 +281,7 @@ const PACE_K: [number, number] = [0.82, 1.1]
 
 export function aiPace(w: World, c: SimCar, oldSp: number, nsp: number): void {
   const race = w.race, P = w.track.P
-  if (!c.ai || !c.local || !c.lapTgt || c.isPace) return
+  if (!c.ai || !c.local || !c.lapTgt || c.isPace || (c.learn && !c.learn.band)) return
   if (race.ph !== 'green' || c.fin) {
     c.paceCk = null
     return
