@@ -2,8 +2,8 @@ import type { RailDriver, RailMarks } from './next/sim/railDriver'
 import { MARK_RANGE, railDriverMarks, railDriverSetMarks, railDriverTrying } from './next/sim/railDriver'
 
 /**
- * The Test driver panel on the Setup Lab's track test: the driver's brake strength, braking point, throttle strength
- * and throttle timing as it drives them now. Moving one sets it for both turns and the driver learns on from there
+ * The Test driver panel on the Setup Lab's track test: the driver's brake strength, braking point, throttle strength,
+ * throttle timing, turn-in and apron hold as it drives them now. Moving one sets it for both turns and the driver learns on from there
  * (it times itself again and keeps trying changes around the new mark).
  */
 export const DRIVER_CSS = `
@@ -25,7 +25,9 @@ const ROWS: Row[] = [
   { k: 'brake', label: 'Brake strength', hint: 'Most brake pedal it uses', step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
   { k: 'brakeAt', label: 'Brake point', hint: 'Higher brakes later and harder', step: 0.1, fmt: (v) => `${v.toFixed(1)} m/s²` },
   { k: 'throttle', label: 'Throttle strength', hint: 'How fast it squeezes in the gas on exit', step: 0.05, fmt: (v) => `×${v.toFixed(2)}` },
-  { k: 'throttleAt', label: 'Throttle timing', hint: 'Lower gets back to the gas sooner after the apex', step: 0.005, fmt: (v) => `${Math.round(v * 100)}% of turn` },
+  { k: 'throttleAt', label: 'Throttle timing', hint: 'Lower gets back to the gas sooner after the middle', step: 0.005, fmt: (v) => `${Math.round(v * 100)}% of turn` },
+  { k: 'turnIn', label: 'Turn-in', hint: 'Higher leaves the wall earlier and cuts down sooner', step: 0.05, fmt: (v) => `×${v.toFixed(2)}` },
+  { k: 'hold', label: 'Apron hold', hint: 'How long it hugs the apron past the middle', step: 0.01, fmt: (v) => `${Math.round(v * 100)}% of turn` },
 ]
 
 export function mountDriverPanel(box: HTMLElement, driver: () => RailDriver | null): { update(): void } {

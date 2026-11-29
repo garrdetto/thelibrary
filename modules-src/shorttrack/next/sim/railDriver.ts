@@ -22,6 +22,10 @@ import type { World } from './world'
  */
 export type RailDriver = {
   bin: number
+  T: Track
+  /** The line it drives (learned with its skill) and the key of the line its stretches were last measured on. */
+  line: RailLine
+  lineKey: string
   grip: Float64Array
   /** Corner speed of each stretch (m/s) from the line's curvature and banking at a nominal grip, before the driver's skill. */
   base: Float64Array
@@ -59,6 +63,8 @@ export type RailDriver = {
   /** Damage the car has (sum of the four zones) now and at the end of the last lap: when it gets hurt, the driver times itself again. */
   hurt: number
   hurtLap: number
+  /** Throttle it has rolled on to so far in this exit: it only ever goes up until the car slides or nears the wall. */
+  exitThr: number
 }
 
 /**
@@ -79,24 +85,36 @@ const PHASES: readonly RailPhase[] = ['straight', 'entry', 'apex', 'exit']
 
 const BIN = 2
 /** Straight-line braking the plan counts on (m/s²) and the deceleration a full brake pedal gives. */
-const DECEL = 10
-const BRAKE_FULL = 11
+const DECEL = 9
+const BRAKE_FULL = 20
+/** How fast it squeezes the brake on and trails it off (pedal per second): smooth, never stabbed or dropped. */
+const BRAKE_ON = 3
+const BRAKE_OFF = 1.5
 /** Most brake the driver uses (wheels straight) and the maintenance throttle at the apex. */
-const BRAKE_PEAK = 0.9
+const BRAKE_PEAK = 0.6
 const APEX_THR = 0.15
-/** Most throttle it uses in the turn to get back up to speed when it arrives slow (a start or a reset). */
+/** Most throttle it uses in the turn to get back up to speed when it arrives far under its plan (`SLOW` m/s: a start or a reset); otherwise it carries its speed on maintenance throttle to the middle. */
 const CATCH_UP = 0.45
-const START_MU = 0.85
+const SLOW = 4
+/** Share of the way from the throttle pick-up to the wall by which the throttle is all the way in. */
+const FULL_BY = 0.85
+/** Fastest it squeezes the throttle in (pedal per second; quicker from a near stop): a smooth roll-on, never a stab. */
+const EXIT_SQUEEZE = 1.2
+const START_MU = 1.5
 const TURNING = 0.004
 /** Least share of the previous setup's corner speeds the driver drops to while learning a new one. */
 const FLOOR = 0.92
 /** The six things it learns (see `RailSkill`): their ranges, first steps and the smallest steps it keeps probing with. */
-const SKILL_MIN = [0.7, 0.7, 0.6, 0.6, 0.4, 0.4, 0.7, 0.7, 0.5, 0]
-const SKILL_MAX = [1.6, 1.6, 1.5, 1.5, 3, 3, 1.6, 1.6, 1 / 0.9, 3]
-const SKILL_STEP = [0.04, 0.04, 0.06, 0.06, 0.25, 0.25, 0.04, 0.04, 0.05, 0.25]
-const SKILL_FINE = [0.0025, 0.0025, 0.005, 0.005, 0.02, 0.02, 0.0025, 0.0025, 0.005, 0.02]
+const SKILL_MIN = [0.7, 0.7, 0.6, 0.6, 0.4, 0.4, 0.7, 0.7, 0.5, 0, 0.6, 0]
+const SKILL_MAX = [1.6, 1.6, 1.5, 1.5, 3, 3, 1.6, 1.6, 1, 3, 1.8, 0.5]
+const SKILL_STEP = [0.04, 0.04, 0.06, 0.06, 0.25, 0.25, 0.04, 0.04, 0.05, 0.25, 0.1, 0.04]
+const SKILL_FINE = [0.0025, 0.0025, 0.005, 0.005, 0.02, 0.02, 0.0025, 0.0025, 0.005, 0.02, 0.01, 0.005]
+/** Share of the turn past the middle (on top of `APEX_SPAN`) it first holds the apron for. */
+const HOLD = 0.3
+const TURN_IN = 1.15
+const SKILL_START = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, TURN_IN, HOLD]
 /** Where the throttle comes back in on exit at timing 1: this share of the turn past its middle. */
-const PICKUP = 0.08
+const PICKUP = 0.02
 const SPEED = [0, 1, 6, 7]
 const NS = SKILL_STEP.length
 /** Laps the driver trains on its own before the track test, and the least a lap must gain to count. */
@@ -110,7 +128,7 @@ const NEAR_WALL = 0.1
  * Margin it races with over what its practice found (corner speed share, exit throttle share), and the rounds it waits
  * before pushing a setting again after that push went wrong.
  */
-const RACE_MARGIN = 0.02
+const RACE_MARGIN = 0.01
 const EXIT_MARGIN = 0.3
 const BURNED = 3
 /** Share of the first practice steps it pushes with in the track test. */
@@ -129,13 +147,22 @@ const PUSH_WALL = 6
 
 /** Half the stretch held on the apron through the middle of each turn, as a share of the turn. */
 const APEX_SPAN = 0.1
+/** Where the exit starts (and the throttle comes back in): this share of the turn past its middle. */
+const EXIT_AT = 0.02
 
 type Ends = { entry: number; exit: number }
 
+/**
+ * The shape of the driving line: `turnIn` scales how far up the straight it leaves the wall (more turns in earlier),
+ * `hold` is how long it stays on the apron past the middle of the turn, as a share of the turn on top of `APEX_SPAN`.
+ */
+export type RailLine = { turnIn: number; hold: number }
+export const DEFAULT_LINE: RailLine = { turnIn: TURN_IN, hold: HOLD }
+
 /** How far down each straight the line leaves the wall before a turn (entry) and gets back to it after (exit), m. */
-function ends(T: Track): Ends {
-  const entry = Math.min((0.5 - APEX_SPAN) * T.TURN, 0.3 * T.L)
-  return { entry, exit: Math.min(entry * 1.8, 0.45 * T.L) }
+function ends(T: Track, L: RailLine = DEFAULT_LINE): Ends {
+  const entry = Math.min((0.5 - APEX_SPAN) * T.TURN, 0.5 * T.L)
+  return { entry: Math.min(entry * L.turnIn, 0.8 * T.L), exit: Math.min(entry * 1.8, 0.45 * T.L) }
 }
 
 /** Signed distance from the middle of the nearer turn (- before it), m. */
@@ -145,33 +172,35 @@ function fromApex(T: Track, s: number): number {
 }
 
 const smoother = (x: number): number => x * x * x * (x * (6 * x - 15) + 10)
+const smoothstep = (x: number): number => x * x * (3 - 2 * x)
 
 /**
  * The driving line: by the outside wall on the straights, turning down off it before the turn, on the apron through the
  * middle of the turn and back up to the wall down the next straight. Its radius tightens toward the apex and opens up
  * again on exit, so the driver trails the brake in and squeezes the throttle out.
  */
-export function lineLat(T: Track, s: number): number {
-  const e = ends(T), d = fromApex(T, s), a = APEX_SPAN * T.TURN, b = T.TURN / 2 + (d < 0 ? e.entry : e.exit)
+export function lineLat(T: Track, s: number, L: RailLine = DEFAULT_LINE): number {
+  const e = ends(T, L), d = fromApex(T, s), b = T.TURN / 2 + (d < 0 ? e.entry : e.exit)
+  const a = Math.min((APEX_SPAN + (d < 0 ? 0 : L.hold)) * T.TURN, b - 10)
   return lerp(-T.HW + APRON_GAP, T.HW - WALL_GAP, smoother(clamp((Math.abs(d) - a) / (b - a), 0, 1)))
 }
 
 /** Which of the four phases of a corner the driver is in at `s` (`entry` covers the braking zone too). */
-export function railPhase(T: Track, s: number): RailPhase {
-  const e = ends(T), d = fromApex(T, s)
+export function railPhase(T: Track, s: number, L: RailLine = DEFAULT_LINE): RailPhase {
+  const e = ends(T, L), d = fromApex(T, s)
   if (d < -(T.TURN / 2 + e.entry)) return 'straight'
   if (d < -APEX_SPAN * T.TURN) return 'entry'
-  if (d < APEX_SPAN * T.TURN) return 'apex'
+  if (d < EXIT_AT * T.TURN) return 'apex'
   return d < T.TURN / 2 + e.exit ? 'exit' : 'straight'
 }
 
-function linePoint(T: Track, s: number): [number, number] {
-  const c = T.center(s), l = lineLat(T, s)
+function linePoint(T: Track, s: number, L: RailLine): [number, number] {
+  const c = T.center(s), l = lineLat(T, s, L)
   return [c.x + c.nx * l, c.z + c.nz * l]
 }
 
-function lineShape(T: Track, s: number): { kappa: number; ds: number } {
-  const h = BIN / 2, [ax, az] = linePoint(T, s - h), [bx, bz] = linePoint(T, s), [cx, cz] = linePoint(T, s + h)
+function lineShape(T: Track, s: number, L: RailLine): { kappa: number; ds: number } {
+  const h = BIN / 2, [ax, az] = linePoint(T, s - h, L), [bx, bz] = linePoint(T, s, L), [cx, cz] = linePoint(T, s + h, L)
   const ux = bx - ax, uz = bz - az, vx = cx - bx, vz = cz - bz
   const la = Math.hypot(ux, uz), lb = Math.hypot(vx, vz), cross = ux * vz - uz * vx
   const turn = Math.atan2(cross, ux * vx + uz * vz)
@@ -186,21 +215,27 @@ function turnOf(T: Track, s: number): number {
 
 function newSkill(v?: readonly number[]): RailSkillState {
   const ones = () => SKILL_STEP.map(() => 1)
-  return { v: v && v.length === NS ? [...v] : ones(), best: Infinity, step: [...SKILL_STEP], dir: ones(), tried: SKILL_STEP.map(() => 0), burned: SKILL_STEP.map(() => 0), next: 0, trial: null, floor: null, laps: 0, gains: 0, misses: 0 }
+  return { v: v && v.length === NS ? [...v] : SKILL_START.slice(), best: Infinity, step: [...SKILL_STEP], dir: ones(), tried: SKILL_STEP.map(() => 0), burned: SKILL_STEP.map(() => 0), next: 0, trial: null, floor: null, laps: 0, gains: 0, misses: 0 }
+}
+
+/** Measures the driver's line: each stretch's phase, turn, curvature, length and nominal corner speed. */
+function measureLine(d: RailDriver): void {
+  const T = d.T, L = d.line
+  for (let i = 0; i < d.grip.length; i++) {
+    const s = i * BIN, t = Math.tan(T.bankAt(s)), shape = lineShape(T, s, L)
+    d.phase[i] = PHASES.indexOf(railPhase(T, s, L))
+    d.turn[i] = turnOf(T, s)
+    d.kappa[i] = shape.kappa
+    d.ds[i] = shape.ds
+    const k = Math.abs(shape.kappa)
+    d.base[i] = k > TURNING ? Math.min(80, Math.sqrt((T.cfg.g * (START_MU + t)) / ((1 - START_MU * t) * k))) : 80
+  }
+  d.lineKey = `${L.turnIn}|${L.hold}`
 }
 
 export function newRailDriver(T: Track, skill?: RailSkill): RailDriver {
-  const n = Math.ceil(T.P / BIN), base = new Float64Array(n), kappa = new Float64Array(n), ds = new Float64Array(n), phase = new Uint8Array(n), turn = new Uint8Array(n)
-  for (let i = 0; i < n; i++) {
-    const s = i * BIN, t = Math.tan(T.bankAt(s)), shape = lineShape(T, s)
-    phase[i] = PHASES.indexOf(railPhase(T, s))
-    turn[i] = turnOf(T, s)
-    kappa[i] = shape.kappa
-    ds[i] = shape.ds
-    const k = Math.abs(shape.kappa)
-    base[i] = k > TURNING ? Math.min(80, Math.sqrt((T.cfg.g * (START_MU + t)) / ((1 - START_MU * t) * k))) : 80
-  }
-  const d: RailDriver = { bin: BIN, grip: new Float64Array(n), base, turn, plan: new Float64Array(n), kappa, ds, phase, beta: new Float64Array(n), err: new Float64Array(n), wall: new Uint8Array(n), laps: 0, thr: 0, brk: 0, lock: 0, peak: 0, stuck: 0, incident: false, lift: 0, note: '', pushOk: 1.5, ref: null, skill: newSkill(), hurt: 0, hurtLap: 0 }
+  const n = Math.ceil(T.P / BIN), f = () => new Float64Array(n)
+  const d: RailDriver = { bin: BIN, T, line: { ...DEFAULT_LINE }, lineKey: '', grip: f(), base: f(), turn: new Uint8Array(n), plan: f(), kappa: f(), ds: f(), phase: new Uint8Array(n), beta: new Float64Array(n), err: new Float64Array(n), wall: new Uint8Array(n), laps: 0, thr: 0, brk: 0, lock: 0, peak: 0, stuck: 0, incident: false, lift: 0, note: '', pushOk: 1.5, ref: null, skill: newSkill(), hurt: 0, hurtLap: 0, exitThr: APEX_THR }
   if (skill) railDriverAdopt(d, skill)
   else replan(d)
   return d
@@ -215,20 +250,22 @@ export function railDriverAdopt(d: RailDriver, skill: RailSkill): void {
 }
 
 /** The driver's marks people can set from the track test: brake strength, braking point, throttle strength and throttle timing. */
-export type RailMarks = { brake: number; brakeAt: number; throttle: number; throttleAt: number }
+export type RailMarks = { brake: number; brakeAt: number; throttle: number; throttleAt: number; turnIn: number; hold: number }
 
 /** The marks as it drives them now (both turns averaged): brake pedal share, planned braking (m/s²), exit throttle scale and pick-up point (share of the turn past its middle). */
 export function railDriverMarks(d: RailDriver): RailMarks {
   const v = railDriverSkill(d).v
-  return { brake: BRAKE_PEAK * v[8], brakeAt: (DECEL * (v[2] + v[3])) / 2, throttle: (v[4] + v[5]) / 2, throttleAt: PICKUP * v[9] }
+  return { brake: BRAKE_PEAK * v[8], brakeAt: (DECEL * (v[2] + v[3])) / 2, throttle: (v[4] + v[5]) / 2, throttleAt: PICKUP * v[9], turnIn: v[10], hold: APEX_SPAN + v[11] }
 }
 
 /** The limits of each mark, in the units `railDriverMarks` gives. */
 export const MARK_RANGE: Record<keyof RailMarks, [number, number]> = {
-  brake: [BRAKE_PEAK * SKILL_MIN[8], 1],
+  brake: [BRAKE_PEAK * SKILL_MIN[8], BRAKE_PEAK * SKILL_MAX[8]],
   brakeAt: [DECEL * SKILL_MIN[2], DECEL * SKILL_MAX[2]],
   throttle: [SKILL_MIN[4], SKILL_MAX[4]],
   throttleAt: [0, PICKUP * SKILL_MAX[9]],
+  turnIn: [SKILL_MIN[10], SKILL_MAX[10]],
+  hold: [APEX_SPAN + SKILL_MIN[11], APEX_SPAN + SKILL_MAX[11]],
 }
 
 /** Sets some of the marks (both turns), and the driver learns on from them: it times itself again with fresh steps. */
@@ -243,6 +280,8 @@ export function railDriverSetMarks(d: RailDriver, m: Partial<RailMarks>): void {
   if (m.brakeAt != null) { put(2, m.brakeAt / DECEL); put(3, m.brakeAt / DECEL) }
   if (m.throttle != null) { put(4, m.throttle); put(5, m.throttle) }
   if (m.throttleAt != null) put(9, m.throttleAt / PICKUP)
+  if (m.turnIn != null) put(10, m.turnIn)
+  if (m.hold != null) put(11, m.hold - APEX_SPAN)
   sk.best = Infinity
   sk.misses = 0
   sk.step = SKILL_STEP.map((x) => x * LIVE_STEP)
@@ -260,6 +299,7 @@ export function railDriverTrying(d: RailDriver): string {
     up ? 'more exit throttle' : 'less exit throttle', up ? 'more exit throttle' : 'less exit throttle',
     up ? 'more exit speed' : 'less exit speed', up ? 'more exit speed' : 'less exit speed',
     up ? 'harder braking' : 'softer braking', up ? 'later throttle' : 'earlier throttle',
+    up ? 'turning in earlier' : 'turning in later', up ? 'holding the apron longer' : 'leaving the apron sooner',
   ][t.p]
   return what + turn
 }
@@ -274,6 +314,8 @@ export function railDriverSkill(d: RailDriver): RailSkill {
 /** Speed plan: each stretch's corner speed, reached by braking that eases off (trail braking) as the car loads up in the turn. */
 function replan(d: RailDriver): void {
   const n = d.grip.length, v = d.skill.v
+  d.line = { turnIn: v[10], hold: v[11] }
+  if (d.lineKey !== `${d.line.turnIn}|${d.line.hold}`) measureLine(d)
   for (let i = 0; i < n; i++) d.grip[i] = Math.abs(d.kappa[i]) > TURNING ? Math.min(80, d.base[i] * v[(d.phase[i] === 3 ? 6 : 0) + d.turn[i]]) : 80
   d.plan.set(d.grip)
   const brakeBack = () => {
@@ -415,16 +457,16 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
   const beta = Math.atan2(vl, Math.max(Math.abs(u), 3))
   const rearShare = v.scales.rear > 1 ? v.scales.rear / 100 : v.scales.rear
   const slip = Math.max(0, Math.abs(beta) - Math.atan(v.wheelbase * (1 - rearShare) * Math.abs(d.kappa[i]))) * Math.sign(beta)
-  const err = c.tp.lat - lineLat(T, s)
-  const phase = railPhase(T, s)
+  const err = c.tp.lat - lineLat(T, s, d.line)
+  const phase = railPhase(T, s, d.line)
   d.beta[i] = Math.max(d.beta[i], Math.abs(slip))
   if (phase === 'entry' || phase === 'apex') d.err[i] = Math.max(d.err[i], err)
 
   const Ld = clamp(6 + 0.45 * Math.abs(u), 8, 28)
   const cn = T.center(s + Ld)
-  let lat = lineLat(T, s + Ld)
+  let lat = lineLat(T, s + Ld, d.line)
   if (phase === 'exit' && err > 0) {
-    const left = Math.max(Ld, T.TURN / 2 + ends(T).exit - fromApex(T, s))
+    const left = Math.max(Ld, T.TURN / 2 + ends(T, d.line).exit - fromApex(T, s))
     lat = Math.max(lat, lerp(c.tp.lat, T.HW - WALL_GAP, Ld / left))
   }
   const here0 = T.center(s), hw = 0.95 * w.cfg.carScale * (c.fw || 1), hl = 2.35 * w.cfg.carScale * (c.fl || 1)
@@ -458,12 +500,13 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
   } else if (phase === 'straight') {
     thr = 1
   } else if (phase === 'entry' || phase === 'apex') {
-    thr = u < vt - 0.3 ? clamp(APEX_THR + (vt - 0.3 - u) * 0.25, APEX_THR, CATCH_UP) : u > here + 0.2 ? 0 : APEX_THR
+    thr = u < vt - SLOW ? clamp(APEX_THR + (vt - SLOW - u) * 0.1, APEX_THR, CATCH_UP) : u > here + 0.2 ? 0 : APEX_THR
   } else {
-    const unwind = d.lock > 0.02 ? clamp(1 - Math.abs(steer) / d.lock, 0, 1) : 1
-    const out = clamp((fromApex(T, s) - PICKUP * d.skill.v[9] * T.TURN) / (0.42 * T.TURN + ends(T).exit), 0, 1)
-    thr = u > vt + 0.4 ? APEX_THR : APEX_THR + (1 - APEX_THR) * clamp(Math.max(unwind, out) * d.skill.v[4 + d.turn[i]], 0, 1)
+    const pick = PICKUP * d.skill.v[9] * T.TURN, out = clamp((fromApex(T, s) - pick) / (FULL_BY * (T.TURN / 2 + ends(T, d.line).exit - pick)), 0, 1)
+    d.exitThr = Math.max(d.exitThr, APEX_THR + (1 - APEX_THR) * smoothstep(clamp(out * d.skill.v[4 + d.turn[i]], 0, 1)))
+    thr = d.exitThr
   }
+  if (phase !== 'exit') d.exitThr = APEX_THR
   if (phase === 'straight' && d.lock > 0) {
     d.peak = d.lock
     d.lock = 0
@@ -513,8 +556,8 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
   }
   if (brk > 0 && Math.min(st.use[0], st.use[1]) > 0.99) brk *= 0.75
   if (u < 5) brk = 0
-  d.thr = thr > d.thr ? Math.min(thr, d.thr + 4 / 120) : thr
-  d.brk = brk > d.brk ? Math.min(brk, d.brk + 8 / 120) : brk
+  d.thr = thr > d.thr ? Math.min(thr, d.thr + (u < 8 ? 4 : EXIT_SQUEEZE) / 120) : thr
+  d.brk = brk > d.brk ? Math.min(brk, d.brk + BRAKE_ON / 120) : u < 5 || Math.abs(beta) > 0.35 ? brk : Math.max(brk, d.brk - BRAKE_OFF / 120)
   d.stuck = Math.abs(u) < 2 ? d.stuck + 1 / 120 : 0
   d.note = note
   return { thr: d.thr, brk: d.brk, steer }
@@ -523,7 +566,7 @@ export function railDriverControls(w: World, c: SimCar, d: RailDriver): Controls
 /** Puts a stopped or spun car back on the groove where it is, rolling at 10 m/s; the lap it was on doesn't count. */
 export function railRecover(w: World, c: SimCar, d?: RailDriver): void {
   const T = w.track, st = c.rail as RailState, s = c.tp.s
-  place(w, c, s, lineLat(T, s))
+  place(w, c, s, lineLat(T, s, d?.line))
   c.vx = Math.sin(c.h) * 10
   c.vz = Math.cos(c.h) * 10
   c.rail = { ...newRailState(st.veh, T), peak: st.peak, direct: st.direct }

@@ -3,6 +3,7 @@ import { DEFAULT_BASELINE_NAME } from '../site/baseline'
 import { handlingDelta, railHandling, railVehicle } from '../sim/vehicle'
 import type { RailHandling } from '../sim/vehicle'
 import type { RailVehicle } from '../../shorttrack/next/sim/railCar'
+import { LAB_TRACK } from '../../shorttrack/next/sim/config'
 
 export const BASELINE_NAME = 'Test Drive Baseline'
 
@@ -60,7 +61,7 @@ export class TrackTest {
 
   show() {
     const q = this.source.track()
-    const src = `/modules/shorttrack.html?lab=1&rad=${encodeURIComponent(q.rad)}&bank=${encodeURIComponent(q.bank)}`
+    const src = `/modules/shorttrack.html?lab=1&rad=${encodeURIComponent(q.rad)}&bank=${encodeURIComponent(q.bank >= LAB_TRACK.minBank ? q.bank : LAB_TRACK.bank)}`
     if (src !== this.src) {
       this.src = src
       this.ready = false
