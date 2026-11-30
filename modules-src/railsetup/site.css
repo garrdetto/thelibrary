@@ -50,6 +50,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 
-.stat.rs-ride4 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.stat.rs-ride4 th { font-weight: 500; font-size: 10px; opacity: .7; padding: 0 5px; text-align: center; }
-.stat.rs-ride4 td { font-weight: 700; padding: 0 5px; text-align: center; }
+.stat.rs-ride4{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);z-index:1;text-align:center;padding:8px 14px;max-width:calc(100% - 24px);box-sizing:border-box}
+#stats-setup[hidden]+.stat.rs-ride4{display:none}
+.stat.rs-ride4 table{border-collapse:collapse;margin:4px auto 0}
+.stat.rs-ride4 th{margin:0;font-size:12px;font-weight:400;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:0 10px;text-align:center}
+.stat.rs-ride4 td{font-family:var(--mono);font-weight:500;font-size:24px;font-variant-numeric:tabular-nums;padding:0 10px;text-align:center}
+@media (max-width:860px){.stat.rs-ride4{padding:5px 9px}.stat.rs-ride4 th{font-size:10px;padding:0 6px}.stat.rs-ride4 td{font-size:17px;padding:0 6px}}
