@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { CLEAR_GLASS, CLEAR_SPOILER, clearGroups, clearPixels, cutClear, measureGreenhouse, regionAt, spoilerTriangles } from '../shared/carClear'
+import { CLEAR_GLASS, CLEAR_SPOILER, clearGroups, clearPixels, cutClear, measureGreenhouse, mirroredGlass, regionAt, spoilerTriangles } from '../shared/carClear'
 import { boundsOf } from '../shared/carRepaint'
 
 type V = [number, number, number]
@@ -85,4 +85,23 @@ test('the clear look is tinted and see-through, and the body is cut out under it
   const body = new Uint8ClampedArray(16).fill(255)
   cutClear(body, mask)
   assert.deepEqual([body[3], body[7], body[11], body[15]], [255, 0, 0, 255])
+})
+
+test('paint where the other side has glass goes back to glass, only inside the region', () => {
+  const pos: number[] = [], index: number[] = [], material: number[] = []
+  const tri = (z: number, x: number, y: number, m: number) => {
+    const b = pos.length / 3
+    pos.push(x - 0.1, y - 0.1, z, x + 0.1, y - 0.1, z, x, y + 0.1, z)
+    index.push(b, b + 1, b + 2)
+    material.push(m)
+  }
+  tri(0.6, -1.4, 1.05, 2)
+  tri(-0.6, -1.4, 1.05, 0)
+  tri(0.6, 0.5, 1.05, 2)
+  tri(-0.6, 0.5, 1.05, 0)
+  tri(0.6, -1.4, 0.6, 0)
+  tri(-0.6, -1.4, 0.6, 0)
+  const region = { min: [-1.85, 0.98, -1] as [number, number, number], max: [-1.1, 1.2, -0.3] as [number, number, number] }
+  assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length, region), [1])
+  assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length).sort(), [1, 3])
 })

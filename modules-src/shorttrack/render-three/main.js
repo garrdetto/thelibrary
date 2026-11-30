@@ -19,7 +19,7 @@ import { createAdaptiveResolution } from '../../_shared/adaptive-resolution.js';
 import { loadCustomCars, customGeo, customCarEntries, customCarReady, ensureCustomCar, buildCustomCar, mountCustomNumbers, repaintCustomCar, vehicleGarage, vehicleCountsForRecords } from '../custom-cars.js';
 import { carIdOf, numberSpot, carGarage } from '../shared/CustomCars';
 import { boundsOf, parseRegions, STOCK_BOUNDS } from '../shared/carRepaint';
-import { spoilerTriangles } from '../shared/carClear';
+import { mirroredGlass, spoilerTriangles } from '../shared/carClear';
 import { buildLiveryGeo, fitDecal, planAtlas, upsamplePlan, applyAtlas, wrapContext } from '../shared/liveryWrap';
 import { sanitizeScheme, schemeForPainters } from '../shared/PaintScheme';
 import { initPaintDesigner } from '../paint-designer.js';
@@ -1434,12 +1434,18 @@ async function parseCarAsset(buf){
   return parts;
 }
 // The rear spoiler is clear Lexan: its triangles leave the paint group for their own group (material 6).
+// The left rear quarter window lost its top to the paint when the body was decimated: the paint there that
+// mirrors the right side's glass goes back to glass (material 2).
+const LEFT_QUARTER={min:[-1.85,0.98,-1],max:[-1.1,1.2,-0.3]};
 function splitSpoiler(geo){
   const idx=geo.index.array,pos=geo.attributes.position.array,paint=geo.groups.find(g=>g.materialIndex===0);if(!paint)return;
-  const sp=new Set(spoilerTriangles(pos,idx,boundsOf([pos]),paint.start/3,paint.count/3));if(!sp.size)return;
+  const mat=new Uint8Array(idx.length/3);for(const g of geo.groups)mat.fill(g.materialIndex,g.start/3,(g.start+g.count)/3);
+  const moved=new Map();for(const t of spoilerTriangles(pos,idx,boundsOf([pos]),paint.start/3,paint.count/3))moved.set(t,6);
+  for(const t of mirroredGlass(pos,idx,mat,0,2,paint.start/3,paint.count/3,LEFT_QUARTER))if(!moved.has(t))moved.set(t,2);
+  if(!moved.size)return;
   const out=[],groups=[];
-  for(const g of geo.groups){const st=out.length;for(let t=g.start/3;t<(g.start+g.count)/3;t++)if(!sp.has(t))out.push(idx[t*3],idx[t*3+1],idx[t*3+2]);groups.push([st,out.length-st,g.materialIndex]);}
-  const st=out.length;for(const t of sp)out.push(idx[t*3],idx[t*3+1],idx[t*3+2]);groups.push([st,out.length-st,6]);
+  for(const g of geo.groups){const st=out.length;for(let t=g.start/3;t<(g.start+g.count)/3;t++)if(!moved.has(t))out.push(idx[t*3],idx[t*3+1],idx[t*3+2]);groups.push([st,out.length-st,g.materialIndex]);}
+  for(const mi of [2,6]){const st=out.length;for(const [t,m] of moved)if(m===mi)out.push(idx[t*3],idx[t*3+1],idx[t*3+2]);if(out.length>st)groups.push([st,out.length-st,mi]);}
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(out),1));geo.clearGroups();for(const [s0,ct,mi] of groups)geo.addGroup(s0,ct,mi);
 }
 const CAR_NUM_SPOTS={door:{base:0.3,maxW:1.5,maxH:0.5,x:-0.05,y:0.52},roof:{base:0.36,maxW:1.15,maxH:0.8,x:-0.62},tail:{base:0.17,maxW:0.85,maxH:0.3,y:0.8}};

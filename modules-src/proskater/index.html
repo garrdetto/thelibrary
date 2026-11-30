@@ -269,6 +269,7 @@ select { background: var(--panel-solid); color: var(--text); border: 1px solid v
           <li><kbd>Space</kbd> hold to crouch and pump, release to ollie</li>
           <li><kbd>J</kbd> flip trick (+ direction, or two directions for a diagonal: Lockdown Varial, Contraband Tre Flip, Commissary Hardflip, Cell Count Double Flip)</li>
           <li><kbd>K</kbd> grab trick (hold, + direction or diagonal: Rocket Air, Lights-Out Benihana, Yard Judo, Lockup Crossbone)</li>
+          <li><kbd>U</kbd> body flip in the air: Backflip, + <kbd>W</kbd> Front Flip; + <kbd>A</kbd> or <kbd>D</kbd> on a vert air: Handplant or One-Foot Handplant at the coping (hold <kbd>U</kbd> to stay up)</li>
           <li>One trick at a time: taps during a flip or grab are ignored until its animation finishes</li>
           <li><kbd>L</kbd> grind near a rail or ledge, manual on flat</li>
           <li><kbd>J</kbd>+<kbd>K</kbd> or <kbd>I</kbd> special (meter full): K2 Crashout, + <kbd>W</kbd> Suit-Up Slam, + <kbd>S</kbd> Icebox Invert</li>
@@ -318,6 +319,7 @@ select { background: var(--panel-solid); color: var(--text); border: 1px solid v
         <button class="kc" data-key="grind" aria-label="L: grind, manual or wallride"><b>L</b><small>Grind</small></button>
         <button class="kc" data-key="special" aria-label="I: special"><b>I</b><small>Special</small></button>
         <button class="kc wide" data-key="ollie" aria-label="Space: hold to crouch, release to ollie"><b>Space</b><small>Hold, release to ollie</small></button>
+        <button class="kc" data-key="body" aria-label="U: backflip, front flip or handplant"><b>U</b><small>Body</small></button>
         <button class="kc sm" data-key="objectives" aria-label="Tab: objectives"><b>Tab</b><small>Goals</small></button>
         <button class="kc sm" data-key="pause" aria-label="Escape: pause"><b>Esc</b><small>Pause</small></button>
         <button class="kc sm" data-key="keys" aria-label="H: hide on-screen keys"><b>H</b><small>Hide</small></button>
@@ -1835,11 +1837,14 @@ class LetterField {
  * rider stands sideways (chest toward −x, regular stance). Legs use analytic
  * two-bone IK so the feet stay planted on the deck while the body crouches.
  */
+/** Where the pushing foot plants, across from the hips (toward the toe side, clear of the deck's edge). */
+const PUSH_FOOT_X = -0.34;
 class SkaterRig {
   constructor(scope, deck) {
     this.scope = scope;
     this.root = new THREE.Group(); this.root.name = 'skater';
-    this.tilt = new THREE.Group(); this.root.add(this.tilt);          // surface alignment
+    this.spin = new THREE.Group(); this.root.add(this.spin);          // body flips and handplants turn the whole rider
+    this.tilt = new THREE.Group(); this.spin.add(this.tilt);          // surface alignment
     this.boardPivot = new THREE.Group(); this.tilt.add(this.boardPivot);
     this.body = new THREE.Group(); this.tilt.add(this.body);
     const M = (color, rough = 0.7, metal = 0) => scope.track(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
@@ -1888,7 +1893,7 @@ class SkaterRig {
       const foot = new THREE.Mesh(scope.track(new THREE.BoxGeometry(0.11, 0.07, 0.27)), mats.shoe); foot.castShadow = true; foot.position.set(0, -this.L2 - 0.02, 0); foot.rotation.y = Math.PI / 2 - side * 0.25; knee.add(foot);
       this.legs.push({ hip, knee, foot, side });
     }
-    this.pose = { crouch: 0, armsOut: 0.2, grab: 0, grabType: 0, twoHand: 0, legOut: 0, legOutSide: 0, lean: 0, bail: 0, push: 0, manual: 0, invert: 0, look: 1, carve: 0 };
+    this.pose = { crouch: 0, armsOut: 0.2, grab: 0, grabType: 0, twoHand: 0, legOut: 0, legOutSide: 0, lean: 0, bail: 0, push: 0, pushDir: 1, manual: 0, invert: 0, plant: 0, look: 1, carve: 0 };
     this.stand = 0.88; this.ankleH = 0.06; this.footSpread = 0.2;
     this.footAim = { 1: new THREE.Group(), [-1]: new THREE.Group() };
     this.body.add(this.footAim[1], this.footAim[-1]);
@@ -1916,28 +1921,42 @@ class SkaterRig {
     leg.knee.rotation.z = knee;
     leg.foot.rotation.z = -(line - alpha) - knee;          // keep the shoe flat on the deck
   }
+  /** Turns the whole rider (board included) by `angle` about the root's x axis through a point `pivotY` above the deck. */
+  setSpin(angle, pivotY) {
+    this.spin.rotation.set(angle, 0, 0);
+    this.spin.position.set(0, pivotY * (1 - Math.cos(angle)), -pivotY * Math.sin(angle));
+  }
   /** Applies the current pose; called once per rendered frame. */
   apply(dt, time) {
     const p = this.pose;
     const deckTop = 0.105 + this.boardPivot.position.y;
     const crouchDrop = 0.36 * p.crouch + 0.12 * p.grab + 0.1 * p.push;
-    const hipY = deckTop + this.stand - crouchDrop;
+    let hipY = deckTop + this.stand - crouchDrop;
+    const pd = p.pushDir >= 0 ? 1 : -1;                      // +1 rolling nose first, −1 fakie
+    if (p.push > 0) {
+      // Sink on the standing leg until the pushing foot can reach the ground across the whole stroke.
+      const hz = -pd * Math.abs(this.legs[0].hip.position.z), dz = Math.max(Math.abs(-0.42 * pd - hz), Math.abs(0.18 * pd - hz));
+      const reach = 0.96 * (this.L1 + this.L2), dx = PUSH_FOOT_X;
+      const hipMax = this.ankleH + Math.sqrt(Math.max(0.04, reach * reach - dx * dx - dz * dz));
+      hipY -= p.push * Math.max(0, hipY - hipMax);
+    }
     const look = p.look;                                     // +1 rolling regular, −1 fakie
     this.hips.position.set(0.05 + 0.06 * p.crouch, hipY, 0);
-    this.hips.rotation.y = 0.12 * look + 0.25 * p.push;
+    this.hips.rotation.y = 0.12 * look + 0.25 * p.push * pd;
     // Positive z tips the chest (−x) forward over the toes.
-    this.spine.rotation.set(p.lean * 0.25, 0.18 * look + 0.3 * p.push, 0.16 + 0.32 * p.crouch + 0.22 * p.grab + 0.12 * p.push + p.lean * 0.2);
-    this.head.rotation.set(0, 0.75 * look + 0.25 * p.push, -0.14 - 0.26 * p.crouch - 0.1 * p.grab);
+    this.spine.rotation.set(p.lean * 0.25, 0.18 * look + 0.3 * p.push * pd, 0.16 + 0.32 * p.crouch + 0.22 * p.grab + 0.12 * p.push + p.lean * 0.2);
+    this.head.rotation.set(0, 0.75 * look + 0.25 * p.push * pd, -0.14 - 0.26 * p.crouch - 0.1 * p.grab);
     const ride = Math.sin(time * 5.3) * 0.006 * (1 - p.push);
     for (const leg of this.legs) {
       let fy = deckTop - hipY + this.ankleH + ride, fx = -0.03, fz = leg.side * this.footSpread;
-      if (p.push > 0 && leg.side < 0) {
-        // Push stroke: the back foot plants beside the board on the toe side and sweeps back.
+      if (p.push > 0 && leg.side === -pd) {
+        // Push stroke: the trailing foot plants beside the board on the toe side (−x, where the chest
+        // faces) and sweeps toward the tail of the ride, so the board is driven the way it rolls.
         const ph = (time * 1.35) % 1, down = ph < 0.58, k = down ? ph / 0.58 : (ph - 0.58) / 0.42;
-        const sweep = down ? THREE.MathUtils.lerp(0.18, -0.42, k) : THREE.MathUtils.lerp(-0.42, 0.18, k * k * (3 - 2 * k));
+        const sweep = pd * (down ? THREE.MathUtils.lerp(0.18, -0.42, k) : THREE.MathUtils.lerp(-0.42, 0.18, k * k * (3 - 2 * k)));
         const groundY = -hipY + this.ankleH + (down ? 0 : Math.sin(Math.PI * k) * 0.14);
         fy = THREE.MathUtils.lerp(fy, groundY, p.push);
-        fx = THREE.MathUtils.lerp(fx, -0.26, p.push);
+        fx = THREE.MathUtils.lerp(fx, PUSH_FOOT_X, p.push);
         fz = THREE.MathUtils.lerp(fz, sweep, p.push);
       }
       if (p.legOut > 0 && leg.side === -p.legOutSide) {
@@ -1946,8 +1965,9 @@ class SkaterRig {
       }
       this.#solveLeg(leg, 0, fx - 0.05 * p.crouch, fy, fz);
     }
-    this.footAim[1].rotation.y = 0.85 * p.push;               // front foot turns down the board to push
-    this.footAim[-1].rotation.y = 1.25 * p.push;
+    // The foot left on the board turns to point the way it rolls; the pushing foot turns along the board.
+    this.footAim[pd].rotation.y = 0.85 * p.push * pd;
+    this.footAim[-pd].rotation.y = 1.25 * p.push * pd;
     for (const arm of this.arms) {
       const out = p.armsOut + Math.sin(time * 2.1 + arm.side) * 0.04;
       arm.shoulder.rotation.x = -arm.side * (0.1 + out * 0.8);
@@ -1957,6 +1977,11 @@ class SkaterRig {
         arm.shoulder.rotation.z = 0.2 + 1.1 * p.grab;
         arm.shoulder.rotation.x *= 1 - p.grab;
         arm.elbow.rotation.z = -0.1;
+      } else if (p.plant > 0 && arm.side > 0) {
+        // Handplant: the free arm reaches overhead, which is straight down to the coping once inverted.
+        arm.shoulder.rotation.z = THREE.MathUtils.lerp(arm.shoulder.rotation.z, 2.95, p.plant);
+        arm.shoulder.rotation.x *= 1 - p.plant;
+        arm.elbow.rotation.z *= 1 - p.plant;
       }
     }
     this.body.rotation.z = p.bail * 1.42 * (p.bailSide ?? 1) + p.invert * 2.7 - p.carve * 0.16;
@@ -2085,7 +2110,8 @@ class SkaterRig {
   }
   /** Zeroes every driver joint (straight legs and arms) for the bind snapshot. */
   #driverRest() {
-    for (const g of [this.body, this.hips, this.spine, this.head, this.footAim[1], this.footAim[-1]]) g.rotation.set(0, 0, 0);
+    for (const g of [this.spin, this.body, this.hips, this.spine, this.head, this.footAim[1], this.footAim[-1]]) g.rotation.set(0, 0, 0);
+    this.spin.position.set(0, 0, 0);
     this.body.position.set(0, 0, 0);
     this.hips.position.set(0, 0.105 + this.stand, 0);
     for (const a of this.arms) { a.shoulder.rotation.set(0, 0, 0); a.elbow.rotation.set(0, 0, 0); }
@@ -2134,7 +2160,7 @@ class SkaterRig {
  */
 const KEYMAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'ollie', KeyJ: 'flip', KeyK: 'grab', KeyL: 'grind', KeyI: 'special', Tab: 'objectives', KeyO: 'objectives', Escape: 'pause', KeyP: 'pause', F3: 'debug', KeyH: 'keys',
+  Space: 'ollie', KeyJ: 'flip', KeyK: 'grab', KeyL: 'grind', KeyI: 'special', KeyU: 'body', Tab: 'objectives', KeyO: 'objectives', Escape: 'pause', KeyP: 'pause', F3: 'debug', KeyH: 'keys',
 };
 class Input {
   constructor() {
@@ -2199,7 +2225,7 @@ class Input {
   }
   clear() { this.pressQ.length = 0; this.releaseQ.length = 0; for (const a of [...this.held]) this.release(a); this.releaseQ.length = 0; }
   onUI(action, fn) { this.uiHandlers.set(action, fn); }
-  /** Standard-mapping gamepad: A ollie, X flip, B grab, Y grind, Start pause, Back objectives. */
+  /** Standard-mapping gamepad: A ollie, X flip, B grab, Y grind, LT body flip / handplant, Start pause, Back objectives. */
   pollGamepad() {
     const pads = navigator.getGamepads?.(); if (!pads) return;
     for (const gp of pads) {
@@ -2207,7 +2233,7 @@ class Input {
       const btn = (i) => gp.buttons[i]?.pressed ?? false;
       const axX = gp.axes[0] ?? 0, axY = gp.axes[1] ?? 0;
       const states = { ollie: btn(0), grab: btn(1), flip: btn(2), grind: btn(3), pause: btn(9), objectives: btn(8),
-        left: axX < -0.4 || btn(14), right: axX > 0.4 || btn(15), up: axY < -0.4 || btn(12), down: axY > 0.4 || btn(13), special: btn(4) && btn(5) };
+        left: axX < -0.4 || btn(14), right: axX > 0.4 || btn(15), up: axY < -0.4 || btn(12), down: axY > 0.4 || btn(13), special: btn(4) && btn(5), body: btn(6) };
       for (const [a, on] of Object.entries(states)) {
         const was = this.gpPrev.get(a) ?? false;
         if (on && !was) this.press(a); else if (!on && was) this.release(a);
@@ -2251,6 +2277,19 @@ const SPECIALS = {
   down: { name: 'The Icebox Invert', pts: 1700, dur: 1.0, axis: 'invert' },
   grind: { name: 'Lightning Grind', pts: 1200 },
 };
+/**
+ * Body tricks (U): the whole rider turns over with the board. Up is a Front Flip, anything else a
+ * Backflip; left or right on a vert air is a handplant at the coping (hold U to stay up longer).
+ */
+const BODY_TRICKS = {
+  back: { name: 'Backflip', pts: 520, dur: 0.85, axis: 'backflip', body: true, dir: -1, catch: 0.84 },
+  front: { name: 'Front Flip', pts: 560, dur: 0.85, axis: 'frontflip', body: true, dir: 1, catch: 0.84 },
+  plant: { name: 'Handplant', pts: 450, dur: 1.15, axis: 'handplant', plant: true, catch: 0.6 },
+  onefoot: { name: 'One-Foot Handplant', pts: 540, dur: 1.15, axis: 'handplant', plant: true, legOut: 1, catch: 0.6 },
+};
+/** Handplant timeline (shares of `dur`): inverted by RISE, held at the coping until HOLD, upright again by DOWN. */
+const PLANT = { rise: 0.3, hold: 0.55, down: 0.85, pivot: 0.82, lift: 0.35, holdMax: 1.6 };
+const BODY_PIVOT = 0.8;
 const WALLRIDE = { name: 'The Write-Up Wallride', pts: 250 };
 const BIG_AIR = { name: 'The Major Misconduct', pts: 400, time: 1.25, gap: 7.5 };
 
@@ -2411,10 +2450,10 @@ class Skater {
 
   #enterAir(y, vy, ctx, launchNormal = null, vert = false) {
     this.airNormal ??= new THREE.Vector3();
-    this.airNormal.copy(launchNormal ?? this.normal); this.airVert = vert;
+    this.airNormal.copy(launchNormal ?? this.normal); this.airVert = vert; this.air.vert = vert;
     this.state = 'air'; this.pos.y = y; this.vy = vy; this.charge = 0;
     const a = this.air; a.time = 0; a.spin = 0; a.spinVel = 0; a.peakY = y; a.overFunbox = false; a.tricks.length = 0; a.firstTrick = null;
-    a.wallride = false; a.startX = this.pos.x; a.startZ = this.pos.z; this.trickLock = 0;
+    a.wallride = false; a.startX = this.pos.x; a.startY = y; a.startZ = this.pos.z; this.trickLock = 0;
     a.inZone = this.park.inHalfPipeZone(this.pos);
     this.normal.set(0, 1, 0);
   }
@@ -2424,7 +2463,8 @@ class Skater {
     a.time += dt;
     this.vy -= CONFIG.gravity * dt;
     // Spin: accelerate toward the held direction, coast when released.
-    const want = -input.axisX() * CONFIG.airSpinRate;
+    const want = this.flip?.plant ? 0 : -input.axisX() * CONFIG.airSpinRate;
+    if (this.flip?.plant) a.spinVel = 0;
     a.spinVel += clamp(want - a.spinVel, -CONFIG.airSpinAccel * dt, CONFIG.airSpinAccel * dt) * (want === 0 ? 0.35 : 1);
     this.heading += a.spinVel * dt; a.spin += a.spinVel * dt;
     // Tricks.
@@ -2432,9 +2472,10 @@ class Skater {
     // extra presses are swallowed instead of queuing up behind it.
     this.trickLock = Math.max(0, (this.trickLock ?? 0) - dt);
     const busy = !!this.flip || !!this.grab || this.trickLock > 0;
-    if (busy) { input.take('flip'); input.take('grab'); input.take('special'); }
+    if (busy) { input.take('flip'); input.take('grab'); input.take('special'); input.take('body'); }
     else if (input.down('flip') && input.down('grab') && tricks.special >= 1) { input.take('flip'); input.take('grab'); this.#startSpecial(ctx); }
     else if (input.take('special') && tricks.special >= 1) this.#startSpecial(ctx);
+    else if (input.take('body')) this.#startBodyTrick(ctx);
     else if (input.take('flip')) {
       const f = FLIPS[input.direction()] ?? FLIPS.none;
       this.flip = { ...f, t: 0 }; a.tricks.push(tricks.add(f.name, f.pts)); a.firstTrick ??= a.tricks[a.tricks.length - 1];
@@ -2448,7 +2489,8 @@ class Skater {
       if (input.down('grab')) tricks.grow(this.grabEntry, 60 * dt);
       else if (this.grabTime >= GRAB_MIN) { this.grab = null; this.trickLock = TRICK_SETTLE; }
     }
-    if (this.flip) { this.flip.t += dt; if (this.flip.t >= this.flip.dur) { this.flip = null; this.trickLock = TRICK_SETTLE; } }
+    if (this.flip?.plant) { if (this.#stepPlant(dt, ctx)) return; }
+    else if (this.flip) { this.flip.t += dt; if (this.flip.t >= this.flip.dur) { this.flip = null; this.trickLock = TRICK_SETTLE; } }
     // Move.
     const ox = this.pos.x, oz = this.pos.z;
     // Write-Up Wallride: hold L into a yard wall in the air to ride up it.
@@ -2497,7 +2539,7 @@ class Skater {
     // Bail checks: unfinished flip, bad alignment, too hard.
     const hs = this.speed;
     let reason = null;
-    if (this.flip && this.flip.t < this.flip.dur * CONFIG.flipCatch) reason = 'flip';
+    if (this.flip && this.flip.t < this.flip.dur * (this.flip.catch ?? CONFIG.flipCatch)) reason = 'flip';
     if (!reason && impact > CONFIG.hardLanding) reason = 'hard';
     let d = 0, off = 0;
     if (hs > 1.2) {
@@ -2513,6 +2555,7 @@ class Skater {
     // Clean landing: auto-straighten onto the rolling direction.
     if (hs > 1.2) { const fak = Math.abs(d) > Math.PI / 2; this.heading = Math.atan2(this.vel.x, this.vel.z) + (fak ? Math.PI : 0); this.fakie = fak; }
     this.vy = grad.x * this.vel.x + grad.z * this.vel.z;
+    this.spinRest = wrapAngle(this.spinAngle ?? 0);
     this.flip = null; this.grab = null; this.state = 'ground'; this.groundTime = 0;
     // Rotation naming + bonuses.
     const deg = Math.round(Math.abs(a.spin) * 180 / Math.PI / 180) * 180;
@@ -2545,6 +2588,43 @@ class Skater {
     if (this.pos.z < -lim) { this.pos.z = -lim; this.vel.z = Math.abs(this.vel.z) * CONFIG.wallRestitution; }
   }
 
+  #startBodyTrick(ctx) {
+    const dir = ctx.input.direction(400), a = this.air;
+    const side = dir.endsWith('left') ? 'plant' : dir.endsWith('right') ? 'onefoot' : null;
+    const def = side && a.vert && this.pos.y - a.startY < 3.5 ? BODY_TRICKS[side] : dir.startsWith('up') ? BODY_TRICKS.front : BODY_TRICKS.back;
+    this.flip = { ...def, t: 0, held: 0 };
+    if (def.plant) {
+      const n = this.airNormal, h = Math.hypot(n.x, n.z) || 1;
+      this.flip.inX = n.x / h; this.flip.inZ = n.z / h;
+      this.flip.fromY = this.pos.y; this.flip.fromX = this.pos.x; this.flip.fromZ = this.pos.z;
+    }
+    const e = ctx.tricks.add(def.name, def.pts); a.tricks.push(e); a.firstTrick ??= e;
+    if (def.plant) this.plantEntry = e;
+    ctx.sfx.flick();
+  }
+
+  /**
+   * Handplant: the rider is carried to the coping it launched from, held there upside down on one hand
+   * (longer while U is held), then dropped back in with a little pop. Returns true while it holds the rider.
+   */
+  #stepPlant(dt, ctx) {
+    const f = this.flip, a = this.air, P = PLANT;
+    const holding = f.t >= f.dur * P.rise && f.t < f.dur * P.hold;
+    if (holding && f.t >= f.dur * (P.rise + P.hold) / 2 && ctx.input.down('body') && f.held < P.holdMax) { f.held += dt; ctx.tricks.grow(this.plantEntry, 90 * dt); }
+    else f.t += dt;
+    if (f.t < f.dur * P.hold) {
+      const k = clamp(f.t / (f.dur * P.rise), 0, 1), e = k * k * (3 - 2 * k);
+      const lx = a.startX + f.inX * 0.12, lz = a.startZ + f.inZ * 0.12, ly = a.startY + P.lift;
+      this.pos.set(THREE.MathUtils.lerp(f.fromX, lx, e), THREE.MathUtils.lerp(f.fromY, ly, e), THREE.MathUtils.lerp(f.fromZ, lz, e));
+      this.vel.set(0, 0, 0); this.vy = 0;
+      if (this.pos.y > a.peakY) a.peakY = this.pos.y;
+      return true;
+    }
+    if (!f.dropped) { f.dropped = true; this.vel.set(f.inX * 1.1, 0, f.inZ * 1.1); this.vy = 1.6; }
+    if (f.t >= f.dur) { this.flip = null; this.plantEntry = null; this.trickLock = TRICK_SETTLE; }
+    return false;
+  }
+
   #startSpecial(ctx) {
     const dir = ctx.input.direction(400);
     const s = dir.startsWith('up') ? SPECIALS.up : dir.startsWith('down') ? SPECIALS.down : SPECIALS.air;
@@ -2572,6 +2652,7 @@ class Skater {
     if (!perpendicular) this.heading = off < Math.PI / 2 ? moveYaw : moveYaw + Math.PI;
     else this.heading = moveYaw + (wrapAngle(this.heading - moveYaw) > 0 ? Math.PI / 2 : -Math.PI / 2);
     gr.entry = ctx.tricks.add(name, name === SPECIALS.grind.name ? SPECIALS.grind.pts : 75);
+    this.spinRest = wrapAngle(this.spinAngle ?? 0); this.plantEntry = null;
     this.state = 'grind'; this.flip = null; this.grab = null; this.vy = 0;
     this.pos.copy(line.a).addScaledVector(line.dir, t);
     ctx.sfx.grind(true);
@@ -2623,6 +2704,7 @@ class Skater {
 
   // --- bail ----------------------------------------------------------------
   #bail(ctx, reason) {
+    this.spinRest = wrapAngle(this.spinAngle ?? 0); this.plantEntry = null;
     this.state = 'bail'; this.bailTimer = CONFIG.bailTime; this.flip = null; this.grab = null; this.manual.on = false; this.pendingSpecial = false;
     this.vel.multiplyScalar(0.3); this.vy = 0;
     this.pos.y = this.park.heightAt(this.pos.x, this.pos.z);
@@ -2731,6 +2813,21 @@ class Skater {
         case 'invert': bp.rotation.z = Math.PI * e * 2; bp.position.y = Math.sin(Math.PI * k) * 0.35; break;
       }
     }
+    let spinAngle = 0, pivot = BODY_PIVOT, plant = 0;
+    if (this.flip?.body) {
+      const k = clamp(this.flip.t / this.flip.dur, 0, 1);
+      spinAngle = this.flip.dir * TAU * k * k * (3 - 2 * k);
+    } else if (this.flip?.plant) {
+      const k = this.flip.t / this.flip.dur, s = (x) => x * x * (3 - 2 * x);
+      plant = s(clamp(k / PLANT.rise, 0, 1)) * (1 - s(clamp((k - PLANT.hold) / (PLANT.down - PLANT.hold), 0, 1)));
+      spinAngle = Math.PI * plant; pivot = PLANT.pivot;
+    } else if (this.spinRest) {
+      this.spinRest *= Math.exp(-14 * dt);
+      if (Math.abs(this.spinRest) < 0.01) this.spinRest = 0;
+      spinAngle = this.spinRest;
+    }
+    this.spinAngle = spinAngle;
+    rig.setSpin(spinAngle, pivot);
     const side = this.bailSide ?? 1;
     if (this.state === 'bail') { bp.position.y = 0.05; bp.rotation.z = 2.4 * side; bp.position.x = 0.45 * side; }
     // Pose.
@@ -2738,9 +2835,11 @@ class Skater {
     this.landSquash = Math.max(0, (this.landSquash ?? 0) - dt * 3.2);
     const crouchT = this.state === 'air' ? (this.grab ? 0.7 : 0.35) : this.state === 'grind' ? 0.45 : Math.max(this.charge * 0.9 + (this.manual.on ? 0.15 : 0), this.landSquash * 0.8);
     p.crouch += (crouchT - p.crouch) * damp(12, dt);
-    p.grab += ((this.grab ? 1 : 0) - p.grab) * damp(14, dt);
+    p.grab += ((this.grab || plant > 0.05 ? 1 : 0) - p.grab) * damp(14, dt);
     if (this.grab) { p.grabType = this.grab.type; p.twoHand = this.grab.twoHand ? 1 : 0; p.legOutSide = this.grab.legOut ?? 0; }
-    p.legOut += ((this.grab?.legOut ? 1 : 0) - p.legOut) * damp(12, dt);
+    else if (plant > 0.05) { p.grabType = 0; p.twoHand = 0; p.legOutSide = this.flip.legOut ?? 0; }
+    p.legOut += ((this.grab?.legOut || (plant > 0.05 && this.flip.legOut) ? 1 : 0) - p.legOut) * damp(12, dt);
+    p.plant = plant;
     p.armsOut += ((this.state === 'grind' || this.manual.on ? 1 : this.state === 'air' ? 0.65 : 0.18) - p.armsOut) * damp(6, dt);
     p.look += ((this.fakie ? -1 : 1) - p.look) * damp(4, dt);
     const carveT = this.state === 'ground' ? (this.steer ?? 0) * clamp(this.speed / 6, 0, 1) * (this.fakie ? -1 : 1) : 0;
@@ -2754,6 +2853,7 @@ class Skater {
     const inv = this.flip?.axis === 'invert' ? Math.sin(Math.PI * clamp(this.flip.t / this.flip.dur, 0, 1)) : 0;
     p.invert = inv;
     p.push += ((this.pushing && this.state === 'ground' && this.charge === 0 ? 1 : 0) - p.push) * damp(8, dt);
+    if (p.push < 0.05 || this.pushing) p.pushDir = this.fakie ? -1 : 1;
     p.manual = this.manual.on ? 1 : 0;
     rig.board.rotation.x = this.manual.on ? -0.22 : 0;
     rig.board.rotation.z = -p.carve * 0.07;
