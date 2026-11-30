@@ -12,7 +12,7 @@ import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
 import { buildDellsRaceway } from '../dells-raceway.js';
-import { DELLS_LAYOUT } from '../shared/DellsScenery';
+import { DELLS_LAYOUT, normalizeDellsLayout } from '../shared/DellsScenery';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
@@ -950,7 +950,14 @@ if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lin
 // press box / suites on top of the front-stretch grandstand
 const glassMat=new THREE.MeshStandardMaterial({color:0x1b2a3a,roughness:.08,metalness:.9,emissive:0xffe6b0,emissiveIntensity:0});
 // Setup Lab test track: Dells Raceway Park's hillside, plank bleachers, turn 1 grandstand, press box and pits
-const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,S_LINE,TEX,glassMat}):null;
+const DELLS_LAYOUT_NOW=DELLS?await loadDellsLayout():DELLS_LAYOUT;
+const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,S_LINE,TEX,glassMat,layout:DELLS_LAYOUT_NOW}):null;
+// the owner's Track builder layout (admin console), else the built-in one; never waits more than 2.5 s
+async function loadDellsLayout(){
+  if(new URLSearchParams(location.search).get('builder')==='1'){try{const d=JSON.parse(sessionStorage.getItem('dells-builder-draft')||'null');if(d)return normalizeDellsLayout(d);}catch{}}
+  try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),2500);const r=await fetch('/api/track-builder?track=dells',{signal:ctl.signal,credentials:'same-origin'});clearTimeout(t);
+    if(!r.ok)return DELLS_LAYOUT;const j=await r.json();return j&&j.layout?normalizeDellsLayout(j.layout):DELLS_LAYOUT;}catch{return DELLS_LAYOUT;}
+}
 if(!DELLS){const lat=backLat+3.5,c=center(S_LINE),y0=sY(ROWS-1)(S_LINE)+3;
  const box=new THREE.Mesh(new THREE.BoxGeometry(Math.min(150,L-12),9,7),[new THREE.MeshStandardMaterial({color:0xcfd4da}),new THREE.MeshStandardMaterial({color:0xcfd4da}),new THREE.MeshStandardMaterial({color:0x8a9099}),new THREE.MeshStandardMaterial({color:0x666b73}),new THREE.MeshStandardMaterial({color:0xcfd4da}),glassMat]);
  box.position.set(c.x+c.nx*lat,y0+4.5,c.z+c.nz*lat);box.castShadow=true;scene.add(box);

@@ -2,6 +2,8 @@ import type { Snapshot } from '../sim/lab'
 import { BASELINE_NAME, TrackTest } from '../ui/track-test'
 import { useAccount } from './account'
 import { addCornerWeights } from './corners'
+import { addLiveRideHeights } from './ride-live'
+import type { RideModel } from './ride-live'
 import { DEFAULT_BASELINE_INPUTS, DEFAULT_BASELINE_NAME, defaultBaseline } from './baseline'
 import { labFromPage, pageNum, railPage, readPage } from './page'
 import { nextSetupName } from './setup-name'
@@ -27,6 +29,7 @@ function button(id: string, text: string, cls = '', title = ''): HTMLButtonEleme
 export function startSite() {
   const p = railPage()
   addCornerWeights(p)
+  addLiveRideHeights(() => ({ model: (p.model?.rest ? p.model as unknown as RideModel : null), tire: p.TIRE ?? null }))
   Object.assign(p.DEF, DEFAULT_BASELINE_INPUTS)
   p.applySnapshot(defaultBaseline())
   const builtIn = p.snapshot(DEFAULT_BASELINE_NAME)

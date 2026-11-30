@@ -14,7 +14,20 @@ export type DellsLayout = {
   metal: { at: number; width: number; height: number; rows: number; depth: number; setBack: number }
   /** Pit lot behind the back stretch (`lot`), the entrance chute off turn 2 (`entry`) and the exit onto the back stretch. */
   pits: { entry: [number, number]; lot: [number, number]; exit: [number, number]; inner: number; outer: number }
+  /** Land the owner raised or lowered in the admin Track builder: from/to in quarters of the lap, inner/outer metres
+   * out from the centreline, height in metres (negative lowers), grade the slope of its sides in degrees. */
+  areas?: TerrainArea[]
 }
+
+export type TerrainArea = { id: string; name: string; from: number; to: number; inner: number; outer: number; height: number; grade: number }
+
+/** Limits the Track builder and its saved layout keep to. */
+export const DELLS_LIMITS = {
+  gradeDeg: [5, 60], climb: [4, 40], top: [0, 120], back: [5, 150], from: [0, 4], to: [0, 4],
+  rows: [2, 30], firstRow: [0.5, 10], pitch: [0.6, 2],
+  metalAt: [0, 4], width: [10, 80], height: [6, 35], metalRows: [6, 40], setBack: [-10, 30],
+  areaLat: [0, 260], areaHeight: [-12, 40], areaGrade: [5, 80], areas: 40,
+} as const
 
 /** The track's measures the layout is placed against. */
 export type Bends = { L: number; TURN: number; P: number; HW: number }
@@ -64,6 +77,80 @@ export function hillProfile(d: number, layout: DellsLayout): number {
   if (d <= h.climb) return d * Math.tan((h.gradeDeg * Math.PI) / 180)
   if (d <= h.climb + h.top) return rise
   return rise * (1 - smooth((d - h.climb - h.top) / h.back))
+}
+
+/** Height one builder area gives at (s, lat), or null when it doesn't reach there. Distance along the lap is measured
+ * on the centreline, so the sides follow the oval. */
+export function areaY(a: TerrainArea, s: number, lat: number, b: Bends): number | null {
+  const s0 = quarterS(a.from, b), span = mod(quarterS(a.to, b) - s0, b.P) || b.P, u = mod(s - s0, b.P)
+  const along = u <= span ? 0 : Math.min(u - span, b.P - u)
+  const lo = Math.min(a.inner, a.outer), hi = Math.max(a.inner, a.outer)
+  const across = lat < lo ? lo - lat : lat > hi ? lat - hi : 0
+  const d = Math.hypot(along, across), drop = d * Math.tan((Math.min(85, Math.max(1, a.grade)) * Math.PI) / 180)
+  if (a.height >= 0) { const y = a.height - drop; return y > 0 ? y : null }
+  const y = a.height + drop
+  return y < 0 ? y : null
+}
+
+/** Ground height with the builder's areas over the hill: raised areas lift it, lowered ones dig into it. The track
+ * itself and its walkway (inside `hillFoot`) are never moved. */
+export function groundY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
+  let y = hillY(s, lat, base, layout, b)
+  if (!layout.areas?.length || lat < hillFoot(b)) return y
+  const edge = smooth((lat - hillFoot(b)) / 2)
+  for (const a of layout.areas) {
+    const h = areaY(a, s, lat, b)
+    if (h === null) continue
+    y = a.height >= 0 ? Math.max(y, h * edge) : Math.min(y, h * edge)
+  }
+  return y
+}
+
+/** Furthest any part of the layout's land reaches out from the centreline (for the ground mesh). */
+export function landReach(layout: DellsLayout, b: Bends): number {
+  const H = layout.hill
+  let far = hillFoot(b) + H.climb + H.top + H.back
+  for (const a of layout.areas ?? []) far = Math.max(far, Math.max(a.inner, a.outer) + Math.abs(a.height) / Math.tan((Math.max(5, a.grade) * Math.PI) / 180))
+  return Math.min(far, 320)
+}
+
+const clampN = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) => {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback
+  return Math.min(hi, Math.max(lo, n))
+}
+
+/** A saved layout over the defaults, every number kept inside `DELLS_LIMITS`. */
+export function normalizeDellsLayout(raw: unknown): DellsLayout {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof DellsLayout, Record<string, unknown>>> & { areas?: unknown }
+  const D = DELLS_LAYOUT, Lm = DELLS_LIMITS, h = r.hill ?? {}, bo = r.boards ?? {}, m = r.metal ?? {}
+  const areas = Array.isArray(r.areas) ? r.areas.slice(0, Lm.areas).flatMap((x, i): TerrainArea[] => {
+    if (!x || typeof x !== 'object') return []
+    const a = x as Record<string, unknown>
+    return [{
+      id: typeof a.id === 'string' && a.id ? a.id.slice(0, 40) : `area-${i + 1}`,
+      name: typeof a.name === 'string' ? a.name.slice(0, 60) : `Area ${i + 1}`,
+      from: clampN(a.from, [0, 8], 0), to: clampN(a.to, [0, 8], 0.5),
+      inner: clampN(a.inner, Lm.areaLat, 20), outer: clampN(a.outer, Lm.areaLat, 40),
+      height: clampN(a.height, Lm.areaHeight, 3), grade: clampN(a.grade, Lm.areaGrade, 30),
+    }]
+  }) : []
+  return {
+    hill: {
+      gradeDeg: clampN(h.gradeDeg, Lm.gradeDeg, D.hill.gradeDeg), climb: clampN(h.climb, Lm.climb, D.hill.climb),
+      top: clampN(h.top, Lm.top, D.hill.top), back: clampN(h.back, Lm.back, D.hill.back), fade: D.hill.fade,
+      from: clampN(h.from, Lm.from, D.hill.from), to: clampN(h.to, Lm.to, D.hill.to),
+    },
+    boards: {
+      ...D.boards, rows: Math.round(clampN(bo.rows, Lm.rows, D.boards.rows)), firstRow: clampN(bo.firstRow, Lm.firstRow, D.boards.firstRow),
+      pitch: clampN(bo.pitch, Lm.pitch, D.boards.pitch), from: clampN(bo.from, Lm.from, D.boards.from), to: clampN(bo.to, Lm.to, D.boards.to),
+    },
+    metal: {
+      ...D.metal, at: clampN(m.at, Lm.metalAt, D.metal.at), width: clampN(m.width, Lm.width, D.metal.width), height: clampN(m.height, Lm.height, D.metal.height),
+      rows: Math.round(clampN(m.rows, Lm.metalRows, D.metal.rows)), setBack: clampN(m.setBack, Lm.setBack, D.metal.setBack),
+    },
+    pits: D.pits,
+    areas,
+  }
 }
 
 /** Ground height at (s, lat): the hill above `base` (the wall-top walkway height) where it stands, else 0. */
