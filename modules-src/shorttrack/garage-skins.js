@@ -1,34 +1,60 @@
-// AI paint sheets (shared/SkinLayout.ts): a livery whose pattern is 'skin' wears a picture painted for the driver
-// on the paint layout of its vehicle. Each sheet is fetched once from /api/shorttrack-paint?skin=<id>; the livery
-// painters ask for it with skinSheet(lv) and draw its panels with the helpers below.
-import { SKIN_LAYOUTS, SKIN_SHEET, crossLayout, topPixels } from './shared/SkinLayout';
+// Paint sheets (shared/SkinLayout.ts). A livery whose pattern is 'skin' wears a picture painted for the driver on the
+// paint layout of its vehicle, fetched once from /api/shorttrack-paint?skin=<id>. An AI field car wears its real
+// iconic scheme the same way, from the sheets published with the module (shared/FieldSheets.ts). The livery painters
+// ask for a livery's sheet with skinSheet(lv) and draw its panels with the helpers below.
+import { SKIN_LAYOUTS, SKIN_SHEET, crossLayout, skinLayoutFor, topPixels } from './shared/SkinLayout';
+import { FIELD_SHEETS, fieldSheetFor, fieldSheetPath } from './shared/FieldSheets';
 
 const sheets = new Map();
 let ready = () => {};
 const INSET = 3;
 
 export const skinUrl = id => `/api/shorttrack-paint?skin=${id}`;
-/** `fn(id)` runs when a sheet has arrived, so the cars wearing it can be repainted. */
+/** `fn(key)` runs when a sheet has arrived, so the cars wearing it (skinKey(lv) === key) can be repainted. */
 export function onSkinReady(fn) { ready = fn; }
 export const wearsSkin = lv => !!(lv && lv.pattern === 'skin' && lv.skin);
 
-/** The loaded sheet for a livery that wears an AI paint, or null while it is still on its way (the fetch starts here). */
-export function skinSheet(lv) {
-  if (!wearsSkin(lv)) return null;
-  const id = lv.skin.id;
-  let entry = sheets.get(id);
+const fieldUrl = (scheme, layout) => new URL(fieldSheetPath(scheme, layout), document.baseURI).href;
+/**
+ * Which sheet a livery wears and where it is: the driver's own AI paint, or, for an AI field car (a livery with a
+ * `scheme` and no paint of its own), the car's painted scheme for the paint layout of the vehicle it is on.
+ */
+export function skinSource(lv) {
+  if (!lv || lv.pace) return null;
+  if (wearsSkin(lv)) return { key: lv.skin.id, url: skinUrl(lv.skin.id), layout: lv.skin.layout };
+  if (lv.pattern === 'custom' || lv.pattern === 'skin' || typeof lv.scheme !== 'string') return null;
+  const field = fieldSheetFor(lv.scheme, skinLayoutFor(String(lv.veh || 'truck')));
+  return field ? { key: `field:${lv.scheme}:${field.layout}`, url: fieldUrl(lv.scheme, field.layout), layout: field.layout } : null;
+}
+export const skinKey = lv => { const src = skinSource(lv); return src ? src.key : null; };
+
+function load(src) {
+  let entry = sheets.get(src.key);
   if (!entry) {
     entry = { state: 'loading', img: null };
-    sheets.set(id, entry);
+    sheets.set(src.key, entry);
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => { entry.img = img; entry.state = 'ready'; ready(id); };
+    img.onload = () => { entry.img = img; entry.state = 'ready'; ready(src.key); };
     img.onerror = () => { entry.state = 'failed'; };
-    img.src = skinUrl(id);
+    img.src = src.url;
   }
-  return entry.state === 'ready' ? { img: entry.img, layout: lv.skin.layout, kx: entry.img.naturalWidth / SKIN_SHEET.width, ky: entry.img.naturalHeight / SKIN_SHEET.height } : null;
+  return entry;
 }
-export const skinState = lv => (wearsSkin(lv) ? (sheets.get(lv.skin.id) || { state: 'idle' }).state : 'none');
+/** The loaded sheet for a livery, or null when it has none or it is still on its way (the fetch starts here). */
+export function skinSheet(lv) {
+  const src = skinSource(lv);
+  if (!src) return null;
+  const entry = load(src);
+  return entry.state === 'ready' ? { img: entry.img, layout: src.layout, kx: entry.img.naturalWidth / SKIN_SHEET.width, ky: entry.img.naturalHeight / SKIN_SHEET.height } : null;
+}
+/** Starts fetching every AI field sheet for a paint layout, ahead of a race on that kind of vehicle. */
+export function preloadFieldSheets(layout) {
+  for (const scheme of Object.keys(FIELD_SHEETS)) {
+    const field = fieldSheetFor(scheme, layout);
+    if (field) load({ key: `field:${scheme}:${field.layout}`, url: fieldUrl(scheme, field.layout), layout: field.layout });
+  }
+}
 
 const src = (sheet, r) => [r[0] * sheet.kx, r[1] * sheet.ky, r[2] * sheet.kx, r[3] * sheet.ky];
 const whole = (sheet, panel) => { const p = SKIN_LAYOUTS[sheet.layout].panels[panel]; return [p.x + INSET, p.y + INSET, p.w - 2 * INSET, p.h - 2 * INSET]; };
