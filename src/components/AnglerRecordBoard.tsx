@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import type { KeyboardEvent } from 'react'
 import { postReset, useRecordResetTarget } from './AdminRecordReset'
-import { LAKES, SPECIES, fetchAnglerHall, formatCatchLength, formatCatchWeight, formatCaught, isAnglerSpecies, speciesIds } from '@/lib/angler'
+import { LAKES, SPECIES, fetchAnglerHall, formatCatchLength, formatCatchWeight, formatCaught, speciesIds } from '@/lib/angler'
 import type { AnglerHallEntry, SpeciesId } from '@/lib/angler'
 
 type View = 'all' | SpeciesId
@@ -39,9 +39,14 @@ export function AnglerRecordBoard() {
     reset: async () => { await postReset('/api/angler', 'POST', { action: 'reset-records', species: view }); setVersion(value => value + 1) },
   })
 
-  const pick = (event: ChangeEvent<HTMLSelectElement>) => {
-    const value = event.target.value
-    setView(isAnglerSpecies(value) ? value : 'all')
+  const views: View[] = ['all', ...speciesIds]
+  const moveTab = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const index = views.indexOf(view)
+    const next = views[(index + (event.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]
+    setView(next)
+    event.currentTarget.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus()
   }
   const ids = view === 'all' ? speciesIds : [view]
   const topOf = (id: SpeciesId) => (hall ?? []).filter(entry => entry.species === id).sort((a, b) => b.weight - a.weight).slice(0, 3)
@@ -55,11 +60,10 @@ export function AnglerRecordBoard() {
           <p>The three biggest fish of every species landed on the library, and when they were caught (central time).</p>
         </div>
       </div>
-      <div className="lap-board-tabs angler-board-filters">
-        <select aria-label="Species" value={view} onChange={pick}>
-          <option value="all">Every species</option>
-          {speciesIds.map(id => <option key={id} value={id}>{SPECIES[id].name}</option>)}
-        </select>
+      <div className="lap-board-tabs" role="tablist" aria-label="Species" onKeyDown={moveTab}>
+        {views.map(id => (
+          <button key={id} type="button" role="tab" data-view={id} aria-selected={id === view} tabIndex={id === view ? 0 : -1} className={id === view ? 'is-active' : ''} onClick={() => setView(id)}>{id === 'all' ? 'Every species' : SPECIES[id].name}</button>
+        ))}
       </div>
       {error && <p className="lap-board-note" role="status">{error}</p>}
       {hall === null
