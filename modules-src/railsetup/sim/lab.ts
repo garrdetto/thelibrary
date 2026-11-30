@@ -102,6 +102,7 @@ export type Snapshot = {
   adj?: Partial<Record<Side, Partial<FrontAdj>>>
   radj?: Partial<RearAdj>
   out?: Record<string, number>
+  note?: string
 }
 
 export const OUTROWS: [string, string, number][] = [

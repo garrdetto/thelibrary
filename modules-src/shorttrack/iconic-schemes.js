@@ -137,7 +137,17 @@ export const ICONIC_FIELD=[
     side:[['poly',[[0.25,0],[0.45,0.5],[1,0.75],[1,0]],'#111111'],['streak',0.22,0.0,1,0.82,0.03,0.03,'#ff6a00'],['logo',0.22,0.7,0.8,'goduddy']],
     hood:{color:'#7bd12f',logo:['goduddy',1.1,1.75]}},
 ];
-export const ICONIC=Object.fromEntries(ICONIC_FIELD.map(f=>[f.scheme,f]));
+// The Straight Rail Setup Lab's test car (from the owner's reference photo): black, a flag-striped 11, an orange and
+// gold flame sweep from the rear quarter forward under the number, and a blue sponsor box on the rear quarter.
+export const LAB_CAR={name:'Setup Lab',number:'11',scheme:'lab11',num:{fill:'#ffffff',outline:'#0b0b0c',accent:'#1f3a93'},
+  primary:'#0b0b0d',secondary:'#f28c1b',accent:'#ffc93c',
+  logos:{labins:{kind:'box',text:'HOMETOWN',sub:'INSURANCE',bg:'#1f4fb0',fg:'#ffffff',sfg:'#ffffff',edge:'#ffffff',aspect:0.42},
+    labrail:{kind:'oval',text:'STRAIGHT RAIL',bg:'#ffffff',fg:'#0b0b0c',edge:'#c8102e',aspect:0.5}},
+  side:[['streak',0.98,0.3,0.3,0.5,0.34,0.0,'#c4410e'],['streak',0.98,0.3,0.36,0.46,0.24,0.0,'#f28c1b'],['streak',0.98,0.27,0.44,0.4,0.13,0.0,'#ffc93c'],
+    ['streak',0.98,0.48,0.32,0.56,0.02,0.0,'#ffffff'],['streak',0.98,0.12,0.5,0.22,0.03,0.0,'#c8102e'],['band',0,0.05,'#c8102e',0,0.22],
+    ['logo',0.83,0.66,0.8,'labins'],['logo',0.16,0.58,0.45,'labrail']],
+  hood:{color:'#0b0b0d',stripes:[[0.03,'#f28c1b']],logo:['labins',0.9,1.75]},deck:'#0b0b0d'};
+export const ICONIC=Object.fromEntries([...ICONIC_FIELD,LAB_CAR].map(f=>[f.scheme,f]));
 
 function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
 const FONT='"Arial Black",Impact,sans-serif';

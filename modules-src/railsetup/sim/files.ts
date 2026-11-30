@@ -20,6 +20,7 @@ export const snapshotSchema = z.object({
   adj: z.object({ L: frontAdj.optional(), R: frontAdj.optional() }).partial().optional(),
   radj: z.record(z.string(), z.number().finite()).optional(),
   out: z.record(z.string(), z.number().nullable()).optional(),
+  note: z.string().trim().max(200).optional(),
 })
 
 export function parseSetupFile(raw: unknown): Snapshot[] {
@@ -30,7 +31,7 @@ export function parseSetupFile(raw: unknown): Snapshot[] {
     const parsed = snapshotSchema.safeParse(item)
     if (!parsed.success) throw new Error('not a setup file')
     const s = parsed.data
-    return { name: s.name, inputs: s.inputs, adj: s.adj, radj: s.radj, out: s.out ? Object.fromEntries(Object.entries(s.out).filter(([, v]) => v != null)) as Record<string, number> : undefined }
+    return { name: s.name, inputs: s.inputs, adj: s.adj, radj: s.radj, out: s.out ? Object.fromEntries(Object.entries(s.out).filter(([, v]) => v != null)) as Record<string, number> : undefined, ...(s.note ? { note: s.note } : {}) }
   })
 }
 

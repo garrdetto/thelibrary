@@ -14,7 +14,7 @@ import { createParkSpeedway, PARK_MAP } from '../park-speedway';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
-import { ICONIC_FIELD, ICONIC, drawSchemeSide, drawSchemeHood } from '../iconic-schemes.js';
+import { ICONIC_FIELD, ICONIC, LAB_CAR, drawSchemeSide, drawSchemeHood } from '../iconic-schemes.js';
 import { createAdaptiveResolution } from '../../_shared/adaptive-resolution.js';
 import { loadCustomCars, customGeo, customCarEntries, customCarReady, ensureCustomCar, buildCustomCar, mountCustomNumbers, repaintCustomCar, vehicleGarage, vehicleCountsForRecords } from '../custom-cars.js';
 import { carIdOf, numberSpot, carGarage } from '../shared/CustomCars';
@@ -2162,7 +2162,9 @@ rebuildMenuCar();applyQuality();
 if(mode==='garage'&&settings.night){setNight(false);settings.night=true;garageNight=true;}else setNight(settings.night);
 requestAnimationFrame(frame);
 if(LAB){
-  const labLv=()=>({...myLv,veh:'car'});
+  const labLv=()=>cleanLv({name:myLv.name,number:LAB_CAR.number,primary:LAB_CAR.primary,secondary:LAB_CAR.secondary,accent:LAB_CAR.accent,pattern:'solid',
+    numStyle:'flag',numFont:'classic',numSlant:false,numSize:125,numColor:LAB_CAR.num.fill,numOutline:LAB_CAR.num.outline,numAccent:LAB_CAR.num.accent,
+    numDoors:true,numRoof:true,numTail:true,scheme:LAB_CAR.scheme,veh:'car'});
   const startLabRun=()=>{resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:labLv()});
     beginRace({t:'start',set:{...settings,attack:true,ai:0},grid:[{id:'host',lv:labLv(),ai:false}]});
     if(player&&!player.m.car)carAssetReady.then(ok=>{if(ok&&player&&!player.m.car)swapCarModel(player);});return player;};

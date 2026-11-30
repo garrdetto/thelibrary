@@ -2,6 +2,14 @@ button.go{background:var(--accent);color:#fff;border-color:var(--accent);font-we
 #tt-ov{position:fixed;inset:0;z-index:60;background:#000}
 #tt-ov iframe{display:block;width:100%;height:100%;border:0}
 html.tt-on,html.tt-on body{overflow:hidden}
+.rs-dlg{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:16px 18px;width:min(420px,calc(100vw - 32px));font-family:var(--body);box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.rs-dlg::backdrop{background:rgba(0,0,0,.45)}
+.rs-dlg h3{margin:0 0 10px;font:600 20px var(--display);letter-spacing:.3px}
+.rs-dlg label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
+.rs-dlg input{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:6px 8px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.rs-dlg .note{margin:10px 0 0}
+.rs-dlg .btnrow{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#sv-note{margin:4px 0 0}
 .rs-exit{position:fixed;right:12px;bottom:12px;z-index:20}
 html:not(.tl-full) .tl-full-only{display:none!important}
 .rs-page .stats{bottom:48px}
@@ -22,7 +30,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
   .tabs button{padding:12px 8px}
   aside fieldset>legend{padding:12px 0;min-height:20px}
   .row{gap:8px;min-height:36px}
-  input[type=number],select{font-size:16px;padding:6px 8px}
+  input[type=number],select,.rs-dlg input{font-size:16px;padding:6px 8px}
   input[type=range]{height:28px}
   button{font-size:14px;padding:8px 12px;min-height:36px}
   .btnrow{gap:8px}
