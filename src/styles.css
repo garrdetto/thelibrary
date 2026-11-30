@@ -735,11 +735,10 @@ body{background:var(--paper);color:var(--tone-0)}
 .lap-board h2{font-family:'TL Fox Dollar', Rajdhani,sans-serif;font-size:28px;margin:4px 0 2px;color:var(--lib-strong)}
 .lap-board p{margin:0;color:var(--lib-muted);font-size:15px}
 .lap-board-retry{border:1px solid var(--lib-line);border-radius:8px;padding:9px 14px;background:var(--lib-chip);color:var(--lib-text);cursor:pointer;font-size:14px}
-.lap-board-tabs{display:flex;gap:6px;margin:16px 0 12px;flex-wrap:wrap}
+.lap-board-tabs{display:flex;gap:6px;margin:16px 0 12px;flex-wrap:wrap;justify-content:center}
 .lap-board-tabs button{padding:8px 16px;border-radius:999px;border:1px solid var(--lib-line);background:var(--lib-chip);color:var(--lib-soft);font-weight:700;font-size:14.5px;cursor:pointer}
-.angler-board-filters select{padding:7px 12px;border-radius:999px;border:1px solid var(--lib-line);background:var(--lib-chip);color:var(--lib-text);font-weight:700;font-size:14.5px}
 .angler-board-link{background:none;border:0;padding:0;color:var(--lib-accent);font:inherit;font-weight:700;cursor:pointer;text-align:left}
-.angler-board-link:focus-visible,.angler-board-filters select:focus-visible{outline:3px solid var(--lib-accent);outline-offset:2px}
+.angler-board-link:focus-visible{outline:3px solid var(--lib-accent);outline-offset:2px}
 .lap-board-tabs button.is-active{background:linear-gradient(135deg,var(--lib-accent),#8b5cff);color:var(--lib-on-accent);border-color:transparent}
 .lap-board-tabs button:focus-visible,.lap-board-retry:focus-visible{outline:3px solid var(--lib-accent);outline-offset:2px}
 .lap-board-note{padding:6px 0}
@@ -884,8 +883,8 @@ body{background:var(--paper);color:var(--tone-0)}
 .module-scores-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0 0;padding:14px 16px;border:1px dashed var(--lib-line);border-radius:12px;color:var(--lib-muted);font-size:15px}
 .module-scores-status.is-error{border-style:solid;border-color:color-mix(in srgb,#ff5a7a 45%,transparent);background:color-mix(in srgb,#ff5a7a 8%,var(--lib-panel))}
 .module-scores-scroll{overflow-x:auto}
-.module-scores-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;padding:4px;border:1px solid var(--lib-line);border-radius:12px;background:var(--lib-panel2)}
-.module-scores-tabs button{flex:1 1 auto;min-height:36px;padding:8px 14px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--lib-muted);font-size:14px;font-weight:600;letter-spacing:.4px;cursor:pointer;transition:background .15s ease,color .15s ease}
+.module-scores-tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:fit-content;max-width:100%;margin:0 auto 12px;padding:4px;border:1px solid var(--lib-line);border-radius:12px;background:var(--lib-panel2)}
+.module-scores-tabs button{flex:0 1 auto;min-height:36px;padding:8px 14px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--lib-muted);font-size:14px;font-weight:600;letter-spacing:.4px;cursor:pointer;transition:background .15s ease,color .15s ease}
 .module-scores-tabs button:hover{color:var(--lib-text)}
 .module-scores-tabs button.is-active{border-color:color-mix(in srgb,var(--module-accent) 45%,transparent);background:color-mix(in srgb,var(--module-accent) 14%,var(--lib-panel));color:var(--module-ink)}
 @media(prefers-reduced-motion:reduce){.module-scores-tabs button{transition:none}}
@@ -921,7 +920,7 @@ body{background:var(--paper);color:var(--tone-0)}
 .admin-reset-actions button.is-danger{border-color:transparent;background:#e2405f;color:#fff}
 .admin-reset-actions button:disabled{opacity:.55;cursor:default}
 @media(prefers-reduced-motion:reduce){.admin-record-reset>button{transition:none}}
-.lap-board-track{display:inline-flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--lib-muted)}.lap-board-track select{padding:8px 12px;border-radius:9px;border:1px solid var(--lib-line);background:var(--lib-input);color:var(--lib-text);font:600 15px 'TL Fox Dollar', system-ui;text-transform:none;letter-spacing:0}.lap-board-track select:focus-visible{outline:3px solid var(--lib-accent);outline-offset:2px}
+
 .workspace-content.park-content{max-width:none;width:100%;padding:0}
 .pk-root{--pk-ink:#f4f1ea;--pk-panel:#161b24e6;--pk-panel-2:#232b38;--pk-line:#ffffff1f;--pk-accent:#ffcf4a;--pk-go:#3fae5c;--pk-bad:#e2553f;position:relative;width:100%;min-height:calc(100dvh - var(--tl-ribbon-h,0px) - 79px);background:linear-gradient(180deg,#1a2233,#0f141d);color:var(--pk-ink);font-family:'TL Fox Dollar', 'DM Sans',sans-serif}
 .pk-root-game{height:calc(100dvh - var(--tl-ribbon-h,0px) - 79px);min-height:420px}
@@ -1177,7 +1176,7 @@ body{background:var(--paper);color:var(--tone-0)}
 .pk-dash-head h3{margin:10px 0 4px;font-family:'TL Fox Dollar', 'Rajdhani',sans-serif;font-weight:700;font-size:22px;letter-spacing:.5px;text-transform:uppercase;color:var(--lib-text)}
 .pk-dash-head h3 small{margin-left:8px;font-family:inherit;font-size:11px;font-weight:600;letter-spacing:1.2px;color:var(--lib-dim)}
 .pk-dash-head p{margin:0;font-size:13px;line-height:1.6;color:var(--lib-muted)}
-.pk-score-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.pk-score-tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0 0 12px}
 .pk-score-tabs button{padding:7px 12px;min-height:36px;border-radius:999px;border:1px solid var(--lib-border,#ffffff2a);background:transparent;color:inherit;font-size:12.5px;font-weight:600}
 .pk-score-tabs button.on{background:#ffcf4a;color:#1b1b1b;border-color:transparent}
 
