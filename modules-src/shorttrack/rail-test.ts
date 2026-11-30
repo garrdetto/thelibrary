@@ -919,6 +919,7 @@ export function initRailTest(api: RailTestApi) {
     controls,
     afterStep,
     replaying: () => !!replay,
+    replayPaused: () => !!replay && !replay.playing,
     replayFrame,
     camera,
     views,

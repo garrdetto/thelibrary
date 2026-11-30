@@ -38,7 +38,7 @@ import { TM } from '../truck-model.js';
 import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH, RACE_CAMERAS, hostVehicle, raceCamera, cameraLocked, AWAY_MS, stillLoading, holdOver, awayExpired, cleanSid } from '../next/net/protocol';
 import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
-import { ENGINE_IDLE_RPM, createEngineVoice } from './engine-voice.js';
+import { ENGINE_IDLE_RPM, ENGINE_LIMIT_RPM, createEngine, engineGearing, engineRpm, fetchEngineLoops } from './engine-sample.js';
 import { createWorld, standings as simStandings, simulate as simSimulate, raceControl, updateBoosts, beginRace as simBeginRace, buildGrid, formV, forgetFormV } from '../next/sim/race';
 
 // ===================== UTILS =====================
@@ -109,7 +109,7 @@ let CAR_ASSET=null,CAR_REGIONS=null;
 const carAssetReady=fetch(new URL('shorttrack-car.bin',location.href)).then(r=>{if(!r.ok)throw new Error('car asset '+r.status);return r.arrayBuffer();})
   .then(async b=>{const t=performance.now(),parts=await parseCarAsset(b);CAR_ASSET=parts;BOOT.marks.push(['car model read',Math.round(performance.now()-t)]);return true;}).catch(()=>false);
 let AIP=null;const AIP_DONE=new Map();
-const AU={ctx:null,on:store.get('sts_snd',true)};
+const AU={ctx:null,on:store.get('sts_snd',true),gearing:engineGearing(CFG),seen:0,stale:0,asleep:false};
 let COCKPIT=null;
 const PATTERNS=['solid','stripes','twotone','flames','panels','fade','rainbow'];
 const PATTERN_NAMES={skin:'AI paint',custom:'AI design',solid:'Solid',stripes:'Racing stripes',twotone:'Two-tone split',flames:'Flames',panels:'Door panels',fade:'Gradient fade',rainbow:'Rainbow'};
@@ -280,7 +280,7 @@ function hudUpdate(){
   let tot=0;for(const z in DZ){const v=me.dmg[z];tot+=v;DZ[z].style.background=v<8?'#2a3a2f':v<35?'#8a8a2a':v<65?'#d9a400':'#d62828';}
   E.dmgTxt.textContent=tot<8?'Car OK':tot<90?'Light damage':tot<200?'Heavy damage':'Car is junk';
 }
-function speedHud(){if(!player)return;E.spd.firstChild.nodeValue=Math.round(Math.abs(player.vf)*2.23694);E.boost.textContent=player.boost>1.0005?`Pack boost +${((player.boost-1)*100).toFixed(1)}% top speed`:'';E.rpm.style.width=(clamp((rpmOf(player)-3000)/6750,0,1)*100).toFixed(1)+'%';}
+function speedHud(){if(!player)return;E.spd.firstChild.nodeValue=Math.round(Math.abs(player.vf)*2.23694);E.boost.textContent=player.boost>1.0005?`Pack boost +${((player.boost-1)*100).toFixed(1)}% top speed`:'';E.rpm.style.width=(clamp((rpmOf(player)-ENGINE_IDLE_RPM)/(ENGINE_LIMIT_RPM-ENGINE_IDLE_RPM),0,1)*100).toFixed(1)+'%';}
 const SPOT={l:false,r:false,t:0};
 function spotter(dt){
   const me=player;if(!me||race.ph==='done')return;const sh=Math.sin(me.h),ch=Math.cos(me.h);let L_=false,R_=false;
@@ -571,7 +571,7 @@ fetchRecords('time-attack');   // the record board is public; its top 20 sets th
 if(!LAB&&REC_TRACK!==TRACK.rec)fetch(`/api/racing?records=1&mode=time-attack&track=${TRACK.rec}`).then(r=>r.ok?r.json():null).then(d=>{if(d)REC.classicAttack=d.records||[];}).catch(()=>{});
 fetch('/api/racing',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.username){REC.me=d.username;applyUsername();fetchRecords('time-attack');SYNC.load();}}).catch(()=>{});
 function testReset(){simResetCar(WORLD,player);simRepairCar(WORLD,player);}
-const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>forgetFormV(WORLD),startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
+const TT=initTrackTest({cfg:CFG,trackId:LAB?'labtest':TRACK_ID,trackName:TRACK.name,toast:m=>toast(m),onApply:()=>{forgetFormV(WORLD);AU.gearing=engineGearing(CFG);},startTest:()=>goFlow('attack'),resetCar:()=>{if(!player||mode!=='race')return false;testReset();return true;},restart:()=>startTestRun()});
 
 // ===================== INPUT =====================
 const keys={};
@@ -1905,7 +1905,7 @@ function netTick(dt){
   else if(player)sendHost({t:'s',s:stateOf(player)});
 }
 
-// ===================== AUDIO (synthesized: engine-voice.js is the engine, the rest is filtered noise) =====================
+// ===================== AUDIO (engine-sample.js plays the recorded engine, the rest is filtered noise) =====================
 function audioInit(){
   if(AU.ctx){if(AU.ctx.state==='suspended')AU.ctx.resume();return;}
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();AU.ctx=ctx;
@@ -1914,7 +1914,7 @@ function audioInit(){
   const loop=()=>{const s=ctx.createBufferSource();s.buffer=nb;s.loop=true;s.start();return s;};
   const filt=(t,f,q)=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q||1;return b;};
   const gain=v=>{const g=ctx.createGain();g.gain.value=v;return g;};
-  AU.engine=createEngineVoice(ctx,M,nb);AU.rival=createEngineVoice(ctx,M,nb);
+  const loops=fetchEngineLoops(ctx);AU.engine=createEngine(ctx,M,nb,loops);AU.rival=createEngine(ctx,M,nb,loops);AU.seen=performance.now();
   AU.tg=gain(0);loop().connect(filt('bandpass',1150,2.5)).connect(AU.tg).connect(M);
   AU.cg=gain(0.02);loop().connect(filt('lowpass',500,0.7)).connect(AU.cg).connect(M);
 }
@@ -1927,19 +1927,27 @@ function crashSnd(v,dist){
   src.connect(f).connect(g).connect(AU.master);src.start(t,Math.random());src.stop(t+0.9);
 }
 const ENGINE_GAIN={on:0.2,off:0.12,idle:0.06,rival:0.17};
-const rpmOf=c=>3000+Math.min(1,Math.abs(c.vf)/62)*6400+(c.thr?350:0);
+const rpmOf=c=>c.rail?c.rail.rpm:engineRpm(AU.gearing,c.vf,c.thr);
 function audioUpdate(){
-  if(!AU.ctx)return;const t=AU.ctx.currentTime,inRace=!!player&&mode!=='menu'&&mode!=='garage'&&mode!=='lobby';
-  const c=inRace?player:null;
-  AU.engine.set(c?rpmOf(c):ENGINE_IDLE_RPM+Math.sin(t*3)*60,c&&c.thr?1:0,c?(c.thr?ENGINE_GAIN.on:ENGINE_GAIN.off):ENGINE_GAIN.idle,t);
-  AU.tg.gain.setTargetAtTime(c?clamp((c.slip-2.5)/12,0,0.3):0,t,0.05);
+  if(!AU.ctx)return;AU.seen=performance.now();AU.stale=0;if(AU.asleep){AU.asleep=false;AU.ctx.resume();}
+  const t=AU.ctx.currentTime,inRace=!!player&&mode!=='menu'&&mode!=='garage'&&mode!=='lobby';
+  const c=inRace?player:null,held=(mode==='paused'&&!NET.online)||!!(LABT&&LABT.replayPaused());
+  AU.engine.set(c?rpmOf(c):ENGINE_IDLE_RPM+Math.sin(t*3)*60,c&&c.thr?1:0,held?0:c?(c.thr?ENGINE_GAIN.on:ENGINE_GAIN.off):ENGINE_GAIN.idle,t);
+  AU.tg.gain.setTargetAtTime(c&&!held?clamp((c.slip-2.5)/12,0,0.3):0,t,0.05);
   AU.cg.gain.setTargetAtTime(inRace?0.05:0.02,t,0.3);
   let near=null,nd=1e9;if(c)cars.forEach(o=>{if(o===c||!o.vis)return;const d=Math.hypot(o.x-camera.position.x,o.z-camera.position.z);if(d<nd){nd=d;near=o;}});
   if(near&&nd<150){const dx=camera.position.x-near.x,dz=camera.position.z-near.z,d=Math.max(1,nd);
     const vs=((near.vx-c.vx)*dx+(near.vz-c.vz)*dz)/d,dop=343/Math.max(200,343-vs);
-    AU.rival.set(rpmOf(near),0.5,Math.min(ENGINE_GAIN.rival,ENGINE_GAIN.rival*18/(d+8)),t,dop);}
+    AU.rival.set(rpmOf(near),near.thr?1:0,held?0:Math.min(ENGINE_GAIN.rival,ENGINE_GAIN.rival*18/(d+8)),t,dop);}
   else AU.rival.fade(t);
 }
+// A page that has stopped drawing (a hidden tab, the Setup Lab's test closed) stops sounding: with no frame for two
+// checks in a row the audio is suspended, and the next frame resumes it.
+setInterval(()=>{
+  if(!AU.ctx||AU.asleep||AU.ctx.state!=='running')return;
+  if(performance.now()-AU.seen<1000){AU.stale=0;return;}
+  if(++AU.stale>=2){AU.asleep=true;AU.ctx.suspend();}
+},400);
 
 // ===================== ENVIRONMENT / QUALITY =====================
 function setNight(n){
