@@ -2752,11 +2752,23 @@ html:has(.site-ribbon .ribbon-item:not([hidden])){--tl-ribbon-h:calc(42px + env(
 .track-builder { display: grid; gap: 12px; color: var(--lib-text); }
 .track-builder .tb-help, .track-builder .tb-note { margin: 0; color: var(--lib-muted); font-size: 13px; line-height: 1.45; }
 .track-builder .tb-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-.track-builder .tb-map canvas { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--lib-line); cursor: crosshair; touch-action: none; display: block; }
-.track-builder .tb-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--lib-muted); }
-.track-builder .tb-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -2px; }
-.track-builder .tb-hill { background: #b9d18a; } .track-builder .tb-low { background: #3c5a9c; } .track-builder .tb-wood { background: #9c7a52; }
-.track-builder .tb-metal { background: #c3c8cd; } .track-builder .tb-pit { background: #46484c; }
+.track-builder:focus { outline: none; }
+.track-builder .tb-stage { position: relative; width: 100%; height: min(72vh, 680px); min-height: 380px; border-radius: 10px; border: 1px solid var(--lib-line); overflow: hidden; background: #a9c7e3; touch-action: none; }
+.track-builder .tb-stage canvas { display: block; width: 100%; height: 100%; }
+.track-builder .tb-loading { display: grid; place-items: center; color: #233; font-size: 14px; }
+.track-builder .tb-toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.track-builder .tb-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px; border: 1px solid var(--lib-line); border-radius: 10px; background: var(--lib-panel); }
+.track-builder .tb-group > span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--lib-muted); padding: 0 4px; }
+.track-builder .tb-group button { padding: 5px 10px; font-size: 13px; }
+.track-builder .tb-group button.is-on, .track-builder .tb-list li button.is-on { background: var(--lib-accent); color: var(--lib-on-accent); border-color: transparent; }
+.track-builder .tb-brush { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 16px; max-width: 760px; }
+.track-builder .tb-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.track-builder .tb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.track-builder .tb-list button, .track-builder .tb-list li button:first-child { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 5px 9px; background: var(--lib-panel); color: var(--lib-text); border: 1px solid var(--lib-line); }
+.track-builder .tb-list li button.is-on { background: var(--lib-accent); color: var(--lib-on-accent); border-color: transparent; }
+.track-builder .tb-list li button.is-on small { color: inherit; }
+.track-builder .tb-list small { color: var(--lib-muted); font-size: 11px; }
+.track-builder .tb-field select, .track-builder .tb-field input[type=color] { grid-column: 2 / -1; width: 100%; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--lib-line); background: var(--lib-input); color: var(--lib-text); font: inherit; min-height: 30px; }
 .track-builder .tb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .track-builder button { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--lib-line); background: var(--lib-panel); color: var(--lib-text); cursor: pointer; font: inherit; }
 .track-builder button:first-child, .track-builder section > button { background: var(--lib-accent); color: var(--lib-on-accent); border-color: transparent; }
@@ -2773,4 +2785,4 @@ html:has(.site-ribbon .ribbon-item:not([hidden])){--tl-ribbon-h:calc(42px + env(
 .track-builder .tb-field input[type=text] { grid-column: 2 / -1; }
 .track-builder .tb-field em { font-style: normal; color: var(--lib-muted); font-size: 11px; }
 .track-builder .tb-wide { grid-template-columns: 1fr; }
-@media (max-width: 1100px) { .track-builder .tb-layout { grid-template-columns: 1fr; } .track-builder .tb-side { max-height: none; } }
+@media (max-width: 1100px) { .track-builder .tb-layout { grid-template-columns: 1fr; } .track-builder .tb-side { max-height: none; } .track-builder .tb-stage { height: 60vh; } }

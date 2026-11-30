@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp } from './shared/DellsScenery';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, layoutItems, itemPose, trackPoint } from './shared/DellsScenery';
+import { buildDellsItems } from './dells-items';
 
 const mod = (a, n) => ((a % n) + n) % n;
 
@@ -12,17 +13,6 @@ export function dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P, HW }) {
   const n = 2 * Math.max(1, Math.round(P / (2 * DELLS_WALL_STRIPE))), len = P / n;
   const paint = [0x151515, 0xf2f2f0].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
   for (let i = 0; i < n; i++) addMesh(ribbon(ptY(HW + 0.15, () => 0), ptY(HW + 0.15, wallTop), i * len, (i + 1) * len, Math.max(2, Math.ceil(len / 1.5)), 24, 'along'), paint[i % 2]);
-}
-
-/** A sign board's canvas texture: dark letters on a light board. */
-function signTexture(text) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
-  const g = c.getContext('2d');
-  g.fillStyle = '#f4efe2'; g.fillRect(0, 0, 512, 96);
-  g.strokeStyle = '#b3261e'; g.lineWidth = 8; g.strokeRect(4, 4, 504, 88);
-  g.fillStyle = '#b3261e'; g.font = 'bold 58px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 256, 52);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
 /**
@@ -44,7 +34,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
 
   // ---- hillside ----
   {
-    const shaped = !!layout.areas?.length, far = shaped ? landReach(layout, b) - foot : reach;
+    const shaped = shapesLand(layout, b), far = shaped ? landReach(layout, b) - foot : reach;
     const { s0, span } = shaped ? { s0: 0, span: P } : hillSpan(layout, b), ns = Math.ceil(span / (shaped ? 1.5 : 2)), lats = [];
     for (let d = 0; d <= far + 0.01; d += shaped ? 1.5 : d < H.climb ? 1 : d < H.climb + H.top ? 4 : 6) lats.push(foot + d);
     const nl = lats.length, pos = new Float32Array((ns + 1) * nl * 3), uv = new Float32Array((ns + 1) * nl * 2), idx = [];
@@ -117,45 +107,8 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     for (const dy of [0.5, 1.05]) add(ribbon(s => at(s, back - 0.1, topY(s) + dy), s => at(s, back - 0.1, topY(s) + dy + 0.06), s0, s1, segs, 4, 'across'), alu);
   }
 
-  // ---- press box over the start line ----
-  {
-    const lat = foot + H.climb + 6, y = ground(S_LINE, lat), c = center(S_LINE);
-    const wall = new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 1, metalness: 0 });
-    const roof = new THREE.MeshStandardMaterial({ color: 0x5b3a2a, roughness: 1, metalness: 0 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(18, 7, 6), [wall, wall, roof, wall, wall, glassMat]);
-    box.position.set(c.x + c.nx * lat, y + 3.5, c.z + c.nz * lat); box.castShadow = true; scene.add(box);
-  }
-
-  // ---- concession stand on top of the hill behind the plank bleachers, facing the track ----
-  {
-    const q = Math.min(layout.boards.to, Math.max(layout.boards.from, 0.3)), s = quarterS(q, b), lat = foot + H.climb + 7, c = center(s);
-    const yaw = Math.atan2(c.nx, c.nz), y = Math.min(ground(s, lat - 3), ground(s, lat + 3), ground(s - 6, lat), ground(s + 6, lat));
-    const stand = new THREE.Group();
-    stand.position.set(...at(s, lat, y)); stand.rotation.y = yaw;
-    const siding = new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 1, metalness: 0 });
-    const trim = new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.9, metalness: 0 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 1, metalness: 0 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 1, metalness: 0 });
-    const counter = new THREE.MeshStandardMaterial({ color: 0xa8acaf, roughness: 0.8, metalness: 0.2 });
-    const W = 12, D = 5, Ht = 3.4, part = (geo, mat, x, yy, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, yy, z); m.castShadow = true; m.receiveShadow = true; stand.add(m); return m; };
-    part(new THREE.BoxGeometry(W, 0.4, D + 1), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1, metalness: 0 }), 0, 0.2, 0);
-    part(new THREE.BoxGeometry(W, Ht, D), siding, 0, 0.4 + Ht / 2, 0);
-    for (const x of [-3.6, 0, 3.6]) {
-      part(new THREE.BoxGeometry(3, 1.3, 0.1), dark, x, 2.35, -D / 2 - 0.01);
-      part(new THREE.BoxGeometry(3.2, 0.12, 0.6), counter, x, 1.65, -D / 2 - 0.3);
-    }
-    part(new THREE.BoxGeometry(W + 0.8, 0.3, D + 1.6), roofMat, 0, 0.4 + Ht + 0.15, 0.2);
-    const awning = new THREE.Group(); awning.position.set(0, 0.4 + Ht - 0.35, -D / 2); awning.rotation.x = -0.35; stand.add(awning);
-    for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(W / 8, 0.06, 1.6), i % 2 ? siding : trim); m.position.set(-W / 2 + W / 16 + (i * W) / 8, 0, -0.8); m.castShadow = true; awning.add(m); }
-    part(new THREE.BoxGeometry(7, 1.2, 0.15), [trim, trim, trim, trim, trim, new THREE.MeshStandardMaterial({ map: signTexture('CONCESSIONS'), roughness: 0.9, metalness: 0 })], 0, 0.4 + Ht + 0.95, -D / 2 - 0.2);
-    const table = new THREE.MeshStandardMaterial({ color: 0x8a6a46, roughness: 1, metalness: 0 });
-    for (const [x, z] of [[-4, -6.5], [0, -7.5], [4, -6.5]]) {
-      part(new THREE.BoxGeometry(1.8, 0.08, 0.8), table, x, 0.75, z);
-      for (const dz of [-0.65, 0.65]) part(new THREE.BoxGeometry(1.8, 0.06, 0.3), table, x, 0.45, z + dz);
-      for (const dx of [-0.7, 0.7]) part(new THREE.BoxGeometry(0.08, 0.75, 1.5), table, x + dx, 0.375, z);
-    }
-    scene.add(stand);
-  }
+  // ---- placed items: the concession stand, press box and whatever the owner added in the Track builder ----
+  const items = buildDellsItems(scene, layout, b, q => wallTop(quarterS(q, b)), glassMat);
 
   // ---- pits: entrance ramp off turn 2 climbing to the top of the hill's slope, lot behind the back stretch, exit onto the back stretch ----
   {
@@ -189,5 +142,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     for (const m of [trl, car]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
   }
 
-  return { seats, ground, reach: landReach(layout, b), inPits: (s, lat) => inPits(mod(s, P), lat, layout, b), topLat: foot + H.climb };
+  const placed = layoutItems(layout, b).map(it => ({ ...itemPose(it, b), r: Math.hypot(it.w, it.d) / 2 + 3 }));
+  function nearItem(s, lat) { const p = trackPoint(s, lat, b); return placed.some(it => Math.hypot(p.x - it.x, p.z - it.z) < it.r); }
+  return { seats, ground, items, reach: landReach(layout, b), inPits: (s, lat) => inPits(mod(s, P), lat, layout, b) || nearItem(s, lat), topLat: foot + H.climb };
 }
