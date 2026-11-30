@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { itemBaseY, itemPose, layoutItems } from './shared/DellsScenery'
+import { itemBaseY, itemPose, shownItems } from './shared/DellsScenery'
 import type { Bends, DellsLayout, SceneryItem } from './shared/DellsScenery'
 
 /** A sign board's canvas texture: red letters on a light board. */
@@ -150,6 +150,6 @@ export function buildItem(it: SceneryItem, layout: DellsLayout, b: Bends, base: 
 /** Every placed item of a layout, added to `parent`. Returns the groups by item id. */
 export function buildDellsItems(parent: THREE.Object3D, layout: DellsLayout, b: Bends, wallTopAtQ: (q: number) => number, glassMat: THREE.Material): Map<string, THREE.Group> {
   const ctx: Ctx = { glassMat, mats: new Map() }, out = new Map<string, THREE.Group>()
-  for (const it of layoutItems(layout, b)) { const g = buildItem(it, layout, b, wallTopAtQ, ctx); parent.add(g); out.set(it.id, g) }
+  for (const it of shownItems(layout, b)) { const g = buildItem(it, layout, b, wallTopAtQ, ctx); parent.add(g); out.set(it.id, g) }
   return out
 }

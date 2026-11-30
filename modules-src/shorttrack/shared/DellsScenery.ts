@@ -95,6 +95,12 @@ export function layoutItems(layout: DellsLayout, b: Bends): SceneryItem[] {
   return layout.items ?? defaultItems(layout, b)
 }
 
+/** The items the scenery builds: the layout's own, less any drawn inside the track (the infield is built from the
+ * real track's aerial photo instead, the owner 2026-11-30). */
+export function shownItems(layout: DellsLayout, b: Bends): SceneryItem[] {
+  return layoutItems(layout, b).filter(it => it.lat > -b.HW)
+}
+
 /** World x/z of a point given in track coordinates (the same oval as the sim's `Track.center`). */
 export function trackPoint(s: number, lat: number, b: Bends): { x: number; z: number; nx: number; nz: number } {
   const { L, TURN, P } = b, R = TURN / Math.PI
@@ -470,14 +476,16 @@ export function lidarY(s: number, lat: number, base: number, b: Bends): number {
   return Math.max(0.05, base + lidarRel(quarterOf(s, b), d)) * edge
 }
 
-/** Dells Raceway Park's infield, from the aerial photo: a grass strip inside the racing surface, then the infield pit
- * road (an asphalt ring between low white concrete walls, wider down the front stretch where the pit stalls are), and
- * the bare centre pad. The pit road is entered off turn 4 and left onto turn 1. The checkered flag area is painted on
- * the grass strip just past the finish line. Sizes are metres; they shrink for small corner radii. */
+/** Dells Raceway Park's infield, from the aerial photo (Esri World Imagery): a grass strip inside the racing surface,
+ * then the infield pit road, an asphalt ring between low white concrete walls: widest down the front stretch where the
+ * pit stalls are (dark stall boxes with white lines against the inner wall), round both ends, and only a narrow lane
+ * down the back stretch, where the grass strip is wider. Inside it the centre pad: bare light ground with a band of
+ * grass down its back-stretch side. The pit road is entered off turn 4 and left onto turn 1. The checkered flag area is
+ * painted on the grass strip at the finish line. Sizes are metres; they shrink for small corner radii. */
 export const DELLS_INFIELD = {
-  grass: 10, ring: 8, ringFront: 13, wall: 0.3, wallH: 0.85, laneW: 7,
-  stalls: [0.12, 0.88] as const, stall: 6, entry: [3.68, 3.95] as const, exit: [1.05, 1.32] as const,
-  checker: { from: -4, to: 18, square: 1.5 },
+  grass: 9, grassBack: 13, ring: 9, ringFront: 14, ringBack: 5, wall: 0.3, wallH: 0.85, laneW: 7, padGrass: 11,
+  stalls: [0.1, 0.9] as const, stall: 5, stallDepth: 6, entry: [3.68, 3.95] as const, exit: [1.05, 1.32] as const,
+  checker: { from: -12, to: 6, square: 1.5 },
 }
 
 export type DellsInfield = {
@@ -485,10 +493,12 @@ export type DellsInfield = {
   edge: number
   /** Outer face of the pit road's outer wall, the asphalt's two edges, and the inner wall's inner face, as negative
    * lats at `s` (the centre pad runs from `pad(s)` in to `-R`, the oval's middle). */
-  outerWall: number
-  roadOut: number
+  outerWall: (s: number) => number
+  roadOut: (s: number) => number
   roadIn: (s: number) => number
   pad: (s: number) => number
+  /** How much of the back-stretch layout applies at `s` (0 front stretch and ends, 1 down the back stretch). */
+  back: (s: number) => number
   R: number
   /** Lane centre (lat) of the turn 4 entry and turn 1 exit across the grass, and the stretch of lap each covers. */
   lanes: Array<{ s0: number; s1: number; lat: (s: number) => number; open: [number, number] }>
@@ -498,27 +508,29 @@ export type DellsInfield = {
 /** The infield laid out for a track: `ap` is the apron width inside the racing surface. */
 export function dellsInfield(b: Bends, ap: number, sLine: number): DellsInfield {
   const I = DELLS_INFIELD, R = b.TURN / Math.PI, edge = b.HW + ap + 0.3, room = Math.max(6, R - edge)
-  const k = Math.min(1, room / 34), grass = I.grass * k, ring = I.ring * k, front = I.ringFront * k
-  const outerWall = -(edge + grass), roadOut = outerWall - I.wall
-  const frontW = (s: number) => {
-    const q = quarterOf(s, b), d = q > 2 ? q - 4 : q
-    return smooth((d + 0.25) / 0.2) * smooth((1.25 - d) / 0.2)
+  const k = Math.min(1, room / 40)
+  const side = (s: number, from: number, to: number) => {
+    const q = quarterOf(s, b), d = q > 3.5 ? q - 4 : q
+    return smooth((d - from + 0.2) / 0.2) * smooth((to + 0.2 - d) / 0.2)
   }
-  const roadIn = (s: number) => roadOut - (ring + (front - ring) * frontW(s))
+  const frontW = (s: number) => side(s, -0.05, 1.05), back = (s: number) => side(s, 2.05, 2.95)
+  const outerWall = (s: number) => -(edge + (I.grass + (I.grassBack - I.grass) * back(s)) * k)
+  const roadOut = (s: number) => outerWall(s) - I.wall
+  const roadIn = (s: number) => roadOut(s) - k * (I.ring + (I.ringFront - I.ring) * frontW(s) - (I.ring - I.ringBack) * back(s))
   const pad = (s: number) => roadIn(s) - I.wall
   const lane = (q0: number, q1: number, intoRoad: boolean) => {
     let s0 = quarterS(q0, b), s1 = quarterS(q1, b)
     if (s1 < s0) s1 += b.P
-    const mid = (s: number) => (roadOut + roadIn(s)) / 2, a = -b.HW - 1
+    const mid = (s: number) => (roadOut(s) + roadIn(s)) / 2, a = -b.HW - 1
     const lat = (s: number) => { const t = smooth((s - s0) / (s1 - s0)); return intoRoad ? a + (mid(s) - a) * t : mid(s) + (a - mid(s)) * t }
     let lo = s1, hi = s0
-    for (let s = s0; s <= s1; s += 0.25) if (Math.abs(lat(s) - outerWall) < I.laneW / 2 + 0.5) { lo = Math.min(lo, s); hi = Math.max(hi, s) }
+    for (let s = s0; s <= s1; s += 0.25) if (Math.abs(lat(s) - outerWall(s)) < I.laneW / 2 + 0.5) { lo = Math.min(lo, s); hi = Math.max(hi, s) }
     return { s0, s1, lat, open: [lo - 0.5, hi + 0.5] as [number, number] }
   }
   const c = I.checker
   return {
-    edge, outerWall, roadOut, roadIn, pad, R,
+    edge, outerWall, roadOut, roadIn, pad, back, R,
     lanes: [lane(I.entry[0], I.entry[1], true), lane(I.exit[0], I.exit[1], false)],
-    checker: { s0: sLine + c.from, s1: sLine + c.to, lat0: -edge - 0.8, lat1: outerWall + 0.8 },
+    checker: { s0: sLine + c.from, s1: sLine + c.to, lat0: -edge - 0.8, lat1: outerWall(sLine) + 0.8 },
   }
 }

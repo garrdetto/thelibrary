@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { buildDellsRaceway, dellsApron, dellsWallPaint } from '../../../modules-src/shorttrack/dells-raceway.js'
-import { quarterOf, trackPos } from '../../../modules-src/shorttrack/shared/DellsScenery'
+import { buildDellsRaceway, dellsApron, dellsWallGaps, dellsWallPaint, gapRuns } from '../../../modules-src/shorttrack/dells-raceway.js'
+import { DELLS_LAYOUT, quarterOf, trackPos } from '../../../modules-src/shorttrack/shared/DellsScenery'
 import type { Bends, DellsLayout, ItemKind, LandStroke } from '../../../modules-src/shorttrack/shared/DellsScenery'
 import type { Track } from '../../../modules-src/shorttrack/next/sim/track'
 
@@ -97,9 +97,11 @@ export default function TrackBuilderStage(props: StageProps) {
     const SEG = 480, DS = THREE.DoubleSide
     addMesh(ribbon(pt(-track.HW), pt(track.HW), 0, track.P, SEG, 10, 'across'), new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 1, metalness: 0, side: DS }))
     dellsApron({ addMesh, ribbon, center: s => track.center(s), heightAt, P: track.P, L: track.L, TURN: track.TURN, HW: track.HW, AP: track.AP, TEX: null })
-    addMesh(ribbon(pt(track.HW + 0.15, 0), ptY(track.HW + 0.15, wallTop), 0, track.P, SEG, 24, 'along'), new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 1, side: DS }))
-    dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P: track.P, HW: track.HW })
-    addMesh(ribbon(ptY(track.HW + 0.15, wallTop), ptY(track.HW + 3, wallTop), 0, track.P, SEG, 10, 'across'), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1, side: DS }))
+    const gaps = dellsWallGaps(DELLS_LAYOUT, { L: track.L, TURN: track.TURN, P: track.P, HW: track.HW }), runs: Array<[number, number]> = gapRuns(0, track.P, gaps)
+    const wallBack = new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 1, side: DS }), walk = new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1, side: DS })
+    for (const [a, z] of runs) addMesh(ribbon(pt(track.HW + 0.15, 0), ptY(track.HW + 0.15, wallTop), a, z, Math.max(2, Math.ceil((z - a) / (track.P / SEG))), 24, 'along'), wallBack)
+    dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P: track.P, HW: track.HW, S_LINE: track.S_LINE, gaps })
+    for (const [a, z] of runs) addMesh(ribbon(ptY(track.HW + 0.15, wallTop), ptY(track.HW + 3, wallTop), a, z, Math.max(2, Math.ceil((z - a) / (track.P / SEG))), 10, 'across'), walk)
     addMesh(ribbon(pt(track.HW - 0.3, 0.02), pt(track.HW, 0.02), 0, track.P, SEG, 10, 'across'), new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 1, side: DS }))
     const startLine = addMesh(ribbon(pt(-track.HW, 0.03), pt(track.HW, 0.03), -0.3, 0.3, 1, 1, 'across'), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: DS }))
     startLine.renderOrder = 1
