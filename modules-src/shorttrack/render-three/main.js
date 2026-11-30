@@ -11,6 +11,8 @@ import { slickWheel, slickMaterial } from '../slick-tire.js';
 import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
+import { buildDellsRaceway } from '../dells-raceway.js';
+import { DELLS_LAYOUT } from '../shared/DellsScenery';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
@@ -54,7 +56,7 @@ const _v=new THREE.Vector3(),_n=new THREE.Vector3(),_f=new THREE.Vector3(),_x=ne
 
 // ===================== TRACK =====================
 // The track list, tuning and track math live in sim/ (config.ts, track.ts); one simulation world per page.
-// ?lab=1: the Straight Rail Setup Lab's track test (rail-test.ts) on a track shaped by the Lab (?rad= ft, ?bank= °) in Thrill Park Speedway's setting.
+// ?lab=1: the Straight Rail Setup Lab's track test (rail-test.ts) on a track shaped by the Lab (?rad= ft, ?bank= °) in Dells Raceway Park's setting (dells-raceway.js).
 const LAB=new URLSearchParams(location.search).get('lab')==='1';
 const TRACK_ID=LAB?'parkoval':trackIdOf(new URLSearchParams(location.search).get('track')),TRACK=LAB?labTrack(labTrackSpec(new URLSearchParams(location.search))):TRACKS[TRACK_ID];
 const PARK_DZ=TRACK.theme==='park'?labParkShift(TRACK):0;
@@ -855,16 +857,16 @@ function trackTube(lat,yf,r,mat){const pts=[];for(let i=0;i<480;i++){const s2=i/
 // grandstands wrap the whole bowl
 const ROWS=16;
 const sY=k=>s=>wallTop(s)+0.75*(k+1);
-const PRISON=TRACK.theme==='prison',PARK=TRACK.theme==='park';
+const PRISON=TRACK.theme==='prison',PARK=TRACK.theme==='park',DELLS=TRACK.theme==='dells';
 const treadA=new THREE.MeshStandardMaterial({color:PRISON?PRISON_STANDS.treadA:0x2f4a78,roughness:.8,side:DS}),treadB=new THREE.MeshStandardMaterial({color:PRISON?PRISON_STANDS.treadB:0x7a2f35,roughness:.8,side:DS}),riserMat=new THREE.MeshStandardMaterial({color:PRISON?PRISON_STANDS.riser:0x8b9097,roughness:.9,side:DS});
 const STAND0=PARK?-14:0,STAND1=PARK?L+14:P,STAND_SEG=PARK?Math.ceil((STAND1-STAND0)/2):360;
-for(let k=0;k<ROWS;k++){
+if(!DELLS)for(let k=0;k<ROWS;k++){
   const la=HW+3+k*1.1,lb=la+1.1;
   addMesh(ribbon(ptY(la,sY(k)),ptY(lb,sY(k)),STAND0,STAND1,STAND_SEG,10,'across'),k%4<2?treadA:treadB);
   addMesh(ribbon(ptY(la,s=>sY(k)(s)-0.75),ptY(la,sY(k)),STAND0,STAND1,STAND_SEG,10,'across'),riserMat);
 }
-const backLat=HW+3+ROWS*1.1;
-addMesh(ribbon(ptY(backLat,()=>0),ptY(backLat,s=>sY(ROWS-1)(s)+3),STAND0,STAND1,STAND_SEG,10,'across'),riserMat);
+const backLat=DELLS?HW+3+DELLS_LAYOUT.hill.climb:HW+3+ROWS*1.1;
+if(!DELLS)addMesh(ribbon(ptY(backLat,()=>0),ptY(backLat,s=>sY(ROWS-1)(s)+3),STAND0,STAND1,STAND_SEG,10,'across'),riserMat);
 if(PARK)for(const s of [STAND0,STAND1]){ // Thrill Park Speedway: front-stretch stands only, closed at both ends
   const c=center(s),prof=[[HW+3,0],[HW+3,wallTop(s)]];for(let k=0;k<ROWS;k++)prof.push([HW+3+k*1.1,sY(k)(s)],[HW+3+(k+1)*1.1,sY(k)(s)]);prof.push([backLat,sY(ROWS-1)(s)+3],[backLat,0]);
   const pos=[];for(let i=1;i<prof.length-2;i++)for(const [lat,y] of [prof[0],prof[i],prof[i+1]])pos.push(c.x+c.nx*lat,y,c.z+c.nz*lat);
@@ -897,11 +899,11 @@ function buildCrowd(n){
   const pants=['#1f2a44','#2b2b2b','#3d405b','#4a4e69','#5e503f','#2f3e46','#6b705c'];
   if(PRISON){shirts.splice(0,shirts.length,...PRISON_CROWD.shirts);pants.splice(0,pants.length,...PRISON_CROWD.pants);}
   const caps=PRISON?PRISON_CROWD.caps:shirts,capChance=PRISON?PRISON_CROWD.capChance:0.4;
-  const seats=[];for(let k=0;k<ROWS;k++){for(let s=STAND0+0.3;s<STAND1-0.3;s+=0.62)seats.push([k,s]);}
+  const seats=[];if(DELLS_SET)for(const [s,lat,y] of DELLS_SET.seats)seats.push([s,lat,y]);else for(let k=0;k<ROWS;k++){for(let s=STAND0+0.3;s<STAND1-0.3;s+=0.62)seats.push([s,HW+3+k*1.1+0.42,sY(k)(s)]);}
   const prob=Math.min(1,n/seats.length);let i=0;
-  for(const [k,s] of seats){if(i>=n)break;if(r()>prob)continue;
-    const lat=HW+3+k*1.1+0.42+(r()-0.5)*0.06,c=center(s+(r()-0.5)*0.12);
-    _o.position.set(c.x+c.nx*lat,sY(k)(s),c.z+c.nz*lat);_o.rotation.set(0,Math.atan2(-c.nx,-c.nz)+(r()-0.5)*0.4,0);const sc=0.9+r()*0.2;_o.scale.set(sc,sc,sc);_o.updateMatrix();
+  for(const [s,lat0,y] of seats){if(i>=n)break;if(r()>prob)continue;
+    const lat=lat0+(r()-0.5)*0.06,c=center(s+(r()-0.5)*0.12);
+    _o.position.set(c.x+c.nx*lat,y,c.z+c.nz*lat);_o.rotation.set(0,Math.atan2(-c.nx,-c.nz)+(r()-0.5)*0.4,0);const sc=0.9+r()*0.2;_o.scale.set(sc,sc,sc);_o.updateMatrix();
     for(const m of [U,H,Lg,C])m.setMatrixAt(i,_o.matrix);
     U.setColorAt(i,col.set(shirts[Math.floor(r()*shirts.length)]));H.setColorAt(i,col.set(skins[Math.floor(r()*skins.length)]));
     Lg.setColorAt(i,col.set(pants[Math.floor(r()*pants.length)]));
@@ -923,7 +925,7 @@ function buildCrowd(n){
   addMesh(ribbon(ptY(-HW-AP-0.35,()=>1.0),ptY(-HW-AP+0.05,()=>1.0),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({color:0xd8dadc,roughness:.8,side:DS}));
 }
 const SMALL_INFIELD=R<50,PIT0=-HW-AP-0.4,PIT1=-HW-AP-(SMALL_INFIELD?10:13.5);
-if(!TRACK.bareInfield){ // pit road on the front stretch, with stall lines and a team wall
+if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lines and a team wall
   const pitMat=new THREE.MeshStandardMaterial({map:TEX.asphaltPlain,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.7,0.7),roughness:.92});
   addMesh(ribbon(ptY(PIT1,()=>0.01),ptY(PIT0,()=>0.01),-20,L+20,80,10,'across'),pitMat);
   const lm=lineMat(0xffffff);
@@ -947,7 +949,9 @@ if(!TRACK.bareInfield){ // pit road on the front stretch, with stall lines and a
 }
 // press box / suites on top of the front-stretch grandstand
 const glassMat=new THREE.MeshStandardMaterial({color:0x1b2a3a,roughness:.08,metalness:.9,emissive:0xffe6b0,emissiveIntensity:0});
-{const lat=backLat+3.5,c=center(S_LINE),y0=sY(ROWS-1)(S_LINE)+3;
+// Setup Lab test track: Dells Raceway Park's hillside, plank bleachers, turn 1 grandstand, press box and pits
+const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,S_LINE,TEX,glassMat}):null;
+if(!DELLS){const lat=backLat+3.5,c=center(S_LINE),y0=sY(ROWS-1)(S_LINE)+3;
  const box=new THREE.Mesh(new THREE.BoxGeometry(Math.min(150,L-12),9,7),[new THREE.MeshStandardMaterial({color:0xcfd4da}),new THREE.MeshStandardMaterial({color:0xcfd4da}),new THREE.MeshStandardMaterial({color:0x8a9099}),new THREE.MeshStandardMaterial({color:0x666b73}),new THREE.MeshStandardMaterial({color:0xcfd4da}),glassMat]);
  box.position.set(c.x+c.nx*lat,y0+4.5,c.z+c.nz*lat);box.castShadow=true;scene.add(box);
  const roof=new THREE.Mesh(new THREE.BoxGeometry(Math.min(156,L-6),0.6,10),new THREE.MeshStandardMaterial({color:PRISON?0x30343a:0x1d3557}));roof.position.set(box.position.x,y0+9.3,box.position.z-1);scene.add(roof);
@@ -972,7 +976,7 @@ function buildTrees(n){
   const foliage=mergeGeometries([new THREE.ConeGeometry(3.2,7,8).translate(0,6,0),new THREE.ConeGeometry(2.5,5.5,8).translate(0,9,0),new THREE.ConeGeometry(1.7,4,8).translate(0,11.6,0)]);
   const F=new THREE.InstancedMesh(foliage,new THREE.MeshStandardMaterial({roughness:.9,flatShading:true}),n),T=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3,0.45,3,6).translate(0,1.5,0),new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1}),n);
   const r=rng(99),col=new THREE.Color();
-  for(let i=0;i<n;i++){const s=r()*P,lat=backLat+16+r()*150,c=center(s),sc=0.7+r()*0.9;_o.position.set(c.x+c.nx*lat,0,c.z+c.nz*lat);_o.rotation.set(0,r()*TAU,0);_o.scale.set(sc,sc*(0.8+r()*0.5),sc);_o.updateMatrix();
+  for(let i=0;i<n;i++){const s=r()*P,lat=backLat+(DELLS?28:16)+r()*150,c=center(s),sc=0.7+r()*0.9,gy=DELLS_SET?DELLS_SET.ground(s,lat)-0.3:0;_o.position.set(c.x+c.nx*lat,gy,c.z+c.nz*lat);_o.rotation.set(0,r()*TAU,0);_o.scale.set(sc,sc*(0.8+r()*0.5),sc);if(DELLS_SET&&DELLS_SET.inPits(s,lat))_o.scale.set(0.001,0.001,0.001);_o.updateMatrix();
     F.setMatrixAt(i,_o.matrix);T.setMatrixAt(i,_o.matrix);F.setColorAt(i,col.setHSL(0.25+r()*0.08,0.45+r()*0.2,0.18+r()*0.12));}
   for(const m of [F,T]){m.castShadow=true;m.frustumCulled=false;scene.add(m);treeParts.push(m);}
 }
@@ -983,11 +987,12 @@ function buildTrees(n){
 const towers=[],towerHeadMat=new THREE.MeshStandardMaterial({color:0x222222,emissive:0xffffff,emissiveIntensity:0.15});
 {const poleMat=new THREE.MeshStandardMaterial({color:0x777d85,metalness:.6,roughness:.4});
  for(let i=0;i<10;i++){
-  const s=i*P/10+8,c=center(s),sw=s>P+STAND0?s-P:s,lat=PARK&&(sw<STAND0||sw>STAND1)?HW+5:backLat+5,x=c.x+c.nx*lat,z=c.z+c.nz*lat;
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.7,46,8),poleMat);pole.position.set(x,23,z);scene.add(pole);
-  const head=new THREE.Mesh(new THREE.BoxGeometry(8,4,0.8),towerHeadMat);head.position.set(x,46,z);head.rotation.y=Math.atan2(-c.nx,-c.nz);scene.add(head);
+  const s=i*P/10+8,c=center(s),sw=s>P+STAND0?s-P:s,lat=DELLS?backLat-0.8:PARK&&(sw<STAND0||sw>STAND1)?HW+5:backLat+5,x=c.x+c.nx*lat,z=c.z+c.nz*lat;
+  const gy=DELLS_SET?DELLS_SET.ground(s,lat):0;
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.7,46,8),poleMat);pole.position.set(x,gy+23,z);scene.add(pole);
+  const head=new THREE.Mesh(new THREE.BoxGeometry(8,4,0.8),towerHeadMat);head.position.set(x,gy+46,z);head.rotation.y=Math.atan2(-c.nx,-c.nz);scene.add(head);
   const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xfff6e0,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));
-  gl.scale.set(28,28,1);gl.position.set(x-c.nx*1,46,z-c.nz*1);gl.visible=false;scene.add(gl);towers.push(gl);
+  gl.scale.set(28,28,1);gl.position.set(x-c.nx*1,gy+46,z-c.nz*1);gl.visible=false;scene.add(gl);towers.push(gl);
  }}
 const prisonInfield=PRISON?buildPrisonInfield({scene,glowTex,lights:towers,halfLength:L/2}):null;
 if(PRISON)buildPrisonSet({scene,center,P,L,S_LINE,backLat,standTop:s=>sY(ROWS-1)(s)+3,fenceLat:HW+0.3,fenceTop:s=>wallTop(s)+4.6,glowTex,glassMat,lights:towers});

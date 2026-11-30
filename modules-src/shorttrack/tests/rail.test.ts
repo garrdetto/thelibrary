@@ -51,7 +51,7 @@ test('the Lab’s track is Dells Raceway Park’s length at any radius, with no 
     if (radiusFt <= 165) assert.ok(Math.abs(T.R - radiusFt * 0.3048) < 1e-9)
     assert.equal(def.turnBank, 15)
     assert.equal(def.straightBank, 5)
-    assert.equal(def.theme, 'park')
+    assert.equal(def.theme, 'dells')
     assert.ok(Math.abs(labParkShift(def) - (LAB_BASE.R - T.R)) < 1e-9)
   }
   assert.equal(labTrack({ radiusFt: 165, bankDeg: 2, straightBankDeg: 0 }).turnBank, 5)

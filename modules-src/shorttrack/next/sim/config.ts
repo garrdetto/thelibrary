@@ -22,7 +22,7 @@ export type TrackDef = {
   apronGrip?: number
   gripUp: number
   minLap: number
-  theme?: 'prison' | 'park'
+  theme?: 'prison' | 'park' | 'dells'
   surface?: 'dirt'
   bareInfield?: boolean
 }
@@ -173,7 +173,8 @@ export const PARK_LOT_R = 33.5
 /**
  * The Setup Lab's test track is Dells Raceway Park (Lyndon, near Wisconsin Dells): a 0.333 mile asphalt oval with 9°
  * turns and 6° straights. The Lab's corner radius reshapes it at the same lap length, no straight is shorter than
- * 350 ft and no turn banked under 5°.
+ * 350 ft and no turn banked under 5°. It is set in Dells Raceway Park's own surroundings (`theme: 'dells'`,
+ * `shared/DellsScenery.ts`), not the Thrill Park.
  */
 export const LAB_TRACK = { P: 0.3333 * 1609.344, minStraight: 350 * 0.3048, radiusFt: 165, bank: 9, straightBank: 6, minBank: 5 }
 
@@ -182,7 +183,7 @@ export function labTrack(spec: { radiusFt: number; bankDeg: number; straightBank
   const R = clamp(spec.radiusFt * 0.3048, 12, rMax), L = (LAB_TRACK.P - 2 * Math.PI * R) / 2, P = 2 * L + 2 * Math.PI * R
   const span = (L / 2 + (Math.PI * R) / 2) / (base.L / 2 + (Math.PI * base.R) / 2), bank = Math.max(LAB_TRACK.minBank, spec.bankDeg)
   return {
-    ...base, name: 'Setup Lab Test Track', miles: `${(P / 1609.344).toFixed(2)} mi`, rec: 'labtest', L, R,
+    ...base, theme: 'dells', name: 'Setup Lab Test Track', miles: `${(P / 1609.344).toFixed(2)} mi`, rec: 'labtest', L, R,
     turnBank: bank, straightBank: Math.min(spec.straightBankDeg, bank),
     bankIn: Math.min(base.bankIn, L / 2), bankOut: Math.min(base.bankOut, (Math.PI * R) / 2 - 1),
     grooveHigh: base.grooveHigh, grooveLow: base.grooveLow, minLap: Math.round(base.minLap * span * 0.6),
