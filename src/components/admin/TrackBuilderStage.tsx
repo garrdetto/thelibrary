@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { buildDellsRaceway, dellsWallPaint } from '../../../modules-src/shorttrack/dells-raceway.js'
+import { buildDellsRaceway, dellsApron, dellsWallPaint } from '../../../modules-src/shorttrack/dells-raceway.js'
 import { quarterOf, trackPos } from '../../../modules-src/shorttrack/shared/DellsScenery'
 import type { Bends, DellsLayout, ItemKind, LandStroke } from '../../../modules-src/shorttrack/shared/DellsScenery'
 import type { Track } from '../../../modules-src/shorttrack/next/sim/track'
@@ -96,7 +96,7 @@ export default function TrackBuilderStage(props: StageProps) {
     const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.Mesh(geo, mat); statics.add(m); return m }
     const SEG = 480, DS = THREE.DoubleSide
     addMesh(ribbon(pt(-track.HW), pt(track.HW), 0, track.P, SEG, 10, 'across'), new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 1, metalness: 0, side: DS }))
-    addMesh(ribbon(pt(-track.HW - track.AP), pt(-track.HW), 0, track.P, SEG, 6, 'across'), new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 1, metalness: 0, side: DS }))
+    dellsApron({ addMesh, ribbon, center: s => track.center(s), heightAt, P: track.P, L: track.L, TURN: track.TURN, HW: track.HW, AP: track.AP, TEX: null })
     addMesh(ribbon(pt(track.HW + 0.15, 0), ptY(track.HW + 0.15, wallTop), 0, track.P, SEG, 24, 'along'), new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 1, side: DS }))
     dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P: track.P, HW: track.HW })
     addMesh(ribbon(ptY(track.HW + 0.15, wallTop), ptY(track.HW + 3, wallTop), 0, track.P, SEG, 10, 'across'), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1, side: DS }))

@@ -15,6 +15,93 @@ export function dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P, HW }) {
   for (let i = 0; i < n; i++) addMesh(ribbon(ptY(HW + 0.15, () => 0), ptY(HW + 0.15, wallTop), i * len, (i + 1) * len, Math.max(2, Math.ceil(len / 1.5)), 24, 'along'), paint[i % 2]);
 }
 
+/** Dells' turns, from the owner's photo: the bottom 3 feet of the banking is concrete, then a low rumble strip of
+ * ribs painted with yellow stripes and edged in yellow, then the dirt and grass of the infield. */
+export const DELLS_TURN_EDGE = { concrete: 0.914, strip: 1.0, reach: 6, taper: 12, rib: 0.3 };
+
+function canvasTexture(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function stripTextures() {
+  const ribs = 2, W = 64, H = 128, per = H / ribs;
+  const rib = y => { const f = (y % per) / per; return f < 0.42 ? Math.sin((f / 0.42) * Math.PI) : 0; };
+  const map = canvasTexture(W, H, (g) => {
+    for (let y = 0; y < H; y++) {
+      const f = (y % per) / per, onRib = f < 0.42, yellow = f >= 0.08 && f < 0.3;
+      g.fillStyle = yellow ? '#e2b414' : onRib ? '#bdbcb6' : '#9e9d97'; g.fillRect(0, y, W, 1);
+    }
+    g.fillStyle = '#e8b912'; g.fillRect(0, 0, 4, H); g.fillRect(W - 9, 0, 9, H);
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(60,55,45,${0.05 + ((i * 37) % 10) / 100})`; g.fillRect((i * 53) % W, (i * 29) % H, 1 + (i % 2), 1); }
+  });
+  const normal = canvasTexture(W, H, (g) => {
+    for (let y = 0; y < H; y++) {
+      const d = (rib(y + 1) - rib((y - 1 + H) % H)) * 1.6, inv = 1 / Math.hypot(d, 1);
+      g.fillStyle = `rgb(128,${Math.round((d * inv * 0.5 + 0.5) * 255)},${Math.round((inv * 0.5 + 0.5) * 255)})`; g.fillRect(0, y, W, 1);
+    }
+  }, false);
+  return { map, normal, rep: DELLS_TURN_EDGE.rib * ribs };
+}
+
+function infieldDirtTexture() {
+  return canvasTexture(128, 256, (g, w, h) => {
+    const img = g.createImageData(w, h), d = img.data;
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w, n = rnd(), grass = Math.min(1, Math.max(0, (u - 0.25) * 1.6 + (n - 0.5) * 0.9 + 0.25 * Math.sin(y * 0.11 + x * 0.05)));
+      const dirt = [128 + n * 26, 102 + n * 20, 78 + n * 14], turf = [62 + n * 30, 104 + n * 40, 40 + n * 14], i = (y * w + x) * 4;
+      for (let k = 0; k < 3; k++) d[i + k] = dirt[k] + (turf[k] - dirt[k]) * grass;
+      d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+
+/** The two turns' stretches of lap (with `reach` metres either side) and how far the turn edge is in at `s` (0 on the
+ * straights, 1 through the turns, easing in and out over `taper` metres). */
+export function dellsTurnEdge({ P, L, TURN }) {
+  const E = DELLS_TURN_EDGE, spans = [[L - E.reach, L + TURN + E.reach], [2 * L + TURN - E.reach, P + E.reach]];
+  const ease = x => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+  const k = s => {
+    s = mod(s, P);
+    let best = 0;
+    for (const [a, b] of spans) for (const off of [-P, 0, P]) { const x = s + off; if (x >= a && x <= b) best = Math.max(best, ease((x - a) / E.taper) * ease((b - x) / E.taper)); }
+    return best;
+  };
+  const straights = [[E.reach, L - E.reach], [L + TURN + E.reach, 2 * L + TURN - E.reach]];
+  return { spans, straights, k };
+}
+
+/** Dells Raceway Park's inside edge of the racing surface. On the straights the concrete apron runs to the low inside
+ * wall as at every track; through the turns the bottom 3 feet of the banking is concrete, a yellow-striped rumble strip
+ * runs along the bottom of the banking, and past it lies the dirt and grass of the infield (no inside wall). Returns
+ * the stretches of lap that keep the inside wall and the yellow line. */
+export function dellsApron({ addMesh, ribbon, center, heightAt, P, L, TURN, HW, AP, TEX }) {
+  const E = DELLS_TURN_EDGE, { spans, straights, k } = dellsTurnEdge({ P, L, TURN });
+  const at = (latF, yo) => s => { const c = center(mod(s, P)), lat = latF(s); return [c.x + c.nx * lat, heightAt(mod(s, P), lat) + yo, c.z + c.nz * lat]; };
+  const DS = THREE.DoubleSide, off = n => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
+  const concrete = TEX?.concrete
+    ? new THREE.MeshStandardMaterial({ map: TEX.concrete, normalMap: TEX.concreteNormal || null, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.9, metalness: 0, side: DS })
+    : new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 1, metalness: 0, side: DS });
+  const edge = s => -HW - AP * (1 - k(s)) - E.strip * k(s);
+  addMesh(ribbon(at(edge, 0), at(() => -HW, 0), 0, P, 720, 6, 'across'), concrete);
+  const band = concrete.clone(); Object.assign(band, off(1));
+  const strip = stripTextures();
+  const stripMat = new THREE.MeshStandardMaterial({ map: strip.map, normalMap: strip.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.92, metalness: 0, side: DS, ...off(2) });
+  const dirt = new THREE.MeshStandardMaterial({ map: infieldDirtTexture(), roughness: 1, metalness: 0, side: DS, ...off(1) });
+  for (const [a, b] of spans) {
+    const segs = Math.ceil((b - a) / 0.5);
+    addMesh(ribbon(at(() => -HW, 0.012), at(s => -HW + E.concrete * k(s), 0.012), a, b, segs, 6, 'across'), band);
+    addMesh(ribbon(at(() => -HW, 0.02), at(s => -HW - E.strip * k(s), 0.02), a, b, segs, strip.rep, 'across'), stripMat);
+    addMesh(ribbon(at(edge, 0.004), at(() => -HW - AP - 0.15, 0.004), a, b, segs, 8, 'across'), dirt);
+  }
+  return { straights, k };
+}
+
 /**
  * Dells Raceway Park's setting for the Setup Lab test track: the 30° grass hillside from turn 4 round to turn 2,
  * wooden plank bleachers pegged into it from the start of the front stretch to the middle of turns 1–2, the big metal
