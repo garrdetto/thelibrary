@@ -57,8 +57,9 @@ test('Dells scenery: the outside wall is painted in black and white sections of 
   assert.ok(Math.abs(T.P / n - 18.3) < 1.5, `section ${(T.P / n).toFixed(1)} m`)
 })
 
-test('Dells scenery: the turns get 3 feet of concrete and a rumble strip, the straights keep the apron and inside wall', () => {
-  assert.ok(Math.abs(DELLS_TURN_EDGE.concrete - 0.914) < 0.01, '3 feet of concrete')
+test('Dells scenery: the turns get 5 feet of darker concrete and a rumble strip, the straights keep the apron and inside wall', () => {
+  assert.ok(Math.abs(DELLS_TURN_EDGE.concrete - 1.524) < 0.01, '5 feet of concrete (3 feet and 2 more)')
+  assert.ok(DELLS_TURN_EDGE.concreteTint < 0xffffff && DELLS_TURN_EDGE.concreteTint > 0x808080, 'darker grey, still lighter than the asphalt')
   const edge = dellsTurnEdge(b)
   for (const q of [1.05, 1.5, 1.95, 3.05, 3.5, 3.95]) assert.equal(edge.k(quarterS(q, b)), 1, `full turn edge at quarter ${q}`)
   for (const q of [0.5, 2.5]) assert.equal(edge.k(quarterS(q, b)), 0, `plain apron at quarter ${q}`)
@@ -80,23 +81,40 @@ test('Dells scenery: the land around the track is the real lidar ground, meeting
   assert.ok(hillY(quarterS(3.25, b), foot + 30, wall, DELLS_LAYOUT, b) < wall - 1, 'the low ground behind turns 3 and 4')
 })
 
-test('Dells scenery: the infield has its pit road ring, the turn 4 entry and turn 1 exit, and the checkered area past the finish line', async () => {
+test('Dells scenery: the infield has its pit road ring, the turn 4 entry and turn 1 exit, and the checkered area at the finish line', async () => {
   const { dellsInfield, DELLS_INFIELD } = await import('../shared/DellsScenery')
   const F = dellsInfield(b, 1.5, 20)
-  assert.ok(F.outerWall < -F.edge - 5, 'a grass strip inside the racing surface')
+  assert.ok(F.outerWall(quarterS(0.5, b)) < -F.edge - 5, 'a grass strip inside the racing surface')
+  assert.ok(F.outerWall(quarterS(2.5, b)) < F.outerWall(quarterS(0.5, b)) - 2, 'a wider grass strip down the back stretch')
   for (const q of [0.5, 1.5, 2.5, 3.5]) {
-    const s = quarterS(q, b), road = F.roadOut - F.roadIn(s)
-    assert.ok(road > 6 && road <= DELLS_INFIELD.ringFront + 0.01, `pit road ${road.toFixed(1)} m wide at quarter ${q}`)
+    const s = quarterS(q, b), road = F.roadOut(s) - F.roadIn(s)
+    assert.ok(road > DELLS_INFIELD.ringBack - 0.5 && road <= DELLS_INFIELD.ringFront + 0.01, `pit road ${road.toFixed(1)} m wide at quarter ${q}`)
     assert.ok(F.pad(s) > -F.R + 5, `centre pad left at quarter ${q}`)
   }
-  assert.ok(F.roadOut - F.roadIn(quarterS(0.5, b)) > F.roadOut - F.roadIn(quarterS(2.5, b)) + 3, 'wider down the front stretch for the stalls')
+  const width = (q: number) => F.roadOut(quarterS(q, b)) - F.roadIn(quarterS(q, b))
+  assert.ok(width(0.5) > width(1.5) + 3 && width(1.5) > width(2.5) + 2, 'widest down the front stretch for the stalls, a narrow lane down the back stretch')
+  assert.equal(F.back(quarterS(2.5, b)), 1); assert.equal(F.back(quarterS(0.5, b)), 0)
   for (const ln of F.lanes) {
     assert.ok(ln.open[1] > ln.open[0], 'an opening in the pit road wall')
     const ends = [ln.lat(ln.s0), ln.lat(ln.s1)]
-    assert.ok(ends.some(l => l > -b.HW - 2) && ends.some(l => l < F.roadOut), 'runs from the track to the pit road')
+    assert.ok(ends.some(l => l > -b.HW - 2) && ends.some(l => l < F.roadOut(ln.s0) || l < F.roadOut(ln.s1)), 'runs from the track to the pit road')
   }
-  assert.ok(F.checker.s0 < 20 && F.checker.s1 > 30 && F.checker.lat0 < -F.edge && F.checker.lat1 > F.outerWall, 'checkered on the grass at the finish line')
+  assert.ok(F.checker.s0 < 20 && F.checker.s1 > 20 && F.checker.lat0 < -F.edge && F.checker.lat1 > F.outerWall(20), 'checkered on the grass at the finish line')
   const small = dellsInfield({ ...b, TURN: Math.PI * 25 }, 1.5, 0)
   assert.ok(small.pad(0) > -small.R, 'fits a small corner radius')
   assert.equal(DELLS_LAYOUT.pits.exit[1], 2.5, 'pit lane rejoins the track in the middle of the back stretch')
+})
+
+test('Dells scenery: drawings inside the track are left out, the pit exit is an opening in the wall', async () => {
+  const { shownItems } = await import('../shared/DellsScenery')
+  const { dellsWallGaps, gapRuns } = await import('../dells-raceway.js')
+  const items = [
+    { id: 'a', kind: 'infield', name: 'Infield', q: 0.5, lat: -40, yaw: 0, w: 100, d: 40, h: 0, rise: 0, color: '#888888', surface: 'dirt' },
+    { id: 'b', kind: 'building', name: 'Shed', q: 2.5, lat: 40, yaw: 0, w: 8, d: 6, h: 3, rise: 0, color: '#ffffff', surface: 'concrete' },
+  ] as const
+  assert.deepEqual(shownItems({ ...DELLS_LAYOUT, items: items as never }, b).map(it => it.id), ['b'])
+  const gaps = dellsWallGaps(DELLS_LAYOUT, b), x1 = quarterS(DELLS_LAYOUT.pits.exit[1], b)
+  assert.ok(gaps[0][0] < x1 - 10 && gaps[0][1] > x1, 'the opening ends where the exit lane meets the track')
+  const runs = gapRuns(0, b.P, gaps)
+  assert.equal(runs.length, 2); assert.equal(runs[0][1], gaps[0][0]); assert.equal(runs[1][0], gaps[0][1])
 })

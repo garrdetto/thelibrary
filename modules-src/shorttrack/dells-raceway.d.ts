@@ -3,8 +3,13 @@ import type { DellsLayout } from './shared/DellsScenery'
 
 type Pt = (s: number) => number[]
 export const DELLS_WALL_STRIPE: number
-export function dellsWallPaint(opts: { addMesh: (geo: THREE.BufferGeometry, mat: THREE.Material) => unknown; ribbon: (fa: Pt, fb: Pt, s0: number, s1: number, segs: number, rep: number, mode: string) => THREE.BufferGeometry; ptY: (lat: number, yf: (s: number) => number) => Pt; wallTop: (s: number) => number; P: number; HW: number }): void
-export const DELLS_TURN_EDGE: { concrete: number; strip: number; reach: number; taper: number; rib: number }
+export function dellsWallPaint(opts: { addMesh: (geo: THREE.BufferGeometry, mat: THREE.Material) => unknown; ribbon: (fa: Pt, fb: Pt, s0: number, s1: number, segs: number, rep: number, mode: string) => THREE.BufferGeometry; ptY: (lat: number, yf: (s: number) => number) => Pt; wallTop: (s: number) => number; P: number; HW: number; S_LINE?: number; gaps?: Array<[number, number]> }): void
+export const DELLS_FLAG_CHECKER: number
+export const PIT_EXIT_GAP: number
+export const DELLS_PIT_BUILDING: { id: string; kind: 'building'; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: 'concrete' }
+export function dellsWallGaps(layout: DellsLayout, b: { L: number; TURN: number; P: number; HW: number }): Array<[number, number]>
+export function gapRuns(a: number, b: number, gaps: Array<[number, number]>): Array<[number, number]>
+export const DELLS_TURN_EDGE: { concrete: number; strip: number; reach: number; taper: number; rib: number; stripe: number; concreteTint: number }
 export function dellsTurnEdge(b: { P: number; L: number; TURN: number }): { spans: number[][]; straights: number[][]; k: (s: number) => number }
 export function dellsApron(opts: {
   addMesh: (geo: THREE.BufferGeometry, mat: THREE.Material) => unknown

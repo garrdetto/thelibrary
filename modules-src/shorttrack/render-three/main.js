@@ -11,7 +11,7 @@ import { slickWheel, slickMaterial } from '../slick-tire.js';
 import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
-import { buildDellsRaceway, dellsWallPaint, dellsApron } from '../dells-raceway.js';
+import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns } from '../dells-raceway.js';
 import { DELLS_LAYOUT, normalizeDellsLayout } from '../shared/DellsScenery';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
@@ -810,6 +810,9 @@ const band=(u,a,b,f)=>clamp(Math.min((u-a)/f,(b-u)/f),0,1);
 }
 
 await bootStep('laying the track',0.4);
+const DELLS_LAYOUT_NOW=TRACK.theme==='dells'?await loadDellsLayout():DELLS_LAYOUT;
+const WALL_GAPS=TRACK.theme==='dells'?dellsWallGaps(DELLS_LAYOUT_NOW,{L,TURN,P,HW}):[];
+const wallRuns=(a,b)=>gapRuns(a,b,WALL_GAPS);
 // ===================== TRACK GEOMETRY =====================
 function ribbon(fa,fb,s0,s1,segs,rep,mode){
   const n=segs+1,pos=new Float32Array(n*6),uv=new Float32Array(n*4),idx=[];
@@ -837,12 +840,15 @@ addMesh(ribbon(pt(-HW,0.025),pt(HW,0.025),S_LINE-0.7,S_LINE+0.7,2,1.4,'across'),
  const pz0=PARK_MAP.z0+PARK_DZ,pz1=PARK_MAP.z1+PARK_DZ,pieces=TRACK.theme==='park'?[[-1400,PARK_MAP.x0,-1400,1400],[PARK_MAP.x1,1400,-1400,1400],[PARK_MAP.x0,PARK_MAP.x1,-1400,pz0],[PARK_MAP.x0,PARK_MAP.x1,pz1,1400]]:[[-1400,1400,-1400,1400]];
  for(const [x0,x1,z0,z1] of pieces){const gp=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,z1-z0).rotateX(-Math.PI/2),gm);gp.position.set((x0+x1)/2,-0.06,(z0+z1)/2);gp.receiveShadow=true;scene.add(gp);}}
 const wallMat=new THREE.MeshStandardMaterial({map:TEX.wall,roughness:.7,side:DS});
-if(TRACK.theme==='dells')dellsWallPaint({addMesh,ribbon,ptY,wallTop,P,HW});
+if(TRACK.theme==='dells')dellsWallPaint({addMesh,ribbon,ptY,wallTop,P,HW,S_LINE,gaps:WALL_GAPS});
 else addMesh(ribbon(ptY(HW+0.15,()=>0),ptY(HW+0.15,wallTop),0,P,SEG,-24,'along'),wallMat);
-addMesh(ribbon(ptY(HW+0.15,wallTop),ptY(HW+3,wallTop),0,P,360,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,roughness:.95,side:DS}));
-addMesh(ribbon(ptY(HW+0.25,wallTop),ptY(HW+0.25,s=>wallTop(s)+4.5),0,P,SEG,-0.9,'along'),new THREE.MeshStandardMaterial({map:TEX.fence,transparent:true,alphaTest:0.3,side:DS,roughness:.5,metalness:.4}),false);
+{const wm=new THREE.MeshStandardMaterial({map:TEX.concrete,roughness:.95,side:DS});for(const [a,b] of wallRuns(0,P))addMesh(ribbon(ptY(HW+0.15,wallTop),ptY(HW+3,wallTop),a,b,Math.max(2,Math.ceil((b-a)/(P/360))),6,'across'),wm);}
+{const fm=new THREE.MeshStandardMaterial({map:TEX.fence,transparent:true,alphaTest:0.3,side:DS,roughness:.5,metalness:.4});for(const [a,b] of wallRuns(0,P))addMesh(ribbon(ptY(HW+0.25,wallTop),ptY(HW+0.25,s=>wallTop(s)+4.5),a,b,Math.max(2,Math.ceil((b-a)/(P/SEG))),-0.9,'along'),fm,false);}
 {const im=new THREE.MeshStandardMaterial({color:0xe6e8ea,roughness:.8,side:DS});for(const [a,b] of INNER)addMesh(ribbon(ptY(-HW-AP-0.15,()=>0),ptY(-HW-AP-0.15,()=>1.0),a,b,Math.ceil((b-a)/(P/SEG)),24,'along'),im);}
-function trackTube(lat,yf,r,mat){const pts=[];for(let i=0;i<480;i++){const s2=i/480*P,c=center(s2);pts.push(new THREE.Vector3(c.x+c.nx*lat,yf(s2),c.z+c.nz*lat));}
+function trackTube(lat,yf,r,mat){
+  if(WALL_GAPS.length){for(const [a,b] of wallRuns(0,P)){const n=Math.max(2,Math.ceil((b-a)/1.2)),pts=[];for(let i=0;i<=n;i++){const s2=a+(b-a)*i/n,c=center(((s2%P)+P)%P);pts.push(new THREE.Vector3(c.x+c.nx*lat,yf(((s2%P)+P)%P),c.z+c.nz*lat));}
+    const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,false),n*2,r,10,false),mat);m.receiveShadow=true;scene.add(m);}return null;}
+  const pts=[];for(let i=0;i<480;i++){const s2=i/480*P,c=center(s2);pts.push(new THREE.Vector3(c.x+c.nx*lat,yf(s2),c.z+c.nz*lat));}
   const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),1200,r,10,true),mat);m.receiveShadow=true;scene.add(m);return m;}
 {const steel=new THREE.MeshStandardMaterial({color:0xe9ecef,metalness:.35,roughness:.45});
  for(const dy of [0.35,0.7,1.05])trackTube(HW+0.08,s2=>heightAt(s2,HW)+dy,0.07,steel);
@@ -952,7 +958,6 @@ if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lin
 // press box / suites on top of the front-stretch grandstand
 const glassMat=new THREE.MeshStandardMaterial({color:0x1b2a3a,roughness:.08,metalness:.9,emissive:0xffe6b0,emissiveIntensity:0});
 // Setup Lab test track: Dells Raceway Park's hillside, plank bleachers, turn 1 grandstand, press box and pits
-const DELLS_LAYOUT_NOW=DELLS?await loadDellsLayout():DELLS_LAYOUT;
 const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,AP,S_LINE,TEX,glassMat,layout:DELLS_LAYOUT_NOW}):null;
 // the owner's Track builder layout (admin console), else the built-in one; never waits more than 2.5 s
 async function loadDellsLayout(){

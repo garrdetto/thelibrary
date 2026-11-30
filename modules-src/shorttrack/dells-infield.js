@@ -24,23 +24,31 @@ function padTexture() {
 }
 
 /**
- * Dells Raceway Park's infield, from the aerial photo: the infield pit road (asphalt between low white concrete walls,
- * pit stalls painted down the front stretch side) entered off turn 4 and left onto turn 1, the bare centre pad, a
- * flagman's booth and the checkered flag area painted on the grass just past the finish line.
+ * Dells Raceway Park's infield, from the aerial photo: a grass strip inside the racing surface (wider down the back
+ * stretch), the infield pit road (asphalt between low white concrete walls: wide down the front stretch with its dark
+ * stall boxes, round both ends, a narrow lane down the back stretch) entered off turn 4 and left onto turn 1, the bare
+ * centre pad with a band of grass down its back-stretch side, a flagman's booth and the checkered flag area painted on
+ * the grass at the finish line.
  */
 export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, AP, S_LINE, TEX }) {
   const b = { L, TURN, P, HW }, I = DELLS_INFIELD, F = dellsInfield(b, AP, S_LINE);
   const at = (latF, y) => s => { const c = center(mod(s, P)), lat = typeof latF === 'function' ? latF(s) : latF; return [c.x + c.nx * lat, typeof y === 'function' ? y(s) : y, c.z + c.nz * lat]; };
   const DS = THREE.DoubleSide, off = n => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
   const add = (geo, mat, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = shadow; scene.add(m); return m; };
-  const asphalt = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, roughness: 1, metalness: 0, side: DS, ...off(2) });
+  const asphalt = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0x9a9a9a, roughness: 1, metalness: 0, side: DS, ...off(2) });
+  const stallMat = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0x6c6c6c, roughness: 1, metalness: 0, side: DS, ...off(3) });
   const white = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: 0.95, metalness: 0, side: DS });
   const paint = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.9, metalness: 0, side: DS, ...off(4) });
   const yellow = new THREE.MeshStandardMaterial({ color: 0xe2b414, roughness: 0.9, metalness: 0, side: DS, ...off(4) });
   const padMap = padTexture(); padMap.repeat.set(1, 1);
   const padMat = new THREE.MeshStandardMaterial({ map: padMap, roughness: 1, metalness: 0, side: DS, ...off(1) });
+  const grassMat = new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal || null, roughness: 1, metalness: 0, side: DS, ...off(2) });
 
   add(ribbon(at(F.pad, 0.02), at(-F.R, 0.02), 0, P, 360, 20, 'across'), padMat);
+  {
+    const q0 = quarterS(1.85, b), q1 = quarterS(3.15, b), inner = s => F.pad(s) - I.padGrass * F.back(s);
+    add(ribbon(at(F.pad, 0.028), at(inner, 0.028), q0, q1, 120, 10, 'across'), grassMat);
+  }
   add(ribbon(at(F.roadOut, 0.03), at(F.roadIn, 0.03), 0, P, 480, 10, 'across'), asphalt);
   for (const ln of F.lanes) add(ribbon(at(s => ln.lat(s) - I.laneW / 2, 0.035), at(s => ln.lat(s) + I.laneW / 2, 0.035), ln.s0, ln.s1, 40, 10, 'across'), asphalt);
 
@@ -56,25 +64,26 @@ export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, AP, S
       add(ribbon(at(latF, I.wallH), at(inner, I.wallH), s0, s1, n, 3, 'along'), white);
     }
   };
-  wallRuns(() => F.outerWall, F.lanes.map(ln => ln.open));
-  wallRuns(s => F.roadIn(s), []);
+  wallRuns(F.outerWall, F.lanes.map(ln => ln.open));
+  wallRuns(F.roadIn, []);
 
-  // pit stalls down the front stretch side of the pit road, numbered boxes against the inner wall
+  // pit stalls down the front stretch side of the pit road: dark boxes with white lines against the inner wall
   {
     const s0 = quarterS(I.stalls[0], b), s1 = quarterS(I.stalls[1], b), lines = [];
     for (let s = s0; s <= s1 + 0.01; s += I.stall) lines.push(s);
+    const inner = s => F.roadIn(s) + 0.2, outer = s => Math.min(F.roadOut(s) - 2.5, inner(s) + I.stallDepth);
+    add(ribbon(at(inner, 0.04), at(outer, 0.04), s0, s1, 80, 6, 'across'), stallMat);
     const box = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.02, 1), paint, lines.length), o = new THREE.Object3D();
     lines.forEach((s, i) => {
-      const c = center(s), inner = F.roadIn(s) + 0.2, outer = (F.roadOut + F.roadIn(s)) / 2 - 0.2, mid = (inner + outer) / 2;
-      o.position.set(c.x + c.nx * mid, 0.045, c.z + c.nz * mid); o.rotation.set(0, Math.atan2(c.nx, c.nz), 0); o.scale.set(1, 1, Math.abs(outer - inner)); o.updateMatrix(); box.setMatrixAt(i, o.matrix);
+      const c = center(s), a = inner(s), z = outer(s), mid = (a + z) / 2;
+      o.position.set(c.x + c.nx * mid, 0.045, c.z + c.nz * mid); o.rotation.set(0, Math.atan2(c.nx, c.nz), 0); o.scale.set(1, 1, Math.abs(z - a)); o.updateMatrix(); box.setMatrixAt(i, o.matrix);
     });
     box.receiveShadow = true; scene.add(box);
-    const lane = s => (F.roadOut + F.roadIn(s)) / 2 - 0.2;
-    add(ribbon(at(s => lane(s) - 0.06, 0.046), at(s => lane(s) + 0.06, 0.046), s0, s1, 60, 10, 'across'), paint);
-    add(ribbon(at(F.roadOut - 0.5, 0.046), at(F.roadOut - 0.65, 0.046), 0, P, 360, 10, 'across'), yellow);
+    add(ribbon(at(s => outer(s) - 0.06, 0.046), at(s => outer(s) + 0.06, 0.046), s0, s1, 60, 10, 'across'), paint);
+    add(ribbon(at(s => F.roadOut(s) - 0.5, 0.046), at(s => F.roadOut(s) - 0.65, 0.046), 0, P, 360, 10, 'across'), yellow);
   }
 
-  // checkered flag area on the grass just past the finish line, and the flagman's booth beside it
+  // checkered flag area on the grass at the finish line, and the flagman's booth beside it
   {
     const C = F.checker, tex = checkerTexture(), sq = I.checker.square, w = Math.abs(C.lat1 - C.lat0);
     tex.repeat.set(1, w / (2 * sq));

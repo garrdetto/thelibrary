@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, layoutItems, itemPose, trackPoint } from './shared/DellsScenery';
-import { buildDellsItems } from './dells-items';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, shownItems, itemPose, trackPoint } from './shared/DellsScenery';
+import { buildDellsItems, buildItem } from './dells-items';
 import { buildDellsInfield } from './dells-infield.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -8,17 +8,52 @@ const mod = (a, n) => ((a % n) + n) % n;
 /** Length of each painted section of Dells' outside wall: about 20 yards, black and white in turn. */
 export const DELLS_WALL_STRIPE = 18.288;
 
-/** Dells Raceway Park's outside wall, painted in alternating black and white sections about 20 yards long (an even
- * number round the lap, so the colours always alternate). */
-export function dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P, HW }) {
-  const n = 2 * Math.max(1, Math.round(P / (2 * DELLS_WALL_STRIPE))), len = P / n;
-  const paint = [0x151515, 0xf2f2f0].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
-  for (let i = 0; i < n; i++) addMesh(ribbon(ptY(HW + 0.15, () => 0), ptY(HW + 0.15, wallTop), i * len, (i + 1) * len, Math.max(2, Math.ceil(len / 1.5)), 24, 'along'), paint[i % 2]);
+/** The pit exit opening in the outside wall (the owner, 2026-11-30: coned off, no wall): where the exit lane from the
+ * pit lot meets the back stretch, `PIT_EXIT_GAP` metres of lap ending at the lane's end. */
+export const PIT_EXIT_GAP = 14;
+export function dellsWallGaps(layout, b) {
+  const x1 = quarterS(layout.pits.exit[1], b);
+  return [[x1 - PIT_EXIT_GAP, x1 + 1]];
 }
 
-/** Dells' turns, from the owner's photo: the bottom 3 feet of the banking is concrete, then a low rumble strip of
- * ribs painted with yellow stripes and edged in yellow, then the dirt and grass of the infield. */
-export const DELLS_TURN_EDGE = { concrete: 0.914, strip: 1.0, reach: 6, taper: 12, rib: 0.3 };
+/** The stretches of `a`–`b` left between the gaps. */
+export function gapRuns(a, b, gaps) {
+  const cuts = gaps.map(([g0, g1]) => [g0, g1]).sort((x, y) => x[0] - y[0]), out = [];
+  let at = a;
+  for (const [g0, g1] of cuts) { if (g1 <= at || g0 >= b) continue; if (g0 > at) out.push([at, g0]); at = Math.max(at, g1); }
+  if (at < b) out.push([at, b]);
+  return out;
+}
+
+function checkerWallTexture() {
+  return canvasTexture(128, 64, (g) => {
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#141414' : '#f2f2ee'; g.fillRect(x * 32, y * 32, 32, 32); }
+  });
+}
+
+/** Dells Raceway Park's outside wall, painted in alternating black and white sections about 20 yards long (an even
+ * number round the lap, so the colours always alternate), with a checkered section under the flag stand at the finish
+ * line, and no wall where `gaps` open it. */
+export function dellsWallPaint({ addMesh, ribbon, ptY, wallTop, P, HW, S_LINE = 0, gaps = [] }) {
+  const n = 2 * Math.max(1, Math.round(P / (2 * DELLS_WALL_STRIPE))), len = P / n;
+  const paint = [0x151515, 0xf2f2f0].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
+  for (let i = 0; i < n; i++) for (const [a, b] of gapRuns(i * len, (i + 1) * len, gaps)) addMesh(ribbon(ptY(HW + 0.15, () => 0), ptY(HW + 0.15, wallTop), a, b, Math.max(2, Math.ceil((b - a) / 1.5)), 24, 'along'), paint[i % 2]);
+  const tex = checkerWallTexture(), half = DELLS_FLAG_CHECKER / 2;
+  addMesh(ribbon(ptY(HW + 0.13, s => wallTop(s) - 1.25), ptY(HW + 0.13, wallTop), S_LINE - half, S_LINE + half, 8, 2.5, 'along'),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
+
+/** The white block building in the hauler lot east of the back stretch (from the aerial photo: about 14 by 8 m, beside
+ * the lot's lane, near the middle of the back stretch); `lat` is metres out from the wall line. */
+export const DELLS_PIT_BUILDING = { id: 'pit-building', kind: 'building', name: 'Pit building', q: 2.6, lat: 17, yaw: 0, w: 14, d: 8, h: 4.2, rise: 0, color: '#eeeeea', surface: 'concrete' };
+
+/** Length of the checkered wall section under the flag stand. */
+export const DELLS_FLAG_CHECKER = 10;
+
+/** Dells' turns, from the owner's photos: the bottom 5 feet of the banking is darker grey concrete (still lighter than
+ * the asphalt), then, below the racing surface, a low rumble strip of ribs painted in bold yellow stripes and edged in
+ * yellow, then the dirt and grass of the infield. `stripe` is the length of each yellow (and each grey) stripe. */
+export const DELLS_TURN_EDGE = { concrete: 1.524, strip: 1.0, reach: 6, taper: 12, rib: 0.3, stripe: 0.9, concreteTint: 0xb8b8b4 };
 
 function canvasTexture(w, h, draw, srgb = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -29,14 +64,14 @@ function canvasTexture(w, h, draw, srgb = true) {
 }
 
 function stripTextures() {
-  const ribs = 2, W = 64, H = 128, per = H / ribs;
+  const ribs = 6, W = 64, H = 384, per = H / ribs, half = H / 2;
   const rib = y => { const f = (y % per) / per; return f < 0.42 ? Math.sin((f / 0.42) * Math.PI) : 0; };
   const map = canvasTexture(W, H, (g) => {
     for (let y = 0; y < H; y++) {
-      const f = (y % per) / per, onRib = f < 0.42, yellow = f >= 0.08 && f < 0.3;
-      g.fillStyle = yellow ? '#e2b414' : onRib ? '#bdbcb6' : '#9e9d97'; g.fillRect(0, y, W, 1);
+      const f = (y % per) / per, onRib = f < 0.42, yellow = y < half;
+      g.fillStyle = yellow ? (onRib ? '#f0c419' : '#d2a50f') : onRib ? '#c9c8c2' : '#a9a8a2'; g.fillRect(0, y, W, 1);
     }
-    g.fillStyle = '#e8b912'; g.fillRect(0, 0, 4, H); g.fillRect(W - 9, 0, 9, H);
+    g.fillStyle = '#e8b912'; g.fillRect(0, 0, 5, H); g.fillRect(W - 9, 0, 9, H);
     for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(60,55,45,${0.05 + ((i * 37) % 10) / 100})`; g.fillRect((i * 53) % W, (i * 29) % H, 1 + (i % 2), 1); }
   });
   const normal = canvasTexture(W, H, (g) => {
@@ -45,7 +80,7 @@ function stripTextures() {
       g.fillStyle = `rgb(128,${Math.round((d * inv * 0.5 + 0.5) * 255)},${Math.round((inv * 0.5 + 0.5) * 255)})`; g.fillRect(0, y, W, 1);
     }
   }, false);
-  return { map, normal, rep: DELLS_TURN_EDGE.rib * ribs };
+  return { map, normal, rep: DELLS_TURN_EDGE.stripe * 2 };
 }
 
 function infieldDirtTexture() {
@@ -90,7 +125,7 @@ export function dellsApron({ addMesh, ribbon, center, heightAt, P, L, TURN, HW, 
     : new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 1, metalness: 0, side: DS });
   const edge = s => -HW - AP * (1 - k(s)) - E.strip * k(s);
   addMesh(ribbon(at(edge, 0), at(() => -HW, 0), 0, P, 720, 6, 'across'), concrete);
-  const band = concrete.clone(); Object.assign(band, off(1));
+  const band = concrete.clone(); Object.assign(band, off(1)); band.color = new THREE.Color(E.concreteTint);
   const strip = stripTextures();
   const stripMat = new THREE.MeshStandardMaterial({ map: strip.map, normalMap: strip.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.92, metalness: 0, side: DS, ...off(2) });
   const dirt = new THREE.MeshStandardMaterial({ map: infieldDirtTexture(), roughness: 1, metalness: 0, side: DS, ...off(1) });
@@ -269,6 +304,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
 
   // ---- placed items: the concession stand, press box and whatever the owner added in the Track builder ----
   const items = buildDellsItems(scene, layout, b, q => wallTop(quarterS(q, b)), glassMat);
+  const pitBuilding = { ...DELLS_PIT_BUILDING, lat: HW + DELLS_PIT_BUILDING.lat };
 
   // ---- pits: entrance ramp off turn 2 climbing to the top of the hill's slope, lot behind the back stretch, exit onto the back stretch ----
   {
@@ -283,13 +319,29 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     add(ribbon(onLane(-hw), onLane(hw), e0, l0 + 6, Math.ceil((l0 + 6 - e0) / 1.5), 10, 'across'), plain);
     add(ribbon(s => at(s, HW + Pt.inner, ground(s, HW + Pt.inner) + 0.03), s => at(s, HW + Pt.outer, ground(s, HW + Pt.outer) + 0.03), l0, l1, 60, 10, 'across'), plain);
     add(ribbon(s => at(s, HW + 3, Math.max(0.045, ground(s, HW + 3) + 0.045)), s => at(s, HW + Pt.inner + 1, ground(s, HW + Pt.inner + 1) + 0.045), x0, x1, 20, 10, 'across'), plain);
-    for (const [s0, s1] of [[e0, e0 + 9], [x1 - 9, x1]]) {
-      add(ribbon(s => at(s, HW + 0.1, heightAtWall(s) + 0.05), s => at(s, HW + 0.1, wallTop(s) - 0.05), s0, s1, 6, 3, 'along'), gate);
-    }
+    add(ribbon(s => at(s, HW + 0.1, heightAtWall(s) + 0.05), s => at(s, HW + 0.1, wallTop(s) - 0.05), e0, e0 + 9, 6, 3, 'along'), gate);
     function heightAtWall(s) { return wallTop(s) - 1.25; }
+    // the exit onto the back stretch: no wall, an opening coned off along the wall line
+    {
+      const [g0, g1] = dellsWallGaps(layout, b)[0];
+      add(ribbon(s => at(s, HW - 0.2, heightAtWall(s) + 0.01), s => at(s, HW + 3.2, Math.max(heightAtWall(s), ground(s, HW + 3.2)) + 0.04), g0, g1, 12, 10, 'across'), plain);
+      const cones = [];
+      for (let s = g0 + 0.6; s < g1 - 0.3; s += 1.6) cones.push(s);
+      const cone = new THREE.ConeGeometry(0.17, 0.7, 12).translate(0, 0.38, 0), base = new THREE.BoxGeometry(0.42, 0.03, 0.42).translate(0, 0.015, 0);
+      const band = new THREE.CylinderGeometry(0.105, 0.125, 0.1, 12).translate(0, 0.48, 0);
+      const orange = new THREE.MeshStandardMaterial({ color: 0xff5a14, roughness: 0.8, metalness: 0 }), whiteBand = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.8, metalness: 0 });
+      for (const [geo, m] of [[cone, orange], [base, orange], [band, whiteBand]]) {
+        const im = new THREE.InstancedMesh(geo, m, cones.length), o = new THREE.Object3D();
+        cones.forEach((s, i) => { o.position.set(...at(s, HW + 0.15, heightAtWall(s) + 0.02)); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+        im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
+      }
+    }
+    // the building east of the track, in the lot where the haulers park
+    scene.add(buildItem(pitBuilding, layout, b, q => wallTop(quarterS(q, b)), { glassMat, mats: new Map() }));
+    const pb = itemPose(pitBuilding, b), clearOf = (s, lat) => { const p = trackPoint(s, lat, b); return Math.hypot(p.x - pb.x, p.z - pb.z) > Math.hypot(pitBuilding.w, pitBuilding.d) / 2 + 5; };
     const pal = [0xd7263d, 0x1b998b, 0x2e86de, 0xf9c80e, 0xf86624, 0x662e9b, 0x141414, 0xf4f4f4, 0x0b6e4f, 0x1d3557];
     const spots = [];
-    for (let row = 0; row < 3; row++) for (let s = l0 + 8; s < l1 - 8; s += 9) spots.push([s, HW + Pt.inner + 8 + row * 14]);
+    for (let row = 0; row < 3; row++) for (let s = l0 + 8; s < l1 - 8; s += 9) { const lat = HW + Pt.inner + 8 + row * 14; if (clearOf(s, lat) && clearOf(s, lat - 6.5)) spots.push([s, lat]); }
     const n = spots.length, trl = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 3.4, 9).translate(0, 2.1, 0), new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.15 }), n);
     const car = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 1.1, 4.6).translate(0, 0.55, 0), new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.1 }), n);
     const o = new THREE.Object3D(), col = new THREE.Color();
@@ -302,7 +354,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     for (const m of [trl, car]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
   }
 
-  const placed = layoutItems(layout, b).map(it => ({ ...itemPose(it, b), r: Math.hypot(it.w, it.d) / 2 + 3 }));
+  const placed = [...shownItems(layout, b), pitBuilding].map(it => ({ ...itemPose(it, b), r: Math.hypot(it.w, it.d) / 2 + 3 }));
   function nearItem(s, lat) { const p = trackPoint(s, lat, b); return placed.some(it => Math.hypot(p.x - it.x, p.z - it.z) < it.r); }
   return { seats, ground, items, infield, reach: landReach(layout, b), inPits: (s, lat) => inPits(mod(s, P), lat, layout, b) || nearItem(s, lat), topLat: foot + H.climb };
 }
