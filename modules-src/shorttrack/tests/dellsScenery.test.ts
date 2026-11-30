@@ -7,47 +7,48 @@ import { Track } from '../next/sim/track'
 
 const def = labTrack({ radiusFt: 165, bankDeg: 9, straightBankDeg: 6 }), T = new Track(def, makeConfig(def))
 const b = { L: T.L, TURN: T.TURN, P: T.P, HW: T.HW }
+const DRAWN = { ...DELLS_LAYOUT, lidar: false }
 
 test('Dells scenery: the hill climbs at 18° from turn 4 round to turn 2 and leaves the back stretch flat', () => {
   const foot = hillFoot(b), s = quarterS(0.5, b)
-  const slope = (hillY(s, foot + 12, 0, DELLS_LAYOUT, b) - hillY(s, foot + 2, 0, DELLS_LAYOUT, b)) / 10
+  const slope = (hillY(s, foot + 12, 0, DRAWN, b) - hillY(s, foot + 2, 0, DRAWN, b)) / 10
   assert.ok(Math.abs(Math.atan(slope) * 180 / Math.PI - 18) < 0.5, `front stretch grade ${(Math.atan(slope) * 180 / Math.PI).toFixed(1)}°`)
-  for (const q of [3.75, 1.25, 1.5]) assert.equal(hillWeight(quarterS(q, b), DELLS_LAYOUT, b), 1, `full hill at quarter ${q}`)
-  assert.equal(hillY(quarterS(2.5, b), foot + 10, 2, DELLS_LAYOUT, b), 0, 'back stretch flat')
-  assert.ok(hillY(s, foot + DELLS_LAYOUT.hill.climb, 0, DELLS_LAYOUT, b) > 9, 'about 9.7 m up')
+  for (const q of [3.75, 1.25, 1.5]) assert.equal(hillWeight(quarterS(q, b), DRAWN, b), 1, `full hill at quarter ${q}`)
+  assert.equal(hillY(quarterS(2.5, b), foot + 10, 2, DRAWN, b), 0, 'back stretch flat')
+  assert.ok(hillY(s, foot + DRAWN.hill.climb, 0, DRAWN, b) > 9, 'about 9.7 m up')
 })
 
 test('Dells scenery: the pit lot lies behind the back stretch, off the hill', () => {
-  assert.ok(inPits(quarterS(2.4, b), b.HW + 20, DELLS_LAYOUT, b))
-  assert.ok(!inPits(quarterS(0.5, b), b.HW + 20, DELLS_LAYOUT, b))
-  assert.equal(hillWeight(quarterS(DELLS_LAYOUT.pits.lot[0], b), DELLS_LAYOUT, b), 0)
+  assert.ok(inPits(quarterS(2.4, b), b.HW + 20, DRAWN, b))
+  assert.ok(!inPits(quarterS(0.5, b), b.HW + 20, DRAWN, b))
+  assert.equal(hillWeight(quarterS(DRAWN.pits.lot[0], b), DRAWN, b), 0)
 })
 
 test('Dells scenery: the pit entrance leaves 15 yards past the middle of turns 1–2 and climbs gently to the top of the slope', () => {
-  const wall = 2.5, r = pitRamp(DELLS_LAYOUT, b, wall), foot = hillFoot(b)
+  const wall = 2.5, r = pitRamp(DRAWN, b, wall), foot = hillFoot(b)
   assert.ok(Math.abs(r.s0 - quarterS(1.5, b) - 13.7) < 0.01)
-  assert.ok(r.s1 > r.s0 + 8 && r.s1 < quarterS(DELLS_LAYOUT.hill.to, b), `reaches the top at ${(r.s1 - r.s0).toFixed(1)} m`)
+  assert.ok(r.s1 > r.s0 + 8 && r.s1 < quarterS(DRAWN.hill.to, b), `reaches the top at ${(r.s1 - r.s0).toFixed(1)} m`)
   assert.ok(Math.abs(r.lane(r.s1) - r.top) < 0.01, 'ends at the top of the slope')
-  assert.ok(Math.abs(groundY(r.s0, r.lane(r.s0), wall, DELLS_LAYOUT, b) - wall) < 0.05, 'starts at the walkway behind the wall')
-  const lip = groundY(r.s1, r.top, wall, DELLS_LAYOUT, b) - hillY(r.s1, r.top, wall, DELLS_LAYOUT, b)
+  assert.ok(Math.abs(groundY(r.s0, r.lane(r.s0), wall, DRAWN, b) - wall) < 0.05, 'starts at the walkway behind the wall')
+  const lip = groundY(r.s1, r.top, wall, DRAWN, b) - hillY(r.s1, r.top, wall, DRAWN, b)
   assert.ok(lip >= -0.05 && lip < 1.2, `meets the hilltop (${lip.toFixed(2)} m)`)
-  let prev = groundY(r.s0, r.lane(r.s0), wall, DELLS_LAYOUT, b)
+  let prev = groundY(r.s0, r.lane(r.s0), wall, DRAWN, b)
   for (let s = r.s0 + 1; s <= r.s0 + 12; s += 1) {
-    const y = groundY(s, r.lane(s), wall, DELLS_LAYOUT, b)
+    const y = groundY(s, r.lane(s), wall, DRAWN, b)
     assert.ok(y - prev >= 0 && y - prev < 0.08, `gentle climb at ${s.toFixed(0)}: ${(y - prev).toFixed(3)} m/m`)
     prev = y
   }
-  assert.ok(groundY(r.s0 + 5, foot + 25, wall, DELLS_LAYOUT, b) > groundY(r.s0 + 5, r.lane(r.s0 + 5), wall, DELLS_LAYOUT, b), 'cut into the hillside')
-  assert.ok(inPits(r.s0 + 2, r.lane(r.s0 + 2), DELLS_LAYOUT, b))
+  assert.ok(groundY(r.s0 + 5, foot + 25, wall, DRAWN, b) > groundY(r.s0 + 5, r.lane(r.s0 + 5), wall, DRAWN, b), 'cut into the hillside')
+  assert.ok(inPits(r.s0 + 2, r.lane(r.s0 + 2), DRAWN, b))
 })
 
 test('Dells scenery: through turn 2 the hill tapers down to the wall-top walkway level, then ends before the pit chute', () => {
-  const foot = hillFoot(b), wall = 2.5, top = foot + DELLS_LAYOUT.hill.climb
-  const full = hillY(quarterS(1.5, b), top, wall, DELLS_LAYOUT, b), mid = hillY(quarterS(1.65, b), top, wall, DELLS_LAYOUT, b)
+  const foot = hillFoot(b), wall = 2.5, top = foot + DRAWN.hill.climb
+  const full = hillY(quarterS(1.5, b), top, wall, DRAWN, b), mid = hillY(quarterS(1.65, b), top, wall, DRAWN, b)
   assert.ok(mid < full && mid > wall * 0.3, `tapering: ${full.toFixed(1)} m → ${mid.toFixed(1)} m`)
-  const sShelf = quarterS(DELLS_LAYOUT.hill.to, b) - (DELLS_LAYOUT.hill.shelf ?? 8) - 0.5
-  assert.ok(Math.abs(hillY(sShelf, foot + 0.1, wall, DELLS_LAYOUT, b) - wall) < 0.05, 'level with the wall top at its end')
-  assert.ok(hillWeight(sShelf, DELLS_LAYOUT, b) < 0.01)
+  const sShelf = quarterS(DRAWN.hill.to, b) - (DRAWN.hill.shelf ?? 8) - 0.5
+  assert.ok(Math.abs(hillY(sShelf, foot + 0.1, wall, DRAWN, b) - wall) < 0.05, 'level with the wall top at its end')
+  assert.ok(hillWeight(sShelf, DRAWN, b) < 0.01)
 })
 
 test('Dells scenery: the outside wall is painted in black and white sections of about 20 yards', () => {
@@ -62,4 +63,19 @@ test('Dells scenery: the turns get 3 feet of concrete and a rumble strip, the st
   for (const q of [1.05, 1.5, 1.95, 3.05, 3.5, 3.95]) assert.equal(edge.k(quarterS(q, b)), 1, `full turn edge at quarter ${q}`)
   for (const q of [0.5, 2.5]) assert.equal(edge.k(quarterS(q, b)), 0, `plain apron at quarter ${q}`)
   for (const [a, z] of edge.straights) for (let s = a; s <= z; s += 1) assert.ok(edge.k(s) < 1e-9, `inside wall only where the apron is plain (s ${s})`)
+})
+
+test('Dells scenery: the land around the track is the real lidar ground, meeting the walkway and keeping the real rises', async () => {
+  const { lidarY, lidarRel, LIDAR_REACH } = await import('../shared/DellsScenery')
+  const foot = hillFoot(b), wall = 1.6
+  for (const q of [0, 0.5, 1.25, 2.5, 3.25]) {
+    const s = quarterS(q, b)
+    assert.ok(Math.abs(hillY(s, foot, wall, DELLS_LAYOUT, b) - Math.max(0.05, wall + lidarRel(q, 0))) < 1e-9, `meets the walkway at quarter ${q}`)
+    assert.ok(Math.abs(lidarRel(q, 0)) < 0.6, `the wall's own ground at quarter ${q}`)
+    for (let d = 0; d <= LIDAR_REACH; d += 5) { const y = lidarY(s, foot + d, wall, b); assert.ok(y >= 0 && y < 16, `height ${y} at ${d} m`) }
+    assert.ok(lidarY(s, foot + LIDAR_REACH, wall, b) < 1e-9, 'eases down to the flat land at the edge')
+  }
+  assert.ok(hillY(quarterS(0.5, b), foot + 12, wall, DELLS_LAYOUT, b) > wall + 1, 'the bank rises behind the front-stretch bleachers')
+  assert.ok(hillY(quarterS(1.75, b), foot + 100, wall, DELLS_LAYOUT, b) > wall + 4, 'the high ground past turn 2')
+  assert.ok(hillY(quarterS(3.25, b), foot + 30, wall, DELLS_LAYOUT, b) < wall - 1, 'the low ground behind turns 3 and 4')
 })
