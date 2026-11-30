@@ -302,12 +302,13 @@ export function buildCustomCar(a, lv, ctx) {
   const paints = [], deform = [];
   const livery = a.parts.some(p => p.paint) && ctx.livery ? ctx.livery(lv) : null;
   let bodyMesh = null;
-  const painted = [];
+  const painted = [], glassMats = [];
   for (const p of a.parts) {
     const mat = paintFor(a, p, lv, livery);
     const geo = p.geo.clone();
     if (p.paint === 'plain' && p.liveryUv && mat.map) geo.setAttribute('uv', p.liveryUv.clone());
     const clear = p.clear && mat.alphaTest > 0 ? clearMaterial(p) : null;
+    if (clear) glassMats.push(clear);
     const mesh = new THREE.Mesh(geo, clear ? [mat, clear] : mat); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh);
     if (p.paint) painted.push({ part: p, mat });
     bodyMesh = bodyMesh || mesh;
@@ -319,7 +320,7 @@ export function buildCustomCar(a, lv, ctx) {
   const tl = a.rec.lights.tail;
   if (tl) for (const side of [1, -1]) { const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.24), brakeMat); lamp.position.set(tl.x, tl.y, tl.z * side); g.add(lamp); }
   const bumperF = new THREE.Group(), bumperR = new THREE.Group(); body.add(bumperF, bumperR);
-  return { root, body, bodyMesh, orig: deform[0]?.orig, deform, wheels, bumperF, bumperR, paints, light: null, brakeMat, tm: true, tmg: g, car: true, custom: a, painted, liveryOn: !!livery, modelScale: ctx.modelScale * size, size, footprint: a.footprint || (a.footprint = carFootprint(a.rec, a.bounds)), crisp: !!ctx.crisp, numbers: null };
+  return { root, body, bodyMesh, orig: deform[0]?.orig, deform, wheels, bumperF, bumperR, paints, light: null, brakeMat, tm: true, tmg: g, car: true, custom: a, painted, liveryOn: !!livery, modelScale: ctx.modelScale * size, size, footprint: a.footprint || (a.footprint = carFootprint(a.rec, a.bounds)), crisp: !!ctx.crisp, numbers: null, glassMats };
 }
 
 /** Repaints a built custom car in place with a new livery (painted-on numbers changed, or their font arrived). */
