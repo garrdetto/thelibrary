@@ -245,6 +245,7 @@ export default function TrackBuilder() {
             {field('Back slope', H.back, Lm.back, 1, v => setPart('hill', { back: v }), 'm')}
             {field('Starts', H.from, Lm.from, 0.05, v => setPart('hill', { from: v }), 'lap ¼')}
             {field('Ends', H.to, Lm.to, 0.05, v => setPart('hill', { to: v }), 'lap ¼')}
+            {field('Taper to wall', H.taper ?? 0.3, [0, 1], 0.05, v => setPart('hill', { taper: v }), 'lap ¼')}
             <p className="tb-note">Hill height {(Math.tan(H.gradeDeg * Math.PI / 180) * H.climb).toFixed(1)} m.</p>
           </section>
           <section>

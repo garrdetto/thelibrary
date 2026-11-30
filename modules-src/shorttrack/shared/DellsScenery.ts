@@ -6,8 +6,10 @@
  * second bend. All sizes are metres, angles degrees. Kept as plain data so a scenery editor can change it later.
  */
 export type DellsLayout = {
-  /** Hillside outside the track: the grade, how far up it climbs, the flat top and the gentle back slope. */
-  hill: { gradeDeg: number; climb: number; top: number; back: number; fade: number; from: number; to: number }
+  /** Hillside outside the track: the grade, how far up it climbs, the flat top and the gentle back slope. It rises over
+   * `fade` metres at `from`, keeps its full height until `taper` quarters before `to`, tapers down to the wall-top
+   * walkway level over that stretch, and the walkway shelf drops to the ground in the last `shelf` metres. */
+  hill: { gradeDeg: number; climb: number; top: number; back: number; fade: number; from: number; to: number; taper?: number; shelf?: number }
   /** Wooden plank bleachers pegged into the hill: from the start of the front stretch to the middle of turns 1–2. */
   boards: { rows: number; pitch: number; firstRow: number; seat: number; pegEvery: number; from: number; to: number }
   /** The big metal grandstand on top of the hill in turn 1. */
@@ -33,7 +35,7 @@ export const DELLS_LIMITS = {
 export type Bends = { L: number; TURN: number; P: number; HW: number }
 
 export const DELLS_LAYOUT: DellsLayout = {
-  hill: { gradeDeg: 30, climb: 20, top: 34, back: 60, fade: 25, from: 3.5, to: 1.75 },
+  hill: { gradeDeg: 18, climb: 30, top: 34, back: 60, fade: 25, from: 3.5, to: 1.8, taper: 0.3, shelf: 8 },
   boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.5 },
   metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
   pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52 },
@@ -62,12 +64,19 @@ export function hillSpan(layout: DellsLayout, b: Bends): { s0: number; span: num
   return { s0, span: mod(s1 - s0, b.P) || b.P }
 }
 
-/** How much of the full hill stands at `s` (0 off the hill, 1 on it, eased at both ends). */
-export function hillWeight(s: number, layout: DellsLayout, b: Bends): number {
+/** How much of the hill stands at `s`: `hill` for the slope itself (0 off the hill, 1 at full height, tapering down
+ * through the end of the hill) and `base` for the walkway-level shelf it tapers down to. */
+export function hillWeights(s: number, layout: DellsLayout, b: Bends): { hill: number; base: number } {
   const { s0, span } = hillSpan(layout, b), u = mod(s - s0, b.P)
-  if (u > span) return 0
-  const f = layout.hill.fade
-  return smooth(u / f) * smooth((span - u) / f)
+  if (u > span) return { hill: 0, base: 0 }
+  const H = layout.hill, rise = smooth(u / H.fade), shelf = H.shelf ?? 8
+  const taperFrom = quarterS(H.to - (H.taper ?? 0.3) + 4, b), taper = Math.max(1, mod(quarterS(H.to + 4, b) - taperFrom, b.P) - shelf)
+  return { hill: rise * smooth((span - shelf - u) / taper), base: rise * smooth((span - u) / shelf) }
+}
+
+/** How much of the full hill stands at `s` (0 off the hill, 1 on it, eased in at the start, tapered at the end). */
+export function hillWeight(s: number, layout: DellsLayout, b: Bends): number {
+  return hillWeights(s, layout, b).hill
 }
 
 /** Height of the hill above the ground at a lateral distance past its foot (before the weight along the lap). */
@@ -139,6 +148,7 @@ export function normalizeDellsLayout(raw: unknown): DellsLayout {
       gradeDeg: clampN(h.gradeDeg, Lm.gradeDeg, D.hill.gradeDeg), climb: clampN(h.climb, Lm.climb, D.hill.climb),
       top: clampN(h.top, Lm.top, D.hill.top), back: clampN(h.back, Lm.back, D.hill.back), fade: D.hill.fade,
       from: clampN(h.from, Lm.from, D.hill.from), to: clampN(h.to, Lm.to, D.hill.to),
+      taper: clampN(h.taper, [0, 1], D.hill.taper ?? 0.3), shelf: D.hill.shelf,
     },
     boards: {
       ...D.boards, rows: Math.round(clampN(bo.rows, Lm.rows, D.boards.rows)), firstRow: clampN(bo.firstRow, Lm.firstRow, D.boards.firstRow),
@@ -155,13 +165,13 @@ export function normalizeDellsLayout(raw: unknown): DellsLayout {
 
 /** Ground height at (s, lat): the hill above `base` (the wall-top walkway height) where it stands, else 0. */
 export function hillY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
-  const w = hillWeight(s, layout, b)
-  if (w <= 0) return 0
+  const w = hillWeights(s, layout, b)
+  if (w.base <= 0) return 0
   const d = lat - hillFoot(b)
   if (d < 0) return 0
   const top = layout.hill.climb + layout.hill.top + layout.hill.back
   const groundAtFoot = d >= top ? 0 : base * (1 - smooth(d / top))
-  return w * (groundAtFoot + hillProfile(d, layout))
+  return w.base * groundAtFoot + w.hill * hillProfile(d, layout)
 }
 
 /** True inside the pit lot or its lanes (keeps trees and towers out of it). */
