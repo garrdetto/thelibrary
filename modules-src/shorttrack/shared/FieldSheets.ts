@@ -12,6 +12,14 @@ export const FIELD_SHEETS: Record<string, Partial<Record<SkinLayoutId, FieldShee
     car: { name: "Black GM Goodwrench Classic", primary: '#090909', secondary: '#a7a9ac', accent: '#d0202e', num: { fill: '#ffffff', outline: '#d0202e', accent: '#a7a9ac', slant: true } },
     truck: { name: "Black Goodwrench Plus", primary: '#0b0b0b', secondary: '#d0202e', accent: '#a7a9ac', num: { fill: '#ffffff', outline: '#d0202e', accent: '#a7a9ac', slant: true } },
   },
+  rainbow24: {
+    car: { name: "Rainbow Warriors DuPont", primary: '#0d2183', secondary: '#d71920', accent: '#ffd200', num: { fill: '#d71920', outline: '#ffd200', accent: '#14267f', slant: true } },
+    truck: { name: "Rainbow Warrior Tribute", primary: '#0b1f80', secondary: '#d71920', accent: '#ffd200', num: { fill: '#d71920', outline: '#ffd200', accent: '#0a0f33', slant: true } },
+  },
+  petty43: {
+    car: { name: "STP Blue and Red Classic", primary: '#fc3d24', secondary: '#ff3b28', accent: '#ffffff', num: { fill: '#ffffff', outline: '#111111', accent: '#ff3b28', slant: true } },
+    truck: { name: "STP #43 Blue and Red", primary: '#fd3a23', secondary: '#ff3b28', accent: '#ffffff', num: { fill: '#ffffff', outline: '#111111', accent: '#ff3b28', slant: true } },
+  },
 }
 
 /** Where a field sheet's picture is, from the module page. */
