@@ -255,3 +255,58 @@ export function clearGroups(index: ArrayLike<number> | null, triangles: Uint8Arr
   }
   return { index: out, body: { start: 0, count: bodyEnd * 3 }, clear: { start: clearStart * 3, count: (order.length - clearStart) * 3 } }
 }
+
+const MIRROR_CELL = 0.05
+const MIRROR_SIDE = 0.2
+const MIRROR_DEPTH = 0.12
+
+function insideXY(px: number, py: number, p: number[]): number | null {
+  const ax = p[0], ay = p[1], bx = p[3], by = p[4], cx = p[6], cy = p[7]
+  const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+  if (Math.abs(d) < 1e-12) return null
+  const u = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / d, v = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / d, w = 1 - u - v
+  if (u < -1e-6 || v < -1e-6 || w < -1e-6) return null
+  return u * p[2] + v * p[5] + w * p[8]
+}
+
+/**
+ * Paint triangles whose mirror image across the car's centre plane is glass: the outermost surface on the
+ * other side at the same length and height is glass about as far out. A body decimated one side at a time
+ * can lose part of a window to the paint around it; these are the triangles that put it back.
+ * `material` holds each triangle's material; the answer lists triangles in `[first, first + count)` whose centre lies in `region`.
+ */
+export function mirroredGlass(pos: ArrayLike<number>, index: ArrayLike<number> | null, material: ArrayLike<number>, paint: number, glass: number, first: number, count: number, region?: { min: [number, number, number]; max: [number, number, number] }) {
+  const n = triangleCount(pos, index), cells = new Map<string, number[]>(), tri: number[][] = new Array(n)
+  for (let t = 0; t < n; t++) {
+    const p: number[] = []
+    for (let k = 0; k < 3; k++) { const v = corner(index, t, k); p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]) }
+    tri[t] = p
+    if (Math.abs(p[2] + p[5] + p[8]) / 3 < MIRROR_SIDE) continue
+    const lx = Math.min(p[0], p[3], p[6]), hx = Math.max(p[0], p[3], p[6]), ly = Math.min(p[1], p[4], p[7]), hy = Math.max(p[1], p[4], p[7])
+    if (region && (hx < region.min[0] || lx > region.max[0] || hy < region.min[1] || ly > region.max[1])) continue
+    const x0 = Math.floor(lx / MIRROR_CELL), x1 = Math.floor(hx / MIRROR_CELL)
+    const y0 = Math.floor(ly / MIRROR_CELL), y1 = Math.floor(hy / MIRROR_CELL)
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      const key = i + ',' + j, list = cells.get(key)
+      if (list) list.push(t); else cells.set(key, [t])
+    }
+  }
+  const out: number[] = []
+  for (let t = first; t < first + count; t++) {
+    if (material[t] !== paint) continue
+    const p = tri[t], x = (p[0] + p[3] + p[6]) / 3, y = (p[1] + p[4] + p[7]) / 3, z = (p[2] + p[5] + p[8]) / 3
+    if (Math.abs(z) < MIRROR_SIDE) continue
+    if (region && (x < region.min[0] || x > region.max[0] || y < region.min[1] || y > region.max[1] || z < region.min[2] || z > region.max[2])) continue
+    const side = -Math.sign(z), list = cells.get(Math.floor(x / MIRROR_CELL) + ',' + Math.floor(y / MIRROR_CELL))
+    if (!list) continue
+    let best = -Infinity, bestMat = -1
+    for (const o of list) {
+      const q = tri[o]
+      if ((q[2] + q[5] + q[8]) * side <= 0) continue
+      const d = insideXY(x, y, q)
+      if (d !== null && d * side > best) { best = d * side; bestMat = material[o] }
+    }
+    if (bestMat === glass && Math.abs(best - Math.abs(z)) < MIRROR_DEPTH) out.push(t)
+  }
+  return out
+}
