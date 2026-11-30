@@ -19,7 +19,7 @@ export function buildDellsRaceway(opts: {
   center: (s: number) => { x: number; z: number; nx: number; nz: number }
   ribbon: (fa: Pt, fb: Pt, s0: number, s1: number, segs: number, rep: number, mode: string) => THREE.BufferGeometry
   wallTop: (s: number) => number
-  P: number; L: number; TURN: number; HW: number; S_LINE: number
+  P: number; L: number; TURN: number; HW: number; AP?: number; S_LINE: number
   TEX: Record<string, THREE.Texture | null | undefined>
   glassMat: THREE.Material
   layout?: DellsLayout

@@ -110,7 +110,7 @@ export default function TrackBuilderStage(props: StageProps) {
     const build = (l: DellsLayout) => {
       if (scenery) { scene.remove(scenery); disposeTree(scenery) }
       scenery = new THREE.Group()
-      const set = buildDellsRaceway({ scene: scenery, center: s => track.center(s), ribbon, wallTop, P: track.P, L: track.L, TURN: track.TURN, HW: track.HW, S_LINE: 0, TEX, glassMat, layout: l })
+      const set = buildDellsRaceway({ scene: scenery, center: s => track.center(s), ribbon, wallTop, P: track.P, L: track.L, TURN: track.TURN, HW: track.HW, AP: track.AP, S_LINE: track.S_LINE, TEX, glassMat, layout: l })
       items = set.items
       scene.add(scenery)
       attach()

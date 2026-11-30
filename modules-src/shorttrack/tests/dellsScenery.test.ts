@@ -79,3 +79,24 @@ test('Dells scenery: the land around the track is the real lidar ground, meeting
   assert.ok(hillY(quarterS(1.75, b), foot + 100, wall, DELLS_LAYOUT, b) > wall + 4, 'the high ground past turn 2')
   assert.ok(hillY(quarterS(3.25, b), foot + 30, wall, DELLS_LAYOUT, b) < wall - 1, 'the low ground behind turns 3 and 4')
 })
+
+test('Dells scenery: the infield has its pit road ring, the turn 4 entry and turn 1 exit, and the checkered area past the finish line', async () => {
+  const { dellsInfield, DELLS_INFIELD } = await import('../shared/DellsScenery')
+  const F = dellsInfield(b, 1.5, 20)
+  assert.ok(F.outerWall < -F.edge - 5, 'a grass strip inside the racing surface')
+  for (const q of [0.5, 1.5, 2.5, 3.5]) {
+    const s = quarterS(q, b), road = F.roadOut - F.roadIn(s)
+    assert.ok(road > 6 && road <= DELLS_INFIELD.ringFront + 0.01, `pit road ${road.toFixed(1)} m wide at quarter ${q}`)
+    assert.ok(F.pad(s) > -F.R + 5, `centre pad left at quarter ${q}`)
+  }
+  assert.ok(F.roadOut - F.roadIn(quarterS(0.5, b)) > F.roadOut - F.roadIn(quarterS(2.5, b)) + 3, 'wider down the front stretch for the stalls')
+  for (const ln of F.lanes) {
+    assert.ok(ln.open[1] > ln.open[0], 'an opening in the pit road wall')
+    const ends = [ln.lat(ln.s0), ln.lat(ln.s1)]
+    assert.ok(ends.some(l => l > -b.HW - 2) && ends.some(l => l < F.roadOut), 'runs from the track to the pit road')
+  }
+  assert.ok(F.checker.s0 < 20 && F.checker.s1 > 30 && F.checker.lat0 < -F.edge && F.checker.lat1 > F.outerWall, 'checkered on the grass at the finish line')
+  const small = dellsInfield({ ...b, TURN: Math.PI * 25 }, 1.5, 0)
+  assert.ok(small.pad(0) > -small.R, 'fits a small corner radius')
+  assert.equal(DELLS_LAYOUT.pits.exit[1], 2.5, 'pit lane rejoins the track in the middle of the back stretch')
+})
