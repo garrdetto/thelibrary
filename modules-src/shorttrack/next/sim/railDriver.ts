@@ -355,6 +355,9 @@ export const MARK_RANGE: Record<keyof RailMarks, [number, number]> = {
   hold: [APEX_SPAN + SKILL_MIN[11], APEX_SPAN + SKILL_MAX[11]],
 }
 
+/** The owner's marks the test driver starts every new setup on (and every return to the test), learning on from there. */
+export const RAIL_START_MARKS: Partial<RailMarks> = { brake: 0.49, brakeAt: 16.2, throttle: 1.7, turnIn: 1.1 }
+
 /** Sets some of the marks (both turns), and the driver learns on from them: it times itself again with fresh steps. */
 export function railDriverSetMarks(d: RailDriver, m: Partial<RailMarks>): void {
   const sk = d.skill

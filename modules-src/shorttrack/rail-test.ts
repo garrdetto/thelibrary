@@ -7,7 +7,7 @@ import { lookup, parseRailVehicle } from './next/sim/railCar'
 import type { RailVehicle } from './next/sim/railCar'
 import { newRailState } from './next/sim/railDynamics'
 import type { RailState } from './next/sim/railDynamics'
-import { lineLat, newRailDriver, railDriverControls, railDriverLap, railDriverRelearn, railDriverTrying, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
+import { lineLat, newRailDriver, RAIL_START_MARKS, railDriverControls, railDriverLap, railDriverRelearn, railDriverSetMarks, railDriverTrying, railPhase, railRecover, TRAIN_LAPS } from './next/sim/railDriver'
 import type { RailDriver, RailSkill } from './next/sim/railDriver'
 import { railTrainer } from './next/sim/railTrainer'
 import type { RailTrainer } from './next/sim/railTrainer'
@@ -78,6 +78,7 @@ const CSS = `
 #rtTop{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px}
 #rtTop .ttl{font:900 14px "Arial Black",Impact,sans-serif;color:var(--acc);letter-spacing:.4px;margin-right:6px}
 #rtTop .grow{flex:1}
+#rtTop .setup{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rtTop .timer{font:900 18px "Arial Black",sans-serif;font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
 #rtTop small{color:var(--dim);font-weight:700}
 #rtTel{position:absolute;right:12px;top:var(--rt-top,72px);width:300px;max-height:calc(100% - 250px);overflow-y:auto;padding:10px 12px;display:none}
@@ -150,7 +151,7 @@ export function initRailTest(api: RailTestApi) {
   document.head.append(style)
   api.wrap.classList.add('lab')
 
-  let veh: RailVehicle | null = null, setupName = 'Setup', car: LabCar | null = null
+  let veh: RailVehicle | null = null, setupName = 'Setup', setupNote = '', car: LabCar | null = null
   let auto = true, replay: { lap: Lap; t: number; playing: boolean; speed: number } | null = null
   let exag = 1, clock = 0, lapStart: number | null = null, lapNo = 0, lastCross = 0, lapAuto = true, lapIncident = false
   let cur: Lap | null = null, recTick = 0, selected: Lap | null = null, seq = 0
@@ -311,7 +312,8 @@ export function initRailTest(api: RailTestApi) {
     told = practised
     veh = v
     setupName = name || 'Setup'
-    $('rtSetup').textContent = setupName
+    $('rtSetup').textContent = setupNote ? `${setupName}: ${setupNote}` : setupName
+    $('rtSetup').title = setupNote ? `${setupName}: ${setupNote}` : setupName
     root.querySelector('#rtWait')?.remove()
     if (!car) car = api.start()
     car.stockCar = true
@@ -323,10 +325,11 @@ export function initRailTest(api: RailTestApi) {
     if (!first) api.toast(fresh ? `Running ${setupName} (the driver practised ${TRAIN_LAPS} laps on the baseline)` : `Running ${setupName} from the driver's baseline marks`)
   }
 
-  /** Puts the driver back on the marks it learned on the baseline: every setup, and every return to the test, starts from them. */
+  /** Puts the driver back on the marks it learned on the baseline with the owner's start marks on top: every setup, and every return to the test, starts from them. */
   function fromBaseline() {
     if (baseSkill) driver = newRailDriver(T, baseSkill)
     railDriverRelearn(driver)
+    railDriverSetMarks(driver, RAIL_START_MARKS)
   }
 
   /** Leaving the test: the driver forgets what it found on this setup and the car goes back to the line, repaired. */
@@ -349,6 +352,7 @@ export function initRailTest(api: RailTestApi) {
       api.toast('That setup could not be read')
       return
     }
+    setupNote = typeof e.data.note === 'string' ? e.data.note.slice(0, 200) : ''
     useVehicle(v, typeof e.data.name === 'string' ? e.data.name.slice(0, 60) : 'Setup', e.data.base ? parseRailVehicle(e.data.base) : null)
   })
   post({ type: 'rail-test-ready' })

@@ -33,6 +33,7 @@ export class TrackTest {
     private readonly baseLab: (base: Snapshot | null) => Lab,
     private readonly name: () => string,
     private readonly onClose: () => void,
+    private readonly note: () => string = () => '',
   ) {
     this.box = document.createElement('div')
     this.box.id = 'tt-ov'
@@ -117,12 +118,12 @@ export class TrackTest {
 
   private send() {
     if (!this.ready || !this.frame.contentWindow) return
-    const name = this.name()
-    const key = `${this.source.key()}|${name}|${this.base ? JSON.stringify(this.base) : ''}`
+    const name = this.name(), note = this.note()
+    const key = `${this.source.key()}|${name}|${note}|${this.base ? JSON.stringify(this.base) : ''}`
     if (key === this.sent) return
     const lab = this.source.lab()
     const vehicle = { ...railVehicle(lab, name), handling: this.handling(lab) }
     this.sent = key
-    this.frame.contentWindow.postMessage({ type: 'rail-setup', vehicle, name, base: this.baseVehicle }, location.origin)
+    this.frame.contentWindow.postMessage({ type: 'rail-setup', vehicle, name, note, base: this.baseVehicle }, location.origin)
   }
 }

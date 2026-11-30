@@ -4,6 +4,9 @@ import { useAccount } from './account'
 import { addCornerWeights } from './corners'
 import { DEFAULT_BASELINE_INPUTS, DEFAULT_BASELINE_NAME, defaultBaseline } from './baseline'
 import { labFromPage, pageNum, railPage, readPage } from './page'
+import { nextSetupName } from './setup-name'
+import { askSaveSetup, askTestRun } from './test-dialogs'
+import type { TestRun } from './test-dialogs'
 
 const $ = (id: string) => document.getElementById(id)
 
@@ -86,7 +89,36 @@ export function startSite() {
     key: () => JSON.stringify(readPage(p)),
     track: () => ({ rad: pageNum(p, 'rad'), bank: pageNum(p, 'bank') }),
   }
-  const track = new TrackTest(source, (base) => labFromPage(p, base ?? builtIn), setupName, () => vTrack.focus())
+  let run: TestRun | null = null
+  const svList = $('sv-list') as HTMLSelectElement | null
+  const svNote = document.createElement('p')
+  svNote.className = 'note'
+  svNote.id = 'sv-note'
+  svList?.closest('.row')?.after(svNote)
+  const showNote = () => {
+    const x = svList && svList.selectedIndex >= 0 ? p.saved[+svList.value] : null
+    svNote.textContent = x?.note ? `Changed: ${x.note}` : ''
+    svNote.hidden = !x?.note
+  }
+  svList?.addEventListener('change', showNote)
+  const saveAfterTest = async () => {
+    const done = run
+    if (!done) return
+    const taken = () => p.saved.map(x => x.name)
+    const picked = await askSaveSetup(nextSetupName(done.name, taken()), done.note)
+    if (!picked) return
+    const name = nextSetupName(picked, taken())
+    const x: Snapshot = { ...p.snapshot(name), ...(done.note ? { note: done.note } : {}) }
+    p.saved.push(x)
+    writeSaved()
+    p.fillLists()
+    if (svList) svList.value = String(p.saved.length - 1)
+    showNote()
+  }
+  const track = new TrackTest(source, (base) => labFromPage(p, base ?? builtIn), () => run?.name ?? setupName(), () => {
+    vTrack.focus()
+    void saveAfterTest()
+  }, () => run?.note ?? '')
   $('reset-all')?.addEventListener('click', () => p.applySnapshot(defaultBaseline()))
   const baseline = () => p.saved.find(x => x.name === BASELINE_NAME) ?? null
   const showBaseline = () => {
@@ -97,12 +129,15 @@ export function startSite() {
   }
   showBaseline()
 
-  const openTrack = () => {
-    if (!p.loaded) return
+  const openTrack = async () => {
+    if (!p.loaded || track.open) return
+    const asked = await askTestRun(setupName(), '')
+    if (!asked) return
+    run = asked
     track.show()
   }
-  vTrack.onclick = openTrack
-  open.onclick = openTrack
+  vTrack.onclick = () => void openTrack()
+  open.onclick = () => void openTrack()
   save.onclick = () => {
     const x: Snapshot = p.snapshot(BASELINE_NAME)
     const i = p.saved.findIndex(s => s.name === BASELINE_NAME)

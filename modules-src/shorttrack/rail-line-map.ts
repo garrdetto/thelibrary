@@ -4,7 +4,7 @@ import type { Track } from './next/sim/track'
  * The Line panel on the Setup Lab's track test: the track from above with the car's path through its last lap and the
  * lap it is on, coloured by the pedals (green on the throttle, brighter the more it is in; red on the brake, brighter
  * the harder; grey while it rolls on neither), so the driver's line, braking point, roll through the middle and
- * throttle pick-up read at a glance.
+ * throttle pick-up read at a glance. It is drawn flipped top to bottom (the owner's view of the track).
  */
 export const LINE_CSS = `
 #rtLine{position:absolute;left:12px;top:var(--rt-top,72px);width:300px;padding:10px 12px;display:none}
@@ -52,7 +52,7 @@ export function mountLineMap(box: HTMLElement, T: Track, F: LineFields): { draw(
   const turned = z1 - z0 > x1 - x0, pad = 14, W = cv.width, H = cv.height
   const long = turned ? z1 - z0 : x1 - x0, short = turned ? x1 - x0 : z1 - z0
   const k = Math.min((W - 2 * pad) / long, (H - 2 * pad) / short), ox = (W - long * k) / 2, oy = (H - short * k) / 2
-  const at = (x: number, z: number): [number, number] => (turned ? [ox + (z - z0) * k, oy + (x - x0) * k] : [ox + (x - x0) * k, H - oy - (z - z0) * k])
+  const at = (x: number, z: number): [number, number] => (turned ? [ox + (z - z0) * k, H - oy - (x - x0) * k] : [ox + (x - x0) * k, oy + (z - z0) * k])
   const ring = (pts: [number, number][]) => {
     pts.forEach(([x, z], i) => {
       const [px, py] = at(x, z)
