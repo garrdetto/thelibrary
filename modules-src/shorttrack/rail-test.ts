@@ -81,30 +81,32 @@ const CSS = `
 #rtTop .setup{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rtTop .timer{font:900 18px "Arial Black",sans-serif;font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
 #rtTop small{color:var(--dim);font-weight:700}
-#rtTel{position:absolute;right:12px;top:var(--rt-top,72px);width:300px;max-height:calc(100% - 250px);overflow-y:auto;padding:10px 12px;display:none}
+#rtTel{position:absolute;right:12px;top:var(--rt-top,72px);width:375px;max-height:calc(100% - 250px);overflow-y:auto;padding:12px 15px;display:none;font-size:15.6px}
 #wrap.lab.tel #rtTel{display:block}
 #rtTel h3,#rtLaps h3{margin:10px 0 6px;font:900 12px "Arial Black",Impact,sans-serif;letter-spacing:.5px;color:var(--acc)}
+#rtTel h3{margin:12px 0 8px;font-size:15px}
 #rtTel h3:first-child,#rtLaps h3:first-child{margin-top:0}
 #rtTel .row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-variant-numeric:tabular-nums;margin:2px 0}
 #rtTel .row b{font-weight:800}
-.rt-corners{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.rt-c{border:1px solid var(--line);border-radius:8px;padding:6px 7px;background:#121924}
+.rt-corners{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rt-c{border:1px solid var(--line);border-radius:10px;padding:8px 9px;background:#121924}
 .rt-c .nm{display:flex;justify-content:space-between;font-weight:900}
-.rt-c .bar{height:6px;border-radius:3px;background:#263042;margin:4px 0;overflow:hidden;position:relative}
+.rt-c .bar{height:8px;border-radius:4px;background:#263042;margin:5px 0;overflow:hidden;position:relative}
 .rt-c .bar i{position:absolute;left:0;top:0;bottom:0;background:#4fb3ff}
-.rt-c .tv{position:relative;height:6px;border-radius:3px;background:#263042;margin:4px 0}
-.rt-c .tv i{position:absolute;top:-2px;width:3px;height:10px;background:#fff;border-radius:2px}
+.rt-c .tv{position:relative;height:8px;border-radius:4px;background:#263042;margin:5px 0}
+.rt-c .tv i{position:absolute;top:-2px;width:4px;height:12px;background:#fff;border-radius:2px}
 .rt-c .tv u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffcc00}
 .rt-c .tv s{position:absolute;top:0;bottom:0;right:0;width:6px;background:#ff5a5a;opacity:.7}
 .rt-c small{color:var(--dim)}
-.rt-c .hi{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rt-c .hi{display:flex;justify-content:space-between;gap:6px;font-size:14.4px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .rt-c .hi b{color:var(--txt);font-weight:800}
-.rt-c .hi.top b{color:var(--acc)}
+.rt-c .hi b{color:var(--acc)}
+#rtTel .chip{font-size:13px;padding:1px 8px}
 .chip{display:inline-block;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:900;margin:2px 3px 0 0;background:#263042;color:var(--dim)}
 .chip.y{background:#ffcc00;color:#111}.chip.r{background:#ff5a5a;color:#111}.chip.b{background:#4fb3ff;color:#111}
-.rt-bal{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,#ff7a5a,#263042 40%,#263042 60%,#4fb3ff);margin:6px 0 2px}
-.rt-bal i{position:absolute;top:-3px;width:4px;height:16px;border-radius:2px;background:#fff;transform:translateX(-50%)}
-.rt-bal-l{display:flex;justify-content:space-between;color:var(--dim);font-size:11px}
+.rt-bal{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,#ff7a5a,#263042 40%,#263042 60%,#4fb3ff);margin:6px 0 2px}
+.rt-bal i{position:absolute;top:-4px;width:5px;height:20px;border-radius:2px;background:#fff;transform:translateX(-50%)}
+.rt-bal-l{display:flex;justify-content:space-between;color:var(--dim);font-size:13.75px}
 #rtLaps{position:absolute;left:12px;bottom:12px;width:min(560px,calc(100% - 24px));max-height:40%;overflow:auto;padding:10px 12px}
 #rtLaps table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #rtLaps td,#rtLaps th{padding:4px 5px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -130,7 +132,7 @@ const CSS = `
   #rt button,#rt select{padding:5px 8px;font-size:11.5px;min-height:34px}
   #rtTop .ttl,#rtTop .lbl,#rtTop .setup,#rtTop .grow{display:none}
   #rtTop .timer{font-size:15px;min-width:64px}
-  #rtTel{top:auto;bottom:12px;right:12px;width:min(300px,calc(100% - 24px));max-height:42%}
+  #rtTel{top:auto;bottom:12px;right:12px;width:min(375px,calc(100% - 24px));max-height:42%}
   #rtLaps{display:none}
   #wrap.lab.laps #rtLaps{display:block;bottom:12px;max-height:46%}
   #wrap.lab.laps #rtTel{display:none}
@@ -824,7 +826,7 @@ export function initRailTest(api: RailTestApi) {
     const top = Math.round($('rtTop').getBoundingClientRect().bottom - api.wrap.getBoundingClientRect().top) + 6
     const tw = narrow ? Math.round(W0 / 3) - 8 : Math.round(Math.min(360, W0 * 0.26)), th = Math.round(tw * (narrow ? 0.62 : 0.56))
     if (narrow) return [0, 1, 2].map((i) => ({ x: 6 + i * (tw + 6), y: top, w: tw, h: th }))
-    const right = api.wrap.classList.contains('tel') ? 324 : 12
+    const right = api.wrap.classList.contains('tel') ? 399 : 12
     return [0, 1, 2].map((i) => ({ x: W0 - tw - right, y: top + i * (th + 8), w: tw, h: th }))
   }
 
@@ -890,8 +892,7 @@ export function initRailTest(api: RailTestApi) {
       const loadPct = Math.min(100, (st.fz[i] / LB / 1800) * 100), x = (t: number) => Math.max(0, Math.min(100, ((t + 2) / 6) * 100))
       const chips = [st.bump[i] ? '<span class="chip y">BUMP SPRING</span>' : '', st.stop[i] ? '<span class="chip r">BOTTOMED</span>' : '', st.fz[i] <= 0 ? '<span class="chip b">LIFTED</span>' : ''].join('')
       const sh = shockLoad(st, i), lbs = (n: number) => Math.round(n / LB).toLocaleString('en-US')
-      const highs = `<div class="hi top" title="Session high: the highest load this tire has carried since this setup went on track"><span>High</span><b>${high.tire[i] > 0 ? lbs(high.tire[i]) + ' lb' : '—'}</b></div>`
-        + (Number.isFinite(sh) ? `<div class="hi" title="What the coil spring and bump spring carry at the shock, the load a spring smasher reads at this travel, and its highest this session"><span>Shock ${lbs(sh)}</span><b>high ${high.shock[i] > 0 ? lbs(high.shock[i]) : '—'}</b></div>` : '')
+      const highs = Number.isFinite(sh) ? `<div class="hi" title="Session high: the most the coil spring and bump spring have carried at the shock (the load a spring smasher reads) since this setup went on track"><span>Shock high</span><b>${high.shock[i] > 0 ? lbs(high.shock[i]) + ' lb' : '—'}</b></div>` : ''
       return `<div class="rt-c"><div class="nm"><span>${names[i]}</span><span>${(st.fz[i] / LB).toFixed(0)} lb</span></div><div class="bar"><i style="width:${loadPct}%"></i></div>${highs}
         <div class="tv" title="Wheel travel −2 to +4 in; dashed line: bump spring; red: end of travel">${bt != null ? `<u style="left:${x(bt)}%"></u>` : ''}<s></s><i style="left:calc(${x(tr)}% - 1px)"></i></div>
         <small>${tr >= 0 ? '+' : ''}${tr.toFixed(2)} in travel</small><div>${chips}</div></div>`
