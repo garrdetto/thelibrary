@@ -20,14 +20,23 @@ export function liveRideHeights(m: RideModel, tire: number[][], points: number[]
 }
 
 export function addLiveRideHeights(read: () => { model: RideModel | null; tire: number[][] | null }) {
-  const anchor = document.getElementById('ride-s')?.closest('.stat')
+  const stats = document.getElementById('stats-setup')
   const legend = document.getElementById('scale-leg')
-  if (!anchor || !legend) return
+  if (!stats || !legend) return
   const box = document.createElement('div')
   box.className = 'stat rs-ride4'
   box.id = 'ride4-s'
   box.innerHTML = '<p><abbr title="Frame height at each corner as the car sits right now, moved live by Lateral g, Long g, Banking and the Heave, Roll and Steer sliders, in inches.">Ride heights now</abbr></p><table><thead><tr><th>LF</th><th>RF</th><th>LR</th><th>RR</th></tr></thead><tbody><tr><td>—</td><td>—</td><td>—</td><td>—</td></tr></tbody></table>'
-  anchor.after(box)
+  stats.after(box)
+  const place = () => {
+    const stage = stats.offsetParent as HTMLElement | null
+    if (!stage || stats.hidden) return
+    box.style.bottom = `${stage.clientHeight - stats.offsetTop + 8}px`
+  }
+  new ResizeObserver(place).observe(stats)
+  if (stats.offsetParent) new ResizeObserver(place).observe(stats.offsetParent)
+  new MutationObserver(place).observe(stats, { attributes: true, attributeFilter: ['hidden'] })
+  place()
   const cells = Array.from(box.querySelectorAll('tbody td'))
   const refresh = () => {
     const { model, tire } = read()
