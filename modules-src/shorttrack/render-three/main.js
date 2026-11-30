@@ -1488,6 +1488,7 @@ function carLiveryTex(lv,size,glyphPx,o={}){
     const E={xf:Math.max(R.L[3],R.L[4]),xr:Math.min(R.L[3],R.L[4]),yb:0.24,yt:0.86};
     // race numbers first, so the side logos are fitted around them
     const S=CAR_NUM_SPOTS,cv=document.createElement('canvas'),art=lv.number?drawNumberArt(cv,numArtOpts(lv),glyphPx):null,blocked={L:[],R:[]},doors={};
+    const rcv=sch&&sch.roofNum&&art?document.createElement('canvas'):null,roofArt=rcv?drawNumberArt(rcv,{...numArtOpts(lv),...sch.roofNum},glyphPx):null;
     if(art&&lv.numDoors){const [nw,nh]=numberSize(S.door,art,lv.numSize/100);
       for(const side of ['L','R']){const f=fitDecal(geo,side,S.door.x,S.door.y,nw,nh,[],0.5);doors[side]={...f,nw,nh};blocked[side].push({x:f.x,y:f.y,w:nw*f.k+0.08,h:nh*f.k+0.06});}}
     const fitFor=side=>(x,y,wm,hm)=>fitDecal(geo,side,x,y,wm,hm,blocked[side]);
@@ -1532,9 +1533,9 @@ function carLiveryTex(lv,size,glyphPx,o={}){
           region(nm,(sa,sd)=>{g.translate(f.x,f.y);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(sc,-lw*f.k/2,-lw*0.15*f.k,lw*f.k,lw*0.3*f.k);});};
         logo('L',-1.75,0.62,0.95);logo('R',-1.75,0.62,0.95);logo('T',1.65,0,0.9,-Math.PI/2);}
       if(!art)return;
-      const put=(nm,spot,cx,cy,rot,k=1)=>{const [nw,nh]=numberSize(spot,art,lv.numSize/100);region(nm,(sa,sd)=>{g.translate(cx,cy);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(cv,-nw*k/2,-nh*k/2,nw*k,nh*k);});};
+      const put=(nm,spot,cx,cy,rot,k=1,src=cv,a0=art)=>{const [nw,nh]=numberSize(spot,a0,lv.numSize/100);region(nm,(sa,sd)=>{g.translate(cx,cy);g.scale(sa,sd);if(rot)g.rotate(rot);g.drawImage(src,-nw*k/2,-nh*k/2,nw*k,nh*k);});};
       if(lv.numDoors)for(const side of ['L','R'])put(side,S.door,doors[side].x,doors[side].y,0,doors[side].k);
-      if(lv.numRoof)put('T',S.roof,S.roof.x,0,Math.PI/2);
+      if(lv.numRoof)put('T',S.roof,S.roof.x,0,Math.PI/2,1,rcv||cv,roofArt||art);
       if(lv.numTail){const [nw0,nh0]=numberSize(S.tail,art,lv.numSize/100),nw=nw0*TAIL_NUM.scale,nh=nh0*TAIL_NUM.scale,[,,,u0,u1,,v0,v1]=R.B;
         region('B',(sa,sd)=>{const pad=0.06,lx=sa>0?Math.min(u0,u1):Math.max(u0,u1),by=sd>0?Math.max(v0,v1):Math.min(v0,v1);
           // in the flipped frame +x is the viewer's right and +y is down, so step in from the left edge and up from the bottom edge
