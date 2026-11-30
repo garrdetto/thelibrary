@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach } from './shared/DellsScenery';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp } from './shared/DellsScenery';
 
 const mod = (a, n) => ((a % n) + n) % n;
 
@@ -157,13 +157,17 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     scene.add(stand);
   }
 
-  // ---- pits: entrance chute off turn 2, lot behind the back stretch, exit onto the back stretch ----
+  // ---- pits: entrance ramp off turn 2 climbing to the top of the hill's slope, lot behind the back stretch, exit onto the back stretch ----
   {
     const Pt = layout.pits, plain = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, roughness: 1, metalness: 0, side: DS });
     const gate = new THREE.MeshStandardMaterial({ color: 0xe8c21a, roughness: 0.9, metalness: 0, side: DS });
-    const e0 = quarterS(Pt.entry[0], b), e1 = quarterS(Pt.entry[1], b), l0 = quarterS(Pt.lot[0], b), l1 = quarterS(Pt.lot[1], b);
+    const l0 = quarterS(Pt.lot[0], b), l1 = quarterS(Pt.lot[1], b);
     const x0 = quarterS(Pt.exit[0], b), x1 = quarterS(Pt.exit[1], b);
-    add(ribbon(s => at(s, HW + 3, 0.04), s => at(s, HW + Pt.inner + 2, 0.04), e0, e1 + 6, 30, 10, 'across'), plain);
+    const ramp = pitRamp(layout, b, wallTop(quarterS(1.5, b))), e0 = ramp.s0, hw = ramp.width / 2 - 0.3;
+    const laneLat = s => s <= ramp.s1 ? ramp.lane(s) : ramp.top + (HW + Pt.inner + 6 - ramp.top) * ((s - ramp.s1) / Math.max(1, l0 + 6 - ramp.s1));
+    const onLane = d => s => at(s, laneLat(s) + d, ground(s, laneLat(s) + d) + 0.05);
+    add(ribbon(s => at(s, HW + 3, wallTop(s) + 0.03), s => at(s, foot + 1.5, wallTop(s) + 0.03), e0 - 1, e0 + 7, 6, 10, 'across'), plain);
+    add(ribbon(onLane(-hw), onLane(hw), e0, l0 + 6, Math.ceil((l0 + 6 - e0) / 1.5), 10, 'across'), plain);
     add(ribbon(s => at(s, HW + Pt.inner, 0.03), s => at(s, HW + Pt.outer, 0.03), l0, l1, 60, 10, 'across'), plain);
     add(ribbon(s => at(s, HW + 3, 0.045), s => at(s, HW + Pt.inner + 1, 0.045), x0, x1, 20, 10, 'across'), plain);
     for (const [s0, s1] of [[e0, e0 + 9], [x1 - 9, x1]]) {

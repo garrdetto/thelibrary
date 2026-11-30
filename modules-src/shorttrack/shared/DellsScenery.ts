@@ -14,8 +14,10 @@ export type DellsLayout = {
   boards: { rows: number; pitch: number; firstRow: number; seat: number; pegEvery: number; from: number; to: number }
   /** The big metal grandstand on top of the hill in turn 1. */
   metal: { at: number; width: number; height: number; rows: number; depth: number; setBack: number }
-  /** Pit lot behind the back stretch (`lot`), the entrance chute off turn 2 (`entry`) and the exit onto the back stretch. */
-  pits: { entry: [number, number]; lot: [number, number]; exit: [number, number]; inner: number; outer: number }
+  /** Pit lot behind the back stretch (`lot`), the entrance chute off turn 2 (`entry`) and the exit onto the back stretch.
+   * `ramp`: the pit entrance leaves the track `after` metres past the middle of turns 1–2 and climbs at `grade` degrees,
+   * cut `width` metres wide into the hillside, until it reaches the top of the hill's slope. */
+  pits: { entry: [number, number]; lot: [number, number]; exit: [number, number]; inner: number; outer: number; ramp?: { after: number; grade: number; width: number } }
   /** Land the owner raised or lowered in the admin Track builder: from/to in quarters of the lap, inner/outer metres
    * out from the centreline, height in metres (negative lowers), grade the slope of its sides in degrees. */
   areas?: TerrainArea[]
@@ -38,7 +40,7 @@ export const DELLS_LAYOUT: DellsLayout = {
   hill: { gradeDeg: 18, climb: 30, top: 34, back: 60, fade: 25, from: 3.5, to: 1.8, taper: 0.3, shelf: 8 },
   boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.5 },
   metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
-  pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52 },
+  pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
 }
 
 /** `s` of a point given in quarters of the lap from the start of the front stretch: 0–1 front stretch, 1–1.5 turn 1,
@@ -104,7 +106,7 @@ export function areaY(a: TerrainArea, s: number, lat: number, b: Bends): number 
 /** Ground height with the builder's areas over the hill: raised areas lift it, lowered ones dig into it. The track
  * itself and its walkway (inside `hillFoot`) are never moved. */
 export function groundY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
-  let y = hillY(s, lat, base, layout, b)
+  let y = rampCut(s, lat, base, hillY(s, lat, base, layout, b), layout, b)
   if (!layout.areas?.length || lat < hillFoot(b)) return y
   const edge = smooth((lat - hillFoot(b)) / 2)
   for (const a of layout.areas) {
@@ -163,6 +165,52 @@ export function normalizeDellsLayout(raw: unknown): DellsLayout {
   }
 }
 
+const PIT_RAMP = { after: 13.7, grade: 4, width: 7 }
+/** The ramp angles out to the top of the slope over at least this many metres along the lap, so it is no sharp turn. */
+const RAMP_REACH = 30
+
+/** The pit entrance ramp: where it leaves the track (`s0`, `after` metres past the middle of turns 1–2), where it
+ * reaches the top of the hill's slope (`s1`), and its centre line and height between them. The lane starts at the
+ * walkway behind the wall and climbs at `grade` until it is level with the top of the slope, which the tapering hill
+ * comes down to meet, while it angles out to the top of the slope; past that it follows the top of the slope down. `base` is the wall-top walkway height. */
+export function pitRamp(layout: DellsLayout, b: Bends, base: number): PitRamp {
+  const key = `${b.L}|${b.TURN}|${b.HW}|${base.toFixed(2)}`
+  let memo = rampMemo.get(layout)
+  if (!memo) rampMemo.set(layout, (memo = new Map()))
+  const hit = memo.get(key)
+  if (hit) return hit
+  const r = buildRamp(layout, b, base)
+  if (memo.size > 400) memo.clear()
+  memo.set(key, r)
+  return r
+}
+
+type PitRamp = { s0: number; s1: number; width: number; lane: (s: number) => number; y: (s: number) => number; top: number }
+const rampMemo = new WeakMap<DellsLayout, Map<string, PitRamp>>()
+
+function buildRamp(layout: DellsLayout, b: Bends, base: number): PitRamp {
+  const R = layout.pits.ramp ?? PIT_RAMP, foot = hillFoot(b), top = foot + layout.hill.climb
+  const s0 = quarterS(1.5, b) + R.after, rise = Math.tan((R.grade * Math.PI) / 180), end = quarterS(layout.hill.to, b)
+  let meet = end
+  for (let s = s0 + 8; s <= end; s += 0.5) if (base + rise * (s - s0) >= hillY(s, top, base, layout, b)) { meet = s; break }
+  const s1 = Math.min(end, Math.max(meet, s0 + RAMP_REACH))
+  const lane = (s: number) => foot + 1 + R.width / 2 + (top - foot - 1 - R.width / 2) * smooth((s - s0) / Math.max(1, s1 - s0))
+  const crest = base + rise * (meet - s0)
+  const y = (s: number) => s <= meet ? base + rise * Math.max(0, s - s0) : Math.min(crest, hillY(Math.min(s, s1), top, base, layout, b))
+  return { s0, s1, width: R.width, lane, y, top }
+}
+
+/** The hillside cut down (or built up) to the pit ramp where the lane runs, with sloped banks either side. */
+function rampCut(s: number, lat: number, base: number, y: number, layout: DellsLayout, b: Bends): number {
+  if (lat < hillFoot(b)) return y
+  const r = pitRamp(layout, b, base)
+  if (s < r.s0 - 1 || s > r.s1 + 6) return y
+  const along = s < r.s0 ? smooth(s - r.s0 + 1) : s > r.s1 ? smooth((r.s1 + 6 - s) / 6) : 1
+  const off = Math.abs(lat - r.lane(Math.min(r.s1, Math.max(r.s0, s)))) - r.width / 2
+  const w = along * (off <= 0 ? 1 : smooth(1 - off / 5))
+  return w <= 0 ? y : y * (1 - w) + r.y(s) * w
+}
+
 /** Ground height at (s, lat): the hill above `base` (the wall-top walkway height) where it stands, else 0. */
 export function hillY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
   const w = hillWeights(s, layout, b)
@@ -176,6 +224,6 @@ export function hillY(s: number, lat: number, base: number, layout: DellsLayout,
 
 /** True inside the pit lot or its lanes (keeps trees and towers out of it). */
 export function inPits(s: number, lat: number, layout: DellsLayout, b: Bends): boolean {
-  const s0 = quarterS(layout.pits.entry[0], b), s1 = quarterS(layout.pits.lot[1], b)
+  const s0 = quarterS(1.5, b) + (layout.pits.ramp ?? PIT_RAMP).after, s1 = quarterS(layout.pits.lot[1], b)
   return mod(s - s0, b.P) <= mod(s1 - s0, b.P) && lat > b.HW && lat < b.HW + layout.pits.outer + 4
 }

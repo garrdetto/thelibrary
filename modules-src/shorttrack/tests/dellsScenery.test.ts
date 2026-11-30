@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DELLS_LAYOUT, quarterS, hillY, hillFoot, hillWeight, inPits } from '../shared/DellsScenery'
+import { DELLS_LAYOUT, quarterS, hillY, hillFoot, hillWeight, inPits, groundY, pitRamp } from '../shared/DellsScenery'
 import { DELLS_WALL_STRIPE } from '../dells-raceway.js'
 import { labTrack, makeConfig } from '../next/sim/config'
 import { Track } from '../next/sim/track'
@@ -20,7 +20,25 @@ test('Dells scenery: the hill climbs at 18° from turn 4 round to turn 2 and lea
 test('Dells scenery: the pit lot lies behind the back stretch, off the hill', () => {
   assert.ok(inPits(quarterS(2.4, b), b.HW + 20, DELLS_LAYOUT, b))
   assert.ok(!inPits(quarterS(0.5, b), b.HW + 20, DELLS_LAYOUT, b))
-  for (const q of [DELLS_LAYOUT.pits.entry[0], DELLS_LAYOUT.pits.lot[0]]) assert.equal(hillWeight(quarterS(q, b), DELLS_LAYOUT, b), 0)
+  assert.equal(hillWeight(quarterS(DELLS_LAYOUT.pits.lot[0], b), DELLS_LAYOUT, b), 0)
+})
+
+test('Dells scenery: the pit entrance leaves 15 yards past the middle of turns 1–2 and climbs gently to the top of the slope', () => {
+  const wall = 2.5, r = pitRamp(DELLS_LAYOUT, b, wall), foot = hillFoot(b)
+  assert.ok(Math.abs(r.s0 - quarterS(1.5, b) - 13.7) < 0.01)
+  assert.ok(r.s1 > r.s0 + 8 && r.s1 < quarterS(DELLS_LAYOUT.hill.to, b), `reaches the top at ${(r.s1 - r.s0).toFixed(1)} m`)
+  assert.ok(Math.abs(r.lane(r.s1) - r.top) < 0.01, 'ends at the top of the slope')
+  assert.ok(Math.abs(groundY(r.s0, r.lane(r.s0), wall, DELLS_LAYOUT, b) - wall) < 0.05, 'starts at the walkway behind the wall')
+  const lip = groundY(r.s1, r.top, wall, DELLS_LAYOUT, b) - hillY(r.s1, r.top, wall, DELLS_LAYOUT, b)
+  assert.ok(lip >= -0.05 && lip < 1.2, `meets the hilltop (${lip.toFixed(2)} m)`)
+  let prev = groundY(r.s0, r.lane(r.s0), wall, DELLS_LAYOUT, b)
+  for (let s = r.s0 + 1; s <= r.s0 + 12; s += 1) {
+    const y = groundY(s, r.lane(s), wall, DELLS_LAYOUT, b)
+    assert.ok(y - prev >= 0 && y - prev < 0.08, `gentle climb at ${s.toFixed(0)}: ${(y - prev).toFixed(3)} m/m`)
+    prev = y
+  }
+  assert.ok(groundY(r.s0 + 5, foot + 25, wall, DELLS_LAYOUT, b) > groundY(r.s0 + 5, r.lane(r.s0 + 5), wall, DELLS_LAYOUT, b), 'cut into the hillside')
+  assert.ok(inPits(r.s0 + 2, r.lane(r.s0 + 2), DELLS_LAYOUT, b))
 })
 
 test('Dells scenery: through turn 2 the hill tapers down to the wall-top walkway level, then ends before the pit chute', () => {
