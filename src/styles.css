@@ -2747,3 +2747,30 @@ html:has(.site-ribbon .ribbon-item:not([hidden])){--tl-ribbon-h:calc(42px + env(
 .pci-engines input{position:absolute;opacity:0;pointer-events:none}
 .pci-engines strong{font-size:15.5px;color:var(--lib-strong)}
 .pci-engines span{font-size:14px;line-height:1.45;color:var(--lib-muted)}
+
+/* Admin → Short Track Showdown → Track builder */
+.track-builder { display: grid; gap: 12px; color: var(--lib-text); }
+.track-builder .tb-help, .track-builder .tb-note { margin: 0; color: var(--lib-muted); font-size: 13px; line-height: 1.45; }
+.track-builder .tb-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.track-builder .tb-map canvas { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--lib-line); cursor: crosshair; touch-action: none; display: block; }
+.track-builder .tb-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--lib-muted); }
+.track-builder .tb-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -2px; }
+.track-builder .tb-hill { background: #b9d18a; } .track-builder .tb-low { background: #3c5a9c; } .track-builder .tb-wood { background: #9c7a52; }
+.track-builder .tb-metal { background: #c3c8cd; } .track-builder .tb-pit { background: #46484c; }
+.track-builder .tb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.track-builder button { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--lib-line); background: var(--lib-panel); color: var(--lib-text); cursor: pointer; font: inherit; }
+.track-builder button:first-child, .track-builder section > button { background: var(--lib-accent); color: var(--lib-on-accent); border-color: transparent; }
+.track-builder button:disabled { opacity: .5; cursor: default; }
+.track-builder button:focus-visible, .track-builder input:focus-visible, .track-builder textarea:focus-visible, .track-builder canvas:focus-visible { outline: 2px solid var(--lib-accent); outline-offset: 2px; }
+.track-builder .tb-danger { margin-top: 8px; }
+.track-builder .tb-status { margin: 8px 0 0; font-size: 13px; min-height: 1.2em; color: var(--lib-muted); }
+.track-builder .tb-error { color: #c2412d; } .track-builder .tb-ok { color: #2f8a4c; }
+.track-builder .tb-side { display: grid; gap: 12px; max-height: 80vh; overflow: auto; padding-right: 4px; }
+.track-builder section { border: 1px solid var(--lib-line); border-radius: 10px; padding: 10px 12px; background: var(--lib-panel); display: grid; gap: 6px; }
+.track-builder h3 { margin: 0 0 2px; font-size: 14px; }
+.track-builder .tb-field { display: grid; grid-template-columns: 92px 1fr 70px 38px; gap: 6px; align-items: center; font-size: 12.5px; }
+.track-builder .tb-field input[type=number], .track-builder .tb-field input[type=text], .track-builder textarea { width: 100%; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--lib-line); background: var(--lib-input); color: var(--lib-text); font: inherit; }
+.track-builder .tb-field input[type=text] { grid-column: 2 / -1; }
+.track-builder .tb-field em { font-style: normal; color: var(--lib-muted); font-size: 11px; }
+.track-builder .tb-wide { grid-template-columns: 1fr; }
+@media (max-width: 1100px) { .track-builder .tb-layout { grid-template-columns: 1fr; } .track-builder .tb-side { max-height: none; } }

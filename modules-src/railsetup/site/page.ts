@@ -1,3 +1,4 @@
+import type { RideModel } from './ride-live'
 import type { Hardpoints } from '../sim/hardpoints'
 import { APP_DEFAULTS, withDefaults } from '../sim/inputs'
 import type { FrontAdj, RearAdj } from '../sim/inputs'
@@ -14,7 +15,9 @@ export type RailPage = {
   readonly DEF: Record<string, string>
   readonly loaded: boolean
   /** The page's last solve: total weight, cross (RF + LR over the total, rounds and bar preload included) and what rounds and bar preload moved on each corner, lb. */
-  readonly model?: { W: number; cross: number; dStatic: number[] }
+  readonly model?: { W: number; cross: number; dStatic: number[] } & Partial<RideModel>
+  /** The page's tire contact points (x forward, y left), in inches. */
+  readonly TIRE?: number[][]
   setupEls(): HTMLInputElement[]
   snapshot(name: string): Snapshot
   applySnapshot(x: Snapshot): void

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, hillY, hillFoot, hillSpan, inPits } from './shared/DellsScenery';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach } from './shared/DellsScenery';
 
 const mod = (a, n) => ((a % n) + n) % n;
 
@@ -12,7 +12,7 @@ const mod = (a, n) => ((a % n) + n) % n;
  */
 export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, HW, S_LINE, TEX, glassMat, layout = DELLS_LAYOUT }) {
   const b = { L, TURN, P, HW };
-  const ground = (s, lat) => hillY(s, lat, wallTop(s), layout, b);
+  const ground = (s, lat) => groundY(s, lat, wallTop(s), layout, b);
   const at = (s, lat, y) => { const c = center(s); return [c.x + c.nx * lat, y, c.z + c.nz * lat]; };
   const add = (geo, mat, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = shadow; scene.add(m); return m; };
   const DS = THREE.DoubleSide;
@@ -22,8 +22,9 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
 
   // ---- hillside ----
   {
-    const { s0, span } = hillSpan(layout, b), ns = Math.ceil(span / 2), lats = [];
-    for (let d = 0; d <= reach + 0.01; d += d < H.climb ? 1 : d < H.climb + H.top ? 4 : 6) lats.push(foot + d);
+    const shaped = !!layout.areas?.length, far = shaped ? landReach(layout, b) - foot : reach;
+    const { s0, span } = shaped ? { s0: 0, span: P } : hillSpan(layout, b), ns = Math.ceil(span / (shaped ? 1.5 : 2)), lats = [];
+    for (let d = 0; d <= far + 0.01; d += shaped ? 1.5 : d < H.climb ? 1 : d < H.climb + H.top ? 4 : 6) lats.push(foot + d);
     const nl = lats.length, pos = new Float32Array((ns + 1) * nl * 3), uv = new Float32Array((ns + 1) * nl * 2), idx = [];
     for (let i = 0; i <= ns; i++) {
       const s = s0 + (span * i) / ns;
@@ -131,5 +132,5 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     for (const m of [trl, car]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
   }
 
-  return { seats, ground, inPits: (s, lat) => inPits(mod(s, P), lat, layout, b), topLat: foot + H.climb };
+  return { seats, ground, reach: landReach(layout, b), inPits: (s, lat) => inPits(mod(s, P), lat, layout, b), topLat: foot + H.climb };
 }
