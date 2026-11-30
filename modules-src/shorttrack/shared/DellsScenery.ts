@@ -21,6 +21,31 @@ export type DellsLayout = {
   /** Land the owner raised or lowered in the admin Track builder: from/to in quarters of the lap, inner/outer metres
    * out from the centreline, height in metres (negative lowers), grade the slope of its sides in degrees. */
   areas?: TerrainArea[]
+  /** Things the owner placed in the 3D Track builder (buildings, parking lots, infield pads, the spotter tower, the
+   * concession stand and press box). Missing means the built-in ones (`DELLS_ITEMS`). */
+  items?: SceneryItem[]
+  /** Land shaped with the 3D Track builder's brush, applied in order over the hill and areas outside the walkway. */
+  strokes?: LandStroke[]
+}
+
+/** What a placed item is. Parking lots and infield pads are flat surfaces; the rest are buildings. */
+export type ItemKind = 'building' | 'spotter' | 'parking' | 'infield' | 'concession' | 'pressbox'
+export type ItemSurface = 'asphalt' | 'gravel' | 'concrete' | 'grass' | 'dirt'
+/** A placed item: `q` along the lap in quarters, `lat` metres out from the centreline (negative is the infield), `yaw`
+ * degrees turned from facing the track, `w` wide (along the track when unturned), `d` deep, `h` tall, `rise` metres
+ * above the ground at its centre. Items outside the walkway level the ground under them to their own height. */
+export type SceneryItem = { id: string; kind: ItemKind; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: ItemSurface }
+/** One dab of the land brush: `add` raises (or with a negative `h` lowers) the land by `h` at the centre, falling off
+ * smoothly to nothing at radius `r`; `level` pulls the land toward height `h` with weight `k` at the centre. */
+export type LandStroke = { q: number; lat: number; r: number; h: number; mode: 'add' | 'level'; k: number }
+
+export const ITEM_KINDS: Record<ItemKind, { label: string; w: number; d: number; h: number; color: string; surface: ItemSurface }> = {
+  building: { label: 'Building', w: 16, d: 10, h: 5, color: '#c9c2b2', surface: 'concrete' },
+  spotter: { label: 'Spotter tower', w: 4, d: 4, h: 9, color: '#e8e4da', surface: 'concrete' },
+  parking: { label: 'Parking lot', w: 60, d: 36, h: 0, color: '#3d3f42', surface: 'asphalt' },
+  infield: { label: 'Infield', w: 50, d: 24, h: 0, color: '#4f7a3a', surface: 'grass' },
+  concession: { label: 'Concession stand', w: 12, d: 5, h: 3.4, color: '#e9e4d6', surface: 'concrete' },
+  pressbox: { label: 'Press box', w: 18, d: 6, h: 7, color: '#d9d4c8', surface: 'concrete' },
 }
 
 export type TerrainArea = { id: string; name: string; from: number; to: number; inner: number; outer: number; height: number; grade: number }
@@ -31,6 +56,8 @@ export const DELLS_LIMITS = {
   rows: [2, 30], firstRow: [0.5, 10], pitch: [0.6, 2],
   metalAt: [0, 4], width: [10, 80], height: [6, 35], metalRows: [6, 40], setBack: [-10, 30],
   areaLat: [0, 260], areaHeight: [-12, 40], areaGrade: [5, 80], areas: 40,
+  items: 80, itemLat: [-120, 280], itemSize: [1, 240], itemHeight: [0, 60], rise: [-10, 20],
+  strokes: 800, strokeR: [2, 60], strokeH: [-40, 60],
 } as const
 
 /** The track's measures the layout is placed against. */
@@ -42,6 +69,69 @@ export const DELLS_LAYOUT: DellsLayout = {
   metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
   pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
 }
+
+/** The built-in placed items: the concession stand behind the plank bleachers and the press box over the start line. */
+export const DELLS_ITEMS: SceneryItem[] = [
+  { id: 'concession', kind: 'concession', name: 'Concession stand', q: 0.3, lat: 0, yaw: 0, w: 12, d: 5, h: 3.4, rise: 0, color: '#e9e4d6', surface: 'concrete' },
+  { id: 'pressbox', kind: 'pressbox', name: 'Press box', q: 0, lat: 0, yaw: 0, w: 18, d: 6, h: 7, rise: 0, color: '#d9d4c8', surface: 'concrete' },
+]
+
+/** Where the built-in items stand out from the centreline (they sit on the hilltop, which moves with the hill). */
+export function defaultItems(layout: Pick<DellsLayout, 'hill' | 'boards'>, b: Bends): SceneryItem[] {
+  const top = hillFoot(b) + layout.hill.climb
+  return [
+    { ...DELLS_ITEMS[0], q: Math.min(layout.boards.to, Math.max(layout.boards.from, 0.3)), lat: top + 7 },
+    { ...DELLS_ITEMS[1], lat: top + 6 },
+  ]
+}
+
+/** The items a layout shows: its own list, or the built-in ones placed for this track. */
+export function layoutItems(layout: DellsLayout, b: Bends): SceneryItem[] {
+  return layout.items ?? defaultItems(layout, b)
+}
+
+/** World x/z of a point given in track coordinates (the same oval as the sim's `Track.center`). */
+export function trackPoint(s: number, lat: number, b: Bends): { x: number; z: number; nx: number; nz: number } {
+  const { L, TURN, P } = b, R = TURN / Math.PI
+  let u = mod(s, P)
+  if (u < L) return { x: -L / 2 + u, z: R + lat, nx: 0, nz: 1 }
+  u -= L
+  if (u < TURN) { const a = Math.PI / 2 - u / R, c = Math.cos(a), n = Math.sin(a); return { x: L / 2 + (R + lat) * c, z: (R + lat) * n, nx: c, nz: n } }
+  u -= TURN
+  if (u < L) return { x: L / 2 - u, z: -R - lat, nx: 0, nz: -1 }
+  u -= L
+  const a = -Math.PI / 2 - u / R, c = Math.cos(a), n = Math.sin(a)
+  return { x: -L / 2 + (R + lat) * c, z: (R + lat) * n, nx: c, nz: n }
+}
+
+/** Track coordinates of a world point (inverse of `trackPoint`). */
+export function trackPos(x: number, z: number, b: Bends): { s: number; lat: number } {
+  const { L, TURN } = b, R = TURN / Math.PI
+  if (x >= -L / 2 && x <= L / 2) return z >= 0 ? { s: x + L / 2, lat: z - R } : { s: L + TURN + (L / 2 - x), lat: -z - R }
+  if (x > L / 2) { const dx = x - L / 2, a = Math.atan2(z, dx); return { s: L + (Math.PI / 2 - a) * R, lat: Math.hypot(dx, z) - R } }
+  const dx = x + L / 2
+  let a = Math.atan2(z, dx)
+  if (a > 0) a -= 2 * Math.PI
+  return { s: 2 * L + TURN + (-Math.PI / 2 - a) * R, lat: Math.hypot(dx, z) - R }
+}
+
+/** Quarter of the lap (0–4) a distance along the centreline falls in (inverse of `quarterS`). */
+export function quarterOf(s: number, b: Bends): number {
+  const starts = [0, b.L, b.L + b.TURN, 2 * b.L + b.TURN], lens = [b.L, b.TURN, b.L, b.TURN]
+  const u = mod(s, b.P)
+  for (let k = 3; k >= 0; k--) if (u >= starts[k]) return k + (u - starts[k]) / lens[k]
+  return 0
+}
+
+/** An item's centre and facing in the world: `yaw` radians about +y, so its local -z faces the track (or, in the
+ * infield, faces out toward it). */
+export function itemPose(it: SceneryItem, b: Bends): { x: number; z: number; yaw: number } {
+  const p = trackPoint(quarterS(it.q, b), it.lat, b)
+  return { x: p.x, z: p.z, yaw: Math.atan2(p.nx, p.nz) + (it.lat < 0 ? Math.PI : 0) + (it.yaw * Math.PI) / 180 }
+}
+
+/** True for items that level the ground under them (everything outside the walkway). */
+export const levels = (it: SceneryItem, b: Bends) => it.lat > hillFoot(b)
 
 /** `s` of a point given in quarters of the lap from the start of the front stretch: 0–1 front stretch, 1–1.5 turn 1,
  * 1.5–2 turn 2, 2–3 back stretch, 3–3.5 turn 3, 3.5–4 turn 4 (each share of its own leg's length). */
@@ -106,15 +196,70 @@ export function areaY(a: TerrainArea, s: number, lat: number, b: Bends): number 
 /** Ground height with the builder's areas over the hill: raised areas lift it, lowered ones dig into it. The track
  * itself and its walkway (inside `hillFoot`) are never moved. */
 export function groundY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
+  const y = landY(s, lat, base, layout, b)
+  if (lat < hillFoot(b) || !layout.items?.length) return y
+  return padY(s, lat, base, y, layout, b)
+}
+
+/** Ground height before placed items level it: the hill, the pit ramp, the areas and the brush strokes. */
+export function landY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
   let y = rampCut(s, lat, base, hillY(s, lat, base, layout, b), layout, b)
-  if (!layout.areas?.length || lat < hillFoot(b)) return y
+  if (lat < hillFoot(b) || (!layout.areas?.length && !layout.strokes?.length)) return y
   const edge = smooth((lat - hillFoot(b)) / 2)
-  for (const a of layout.areas) {
+  for (const a of layout.areas ?? []) {
     const h = areaY(a, s, lat, b)
     if (h === null) continue
     y = a.height >= 0 ? Math.max(y, h * edge) : Math.min(y, h * edge)
   }
+  if (layout.strokes?.length) {
+    const p = trackPoint(s, lat, b)
+    for (const st of layout.strokes) {
+      const c = strokeCentre(st, b), d2 = (p.x - c.x) ** 2 + (p.z - c.z) ** 2, r2 = st.r * st.r
+      if (d2 >= r2) continue
+      const f = (1 - d2 / r2) ** 2 * edge
+      y = st.mode === 'add' ? y + st.h * f : y + (st.h - y) * f * st.k
+    }
+  }
   return y
+}
+
+const centreMemo = new WeakMap<LandStroke, { key: string; x: number; z: number }>()
+function strokeCentre(st: LandStroke, b: Bends) {
+  const key = `${b.L}|${b.TURN}`, hit = centreMemo.get(st)
+  if (hit && hit.key === key) return hit
+  const p = trackPoint(quarterS(st.q, b), st.lat, b), v = { key, x: p.x, z: p.z }
+  centreMemo.set(st, v)
+  return v
+}
+
+/** Height a levelling item stands at: the land at its centre plus its `rise`. */
+export function itemBaseY(it: SceneryItem, base: number, layout: DellsLayout, b: Bends): number {
+  if (it.lat < 0) return it.rise
+  return landY(quarterS(it.q, b), it.lat, base, layout, b) + it.rise
+}
+
+/** Land levelled under items outside the walkway: flat under the footprint, blending back over `PAD_BLEND` metres. */
+const PAD_BLEND = 5
+function padY(s: number, lat: number, base: number, y: number, layout: DellsLayout, b: Bends): number {
+  const p = trackPoint(s, lat, b)
+  for (const it of layout.items ?? []) {
+    if (!levels(it, b)) continue
+    const pose = itemPose(it, b), dx = p.x - pose.x, dz = p.z - pose.z
+    const reach = Math.hypot(it.w, it.d) / 2 + PAD_BLEND
+    if (dx * dx + dz * dz > reach * reach) continue
+    const c = Math.cos(pose.yaw), sn = Math.sin(pose.yaw)
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c
+    const ox = Math.max(0, Math.abs(lx) - it.w / 2 - 0.5), oz = Math.max(0, Math.abs(lz) - it.d / 2 - 0.5), out = Math.hypot(ox, oz)
+    if (out >= PAD_BLEND) continue
+    const w = smooth(1 - out / PAD_BLEND), target = itemBaseY(it, base, layout, b) - (it.kind === 'parking' || it.kind === 'infield' ? 0 : 0.05)
+    y = y + (target - y) * w
+  }
+  return y
+}
+
+/** True when the layout reshapes land all round the lap (areas, brush strokes or levelling items). */
+export function shapesLand(layout: DellsLayout, b: Bends): boolean {
+  return !!(layout.areas?.length || layout.strokes?.length || layout.items?.some(it => levels(it, b)))
 }
 
 /** Furthest any part of the layout's land reaches out from the centreline (for the ground mesh). */
@@ -122,6 +267,8 @@ export function landReach(layout: DellsLayout, b: Bends): number {
   const H = layout.hill
   let far = hillFoot(b) + H.climb + H.top + H.back
   for (const a of layout.areas ?? []) far = Math.max(far, Math.max(a.inner, a.outer) + Math.abs(a.height) / Math.tan((Math.max(5, a.grade) * Math.PI) / 180))
+  for (const st of layout.strokes ?? []) far = Math.max(far, st.lat + st.r)
+  for (const it of layout.items ?? []) if (levels(it, b)) far = Math.max(far, it.lat + Math.hypot(it.w, it.d) / 2 + PAD_BLEND)
   return Math.min(far, 320)
 }
 
@@ -132,7 +279,7 @@ const clampN = (v: unknown, [lo, hi]: readonly [number, number], fallback: numbe
 
 /** A saved layout over the defaults, every number kept inside `DELLS_LIMITS`. */
 export function normalizeDellsLayout(raw: unknown): DellsLayout {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof DellsLayout, Record<string, unknown>>> & { areas?: unknown }
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<'hill' | 'boards' | 'metal', Record<string, unknown>>> & { areas?: unknown; items?: unknown; strokes?: unknown }
   const D = DELLS_LAYOUT, Lm = DELLS_LIMITS, h = r.hill ?? {}, bo = r.boards ?? {}, m = r.metal ?? {}
   const areas = Array.isArray(r.areas) ? r.areas.slice(0, Lm.areas).flatMap((x, i): TerrainArea[] => {
     if (!x || typeof x !== 'object') return []
@@ -162,7 +309,46 @@ export function normalizeDellsLayout(raw: unknown): DellsLayout {
     },
     pits: D.pits,
     areas,
+    ...(Array.isArray(r.items) ? { items: normalizeItems(r.items) } : {}),
+    ...(Array.isArray(r.strokes) ? { strokes: normalizeStrokes(r.strokes) } : {}),
   }
+}
+
+const KINDS = Object.keys(ITEM_KINDS) as ItemKind[]
+const SURFACES: ItemSurface[] = ['asphalt', 'gravel', 'concrete', 'grass', 'dirt']
+const r2 = (v: number) => Math.round(v * 100) / 100
+
+function normalizeItems(list: unknown[]): SceneryItem[] {
+  const Lm = DELLS_LIMITS, seen = new Set<string>()
+  return list.slice(0, Lm.items).flatMap((x, i): SceneryItem[] => {
+    if (!x || typeof x !== 'object') return []
+    const a = x as Record<string, unknown>, kind = KINDS.includes(a.kind as ItemKind) ? (a.kind as ItemKind) : 'building', K = ITEM_KINDS[kind]
+    let id = typeof a.id === 'string' && /^[\w-]{1,40}$/.test(a.id) ? a.id : `item-${i + 1}`
+    while (seen.has(id)) id = `${id.slice(0, 36)}-${i}`
+    seen.add(id)
+    return [{
+      id, kind, name: typeof a.name === 'string' && a.name.trim() ? a.name.slice(0, 60) : K.label,
+      q: (Math.round(mod(clampN(a.q, [-8, 8], 0), 4) * 10000) / 10000) % 4,
+      lat: r2(clampN(a.lat, Lm.itemLat, 40)), yaw: r2(mod(clampN(a.yaw, [-720, 720], 0) + 180, 360) - 180),
+      w: r2(clampN(a.w, Lm.itemSize, K.w)), d: r2(clampN(a.d, Lm.itemSize, K.d)), h: r2(clampN(a.h, Lm.itemHeight, K.h)),
+      rise: r2(clampN(a.rise, Lm.rise, 0)),
+      color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color.toLowerCase() : K.color,
+      surface: SURFACES.includes(a.surface as ItemSurface) ? (a.surface as ItemSurface) : K.surface,
+    }]
+  })
+}
+
+function normalizeStrokes(list: unknown[]): LandStroke[] {
+  const Lm = DELLS_LIMITS
+  return list.slice(-Lm.strokes).flatMap((x): LandStroke[] => {
+    if (!x || typeof x !== 'object') return []
+    const a = x as Record<string, unknown>
+    return [{
+      q: (Math.round(mod(clampN(a.q, [-8, 8], 0), 4) * 10000) / 10000) % 4, lat: r2(clampN(a.lat, Lm.areaLat, 40)),
+      r: r2(clampN(a.r, Lm.strokeR, 8)), h: r2(clampN(a.h, Lm.strokeH, 0)),
+      mode: a.mode === 'level' ? 'level' : 'add', k: r2(clampN(a.k, [0, 1], 0.5)),
+    }]
+  })
 }
 
 const PIT_RAMP = { after: 13.7, grade: 4, width: 7 }

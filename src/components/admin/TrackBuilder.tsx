@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { LAB_TRACK, labTrack, makeConfig } from '../../../modules-src/shorttrack/next/sim/config'
 import { Track } from '../../../modules-src/shorttrack/next/sim/track'
-import { DELLS_LAYOUT, DELLS_LIMITS, groundY, hillFoot, landReach, normalizeDellsLayout, quarterS } from '../../../modules-src/shorttrack/shared/DellsScenery'
-import type { Bends, DellsLayout, TerrainArea } from '../../../modules-src/shorttrack/shared/DellsScenery'
+import { DELLS_LAYOUT, DELLS_LIMITS, ITEM_KINDS, layoutItems, normalizeDellsLayout } from '../../../modules-src/shorttrack/shared/DellsScenery'
+import type { Bends, DellsLayout, ItemKind, ItemSurface, LandStroke, SceneryItem } from '../../../modules-src/shorttrack/shared/DellsScenery'
+import type { BuilderTool, Spot } from './TrackBuilderStage'
 
-const CANVAS_W = 960, CANVAS_H = 620, WALL_TOP = 2, DRAFT_KEY = 'dells-builder-draft'
-type Spot = { s: number; lat: number }
+const TrackBuilderStage = lazy(() => import('./TrackBuilderStage'))
+const DRAFT_KEY = 'dells-builder-draft', HISTORY = 60
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string }
 
 function makeTrack() {
@@ -14,34 +15,33 @@ function makeTrack() {
   return new Track(def, makeConfig(def))
 }
 
-function quarterOf(s: number, b: Bends): number {
-  const starts = [0, b.L, b.L + b.TURN, 2 * b.L + b.TURN], lens = [b.L, b.TURN, b.L, b.TURN]
-  const u = ((s % b.P) + b.P) % b.P
-  for (let k = 3; k >= 0; k--) if (u >= starts[k]) return k + (u - starts[k]) / lens[k]
-  return 0
-}
-
-const round = (v: number, step: number) => Math.round(v / step) * step
 const quarterName = (q: number) => {
   const names = ['front stretch', 'turn 1', 'turn 2', 'back stretch', 'turn 3', 'turn 4']
   const k = q < 1 ? 0 : q < 1.5 ? 1 : q < 2 ? 2 : q < 3 ? 3 : q < 3.5 ? 4 : 5
   return names[k]
 }
+const where = (q: number, lat: number) => `${quarterName(q)}, ${lat < 0 ? `${Math.abs(lat).toFixed(0)} m into the infield` : `${lat.toFixed(0)} m out`}`
+const SURFACE_COLOR: Record<ItemSurface, string> = { asphalt: '#3d3f42', gravel: '#8b8578', concrete: '#a9a7a0', grass: '#4f7a3a', dirt: '#7a5a3c' }
+const SURFACE_NAME: Record<ItemSurface, string> = { asphalt: 'Asphalt', gravel: 'Gravel', concrete: 'Concrete', grass: 'Grass', dirt: 'Dirt' }
+const ADDABLE: ItemKind[] = ['parking', 'infield', 'building', 'spotter', 'concession', 'pressbox']
+const SCULPT_TOOLS: Array<[BuilderTool, string]> = [['raise', 'Raise land'], ['lower', 'Lower land'], ['flatten', 'Flatten']]
 
 export default function TrackBuilder() {
   const track = useMemo(makeTrack, [])
   const b: Bends = useMemo(() => ({ L: track.L, TURN: track.TURN, P: track.P, HW: track.HW }), [track])
-  const [layout, setLayout] = useState<DellsLayout>(() => normalizeDellsLayout(DELLS_LAYOUT))
+  const [layout, setLayoutRaw] = useState<DellsLayout>(() => normalizeDellsLayout(DELLS_LAYOUT))
+  const [past, setPast] = useState<DellsLayout[]>([])
+  const [future, setFuture] = useState<DellsLayout[]>([])
   const [saved, setSaved] = useState<string>('')
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [tool, setTool] = useState<BuilderTool>('move')
+  const [brush, setBrush] = useState({ size: 10, strength: 0.6 })
   const [status, setStatus] = useState<Status>({ kind: 'busy', text: 'Loading the saved layout…' })
-  const [drag, setDrag] = useState<{ a: Spot; b: Spot } | null>(null)
   const [spot, setSpot] = useState<Spot | null>(null)
   const [ask, setAsk] = useState('')
   const [refs, setRefs] = useState('')
   const [askStatus, setAskStatus] = useState<Status>({ kind: 'idle', text: '' })
-  const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     let live = true
@@ -49,104 +49,62 @@ export default function TrackBuilder() {
       .then((j: { layout: unknown; updatedAt: string | null }) => {
         if (!live) return
         const next = normalizeDellsLayout(j.layout ?? DELLS_LAYOUT)
-        setLayout(next); setSaved(JSON.stringify(next)); setUpdatedAt(j.updatedAt)
+        setLayoutRaw(next); setSaved(JSON.stringify(next)); setUpdatedAt(j.updatedAt)
         setStatus({ kind: 'idle', text: j.layout ? '' : 'Showing the built-in layout. Nothing has been saved yet.' })
       })
       .catch(() => { if (live) { setSaved(JSON.stringify(normalizeDellsLayout(DELLS_LAYOUT))); setStatus({ kind: 'error', text: 'Could not load the saved layout; showing the built-in one.' }) } })
     return () => { live = false }
   }, [])
 
-  const view = useMemo(() => {
-    const reach = Math.max(landReach(layout, b), hillFoot(b) + 60)
-    const w = track.L + 2 * (track.R + reach), h = 2 * (track.R + reach)
-    const scale = Math.min(CANVAS_W / w, CANVAS_H / h)
-    return { reach, scale, toPx: (x: number, z: number) => [CANVAS_W / 2 + x * scale, CANVAS_H / 2 - z * scale] as const, toWorld: (px: number, py: number) => [(px - CANVAS_W / 2) / scale, -(py - CANVAS_H / 2) / scale] as const }
-  }, [layout, b, track])
+  const change = useCallback((next: (l: DellsLayout) => DellsLayout) => {
+    setLayoutRaw(l => {
+      const n = next(l)
+      if (n !== l) { setPast(p => [...p.slice(-HISTORY + 1), l]); setFuture([]) }
+      return n
+    })
+  }, [])
+  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); setFuture(f => [layout, ...f]); setLayoutRaw(prev) }
+  const redo = () => { const next = future[0]; if (!next) return; setFuture(future.slice(1)); setPast(p => [...p, layout]); setLayoutRaw(next) }
 
-  const project = useCallback((x: number, z: number): Spot => {
-    const { L, R, TURN } = track
-    if (x >= L / 2) { const a = Math.atan2(z, x - L / 2); return { s: L + (Math.PI / 2 - a) * R, lat: Math.hypot(x - L / 2, z) - R } }
-    if (x <= -L / 2) { const a = Math.atan2(-z, -(x + L / 2)); return { s: 2 * L + TURN + (Math.PI / 2 - a) * R, lat: Math.hypot(x + L / 2, z) - R } }
-    return z >= 0 ? { s: x + L / 2, lat: z - R } : { s: L + TURN + (L / 2 - x), lat: -z - R }
-  }, [track])
-
-  const areas = layout.areas ?? []
-  const area = areas.find(a => a.id === selected) ?? null
+  const items = useMemo(() => layoutItems(layout, b), [layout, b])
+  const item = items.find(i => i.id === selected) ?? null
   const dirty = saved !== '' && saved !== JSON.stringify(layout)
 
-  useEffect(() => {
-    const cv = canvas.current, ctx = cv?.getContext('2d')
-    if (!cv || !ctx) return
-    ctx.fillStyle = '#5d7d45'; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
-    const cell = 4, foot = hillFoot(b)
-    for (let py = 0; py < CANVAS_H; py += cell) for (let px = 0; px < CANVAS_W; px += cell) {
-      const [x, z] = view.toWorld(px + cell / 2, py + cell / 2)
-      const p = project(x, z)
-      if (p.lat < foot) continue
-      const y = groundY(p.s, p.lat, WALL_TOP, layout, b)
-      if (Math.abs(y) < 0.05) continue
-      if (y > 0) { const t = Math.min(1, y / 25); ctx.fillStyle = `rgb(${Math.round(93 + 120 * t)},${Math.round(125 + 90 * t)},${Math.round(69 + 60 * t)})` }
-      else { const t = Math.min(1, -y / 10); ctx.fillStyle = `rgb(${Math.round(93 - 40 * t)},${Math.round(110 - 30 * t)},${Math.round(80 + 60 * t)})` }
-      ctx.fillRect(px, py, cell, cell)
-    }
-    const ring = (lat: number) => { ctx.beginPath(); for (let s = 0; s <= track.P; s += 2) { const c = track.center(s), [px, py] = view.toPx(c.x + c.nx * lat, c.z + c.nz * lat); if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py) } ctx.closePath() }
-    ring(track.HW); ctx.fillStyle = '#3b3d40'; ctx.fill()
-    ring(-track.HW - track.AP); ctx.fillStyle = '#5d7d45'; ctx.fill()
-    ring(track.HW); ctx.strokeStyle = '#f4f4f4'; ctx.lineWidth = 2; ctx.stroke()
-    const band = (q0: number, q1: number, lat0: number, lat1: number, fill: string, stroke?: string) => {
-      const s0 = quarterS(q0, b), span = ((quarterS(q1, b) - s0) % b.P + b.P) % b.P || b.P
-      ctx.beginPath()
-      for (let i = 0; i <= 40; i++) { const c = track.center(s0 + span * i / 40), [px, py] = view.toPx(c.x + c.nx * lat0, c.z + c.nz * lat0); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py) }
-      for (let i = 40; i >= 0; i--) { const c = track.center(s0 + span * i / 40), [px, py] = view.toPx(c.x + c.nx * lat1, c.z + c.nz * lat1); ctx.lineTo(px, py) }
-      ctx.closePath(); ctx.fillStyle = fill; ctx.fill()
-      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke() }
-    }
-    const B = layout.boards, M = layout.metal, H = layout.hill
-    band(B.from, B.to, foot + B.firstRow, foot + B.firstRow + B.rows * B.pitch, 'rgba(156,122,82,0.85)')
-    const radius = b.TURN / Math.PI, front = foot + H.climb + M.setBack, dq = (M.width * radius) / (radius + front) / 2 / b.TURN * 0.5
-    band(M.at - dq, M.at + dq, front, front + M.rows * M.depth, 'rgba(195,200,205,0.95)')
-    band(layout.pits.lot[0], layout.pits.lot[1], b.HW + layout.pits.inner, b.HW + layout.pits.outer, 'rgba(70,72,76,0.8)')
-    for (const a of areas) band(a.from, a.to, a.inner, a.outer, a.height >= 0 ? 'rgba(255,214,90,0.18)' : 'rgba(90,160,255,0.2)', a.id === selected ? '#ffd23f' : 'rgba(255,255,255,0.7)')
-    if (drag) {
-      const q0 = quarterOf(Math.min(drag.a.s, drag.b.s), b), q1 = quarterOf(Math.max(drag.a.s, drag.b.s), b)
-      band(q0, q1, Math.max(foot, Math.min(drag.a.lat, drag.b.lat)), Math.max(drag.a.lat, drag.b.lat), 'rgba(255,255,255,0.25)', '#ffffff')
-    }
-    if (spot) { const c = track.center(spot.s), [px, py] = view.toPx(c.x + c.nx * spot.lat, c.z + c.nz * spot.lat); ctx.fillStyle = '#e8432f'; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill() }
-    const label = (q: number, text: string) => { const c = track.center(quarterS(q, b)), [px, py] = view.toPx(c.x - c.nx * (track.R * 0.55), c.z - c.nz * (track.R * 0.55)); ctx.fillStyle = '#ffffff'; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(text, px, py) }
-    label(0.5, 'Front stretch'); label(1.25, 'T1'); label(1.75, 'T2'); label(2.5, 'Back stretch'); label(3.25, 'T3'); label(3.75, 'T4')
-  }, [layout, view, project, track, b, areas, selected, drag, spot])
-
-  const eventSpot = (e: ReactPointerEvent<HTMLCanvasElement>): Spot => {
-    const r = e.currentTarget.getBoundingClientRect()
-    const [x, z] = view.toWorld((e.clientX - r.left) * CANVAS_W / r.width, (e.clientY - r.top) * CANVAS_H / r.height)
-    return project(x, z)
+  const setItems = (fn: (list: SceneryItem[]) => SceneryItem[]) => change(l => normalizeDellsLayout({ ...l, items: fn(layoutItems(l, b)) }))
+  const setItem = (patch: Partial<SceneryItem>) => { if (selected) setItems(list => list.map(i => i.id === selected ? { ...i, ...patch } : i)) }
+  const removeItem = () => { if (!item) return; setItems(list => list.filter(i => i.id !== item.id)); setSelected(null) }
+  const duplicate = () => {
+    if (!item) return
+    if (items.length >= DELLS_LIMITS.items) { setStatus({ kind: 'error', text: `At most ${DELLS_LIMITS.items} items.` }); return }
+    const id = `${item.kind}-${Date.now().toString(36)}`
+    setItems(list => [...list, { ...item, id, name: `${item.name} copy`, lat: item.lat + item.d + 4 }]); setSelected(id)
   }
-  const onDown = (e: ReactPointerEvent<HTMLCanvasElement>) => { const p = eventSpot(e); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ a: p, b: p }) }
-  const onMove = (e: ReactPointerEvent<HTMLCanvasElement>) => { if (drag) setDrag({ a: drag.a, b: eventSpot(e) }) }
-  const onUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drag) return
-    const end = eventSpot(e), start = drag.a
-    setDrag(null)
-    const along = Math.min(Math.abs(end.s - start.s), b.P - Math.abs(end.s - start.s))
-    if (along < 3 && Math.abs(end.lat - start.lat) < 3) {
-      setSpot(end)
-      const hit = areas.find(a => { const s0 = quarterS(a.from, b), span = ((quarterS(a.to, b) - s0) % b.P + b.P) % b.P, u = ((end.s - s0) % b.P + b.P) % b.P; return u <= span && end.lat >= Math.min(a.inner, a.outer) && end.lat <= Math.max(a.inner, a.outer) })
-      setSelected(hit ? hit.id : null)
-      return
-    }
-    if (areas.length >= DELLS_LIMITS.areas) { setStatus({ kind: 'error', text: `At most ${DELLS_LIMITS.areas} areas.` }); return }
-    const foot = hillFoot(b), wrap = Math.abs(end.s - start.s) > b.P / 2
-    const sA = wrap ? Math.max(start.s, end.s) : Math.min(start.s, end.s), sB = wrap ? Math.min(start.s, end.s) : Math.max(start.s, end.s)
-    const id = `area-${Date.now().toString(36)}`
-    const next: TerrainArea = {
-      id, name: `Area ${areas.length + 1}`, from: round(quarterOf(sA, b), 0.005), to: round(quarterOf(sB, b), 0.005),
-      inner: round(Math.max(foot, Math.min(start.lat, end.lat)), 0.5), outer: round(Math.min(DELLS_LIMITS.areaLat[1], Math.max(foot + 2, start.lat, end.lat)), 0.5), height: 3, grade: 30,
-    }
-    setLayout(l => ({ ...l, areas: [...(l.areas ?? []), next] })); setSelected(id)
+  const place = (kind: ItemKind, at: Spot) => {
+    if (items.length >= DELLS_LIMITS.items) { setStatus({ kind: 'error', text: `At most ${DELLS_LIMITS.items} items.` }); return }
+    if (at.lat > -track.HW - track.AP && at.lat < track.HW + 3) { setStatus({ kind: 'error', text: 'That spot is on the track. Click the infield or the land outside the wall.' }); return }
+    const K = ITEM_KINDS[kind], id = `${kind}-${Date.now().toString(36)}`, n = items.filter(i => i.kind === kind).length + 1
+    setItems(list => [...list, { id, kind, name: n > 1 ? `${K.label} ${n}` : K.label, q: at.q, lat: at.lat, yaw: 0, w: K.w, d: K.d, h: K.h, rise: 0, color: K.color, surface: K.surface }])
+    setSelected(id); setTool('move'); setStatus({ kind: 'idle', text: '' })
   }
+  const addStrokes = (strokes: LandStroke[]) => {
+    change(l => {
+      const all = [...(l.strokes ?? []), ...strokes]
+      if (all.length > DELLS_LIMITS.strokes) setStatus({ kind: 'error', text: `The land brush keeps the last ${DELLS_LIMITS.strokes} dabs; the oldest were dropped. Use a bigger brush for broad shapes.` })
+      return normalizeDellsLayout({ ...l, strokes: all })
+    })
+  }
+  const setPart = <K extends 'hill' | 'boards' | 'metal'>(k: K, patch: Partial<DellsLayout[K]>) => change(l => normalizeDellsLayout({ ...l, [k]: { ...l[k], ...patch } }))
 
-  const setArea = (patch: Partial<TerrainArea>) => setLayout(l => ({ ...l, areas: (l.areas ?? []).map(a => a.id === selected ? { ...a, ...patch } : a) }))
-  const setPart = <K extends 'hill' | 'boards' | 'metal'>(k: K, patch: Partial<DellsLayout[K]>) => setLayout(l => normalizeDellsLayout({ ...l, [k]: { ...l[k], ...patch } }))
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const tag = (e.target as HTMLElement).tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && item) { e.preventDefault(); removeItem(); return }
+    if (e.key === 'Escape') { setSelected(null); setTool('move') }
+    const keys: Record<string, BuilderTool> = { g: 'move', r: 'turn', '1': 'raise', '2': 'lower', '3': 'flatten' }
+    if (keys[e.key.toLowerCase()]) setTool(keys[e.key.toLowerCase()])
+  }
 
   const post = async (body: unknown) => {
     const r = await fetch('/api/track-builder', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -158,16 +116,16 @@ export default function TrackBuilder() {
     setStatus({ kind: 'busy', text: 'Saving…' })
     try {
       const j = await post({ action: 'save', layout })
-      const next = normalizeDellsLayout(j.layout); setLayout(next); setSaved(JSON.stringify(next)); setUpdatedAt(j.updatedAt ?? null)
+      const next = normalizeDellsLayout(j.layout); setLayoutRaw(next); setSaved(JSON.stringify(next)); setUpdatedAt(j.updatedAt ?? null)
       setStatus({ kind: 'ok', text: 'Saved. The Setup Lab test track uses it from the next time Test on track opens.' })
     } catch (error) { setStatus({ kind: 'error', text: error instanceof Error ? error.message : 'The layout could not be saved.' }) }
   }
   const reset = async () => {
-    if (!window.confirm('Go back to the built-in Dells layout? Your saved areas and settings are replaced.')) return
+    if (!window.confirm('Go back to the built-in Dells layout? Your saved land shaping, items and settings are replaced.')) return
     setStatus({ kind: 'busy', text: 'Resetting…' })
     try {
       await post({ action: 'reset' })
-      const next = normalizeDellsLayout(DELLS_LAYOUT); setLayout(next); setSaved(JSON.stringify(next)); setUpdatedAt(null); setSelected(null)
+      const next = normalizeDellsLayout(DELLS_LAYOUT); change(() => next); setSaved(JSON.stringify(next)); setUpdatedAt(null); setSelected(null)
       setStatus({ kind: 'ok', text: 'Back to the built-in layout.' })
     } catch (error) { setStatus({ kind: 'error', text: error instanceof Error ? error.message : 'Reset failed.' }) }
   }
@@ -179,12 +137,13 @@ export default function TrackBuilder() {
   const sendToPc = async () => {
     const what = ask.trim()
     if (!what) { setAskStatus({ kind: 'error', text: 'Describe the item or change first.' }); return }
-    const where = spot ? `Place it at about ${spot.s.toFixed(0)} m along the lap (${quarterName(quarterOf(spot.s, b))}, quarter ${quarterOf(spot.s, b).toFixed(3)}), ${spot.lat.toFixed(1)} m out from the track centreline.` : 'No spot was marked on the map; place it where it fits best.'
+    const at = item ? { q: item.q, lat: item.lat } : spot
+    const place = at ? `Place it at quarter ${at.q.toFixed(3)} of the lap (${where(at.q, at.lat)}), ${at.lat.toFixed(1)} m from the track centreline${item ? `, where the placed item "${item.name}" stands` : ''}.` : 'No spot was marked; place it where it fits best.'
     const pics = refs.split(/\s+/).filter(u => /^https?:\/\//.test(u)).slice(0, 8)
     const text = [
-      'Track builder request for the Setup Lab test track (Dells Raceway Park scenery, modules-src/shorttrack/dells-raceway.js and shared/DellsScenery.ts).',
+      'Track builder request for the Setup Lab test track (Dells Raceway Park scenery, modules-src/shorttrack/dells-raceway.js, dells-items.ts and shared/DellsScenery.ts).',
       `Make or change: ${what}`,
-      where,
+      place,
       pics.length ? `Reference pictures (download and look at them): ${pics.join(' ')}` : '',
       'Build the model with Meshy and/or clean it up in Blender on the laptop runner if a model is needed, then place it in the Dells scenery so it sits on the ground the Track builder layout gives.',
     ].filter(Boolean).join('\n')
@@ -205,37 +164,86 @@ export default function TrackBuilder() {
       <em>{unit}</em>
     </label>
   )
+  const toolButton = (t: BuilderTool, label: string, key?: string) => (
+    <button key={t} type="button" className={tool === t ? 'is-on' : ''} aria-pressed={tool === t} onClick={() => setTool(t)} title={key ? `${label} (${key})` : label}>{label}</button>
+  )
+  const help = tool === 'move' ? 'Click an item to select it, then drag the arrows to move it. Drag empty space to turn the camera, right-drag to pan, scroll to zoom.'
+    : tool === 'turn' ? 'Click an item, then drag the ring to turn it.'
+    : tool === 'raise' || tool === 'lower' || tool === 'flatten' ? `Click or drag on the land outside the wall to ${tool === 'flatten' ? 'flatten it to the height where you start' : `${tool} it`}. Right-drag turns the camera; the track and walkway never move.`
+    : `Click the land or the infield to place the ${ITEM_KINDS[tool].label.toLowerCase()}. Right-drag turns the camera.`
 
   return (
-    <div className="track-builder">
-      <p className="tb-help">Drag on the map to select an area outside the wall, then set how high to raise it (or a negative height to lower it) and the grade of its sides. Click a spot to mark where a new item should go. Laps run counter-clockwise from the start of the front stretch.</p>
+    <div className="track-builder" onKeyDown={onKey} tabIndex={-1}>
+      <div className="tb-toolbar" role="toolbar" aria-label="Track builder tools">
+        <div className="tb-group"><span>Edit</span>{toolButton('move', 'Select & move', 'G')}{toolButton('turn', 'Turn', 'R')}</div>
+        <div className="tb-group"><span>Land</span>{SCULPT_TOOLS.map(([t, l], i) => toolButton(t, l, String(i + 1)))}</div>
+        <div className="tb-group"><span>Add</span>{ADDABLE.map(k => toolButton(k, ITEM_KINDS[k].label))}</div>
+        <div className="tb-group"><button type="button" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)">Undo</button><button type="button" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)">Redo</button></div>
+      </div>
+      {(tool === 'raise' || tool === 'lower' || tool === 'flatten') && (
+        <div className="tb-brush">
+          {field('Brush size', brush.size, Lm.strokeR, 1, v => setBrush(x => ({ ...x, size: v })), 'm')}
+          {field('Strength', brush.strength, [0.1, 3], 0.1, v => setBrush(x => ({ ...x, strength: v })), tool === 'flatten' ? '' : 'm a dab')}
+        </div>
+      )}
+      <p className="tb-help">{help}</p>
       <div className="tb-layout">
         <div className="tb-map">
-          <canvas ref={canvas} width={CANVAS_W} height={CANVAS_H} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} aria-label="Top-down map of the Setup Lab test track. Drag to select an area, click to mark a spot." role="img"/>
-          <div className="tb-legend"><span className="tb-sw tb-hill"/>Raised land <span className="tb-sw tb-low"/>Lowered land <span className="tb-sw tb-wood"/>Plank bleachers <span className="tb-sw tb-metal"/>Metal grandstand <span className="tb-sw tb-pit"/>Pits</div>
+          <Suspense fallback={<div className="tb-stage tb-loading">Loading the 3D view…</div>}>
+            <TrackBuilderStage track={track} layout={layout} selected={selected} tool={tool} brush={brush}
+              onSelect={setSelected} onSpot={setSpot} onPlace={place} onStrokes={addStrokes}
+              onMoveItem={(id, at) => setItems(list => list.map(i => i.id === id ? { ...i, ...at } : i))}/>
+          </Suspense>
           <div className="tb-actions">
             <button type="button" onClick={save} disabled={status.kind === 'busy' || !dirty}>Save to the site</button>
-            <button type="button" onClick={preview}>Preview in 3D</button>
-            <button type="button" onClick={() => { const s = normalizeDellsLayout(JSON.parse(saved || 'null') ?? DELLS_LAYOUT); setLayout(s); setSelected(null) }} disabled={!dirty}>Undo unsaved changes</button>
+            <button type="button" onClick={preview}>Drive it (preview)</button>
+            <button type="button" onClick={() => { const s = normalizeDellsLayout(JSON.parse(saved || 'null') ?? DELLS_LAYOUT); change(() => s); setSelected(null) }} disabled={!dirty}>Undo unsaved changes</button>
             <button type="button" onClick={reset}>Back to built-in layout</button>
           </div>
           <p className={`tb-status tb-${status.kind}`} role="status">{status.text || (dirty ? 'Unsaved changes.' : updatedAt ? `Saved ${new Date(updatedAt).toLocaleString()}.` : '')}</p>
         </div>
         <div className="tb-side">
           <section>
-            <h3>Selected area</h3>
-            {!area && <p className="tb-note">{areas.length ? 'Click an area on the map, or drag to make a new one.' : 'Drag on the map to make your first area.'}</p>}
-            {area && <>
-              <label className="tb-field"><span>Name</span><input type="text" maxLength={60} value={area.name} onChange={e => setArea({ name: e.target.value })}/></label>
-              {field('Height', area.height, Lm.areaHeight, 0.25, v => setArea({ height: v }), 'm')}
-              {field('Grade', area.grade, Lm.areaGrade, 1, v => setArea({ grade: v }), '°')}
-              {field('Starts', area.from, [0, 4], 0.005, v => setArea({ from: v }), 'lap ¼')}
-              {field('Ends', area.to, [0, 4], 0.005, v => setArea({ to: v }), 'lap ¼')}
-              {field('Inner edge', area.inner, [hillFoot(b), Lm.areaLat[1]], 0.5, v => setArea({ inner: v }), 'm')}
-              {field('Outer edge', area.outer, [hillFoot(b), Lm.areaLat[1]], 0.5, v => setArea({ outer: v }), 'm')}
-              <p className="tb-note">{quarterName(area.from)} to {quarterName(area.to)}. Lap quarters: 0–1 front stretch, 1–2 turns 1–2, 2–3 back stretch, 3–4 turns 3–4.</p>
-              <button type="button" className="tb-danger" onClick={() => { setLayout(l => ({ ...l, areas: (l.areas ?? []).filter(a => a.id !== area.id) })); setSelected(null) }}>Remove this area</button>
+            <h3>Selected item</h3>
+            {!item && <p className="tb-note">Click an item in the 3D view or the list below, or pick something under Add and click where it goes.</p>}
+            {item && <>
+              <label className="tb-field"><span>Name</span><input type="text" maxLength={60} value={item.name} onChange={e => setItem({ name: e.target.value })}/></label>
+              <p className="tb-note">{ITEM_KINDS[item.kind].label} · {where(item.q, item.lat)}</p>
+              {field('Width', item.w, Lm.itemSize, 0.5, v => setItem({ w: v }), 'm')}
+              {field('Depth', item.d, Lm.itemSize, 0.5, v => setItem({ d: v }), 'm')}
+              {item.kind !== 'parking' && item.kind !== 'infield' && field(item.kind === 'spotter' ? 'Deck height' : 'Height', item.h, [1, Lm.itemHeight[1]], 0.25, v => setItem({ h: v }), 'm')}
+              {field('Turn', item.yaw, [-180, 180], 1, v => setItem({ yaw: v }), '°')}
+              {field('Raise above ground', item.rise, Lm.rise, 0.25, v => setItem({ rise: v }), 'm')}
+              {field('Along the lap', item.q, [0, 3.9999], 0.001, v => setItem({ q: v }), 'lap ¼')}
+              {field('Out from centre', item.lat, Lm.itemLat, 0.5, v => setItem({ lat: v }), 'm')}
+              {(item.kind === 'parking' || item.kind === 'infield') && (
+                <label className="tb-field"><span>Surface</span>
+                  <select value={item.surface} onChange={e => { const s = e.target.value as ItemSurface; setItem({ surface: s, color: SURFACE_COLOR[s] }) }}>
+                    {(Object.keys(SURFACE_NAME) as ItemSurface[]).map(s => <option key={s} value={s}>{SURFACE_NAME[s]}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="tb-field"><span>Colour</span><input type="color" value={item.color} onChange={e => setItem({ color: e.target.value })}/></label>
+              <div className="tb-row">
+                <button type="button" onClick={duplicate}>Duplicate</button>
+                <button type="button" className="tb-danger" onClick={removeItem}>Remove</button>
+              </div>
+              <p className="tb-note">Parking lots, buildings and towers outside the wall level the land under them. Moving one re-levels it.</p>
             </>}
+          </section>
+          <section>
+            <h3>Items ({items.length})</h3>
+            <ul className="tb-list">
+              {items.map(i => <li key={i.id}><button type="button" className={i.id === selected ? 'is-on' : ''} onClick={() => { setSelected(i.id); if (tool !== 'turn') setTool('move') }}>{i.name}<small>{ITEM_KINDS[i.kind].label}</small></button></li>)}
+            </ul>
+          </section>
+          <section>
+            <h3>Land</h3>
+            <p className="tb-note">{layout.strokes?.length ? `${layout.strokes.length} brush dabs.` : 'No brush work yet.'}{layout.areas?.length ? ` ${layout.areas.length} raised or lowered areas from the old map.` : ''}</p>
+            <div className="tb-row">
+              <button type="button" disabled={!layout.strokes?.length} onClick={() => change(l => ({ ...l, strokes: [] }))}>Clear brush work</button>
+              {!!layout.areas?.length && <button type="button" onClick={() => change(l => ({ ...l, areas: [] }))}>Clear old areas</button>}
+            </div>
           </section>
           <section>
             <h3>Hillside (turn 4 to turn 2)</h3>
@@ -266,7 +274,7 @@ export default function TrackBuilder() {
           </section>
           <section>
             <h3>Make an item with AI on your PC</h3>
-            <p className="tb-note">Claude runs on your laptop runner with Meshy and Blender, builds the item or tweaks the scenery, and opens a pull request you publish from Site changes. {spot ? `Marked spot: ${quarterName(quarterOf(spot.s, b))}, ${spot.lat.toFixed(0)} m out.` : 'Click the map to mark where it goes.'} For reference pictures made on your PC, use <a href="#admin/pc-images">PC images</a>.</p>
+            <p className="tb-note">Claude runs on your laptop runner with Meshy and Blender, builds the item or tweaks the scenery, and opens a pull request you publish from Site changes. {item ? `It goes where "${item.name}" stands.` : spot ? `Marked spot: ${where(spot.q, spot.lat)}.` : 'Click the land in Select mode to mark where it goes.'} For reference pictures made on your PC, use <a href="#admin/pc-images">PC images</a>.</p>
             <label className="tb-field tb-wide"><span>What to make or change</span><textarea rows={4} maxLength={4000} value={ask} onChange={e => setAsk(e.target.value)} placeholder="e.g. a two-storey wooden concession stand with a green metal roof behind the plank bleachers"/></label>
             <label className="tb-field tb-wide"><span>Reference picture links (optional)</span><textarea rows={2} maxLength={3000} value={refs} onChange={e => setRefs(e.target.value)} placeholder="https://…"/></label>
             <button type="button" onClick={sendToPc} disabled={askStatus.kind === 'busy'}>Send to Claude on my PC</button>

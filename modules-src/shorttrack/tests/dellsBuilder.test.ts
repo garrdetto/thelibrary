@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DELLS_LAYOUT, DELLS_LIMITS, groundY, hillFoot, hillY, normalizeDellsLayout, quarterS } from '../shared/DellsScenery'
+import { DELLS_LAYOUT, DELLS_LIMITS, groundY, hillFoot, hillY, itemBaseY, landY, layoutItems, normalizeDellsLayout, quarterOf, quarterS, trackPoint, trackPos } from '../shared/DellsScenery'
 import { labTrack, makeConfig } from '../next/sim/config'
 import { Track } from '../next/sim/track'
 
@@ -33,4 +33,37 @@ test('Track builder: saved layouts are kept inside the limits', () => {
   assert.equal(l.areas?.length, DELLS_LIMITS.areas)
   assert.equal(l.areas?.[0].height, DELLS_LIMITS.areaHeight[1])
   assert.deepEqual(normalizeDellsLayout(null).hill, DELLS_LAYOUT.hill)
+})
+
+test('3D builder: track coordinates match the sim track both ways', () => {
+  for (const s of [0, 20, T.L + 10, T.L + T.TURN + 5, 2 * T.L + T.TURN + 30, T.P - 1]) for (const lat of [-20, 0, 35]) {
+    const c = T.center(s), p = trackPoint(s, lat, b)
+    assert.ok(Math.abs(p.x - (c.x + c.nx * lat)) < 1e-9 && Math.abs(p.z - (c.z + c.nz * lat)) < 1e-9)
+    const back = trackPos(p.x, p.z, b)
+    assert.ok(Math.abs(((back.s - s) % T.P + T.P + 1) % T.P - 1) < 1e-6 && Math.abs(back.lat - lat) < 1e-6)
+  }
+  assert.ok(Math.abs(quarterOf(quarterS(2.37, b), b) - 2.37) < 1e-9)
+})
+
+test('3D builder: the land brush raises, lowers and levels outside the walkway only', () => {
+  const s = quarterS(2.5, b), up = normalizeDellsLayout({ ...DELLS_LAYOUT, strokes: [{ q: 2.5, lat: 60, r: 10, h: 4, mode: 'add', k: 1 }] })
+  assert.ok(Math.abs(groundY(s, 60, 0, up, b) - 4) < 1e-6)
+  assert.equal(groundY(s, 71, 0, up, b), 0)
+  const down = normalizeDellsLayout({ ...up, strokes: [...up.strokes!, { q: 2.5, lat: 60, r: 10, h: 1, mode: 'level', k: 1 }] })
+  assert.ok(Math.abs(groundY(s, 60, 0, down, b) - 1) < 1e-6)
+  const near = normalizeDellsLayout({ ...DELLS_LAYOUT, strokes: [{ q: 2.5, lat: hillFoot(b), r: 20, h: 5, mode: 'add', k: 1 }] })
+  assert.equal(groundY(s, hillFoot(b) - 0.5, 0, near, b), 0, 'the track and walkway never move')
+})
+
+test('3D builder: a parking lot levels the land under it; layouts without items keep the built-in ones', () => {
+  const q = 0.5, lat = hillFoot(b) + 50, lot = { id: 'lot', kind: 'parking', name: 'Lot', q, lat, yaw: 0, w: 40, d: 20, h: 0, rise: 0, color: '#3d3f42', surface: 'asphalt' }
+  const layout = normalizeDellsLayout({ ...DELLS_LAYOUT, items: [lot] }), s = quarterS(q, b)
+  const level = itemBaseY(layout.items![0], 1, layout, b)
+  assert.ok(Math.abs(level - landY(s, lat, 1, layout, b)) < 1e-9)
+  for (const dl of [-8, 0, 8]) assert.ok(Math.abs(groundY(s, lat + dl, 1, layout, b) - level) < 1e-6)
+  const old = normalizeDellsLayout({ hill: DELLS_LAYOUT.hill, areas: [] })
+  assert.equal(old.items, undefined)
+  assert.deepEqual(layoutItems(old, b).map(i => i.kind), ['concession', 'pressbox'])
+  const bad = normalizeDellsLayout({ items: [{ kind: 'rocket', w: 1e6, color: 'red', id: 'x' }, { id: 'x' }] })
+  assert.equal(bad.items![0].kind, 'building'); assert.equal(bad.items![0].w, DELLS_LIMITS.itemSize[1]); assert.notEqual(bad.items![0].id, bad.items![1].id)
 })

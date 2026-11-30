@@ -13,6 +13,11 @@ const layoutInput = z.object({
   metal: z.record(z.string().max(20), num),
   pits: z.unknown().optional(),
   areas: z.array(area).max(40),
+  items: z.array(z.object({
+    id: z.string().max(40), kind: z.string().max(20), name: z.string().max(60), q: num, lat: num, yaw: num, w: num, d: num, h: num, rise: num,
+    color: z.string().max(10), surface: z.string().max(12),
+  }).strict()).max(80).optional(),
+  strokes: z.array(z.object({ q: num, lat: num, r: num, h: num, mode: z.enum(['add', 'level']), k: num }).strict()).max(800).optional(),
 }).passthrough()
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('save'), layout: layoutInput }).strict(),
@@ -34,7 +39,7 @@ export async function trackBuilder(request: Request, env: Env) {
   requireSameOrigin(request)
   const user = await requireUser(request, env, 'Sign in as an administrator to use the track builder.')
   if (!user.isAdmin) throw new HttpError(403, 'Administrator access required.')
-  const body = input.parse(await readJson(request, 32000))
+  const body = input.parse(await readJson(request, 200000))
   await ensureTable(env)
   if (body.action === 'reset') {
     await env.DB.prepare('DELETE FROM library_settings WHERE key = ?').bind(KEY).run()
