@@ -11,7 +11,7 @@ import { slickWheel, slickMaterial } from '../slick-tire.js';
 import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
-import { buildDellsRaceway, dellsWallPaint } from '../dells-raceway.js';
+import { buildDellsRaceway, dellsWallPaint, dellsApron } from '../dells-raceway.js';
 import { DELLS_LAYOUT, normalizeDellsLayout } from '../shared/DellsScenery';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
@@ -827,8 +827,9 @@ const wallTop=s=>heightAt(s,HW)+1.25;
 const SEG=720, DS=THREE.DoubleSide;
 const lineMat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
 addMesh(ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across'),new THREE.MeshStandardMaterial({map:TEX.asphalt,roughnessMap:TEX.asphaltRough,roughness:1,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.8,0.8),envMapIntensity:0.6}));
-addMesh(ribbon(pt(-HW-AP),pt(-HW),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,normalMap:TEX.concreteNormal,normalScale:new THREE.Vector2(0.5,0.5),roughness:.9}));
-addMesh(ribbon(pt(-HW+0.15,0.015),pt(-HW+0.45,0.015),0,P,SEG,10,'across'),lineMat(0xf2c200));
+const DELLS_EDGE=TRACK.theme==='dells'?dellsApron({addMesh,ribbon,center,heightAt,P,L,TURN,HW,AP,TEX}):null,INNER=DELLS_EDGE?DELLS_EDGE.straights:[[0,P]];
+if(!DELLS_EDGE)addMesh(ribbon(pt(-HW-AP),pt(-HW),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,normalMap:TEX.concreteNormal,normalScale:new THREE.Vector2(0.5,0.5),roughness:.9}));
+{const ym=lineMat(0xf2c200);for(const [a,b] of INNER)addMesh(ribbon(pt(-HW+0.15,0.015),pt(-HW+0.45,0.015),a,b,Math.ceil((b-a)/(P/SEG)),10,'across'),ym);}
 addMesh(ribbon(pt(HW-0.6,0.015),pt(HW-0.35,0.015),0,P,SEG,10,'across'),lineMat(0xf0f0f0));
 addMesh(ribbon(pt(-HW,0.025),pt(HW,0.025),S_LINE-0.7,S_LINE+0.7,2,1.4,'across'),new THREE.MeshStandardMaterial({map:TEX.checker,roughness:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
 {const gm=new THREE.MeshStandardMaterial({map:TEX.grass,normalMap:TEX.grassNormal,normalScale:new THREE.Vector2(0.6,0.6),roughness:1});
@@ -840,7 +841,7 @@ if(TRACK.theme==='dells')dellsWallPaint({addMesh,ribbon,ptY,wallTop,P,HW});
 else addMesh(ribbon(ptY(HW+0.15,()=>0),ptY(HW+0.15,wallTop),0,P,SEG,-24,'along'),wallMat);
 addMesh(ribbon(ptY(HW+0.15,wallTop),ptY(HW+3,wallTop),0,P,360,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,roughness:.95,side:DS}));
 addMesh(ribbon(ptY(HW+0.25,wallTop),ptY(HW+0.25,s=>wallTop(s)+4.5),0,P,SEG,-0.9,'along'),new THREE.MeshStandardMaterial({map:TEX.fence,transparent:true,alphaTest:0.3,side:DS,roughness:.5,metalness:.4}),false);
-addMesh(ribbon(ptY(-HW-AP-0.15,()=>0),ptY(-HW-AP-0.15,()=>1.0),0,P,SEG,24,'along'),new THREE.MeshStandardMaterial({color:0xe6e8ea,roughness:.8,side:DS}));
+{const im=new THREE.MeshStandardMaterial({color:0xe6e8ea,roughness:.8,side:DS});for(const [a,b] of INNER)addMesh(ribbon(ptY(-HW-AP-0.15,()=>0),ptY(-HW-AP-0.15,()=>1.0),a,b,Math.ceil((b-a)/(P/SEG)),24,'along'),im);}
 function trackTube(lat,yf,r,mat){const pts=[];for(let i=0;i<480;i++){const s2=i/480*P,c=center(s2);pts.push(new THREE.Vector3(c.x+c.nx*lat,yf(s2),c.z+c.nz*lat));}
   const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),1200,r,10,true),mat);m.receiveShadow=true;scene.add(m);return m;}
 {const steel=new THREE.MeshStandardMaterial({color:0xe9ecef,metalness:.35,roughness:.45});
@@ -923,7 +924,7 @@ function buildCrowd(n){
   scene.add(posts);
   addMesh(ribbon(ptY(HW+0.3,s=>wallTop(s)+4.55),ptY(HW+0.3,s=>wallTop(s)+4.6),0,P,SEG,10,'across'),postMat,false);
   // inner pit-wall cap
-  addMesh(ribbon(ptY(-HW-AP-0.35,()=>1.0),ptY(-HW-AP+0.05,()=>1.0),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({color:0xd8dadc,roughness:.8,side:DS}));
+  {const cm=new THREE.MeshStandardMaterial({color:0xd8dadc,roughness:.8,side:DS});for(const [a,b] of INNER)addMesh(ribbon(ptY(-HW-AP-0.35,()=>1.0),ptY(-HW-AP+0.05,()=>1.0),a,b,Math.ceil((b-a)/(P/SEG)),6,'across'),cm);}
 }
 const SMALL_INFIELD=R<50,PIT0=-HW-AP-0.4,PIT1=-HW-AP-(SMALL_INFIELD?10:13.5);
 if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lines and a team wall

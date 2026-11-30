@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DELLS_LAYOUT, quarterS, hillY, hillFoot, hillWeight, inPits, groundY, pitRamp } from '../shared/DellsScenery'
-import { DELLS_WALL_STRIPE } from '../dells-raceway.js'
+import { DELLS_WALL_STRIPE, DELLS_TURN_EDGE, dellsTurnEdge } from '../dells-raceway.js'
 import { labTrack, makeConfig } from '../next/sim/config'
 import { Track } from '../next/sim/track'
 
@@ -54,4 +54,12 @@ test('Dells scenery: the outside wall is painted in black and white sections of 
   const n = 2 * Math.round(T.P / (2 * DELLS_WALL_STRIPE))
   assert.equal(n % 2, 0)
   assert.ok(Math.abs(T.P / n - 18.3) < 1.5, `section ${(T.P / n).toFixed(1)} m`)
+})
+
+test('Dells scenery: the turns get 3 feet of concrete and a rumble strip, the straights keep the apron and inside wall', () => {
+  assert.ok(Math.abs(DELLS_TURN_EDGE.concrete - 0.914) < 0.01, '3 feet of concrete')
+  const edge = dellsTurnEdge(b)
+  for (const q of [1.05, 1.5, 1.95, 3.05, 3.5, 3.95]) assert.equal(edge.k(quarterS(q, b)), 1, `full turn edge at quarter ${q}`)
+  for (const q of [0.5, 2.5]) assert.equal(edge.k(quarterS(q, b)), 0, `plain apron at quarter ${q}`)
+  for (const [a, z] of edge.straights) for (let s = a; s <= z; s += 1) assert.ok(edge.k(s) < 1e-9, `inside wall only where the apron is plain (s ${s})`)
 })
