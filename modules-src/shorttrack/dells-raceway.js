@@ -103,7 +103,8 @@ export function dellsApron({ addMesh, ribbon, center, heightAt, P, L, TURN, HW, 
 }
 
 /**
- * Dells Raceway Park's setting for the Setup Lab test track: the 30° grass hillside from turn 4 round to turn 2,
+ * Dells Raceway Park's setting for the Setup Lab test track: the real land around the track from lidar (or the drawn
+ * grass hillside from turn 4 round to turn 2 when the layout turns lidar off),
  * wooden plank bleachers pegged into it from the start of the front stretch to the middle of turns 1–2, the big metal
  * grandstand on top of the hill in turn 1, a small press box over the start line, and the pit lot behind the back
  * stretch with its entrance chute off turn 2 and its exit onto the back stretch.
@@ -123,7 +124,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
   {
     const shaped = shapesLand(layout, b), far = shaped ? landReach(layout, b) - foot : reach;
     const { s0, span } = shaped ? { s0: 0, span: P } : hillSpan(layout, b), ns = Math.ceil(span / (shaped ? 1.5 : 2)), lats = [];
-    for (let d = 0; d <= far + 0.01; d += shaped ? 1.5 : d < H.climb ? 1 : d < H.climb + H.top ? 4 : 6) lats.push(foot + d);
+    for (let d = 0; d <= far + 0.01; d += shaped ? (d < 60 ? 1.5 : 3) : d < H.climb ? 1 : d < H.climb + H.top ? 4 : 6) lats.push(foot + d);
     const nl = lats.length, pos = new Float32Array((ns + 1) * nl * 3), uv = new Float32Array((ns + 1) * nl * 2), idx = [];
     for (let i = 0; i <= ns; i++) {
       const s = s0 + (span * i) / ns;
@@ -161,7 +162,7 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
 
   // ---- metal grandstand on top of the hill in turn 1 ----
   {
-    const M = layout.metal, sMid = quarterS(M.at, b), front = foot + H.climb + M.setBack;
+    const M = layout.metal, sMid = quarterS(M.at, b), front = foot + (layout.lidar !== false ? 0 : H.climb) + M.setBack;
     const radius = TURN / Math.PI;
     const ds = (M.width * radius) / (radius + front) / 2, s0 = sMid - ds, s1 = sMid + ds;
     const rise = M.height / M.rows, base = s => ground(s, front - 0.5);
@@ -208,8 +209,8 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     const onLane = d => s => at(s, laneLat(s) + d, ground(s, laneLat(s) + d) + 0.05);
     add(ribbon(s => at(s, HW + 3, wallTop(s) + 0.03), s => at(s, foot + 1.5, wallTop(s) + 0.03), e0 - 1, e0 + 7, 6, 10, 'across'), plain);
     add(ribbon(onLane(-hw), onLane(hw), e0, l0 + 6, Math.ceil((l0 + 6 - e0) / 1.5), 10, 'across'), plain);
-    add(ribbon(s => at(s, HW + Pt.inner, 0.03), s => at(s, HW + Pt.outer, 0.03), l0, l1, 60, 10, 'across'), plain);
-    add(ribbon(s => at(s, HW + 3, 0.045), s => at(s, HW + Pt.inner + 1, 0.045), x0, x1, 20, 10, 'across'), plain);
+    add(ribbon(s => at(s, HW + Pt.inner, ground(s, HW + Pt.inner) + 0.03), s => at(s, HW + Pt.outer, ground(s, HW + Pt.outer) + 0.03), l0, l1, 60, 10, 'across'), plain);
+    add(ribbon(s => at(s, HW + 3, Math.max(0.045, ground(s, HW + 3) + 0.045)), s => at(s, HW + Pt.inner + 1, ground(s, HW + Pt.inner + 1) + 0.045), x0, x1, 20, 10, 'across'), plain);
     for (const [s0, s1] of [[e0, e0 + 9], [x1 - 9, x1]]) {
       add(ribbon(s => at(s, HW + 0.1, heightAtWall(s) + 0.05), s => at(s, HW + 0.1, wallTop(s) - 0.05), s0, s1, 6, 3, 'along'), gate);
     }
@@ -222,8 +223,8 @@ export function buildDellsRaceway({ scene, center, ribbon, wallTop, P, L, TURN, 
     const o = new THREE.Object3D(), col = new THREE.Color();
     spots.forEach(([s, lat], i) => {
       const c = center(s), yaw = Math.atan2(c.nx, c.nz);
-      o.position.set(...at(s, lat, 0)); o.rotation.set(0, yaw, 0); o.updateMatrix(); trl.setMatrixAt(i, o.matrix);
-      o.position.set(...at(s, lat - 6.5, 0)); o.updateMatrix(); car.setMatrixAt(i, o.matrix);
+      o.position.set(...at(s, lat, ground(s, lat))); o.rotation.set(0, yaw, 0); o.updateMatrix(); trl.setMatrixAt(i, o.matrix);
+      o.position.set(...at(s, lat - 6.5, ground(s, lat - 6.5))); o.updateMatrix(); car.setMatrixAt(i, o.matrix);
       col.setHex(pal[i % pal.length]); trl.setColorAt(i, col); car.setColorAt(i, col.setHex(pal[(i * 7 + 3) % pal.length]));
     });
     for (const m of [trl, car]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }

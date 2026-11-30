@@ -5,6 +5,8 @@
  * Turns are named by quarter: turn 1 is the first half of the first bend, turn 2 the second half, turns 3 and 4 the
  * second bend. All sizes are metres, angles degrees. Kept as plain data so a scenery editor can change it later.
  */
+import { DELLS_LIDAR } from './dellsLidar'
+
 export type DellsLayout = {
   /** Hillside outside the track: the grade, how far up it climbs, the flat top and the gentle back slope. It rises over
    * `fade` metres at `from`, keeps its full height until `taper` quarters before `to`, tapers down to the wall-top
@@ -26,6 +28,8 @@ export type DellsLayout = {
   items?: SceneryItem[]
   /** Land shaped with the 3D Track builder's brush, applied in order over the hill and areas outside the walkway. */
   strokes?: LandStroke[]
+  /** Ground from the real track's lidar (USGS 3DEP, `dellsLidar.ts`) instead of the drawn hillside; on unless false. */
+  lidar?: boolean
 }
 
 /** What a placed item is. Parking lots and infield pads are flat surfaces; the rest are buildings. */
@@ -65,9 +69,10 @@ export type Bends = { L: number; TURN: number; P: number; HW: number }
 
 export const DELLS_LAYOUT: DellsLayout = {
   hill: { gradeDeg: 18, climb: 30, top: 34, back: 60, fade: 25, from: 3.5, to: 1.8, taper: 0.3, shelf: 8 },
-  boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.5 },
-  metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
+  boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.2 },
+  metal: { at: 1.35, width: 55, height: 6, rows: 12, depth: 0.85, setBack: 1 },
   pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
+  lidar: true,
 }
 
 /** The built-in placed items: the concession stand behind the plank bleachers and the press box over the start line. */
@@ -259,13 +264,13 @@ function padY(s: number, lat: number, base: number, y: number, layout: DellsLayo
 
 /** True when the layout reshapes land all round the lap (areas, brush strokes or levelling items). */
 export function shapesLand(layout: DellsLayout, b: Bends): boolean {
-  return !!(layout.areas?.length || layout.strokes?.length || layout.items?.some(it => levels(it, b)))
+  return !!(layout.lidar !== false || layout.areas?.length || layout.strokes?.length || layout.items?.some(it => levels(it, b)))
 }
 
 /** Furthest any part of the layout's land reaches out from the centreline (for the ground mesh). */
 export function landReach(layout: DellsLayout, b: Bends): number {
   const H = layout.hill
-  let far = hillFoot(b) + H.climb + H.top + H.back
+  let far = layout.lidar !== false ? hillFoot(b) + LIDAR_REACH : hillFoot(b) + H.climb + H.top + H.back
   for (const a of layout.areas ?? []) far = Math.max(far, Math.max(a.inner, a.outer) + Math.abs(a.height) / Math.tan((Math.max(5, a.grade) * Math.PI) / 180))
   for (const st of layout.strokes ?? []) far = Math.max(far, st.lat + st.r)
   for (const it of layout.items ?? []) if (levels(it, b)) far = Math.max(far, it.lat + Math.hypot(it.w, it.d) / 2 + PAD_BLEND)
@@ -279,7 +284,7 @@ const clampN = (v: unknown, [lo, hi]: readonly [number, number], fallback: numbe
 
 /** A saved layout over the defaults, every number kept inside `DELLS_LIMITS`. */
 export function normalizeDellsLayout(raw: unknown): DellsLayout {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<'hill' | 'boards' | 'metal', Record<string, unknown>>> & { areas?: unknown; items?: unknown; strokes?: unknown }
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<'hill' | 'boards' | 'metal', Record<string, unknown>>> & { areas?: unknown; items?: unknown; strokes?: unknown; lidar?: unknown }
   const D = DELLS_LAYOUT, Lm = DELLS_LIMITS, h = r.hill ?? {}, bo = r.boards ?? {}, m = r.metal ?? {}
   const areas = Array.isArray(r.areas) ? r.areas.slice(0, Lm.areas).flatMap((x, i): TerrainArea[] => {
     if (!x || typeof x !== 'object') return []
@@ -308,6 +313,7 @@ export function normalizeDellsLayout(raw: unknown): DellsLayout {
       rows: Math.round(clampN(m.rows, Lm.metalRows, D.metal.rows)), setBack: clampN(m.setBack, Lm.setBack, D.metal.setBack),
     },
     pits: D.pits,
+    lidar: r.lidar !== false,
     areas,
     ...(Array.isArray(r.items) ? { items: normalizeItems(r.items) } : {}),
     ...(Array.isArray(r.strokes) ? { strokes: normalizeStrokes(r.strokes) } : {}),
@@ -399,6 +405,7 @@ function rampCut(s: number, lat: number, base: number, y: number, layout: DellsL
 
 /** Ground height at (s, lat): the hill above `base` (the wall-top walkway height) where it stands, else 0. */
 export function hillY(s: number, lat: number, base: number, layout: DellsLayout, b: Bends): number {
+  if (layout.lidar !== false) return lidarY(s, lat, base, b)
   const w = hillWeights(s, layout, b)
   if (w.base <= 0) return 0
   const d = lat - hillFoot(b)
@@ -412,4 +419,53 @@ export function hillY(s: number, lat: number, base: number, layout: DellsLayout,
 export function inPits(s: number, lat: number, layout: DellsLayout, b: Bends): boolean {
   const s0 = quarterS(1.5, b) + (layout.pits.ramp ?? PIT_RAMP).after, s1 = quarterS(layout.pits.lot[1], b)
   return mod(s - s0, b.P) <= mod(s1 - s0, b.P) && lat > b.HW && lat < b.HW + layout.pits.outer + 4
+}
+
+/** How far out from the walkway the lidar ground runs; it eases down to the surrounding flat land over the last
+ * `LIDAR_FADE` metres. */
+export const LIDAR_REACH = 200
+const LIDAR_FADE = 45
+
+type LidarGrid = { h: Float32Array; wall: Float32Array; wallMean: number }
+let lidarGrid: LidarGrid | null = null
+function lidarData(): LidarGrid {
+  if (lidarGrid) return lidarGrid
+  const L = DELLS_LIDAR, raw = atobBytes(L.out), h = new Float32Array(L.nq * L.nd)
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+  for (let i = 0; i < h.length; i++) h[i] = view.getInt16(i * 2, true) / 10
+  const wall = new Float32Array(L.nq), span = Math.round(0.1 / L.qStep)
+  let sum = 0
+  for (let i = 0; i < L.nq; i++) {
+    let t = 0
+    for (let k = -span; k <= span; k++) t += h[mod(i + k, L.nq) * L.nd]
+    wall[i] = t / (2 * span + 1)
+    sum += h[i * L.nd]
+  }
+  return (lidarGrid = { h, wall, wallMean: sum / L.nq })
+}
+
+function atobBytes(b64: string): Uint8Array {
+  if (typeof atob === 'function') { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out }
+  return new Uint8Array((globalThis as unknown as { Buffer: { from(s: string, e: string): Uint8Array } }).Buffer.from(b64, 'base64'))
+}
+
+/** The real land at lap quarter `q`, `d` metres out from the real outside wall, measured from the real wall's ground
+ * (near the wall from the wall beside it, so the land meets the walkway; far out from the wall's mean, so the land
+ * keeps the site's real tilt). */
+export function lidarRel(q: number, d: number): number {
+  const L = DELLS_LIDAR, g = lidarData()
+  const fq = mod(q, 4) / L.qStep, i0 = Math.floor(fq) % L.nq, i1 = (i0 + 1) % L.nq, tq = fq - Math.floor(fq)
+  const fd = Math.min(L.nd - 1.001, Math.max(0, d / L.dStep)), j0 = Math.floor(fd), td = fd - j0
+  const at = (i: number) => g.h[i * L.nd + j0] * (1 - td) + g.h[i * L.nd + j0 + 1] * td
+  const wall = g.wall[i0] * (1 - tq) + g.wall[i1] * tq, w = smooth(d / 80)
+  return at(i0) * (1 - tq) + at(i1) * tq - (wall * (1 - w) + g.wallMean * w)
+}
+
+/** Ground height from the lidar at (s, lat): the walkway height `base` at the foot plus the real land's rise or fall,
+ * never below the flat land around the track, easing down to it at the edge of `LIDAR_REACH`. */
+export function lidarY(s: number, lat: number, base: number, b: Bends): number {
+  const d = lat - hillFoot(b)
+  if (d < 0) return 0
+  const edge = 1 - smooth((d - (LIDAR_REACH - LIDAR_FADE)) / LIDAR_FADE)
+  return Math.max(0.05, base + lidarRel(quarterOf(s, b), d)) * edge
 }

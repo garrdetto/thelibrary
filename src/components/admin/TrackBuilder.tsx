@@ -247,6 +247,11 @@ export default function TrackBuilder() {
           </section>
           <section>
             <h3>Hillside (turn 4 to turn 2)</h3>
+            <label className="tb-row">
+              <input type="checkbox" checked={layout.lidar !== false} onChange={e => { const lidar = e.currentTarget.checked; change(l => normalizeDellsLayout({ ...l, lidar })) }} />
+              Real Dells land from lidar (USGS 3DEP)
+            </label>
+            <p className="tb-note">{layout.lidar !== false ? 'The land around the track is the real ground at Dells Raceway Park. Turn this off to use the drawn hillside below.' : 'Using the drawn hillside below.'}</p>
             {field('Grade', H.gradeDeg, Lm.gradeDeg, 1, v => setPart('hill', { gradeDeg: v }), '°')}
             {field('Slope length', H.climb, Lm.climb, 0.5, v => setPart('hill', { climb: v }), 'm')}
             {field('Flat top', H.top, Lm.top, 1, v => setPart('hill', { top: v }), 'm')}
