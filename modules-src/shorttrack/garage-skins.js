@@ -52,15 +52,50 @@ export function drawSkinTopUp(g, sheet, to, xa, xb, za, zb, w, h) {
   g.drawImage(sheet.img, sx, sy, sw, sh, 0, 0, sw, sh);
   g.restore();
 }
+/** How much of a side panel's length counts as its end, and how finely its rows are read, for the nose and tail. */
+const END_SHARE = 0.12, END_COLS = 48, END_ROWS = 128;
+const bandCache = new WeakMap();
+
 /**
- * The nose or tail of the car, which the sheet has no panel for: the end of each side panel is drawn across its half
- * of the rectangle, so the stripes and colours of the sides carry around the corner.
+ * The paint at one end of a side panel, row by row, as a 1 × END_ROWS canvas: at each height the colour most of that
+ * end is painted. A stripe or a two-tone split shows in it; a logo or lettering near the end of the side, which only
+ * covers part of a row, does not.
+ */
+export function endBands(sheet, panel, nearLeft) {
+  let cache = bandCache.get(sheet.img);
+  if (!cache) { cache = new Map(); bandCache.set(sheet.img, cache); }
+  const key = panel + (nearLeft ? '<' : '>');
+  if (cache.has(key)) return cache.get(key);
+  const p = whole(sheet, panel), part = src(sheet, [p[0] + (nearLeft ? 0 : 1 - END_SHARE) * p[2], p[1], END_SHARE * p[2], p[3]]);
+  const read = document.createElement('canvas'); read.width = END_COLS; read.height = END_ROWS;
+  const rg = read.getContext('2d', { willReadFrequently: true });
+  rg.drawImage(sheet.img, ...part, 0, 0, END_COLS, END_ROWS);
+  const px = rg.getImageData(0, 0, END_COLS, END_ROWS).data;
+  const out = document.createElement('canvas'); out.width = 1; out.height = END_ROWS;
+  const og = out.getContext('2d'), col = og.createImageData(1, END_ROWS);
+  for (let y = 0; y < END_ROWS; y++) {
+    const bins = new Map();
+    for (let x = 0; x < END_COLS; x++) {
+      const i = (y * END_COLS + x) * 4, k = (px[i] >> 4) << 8 | (px[i + 1] >> 4) << 4 | px[i + 2] >> 4;
+      let b = bins.get(k); if (!b) { b = [0, 0, 0, 0]; bins.set(k, b); }
+      b[0]++; b[1] += px[i]; b[2] += px[i + 1]; b[3] += px[i + 2];
+    }
+    let best = null; for (const b of bins.values()) if (!best || b[0] > best[0]) best = b;
+    col.data[y * 4] = best[1] / best[0]; col.data[y * 4 + 1] = best[2] / best[0]; col.data[y * 4 + 2] = best[3] / best[0]; col.data[y * 4 + 3] = 255;
+  }
+  og.putImageData(col, 0, 0);
+  cache.set(key, out);
+  return out;
+}
+
+/**
+ * The nose or tail of the car, which the sheet has no panel for: each half takes the paint of the end of the side
+ * panel next to it, row by row (endBands), so the stripes and colours of the sides carry around the corner in plain
+ * paint. (Stretching the end of the side itself smeared any logo near it across the bumper, split down the middle.)
  * `end` is 'F' (seen from the front: the driver's right is on the left) or 'B' (seen from behind).
  */
 export function drawSkinEnd(g, sheet, end, dx, dy, dw, dh) {
-  const L = whole(sheet, 'L'), R = whole(sheet, 'R'), k = 0.02, at = 0.015;
-  const strip = (p, nearLeft) => src(sheet, [p[0] + (nearLeft ? at : 1 - at - k) * p[2], p[1], k * p[2], p[3]]);
-  const left = end === 'F' ? strip(R, false) : strip(L, false), right = end === 'F' ? strip(L, true) : strip(R, true);
-  g.drawImage(sheet.img, ...left, dx, dy, dw / 2 + 1, dh);
-  g.drawImage(sheet.img, ...right, dx + dw / 2, dy, dw / 2, dh);
+  const left = end === 'F' ? endBands(sheet, 'R', false) : endBands(sheet, 'L', false), right = end === 'F' ? endBands(sheet, 'L', true) : endBands(sheet, 'R', true);
+  g.drawImage(left, 0, 0, 1, END_ROWS, dx, dy, dw / 2 + 1, dh);
+  g.drawImage(right, 0, 0, 1, END_ROWS, dx + dw / 2, dy, dw / 2, dh);
 }
