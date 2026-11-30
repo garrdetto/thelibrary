@@ -69,9 +69,9 @@ export type Bends = { L: number; TURN: number; P: number; HW: number }
 
 export const DELLS_LAYOUT: DellsLayout = {
   hill: { gradeDeg: 18, climb: 30, top: 34, back: 60, fade: 25, from: 3.5, to: 1.8, taper: 0.3, shelf: 8 },
-  boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.2 },
-  metal: { at: 1.35, width: 55, height: 6, rows: 12, depth: 0.85, setBack: 1 },
-  pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.55, 2.8], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
+  boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.5 },
+  metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
+  pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.32, 2.5], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
   lidar: true,
 }
 
@@ -468,4 +468,57 @@ export function lidarY(s: number, lat: number, base: number, b: Bends): number {
   if (d < 0) return 0
   const edge = 1 - smooth((d - (LIDAR_REACH - LIDAR_FADE)) / LIDAR_FADE)
   return Math.max(0.05, base + lidarRel(quarterOf(s, b), d)) * edge
+}
+
+/** Dells Raceway Park's infield, from the aerial photo: a grass strip inside the racing surface, then the infield pit
+ * road (an asphalt ring between low white concrete walls, wider down the front stretch where the pit stalls are), and
+ * the bare centre pad. The pit road is entered off turn 4 and left onto turn 1. The checkered flag area is painted on
+ * the grass strip just past the finish line. Sizes are metres; they shrink for small corner radii. */
+export const DELLS_INFIELD = {
+  grass: 10, ring: 8, ringFront: 13, wall: 0.3, wallH: 0.85, laneW: 7,
+  stalls: [0.12, 0.88] as const, stall: 6, entry: [3.68, 3.95] as const, exit: [1.05, 1.32] as const,
+  checker: { from: -4, to: 18, square: 1.5 },
+}
+
+export type DellsInfield = {
+  /** Inner edge of the racing surface's apron (positive metres in from the centreline). */
+  edge: number
+  /** Outer face of the pit road's outer wall, the asphalt's two edges, and the inner wall's inner face, as negative
+   * lats at `s` (the centre pad runs from `pad(s)` in to `-R`, the oval's middle). */
+  outerWall: number
+  roadOut: number
+  roadIn: (s: number) => number
+  pad: (s: number) => number
+  R: number
+  /** Lane centre (lat) of the turn 4 entry and turn 1 exit across the grass, and the stretch of lap each covers. */
+  lanes: Array<{ s0: number; s1: number; lat: (s: number) => number; open: [number, number] }>
+  checker: { s0: number; s1: number; lat0: number; lat1: number }
+}
+
+/** The infield laid out for a track: `ap` is the apron width inside the racing surface. */
+export function dellsInfield(b: Bends, ap: number, sLine: number): DellsInfield {
+  const I = DELLS_INFIELD, R = b.TURN / Math.PI, edge = b.HW + ap + 0.3, room = Math.max(6, R - edge)
+  const k = Math.min(1, room / 34), grass = I.grass * k, ring = I.ring * k, front = I.ringFront * k
+  const outerWall = -(edge + grass), roadOut = outerWall - I.wall
+  const frontW = (s: number) => {
+    const q = quarterOf(s, b), d = q > 2 ? q - 4 : q
+    return smooth((d + 0.25) / 0.2) * smooth((1.25 - d) / 0.2)
+  }
+  const roadIn = (s: number) => roadOut - (ring + (front - ring) * frontW(s))
+  const pad = (s: number) => roadIn(s) - I.wall
+  const lane = (q0: number, q1: number, intoRoad: boolean) => {
+    let s0 = quarterS(q0, b), s1 = quarterS(q1, b)
+    if (s1 < s0) s1 += b.P
+    const mid = (s: number) => (roadOut + roadIn(s)) / 2, a = -b.HW - 1
+    const lat = (s: number) => { const t = smooth((s - s0) / (s1 - s0)); return intoRoad ? a + (mid(s) - a) * t : mid(s) + (a - mid(s)) * t }
+    let lo = s1, hi = s0
+    for (let s = s0; s <= s1; s += 0.25) if (Math.abs(lat(s) - outerWall) < I.laneW / 2 + 0.5) { lo = Math.min(lo, s); hi = Math.max(hi, s) }
+    return { s0, s1, lat, open: [lo - 0.5, hi + 0.5] as [number, number] }
+  }
+  const c = I.checker
+  return {
+    edge, outerWall, roadOut, roadIn, pad, R,
+    lanes: [lane(I.entry[0], I.entry[1], true), lane(I.exit[0], I.exit[1], false)],
+    checker: { s0: sLine + c.from, s1: sLine + c.to, lat0: -edge - 0.8, lat1: outerWall + 0.8 },
+  }
 }
