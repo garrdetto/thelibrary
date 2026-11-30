@@ -6,7 +6,7 @@ import { boundsOf } from '../shared/carRepaint'
 type V = [number, number, number]
 
 /** A box body with a sloped greenhouse and a spoiler plate on the tail, built from fine grids like a scanned mesh. */
-function sampleCar() {
+function sampleCar(sideFrom = 0.9) {
   const pos: number[] = [], index: number[] = []
   const quad = (a: V, b: V, c: V, d: V, n = 8) => {
     const base = pos.length / 3
@@ -30,7 +30,8 @@ function sampleCar() {
   const cab: [number, number][] = [[0.9, 0.9], [0.1, 1.3], [-1.0, 1.3], [-2.0, 0.9]]
   for (let k = 0; k < 3; k++) quad([cab[k][0], cab[k][1], -0.7], [cab[k + 1][0], cab[k + 1][1], -0.7], [cab[k + 1][0], cab[k + 1][1], 0.7], [cab[k][0], cab[k][1], 0.7], 12)
   for (const s of [-1, 1]) {
-    quad([0.9, 0.9, s * 0.7], [0.1, 1.3, s * 0.7], [-1.0, 1.3, s * 0.7], [-2.0, 0.9, s * 0.7], 12)
+    const k = (0.9 - sideFrom) / 0.8
+    quad([sideFrom, 0.9 + 0.4 * k, s * 0.7], [0.1, 1.3, s * 0.7], [-1.0, 1.3, s * 0.7], [-2.0, 0.9, s * 0.7], 12)
   }
   const spoilerFirst = index.length / 3
   quad([-2.45, 0.9, -0.9], [-2.45, 0.9, 0.9], [-2.45, 1.1, 0.9], [-2.45, 1.1, -0.9])
@@ -104,4 +105,10 @@ test('paint where the other side has glass goes back to glass, only inside the r
   const region = { min: [-1.85, 0.98, -1] as [number, number, number], max: [-1.1, 1.2, -0.3] as [number, number, number] }
   assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length, region), [1])
   assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length).sort(), [1, 3])
+})
+
+test('the bottom of the windshield stays glass when its sides are not found down to the cowl', () => {
+  const car = sampleCar(0.5)
+  const g = measureGreenhouse(car.pos, car.index, boundsOf([car.pos]))!
+  assert.equal(regionAt(g, [0.75, 0.97, 0], [0.45, 0.89, 0]), 1)
 })

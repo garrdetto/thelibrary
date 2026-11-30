@@ -107,6 +107,7 @@ let PEER=null;const peerReady=()=>PEER??=import('../../_shared/peer-global').the
 // still waits for, `ack` counts a guest's frames before it says it is in.
 const HOLD={on:false,need:new Set(),t0:0,ack:0,said:0};
 let CAR_ASSET=null,CAR_REGIONS=null;
+const LEFT_QUARTER={min:[-1.85,0.98,-1],max:[-1.1,1.2,-0.3]};
 const carAssetReady=fetch(new URL('shorttrack-car.bin',location.href)).then(r=>{if(!r.ok)throw new Error('car asset '+r.status);return r.arrayBuffer();})
   .then(async b=>{const t=performance.now(),parts=await parseCarAsset(b);CAR_ASSET=parts;BOOT.marks.push(['car model read',Math.round(performance.now()-t)]);return true;}).catch(()=>false);
 let AIP=null;const AIP_DONE=new Map();
@@ -1435,8 +1436,7 @@ async function parseCarAsset(buf){
 }
 // The rear spoiler is clear Lexan: its triangles leave the paint group for their own group (material 6).
 // The left rear quarter window lost its top to the paint when the body was decimated: the paint there that
-// mirrors the right side's glass goes back to glass (material 2).
-const LEFT_QUARTER={min:[-1.85,0.98,-1],max:[-1.1,1.2,-0.3]};
+// mirrors the right side's glass goes back to glass (material 2, LEFT_QUARTER).
 function splitSpoiler(geo){
   const idx=geo.index.array,pos=geo.attributes.position.array,paint=geo.groups.find(g=>g.materialIndex===0);if(!paint)return;
   const mat=new Uint8Array(idx.length/3);for(const g of geo.groups)mat.fill(g.materialIndex,g.start/3,(g.start+g.count)/3);
@@ -2042,9 +2042,9 @@ function inCar(c,on,dt){
   if(!COCKPIT)return null;
   const view=COCKPIT.view;view.root.visible=on;
   if(!wrap.classList.contains('chassis'))for(const o of m.hideInCar||[])o.visible=!on;
-  const gm=m.glassMat;if(gm){gm.userData.outside??=gm.opacity;const op=on?0:gm.userData.outside;if(gm.opacity!==op)gm.opacity=op;}
+  const glass=m.glassMats||(m.glassMat?[m.glassMat]:[]);for(const gm of glass){gm.userData.outside??=gm.opacity;const op=on?0:gm.userData.outside;if(gm.opacity!==op)gm.opacity=op;}
   // from the seat the paint on the hood is seen at a glancing angle: its shine is turned down so it doesn't glare
-  if(m.seatShine!==on){m.seatShine=on;for(const pm of m.paints||[]){if(pm===gm||!pm.isMeshStandardMaterial)continue;const u=pm.userData;u.shine??={r:pm.roughness,c:pm.clearcoat??0,e:pm.envMapIntensity??1};
+  if(m.seatShine!==on){m.seatShine=on;for(const pm of m.paints||[]){if(glass.includes(pm)||!pm.isMeshStandardMaterial)continue;const u=pm.userData;u.shine??={r:pm.roughness,c:pm.clearcoat??0,e:pm.envMapIntensity??1};
     pm.roughness=on?Math.max(0.7,u.shine.r):u.shine.r;if(pm.isMeshPhysicalMaterial)pm.clearcoat=on?0:u.shine.c;pm.envMapIntensity=on?u.shine.e*0.2:u.shine.e;}}
   if(!on)return null;
   view.update(steeringWheelAngle(c.rail?(c.rail.steerL+c.rail.steerR)/2:c.steer*0.09),c.rail?c.rail.rpm:rpmOf(c),dt);

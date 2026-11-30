@@ -89,6 +89,13 @@ export function measureGreenhouse(pos: ArrayLike<number>, index: ArrayLike<numbe
       if (z < limit[k]) limit[k] = z
     }
   }
+  if (Number.isFinite(cowl)) {
+    let last = Infinity
+    for (let k = front; k <= bin(cowl); k++) {
+      if (Number.isFinite(limit[k])) last = limit[k]
+      else limit[k] = last
+    }
+  }
   let deckY = Infinity
   for (let k = 0; k < BINS; k++) if (xAt(k) > lo[0] + 0.045 * length && xAt(k) < lo[0] + 0.09 * length) deckY = Math.min(deckY, ytop[k])
   if (!Number.isFinite(deckY)) deckY = NaN
