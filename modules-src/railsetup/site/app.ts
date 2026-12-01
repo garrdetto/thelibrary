@@ -1,6 +1,7 @@
 import type { Snapshot } from '../sim/lab'
 import { BASELINE_NAME, TrackTest } from '../ui/track-test'
 import { useAccount } from './account'
+import { addCoach } from './coach'
 import { addCornerWeights } from './corners'
 import { addLiveRideHeights } from './ride-live'
 import type { RideModel } from './ride-live'
@@ -46,6 +47,8 @@ export function startSite() {
   const views = $('v-help')
   const vTrack = button('v-track', '▶ Test on track', 'go', 'Drive this setup on a short oval with the corner radius and banking you set')
   views?.after(vTrack)
+  const vCoach = button('v-coach', '💬 Setup coach', '', 'Ask an AI coach what to change on this setup')
+  vTrack.after(vCoach)
 
   const radRow = $('rad')?.closest('.row')
   const open = button('tt-open', '▶ Test on track', 'go')
@@ -63,6 +66,8 @@ export function startSite() {
   const row2 = document.createElement('div')
   row2.className = 'btnrow'
   row2.append(save, reset)
+  const coachOpen = button('tt-coach', '💬 Ask the setup coach')
+  row1.append(coachOpen)
   radRow?.after(row1, row2, baseNote, runs)
 
   const help = $('help')?.querySelector('ul')
@@ -118,6 +123,7 @@ export function startSite() {
     if (svList) svList.value = String(p.saved.length - 1)
     showNote()
   }
+  addCoach({ lab: source.lab, key: source.key, name: setupName }, [vCoach, coachOpen])
   const track = new TrackTest(source, (base) => labFromPage(p, base ?? builtIn), () => run?.name ?? setupName(), () => {
     vTrack.focus()
     void saveAfterTest()
