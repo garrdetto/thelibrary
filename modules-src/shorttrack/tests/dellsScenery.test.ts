@@ -57,13 +57,16 @@ test('Dells scenery: the outside wall is painted in black and white sections of 
   assert.ok(Math.abs(T.P / n - 18.3) < 1.5, `section ${(T.P / n).toFixed(1)} m`)
 })
 
-test('Dells scenery: the turns get 5 feet of darker concrete and a rumble strip, the straights keep the apron and inside wall', () => {
+test('Dells scenery: the turns get 5 feet of concrete and a ribbed yellow rumble strip, the straights a yellow line', () => {
   assert.ok(Math.abs(DELLS_TURN_EDGE.concrete - 1.524) < 0.01, '5 feet of concrete (3 feet and 2 more)')
-  assert.ok(DELLS_TURN_EDGE.concreteTint < 0xffffff && DELLS_TURN_EDGE.concreteTint > 0x808080, 'darker grey, still lighter than the asphalt')
+  assert.ok(DELLS_TURN_EDGE.concreteTint < 0xffffff && DELLS_TURN_EDGE.concreteTint > 0x808080, 'grey, lighter than the asphalt')
+  assert.ok(DELLS_TURN_EDGE.strip > 1.2 && DELLS_TURN_EDGE.strip < 1.6, `rumble strip ${DELLS_TURN_EDGE.strip} m wide`)
+  assert.ok(DELLS_TURN_EDGE.band > 0.2 && DELLS_TURN_EDGE.band < DELLS_TURN_EDGE.strip / 2, 'a solid yellow band on the track side, ribs across the rest')
+  assert.ok(DELLS_TURN_EDGE.rib > 0.2 && DELLS_TURN_EDGE.rib < 0.5, 'narrow ribs')
   const edge = dellsTurnEdge(b)
   for (const q of [1.05, 1.5, 1.95, 3.05, 3.5, 3.95]) assert.equal(edge.k(quarterS(q, b)), 1, `full turn edge at quarter ${q}`)
-  for (const q of [0.5, 2.5]) assert.equal(edge.k(quarterS(q, b)), 0, `plain apron at quarter ${q}`)
-  for (const [a, z] of edge.straights) for (let s = a; s <= z; s += 1) assert.ok(edge.k(s) < 1e-9, `inside wall only where the apron is plain (s ${s})`)
+  for (const q of [0.5, 2.5]) assert.equal(edge.k(quarterS(q, b)), 0, `plain edge at quarter ${q}`)
+  for (const [a, z] of edge.straights) for (let s = a; s <= z; s += 1) assert.ok(edge.k(s) < 1e-9, `no rumble strip on the straights (s ${s})`)
 })
 
 test('Dells scenery: the land around the track is the real lidar ground, meeting the walkway and keeping the real rises', async () => {
@@ -81,28 +84,79 @@ test('Dells scenery: the land around the track is the real lidar ground, meeting
   assert.ok(hillY(quarterS(3.25, b), foot + 30, wall, DELLS_LAYOUT, b) < wall - 1, 'the low ground behind turns 3 and 4')
 })
 
-test('Dells scenery: the infield has its pit road ring, the turn 4 entry and turn 1 exit, and the checkered area at the finish line', async () => {
-  const { dellsInfield, DELLS_INFIELD } = await import('../shared/DellsScenery')
-  const F = dellsInfield(b, 1.5, 20)
-  assert.ok(F.outerWall(quarterS(0.5, b)) < -F.edge - 5, 'a grass strip inside the racing surface')
-  assert.ok(F.outerWall(quarterS(2.5, b)) < F.outerWall(quarterS(0.5, b)) - 2, 'a wider grass strip down the back stretch')
-  for (const q of [0.5, 1.5, 2.5, 3.5]) {
-    const s = quarterS(q, b), road = F.roadOut(s) - F.roadIn(s)
-    assert.ok(road > DELLS_INFIELD.ringBack - 0.5 && road <= DELLS_INFIELD.ringFront + 0.01, `pit road ${road.toFixed(1)} m wide at quarter ${q}`)
-    assert.ok(F.pad(s) > -F.R + 5, `centre pad left at quarter ${q}`)
+test('Dells scenery: the infield pit road is a U open to the back stretch, entered at turn 3 and left at turn 2', async () => {
+  const { dellsInfield, DELLS_INFIELD, trackPos, quarterOf } = await import('../shared/DellsScenery')
+  const F = dellsInfield(b, T.S_LINE), I = DELLS_INFIELD
+  const inside = (p: [number, number], poly: [number, number][]) => {
+    let hit = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if ((poly[i][1] > p[1]) !== (poly[j][1] > p[1]) && p[0] < ((poly[j][0] - poly[i][0]) * (p[1] - poly[i][1])) / (poly[j][1] - poly[i][1]) + poly[i][0]) hit = !hit
+    return hit
   }
-  const width = (q: number) => F.roadOut(quarterS(q, b)) - F.roadIn(quarterS(q, b))
-  assert.ok(width(0.5) > width(1.5) + 3 && width(1.5) > width(2.5) + 2, 'widest down the front stretch for the stalls, a narrow lane down the back stretch')
-  assert.equal(F.back(quarterS(2.5, b)), 1); assert.equal(F.back(quarterS(0.5, b)), 0)
-  for (const ln of F.lanes) {
-    assert.ok(ln.open[1] > ln.open[0], 'an opening in the pit road wall')
-    const ends = [ln.lat(ln.s0), ln.lat(ln.s1)]
-    assert.ok(ends.some(l => l > -b.HW - 2) && ends.some(l => l < F.roadOut(ln.s0) || l < F.roadOut(ln.s1)), 'runs from the track to the pit road')
-  }
-  assert.ok(F.checker.s0 < 20 && F.checker.s1 > 20 && F.checker.lat0 < -F.edge && F.checker.lat1 > F.outerWall(20), 'checkered on the grass at the finish line')
-  const small = dellsInfield({ ...b, TURN: Math.PI * 25 }, 1.5, 0)
-  assert.ok(small.pad(0) > -small.R, 'fits a small corner radius')
+  const at = (p: [number, number]) => { const t = trackPos(p[0], p[1], b); return { q: quarterOf(t.s, b), inset: -t.lat - b.HW } }
+  assert.equal(F.k, 1); assert.ok(F.road)
+  assert.ok(Math.abs(F.outerInset(quarterS(0.5, b)) - I.grass) < 1e-9, 'a grass ring inside the racing surface')
+
+  const outer = F.walls.outer.map(at)
+  assert.ok(outer.every(o => o.q >= I.wallEnds[0] - 0.01 || o.q <= I.wallEnds[1] + 0.01), 'no outer wall down the back stretch')
+  for (const q of [3.5, 0.5, 1.4]) assert.ok(outer.some(o => Math.abs(o.q - q) < 0.02 && Math.abs(o.inset - I.grass) < 0.3), `outer wall at quarter ${q}`)
+  assert.ok(outer[outer.length - 1].inset < 3.5, 'its turn 2 end swings out to the racing surface')
+  for (const p of F.walls.back.map(at)) assert.ok(p.q > 1.8 && p.q < 3.3 && (p.q < 2 || p.q > 3 || p.inset > I.lane + I.backGrass - 0.5), 'the back wall stands along the back stretch, inside the lane and its grass')
+
+  const [enter, exit] = F.lanes
+  assert.equal(enter.name, 'enter'); assert.equal(exit.name, 'exit')
+  assert.ok(quarterOf(enter.s0, b) > 2.8 && quarterOf(enter.s0, b) < 3, 'the way in leaves the end of the back stretch')
+  assert.ok(enter.inset(enter.s0) < I.lane && enter.inset(enter.s1) > I.grass + 1, 'and cuts in past the end of the outer wall')
+  assert.ok(quarterOf(exit.s1, b) > 2 && quarterOf(exit.s1, b) < 2.3 && exit.inset(exit.s1) < I.lane, 'the way out joins the start of the back stretch')
+  assert.ok(quarterOf(F.backLane.s0, b) >= 2 && quarterOf(F.backLane.s1, b) <= 3 && F.backLane.to - F.backLane.from === I.lane, 'a paved lane inside the yellow line down the back stretch')
+
+  for (const p of F.pad) assert.ok(inside([p[0] * 0.999, p[1] * 0.999], F.yard), `pad corner ${p.map(v => v.toFixed(1))} inside the walls`)
+  for (const p of F.padGrass) assert.ok(Math.abs(p[1]) < T.TURN / Math.PI - b.HW - I.lane - I.backGrass && p[1] < 0, 'the band of grass lies on the back-stretch side of the pad')
+  assert.ok(F.stalls.length > 12, `${F.stalls.length} pit stalls`)
+  for (const st of F.stalls) { const c: [number, number] = [(st[0][0] + st[2][0]) / 2, (st[0][1] + st[2][1]) / 2]; assert.ok(inside(c, F.yard) && !inside(c, F.pad), 'stalls are on the pit road') }
+
+  const C = F.checker
+  assert.ok(Math.abs((C.s0 + C.s1) / 2 - T.S_LINE) < 1e-9 && Math.abs((C.t0 + C.t1) / 2 - T.S_LINE) < 1e-9, 'checkers centred on the finish line')
+  assert.ok(C.s1 - C.s0 > (C.t1 - C.t0) * 3 && C.lat0 < -b.HW && C.lat1 < C.lat0 && C.lat1 > -b.HW - I.grass, 'a wedge from the racing surface to the pit road wall')
+  const py = at(F.pylon); assert.ok(py.inset > I.grass && py.inset < I.grass + 4 && py.q < 0.5, 'scoring pylon behind the wall beside the checkers')
+
+  const small = dellsInfield({ ...b, TURN: Math.PI * 30 }, 0)
+  assert.ok(small.k < 1 && small.road && small.outerInset(quarterS(0.5, b)) < I.grass, 'shrinks for a small corner radius')
+  assert.equal(dellsInfield({ ...b, TURN: Math.PI * 14 }, 0).road, false, 'no pit road in a tiny infield')
   assert.equal(DELLS_LAYOUT.pits.exit[1], 2.5, 'pit lane rejoins the track in the middle of the back stretch')
+})
+
+test('Dells scenery: haulers park well back from the track, the pit building stands just past turn 2', async () => {
+  const { DELLS_PIT_BUILDING } = await import('../dells-raceway.js')
+  const Pt = DELLS_LAYOUT.pits
+  assert.ok((Pt.haulers ?? 0) >= 50 && (Pt.haulers ?? 0) > (Pt.paved ?? 0), `haulers from ${Pt.haulers} m behind the wall`)
+  assert.ok(Pt.outer > (Pt.haulers ?? 0) + 30, 'room for several rows')
+  assert.ok(DELLS_PIT_BUILDING.q > 2 && DELLS_PIT_BUILDING.q < 2.3 && DELLS_PIT_BUILDING.lat < 25, 'building near the wall at the start of the back stretch')
+  assert.ok(inPits(quarterS(2.4, b), b.HW + 90, DELLS_LAYOUT, b), 'trees keep off the hauler lot')
+})
+
+test('Dells scenery: the woods come right up to turns 3 and 4 and stay off the pits and the bleachers', async () => {
+  const { woodsEdge, woodsCover } = await import('../shared/DellsScenery')
+  const { woodsPlan, WOODS_DETAIL } = await import('../dells-woods.js')
+  for (const q of [2.95, 3.25, 3.5, 3.75]) { assert.ok(woodsEdge(q) <= 10, `trees ${woodsEdge(q)} m behind the wall at quarter ${q}`); assert.equal(woodsCover(q, 12), 1) }
+  assert.equal(woodsCover(0.5, 60), 0, 'none on the bleachers'); assert.equal(woodsCover(2.4, 60), 0, 'none on the pit lot')
+  assert.equal(woodsCover(2.4, 130), 1, 'woods beyond the pit lot')
+  assert.ok(woodsCover(0.5, 170) > 0 && woodsCover(0.5, 170) < 0.3, 'scattered trees west of the front stretch')
+  const plan = woodsPlan({ b, detail: WOODS_DETAIL.low }), again = woodsPlan({ b, detail: WOODS_DETAIL.low })
+  assert.deepEqual(plan, again, 'same woods on every load')
+  const north = plan.filter(t => t[0] < -T.L / 2 && t[6] < 2)
+  assert.ok(north.length > 120, `${north.length} full trees round turns 3 and 4 on the lowest setting`)
+  assert.ok(plan.some(t => t[4] < 3) && plan.some(t => t[4] >= 3), 'pines and oaks')
+  assert.ok(woodsPlan({ b, detail: WOODS_DETAIL.high }).filter(t => t[6] < 2).length > north.length, 'more full trees on a higher setting')
+  assert.ok(plan.length < 4000, `${plan.length} trees in all`)
+})
+
+test('Dells scenery: the painted lines are the finish line, two more across turn 4 and broken lines round the lap', async () => {
+  const { DELLS_LINES, dellsOuterDash } = await import('../dells-paint.js')
+  assert.equal(DELLS_LINES.restart.length, 2)
+  for (let q = 0; q < 4; q += 0.05) { const d = dellsOuterDash(q); assert.ok(d > 2 && d < b.HW * 2 - 4, `broken line ${d.toFixed(1)} m from the wall at quarter ${q.toFixed(2)}`) }
+  assert.ok(Math.abs(dellsOuterDash(0) - dellsOuterDash(3.9999)) < 0.01, 'meets itself at the start of the lap')
+  assert.ok(dellsOuterDash(3.5) < dellsOuterDash(0.5), 'nearer the wall through turns 3 and 4')
+  for (const [a, z] of DELLS_LINES.inner.turns) assert.ok(Math.floor(a) === Math.floor(z) && Math.floor(a) % 2 === 1, 'the inner broken line is painted through the turns only')
 })
 
 test('Dells scenery: drawings inside the track are left out, the pit exit is an opening in the wall', async () => {

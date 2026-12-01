@@ -1958,5 +1958,15 @@
   "matsBefore": 0,
   "matsAfter": 0,
   "preset": "chassis"
+ },
+ "shorttrack/dells_woods.glb": {
+  "hash": "2a6fdb8f7b7a0db9ddb5bd6eccc772c2b77e23f1",
+  "before": 3228884,
+  "after": 932360,
+  "primsBefore": 18,
+  "primsAfter": 18,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "woods"
  }
 }

@@ -12,7 +12,10 @@ import { dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
 import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns } from '../dells-raceway.js';
-import { DELLS_LAYOUT, normalizeDellsLayout } from '../shared/DellsScenery';
+import { DELLS_LAYOUT, normalizeDellsLayout, quarterOf } from '../shared/DellsScenery';
+import { dellsTrackPaint } from '../dells-paint.js';
+import { dellsGrassTexture, planar } from '../dells-geo.js';
+import { loadDellsWoods, plantDellsWoods } from '../dells-woods.js';
 import { buildPrisonSet, buildPrisonInfield, PRISON_CROWD, PRISON_STANDS } from '../prison-speedway.js';
 import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
@@ -809,6 +812,7 @@ const band=(u,a,b,f)=>clamp(Math.min((u-a)/f,(b-u)/f),0,1);
   }
 }
 
+if(TRACK.theme==='dells')TEX.grass=dellsGrassTexture(TEX.grass);
 await bootStep('laying the track',0.4);
 const DELLS_LAYOUT_NOW=TRACK.theme==='dells'?await loadDellsLayout():DELLS_LAYOUT;
 const WALL_GAPS=TRACK.theme==='dells'?dellsWallGaps(DELLS_LAYOUT_NOW,{L,TURN,P,HW}):[];
@@ -833,8 +837,8 @@ addMesh(ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across'),new THREE.MeshStandardMateria
 const DELLS_EDGE=TRACK.theme==='dells'?dellsApron({addMesh,ribbon,center,heightAt,P,L,TURN,HW,AP,TEX}):null,INNER=DELLS_EDGE?DELLS_EDGE.straights:[[0,P]];
 if(!DELLS_EDGE)addMesh(ribbon(pt(-HW-AP),pt(-HW),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,normalMap:TEX.concreteNormal,normalScale:new THREE.Vector2(0.5,0.5),roughness:.9}));
 {const ym=lineMat(0xf2c200);for(const [a,b] of INNER)addMesh(ribbon(pt(-HW+0.15,0.015),pt(-HW+0.45,0.015),a,b,Math.ceil((b-a)/(P/SEG)),10,'across'),ym);}
-addMesh(ribbon(pt(HW-0.6,0.015),pt(HW-0.35,0.015),0,P,SEG,10,'across'),lineMat(0xf0f0f0));
-addMesh(ribbon(pt(-HW,0.025),pt(HW,0.025),S_LINE-0.7,S_LINE+0.7,2,1.4,'across'),new THREE.MeshStandardMaterial({map:TEX.checker,roughness:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+if(!DELLS_EDGE){addMesh(ribbon(pt(HW-0.6,0.015),pt(HW-0.35,0.015),0,P,SEG,10,'across'),lineMat(0xf0f0f0));
+addMesh(ribbon(pt(-HW,0.025),pt(HW,0.025),S_LINE-0.7,S_LINE+0.7,2,1.4,'across'),new THREE.MeshStandardMaterial({map:TEX.checker,roughness:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));}
 {const gm=new THREE.MeshStandardMaterial({map:TEX.grass,normalMap:TEX.grassNormal,normalScale:new THREE.Vector2(0.6,0.6),roughness:1});
  // Thrill Park Speedway: the park's own terrain covers its map, so the flat grass only fills the land around it
  const pz0=PARK_MAP.z0+PARK_DZ,pz1=PARK_MAP.z1+PARK_DZ,pieces=TRACK.theme==='park'?[[-1400,PARK_MAP.x0,-1400,1400],[PARK_MAP.x1,1400,-1400,1400],[PARK_MAP.x0,PARK_MAP.x1,-1400,pz0],[PARK_MAP.x0,PARK_MAP.x1,pz1,1400]]:[[-1400,1400,-1400,1400]];
@@ -842,7 +846,7 @@ addMesh(ribbon(pt(-HW,0.025),pt(HW,0.025),S_LINE-0.7,S_LINE+0.7,2,1.4,'across'),
 const wallMat=new THREE.MeshStandardMaterial({map:TEX.wall,roughness:.7,side:DS});
 if(TRACK.theme==='dells')dellsWallPaint({addMesh,ribbon,ptY,wallTop,P,HW,S_LINE,gaps:WALL_GAPS});
 else addMesh(ribbon(ptY(HW+0.15,()=>0),ptY(HW+0.15,wallTop),0,P,SEG,-24,'along'),wallMat);
-{const wm=new THREE.MeshStandardMaterial({map:TEX.concrete,roughness:.95,side:DS});for(const [a,b] of wallRuns(0,P))addMesh(ribbon(ptY(HW+0.15,wallTop),ptY(HW+3,wallTop),a,b,Math.max(2,Math.ceil((b-a)/(P/360))),6,'across'),wm);}
+{const wm=TRACK.theme==='dells'?new THREE.MeshStandardMaterial({map:TEX.grass,normalMap:TEX.grassNormal,normalScale:new THREE.Vector2(0.6,0.6),roughness:1}):new THREE.MeshStandardMaterial({map:TEX.concrete,roughness:.95,side:DS});for(const [a,b] of wallRuns(0,P)){const g=ribbon(ptY(HW+0.15,wallTop),ptY(HW+3,wallTop),a,b,Math.max(2,Math.ceil((b-a)/(P/360))),6,'across');addMesh(TRACK.theme==='dells'?planar(g,2800):g,wm);}}
 {const fm=new THREE.MeshStandardMaterial({map:TEX.fence,transparent:true,alphaTest:0.3,side:DS,roughness:.5,metalness:.4});for(const [a,b] of wallRuns(0,P))addMesh(ribbon(ptY(HW+0.25,wallTop),ptY(HW+0.25,s=>wallTop(s)+4.5),a,b,Math.max(2,Math.ceil((b-a)/(P/SEG))),-0.9,'along'),fm,false);}
 {const im=new THREE.MeshStandardMaterial({color:0xe6e8ea,roughness:.8,side:DS});for(const [a,b] of INNER)addMesh(ribbon(ptY(-HW-AP-0.15,()=>0),ptY(-HW-AP-0.15,()=>1.0),a,b,Math.ceil((b-a)/(P/SEG)),24,'along'),im);}
 function trackTube(lat,yf,r,mat){
@@ -851,10 +855,11 @@ function trackTube(lat,yf,r,mat){
   const pts=[];for(let i=0;i<480;i++){const s2=i/480*P,c=center(s2);pts.push(new THREE.Vector3(c.x+c.nx*lat,yf(s2),c.z+c.nz*lat));}
   const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),1200,r,10,true),mat);m.receiveShadow=true;scene.add(m);return m;}
 {const steel=new THREE.MeshStandardMaterial({color:0xe9ecef,metalness:.35,roughness:.45});
- for(const dy of [0.35,0.7,1.05])trackTube(HW+0.08,s2=>heightAt(s2,HW)+dy,0.07,steel);
+ if(TRACK.theme!=='dells')for(const dy of [0.35,0.7,1.05])trackTube(HW+0.08,s2=>heightAt(s2,HW)+dy,0.07,steel);
  const cable=new THREE.MeshStandardMaterial({color:0x6d7278,metalness:.8,roughness:.4});
  for(const dy of [1.6,2.9,4.3])trackTube(HW+0.32,s2=>wallTop(s2)+dy,0.012,cable);}
-{const GW=256,GH=1024,c=document.createElement('canvas');c.width=GW;c.height=GH;const g=c.getContext('2d'),im=g.createImageData(GW,GH),d=im.data;
+if(DELLS_EDGE)dellsTrackPaint({addMesh,ribbon,center,heightAt,quarterOf:s2=>quarterOf(s2,{L,TURN,P,HW}),P,L,TURN,HW,S_LINE,detail:matchMedia('(pointer:coarse)').matches?0:1});
+else{const GW=256,GH=1024,c=document.createElement('canvas');c.width=GW;c.height=GH;const g=c.getContext('2d'),im=g.createImageData(GW,GH),d=im.data;
  const nz=tileNoise(GW,GH,61,[[64,0.4],[8,0.3],[2,0.3]]),col=tileNoise(GW,1,62,[[4,0.6],[1,0.4]]);
  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const u=x/GW,base=band(u,0.04,0.96,0.2),lane=Math.max(band(u,0.22,0.39,0.06),band(u,0.61,0.78,0.06));
    const e=Math.abs(u-0.5)*2,fade=1-smooth(clamp((e-0.25)/0.75,0,1)),edgeN=0.85+0.3*nz[((y*7)%GH)*GW+x];
@@ -976,7 +981,9 @@ const pylonTex=new THREE.CanvasTexture(pylonCanvas);pylonTex.colorSpace=THREE.SR
 const pylonMat=new THREE.MeshStandardMaterial({map:pylonTex,emissive:0xffffff,emissiveMap:pylonTex,emissiveIntensity:0.9,roughness:.6});
 {const fr=new THREE.MeshStandardMaterial({color:0x1d1f24,metalness:.6,roughness:.4});
  const py=new THREE.Mesh(new THREE.BoxGeometry(5,20,1.6),[fr,fr,fr,fr,pylonMat,pylonMat]);py.position.set(0,14,0);py.castShadow=true;
- const base=new THREE.Mesh(new THREE.CylinderGeometry(0.8,1.2,4,10),fr);base.position.set(0,2,0);if(!TRACK.bareInfield)scene.add(py,base);}
+ const base=new THREE.Mesh(new THREE.CylinderGeometry(0.8,1.2,4,10),fr);base.position.set(0,2,0);
+ if(DELLS_SET&&DELLS_SET.infield){const [px,pz]=DELLS_SET.infield.pylon,k=0.42;py.scale.setScalar(k);base.scale.setScalar(k);py.position.set(px,14*k,pz);base.position.set(px,2*k,pz);}
+ if(!TRACK.bareInfield)scene.add(py,base);}
 function drawPylon(list){const g=pylonCanvas.getContext('2d'),w=256,h=1024;g.fillStyle='#07090d';g.fillRect(0,0,w,h);
   g.fillStyle='#ffcc00';g.font='900 46px Arial Black,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('POS',w/2,40);
   (list||[]).slice(0,10).forEach((c,i)=>{const y=100+i*92;g.fillStyle=c.lv.primary;g.fillRect(28,y,200,78);g.fillStyle=c.lv.numColor;g.font='900 64px Arial Black,sans-serif';
@@ -984,9 +991,15 @@ function drawPylon(list){const g=pylonCanvas.getContext('2d'),w=256,h=1024;g.fil
 drawPylon([]);
 // trees and distant hills
 const treeParts=[];
+let DELLS_TREES=null,DELLS_TREES_FAILED=false,treeCount=0;
+if(DELLS)loadDellsWoods().then(t=>{DELLS_TREES=t;if(READY)buildTrees(treeCount);}).catch(e=>{console.warn('Dells woods unavailable',e);DELLS_TREES_FAILED=true;if(READY)buildTrees(treeCount);});
 function buildTrees(n){
-  if(PARK)n=0;
-  treeParts.forEach(m=>{scene.remove(m);m.geometry.dispose();m.material.dispose();});treeParts.length=0;
+  if(PARK)n=0;treeCount=n;
+  treeParts.forEach(m=>{scene.remove(m);if(!m.userData.woods){m.geometry.dispose();m.material.dispose();}});treeParts.length=0;
+  if(DELLS&&!DELLS_TREES_FAILED){
+    if(DELLS_TREES)for(const m of plantDellsWoods({scene,trees:DELLS_TREES,b:{L,TURN,P,HW},ground:(s,lat)=>DELLS_SET.ground(s,lat),clear:(s,lat)=>!DELLS_SET.inPits(s,lat),quality})){m.userData.woods=true;treeParts.push(m);}
+    return;
+  }
   const foliage=mergeGeometries([new THREE.ConeGeometry(3.2,7,8).translate(0,6,0),new THREE.ConeGeometry(2.5,5.5,8).translate(0,9,0),new THREE.ConeGeometry(1.7,4,8).translate(0,11.6,0)]);
   const F=new THREE.InstancedMesh(foliage,new THREE.MeshStandardMaterial({roughness:.9,flatShading:true}),n),T=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3,0.45,3,6).translate(0,1.5,0),new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1}),n);
   const r=rng(99),col=new THREE.Color();
@@ -994,7 +1007,12 @@ function buildTrees(n){
     F.setMatrixAt(i,_o.matrix);T.setMatrixAt(i,_o.matrix);F.setColorAt(i,col.setHSL(0.25+r()*0.08,0.45+r()*0.2,0.18+r()*0.12));}
   for(const m of [F,T]){m.castShadow=true;m.frustumCulled=false;scene.add(m);treeParts.push(m);}
 }
-{const g=new THREE.CylinderGeometry(850,850,160,160,4,true),p=g.attributes.position;
+if(DELLS){
+ const g=new THREE.CylinderGeometry(760,760,160,480,2,true),p=g.attributes.position,ix=g.index,hr=rng(64);const top=Array.from({length:481},()=>hr());
+ for(let i=0;i<p.count;i++){const y=p.getY(i);if(y>-80){const a=Math.atan2(p.getZ(i),p.getX(i)),k=Math.round((a/TAU+0.5)*480)%480;p.setY(i,-80+(y+80)*(0.2+0.045*Math.sin(a*9)+0.03*Math.sin(a*31+2)+0.06*top[k]));}}
+ for(let i=0;i<ix.count;i+=3){const t=ix.getX(i+1);ix.setX(i+1,ix.getX(i+2));ix.setX(i+2,t);}
+ const hills=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x4d6b55,fog:false}));hills.position.y=70;scene.add(hills);
+}else{const g=new THREE.CylinderGeometry(850,850,160,160,4,true),p=g.attributes.position;
  for(let i=0;i<p.count;i++){const y=p.getY(i);if(y>-80){const a=Math.atan2(p.getZ(i),p.getX(i));p.setY(i,-80+(y+80)*(0.25+0.5*Math.abs(Math.sin(a*3)*Math.cos(a*7+1))+0.25*Math.sin(a*13)**2));}}
  g.computeVertexNormals();const hills=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x4f6b4a,roughness:1,side:THREE.BackSide}));hills.position.y=70;scene.add(hills);}
 // light towers
@@ -2021,9 +2039,11 @@ function resize(){
   const f=$('mirrorFrame');f.style.width=MW+6+'px';f.style.height=MH+6+'px';
 }
 function setFov(f){if(Math.abs(camera.fov-f)>0.05){camera.fov=lerp(camera.fov,f,0.12);camera.updateProjectionMatrix();}}
+let LAB_EYE=null;
 const CAM_ZOOM=0.8,_gp=new THREE.Vector3(),_gl=new THREE.Vector3(),menuLook=new THREE.Vector3();
 function updCamera(dt){
   const inRace=player&&(mode==='race'||mode==='paused'||mode==='results');
+  if(LAB_EYE){camera.position.set(...LAB_EYE.p);camera.up.set(0,1,0);camera.lookAt(...LAB_EYE.l);if(camera.fov!==LAB_EYE.f){camera.fov=LAB_EYE.f;camera.updateProjectionMatrix();}return;}
   if(LABT&&inRace&&LABT.camera(dt))return;
   if(!inRace&&COCKPIT)COCKPIT.view.root.visible=false;
   if(!inRace){const c=menuCar;if(!c)return;const y=heightAt(c.tp.s,c.tp.lat);
@@ -2190,7 +2210,7 @@ if(LAB){
     if(player&&!player.m.car)carAssetReady.then(ok=>{if(ok&&player&&!player.m.car)swapCarModel(player);});return player;};
   LABT=initRailTest({world:WORLD,wrap,camera,carScale:CFG.carScale,incar:inCar,start:startLabRun,manual:()=>mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl(),toast});
   // test hook (scripts and the module gate): run the simulation ahead without drawing
-  window.__stLab={state:()=>LABT.debug(),replay:n=>LABT.replayLap(n),ff(sec){if(!player||LABT.replaying())return;for(let i=0;i<sec*120;i++)simulate(STEP);WORLD.events.length=0;}};
+  window.__stLab={eye(p,l,f){LAB_EYE=p?{p,l:l||[0,0,0],f:f||50}:null;},state:()=>LABT.debug(),replay:n=>LABT.replayLap(n),ff(sec){if(!player||LABT.replaying())return;for(let i=0;i<sec*120;i++)simulate(STEP);WORLD.events.length=0;}};
 }
 carAssetReady.then(ok=>{if(ok&&myLv.veh==='car'&&!player)rebuildMenuCar();});
 // The track is up: the lobby hears it, and whatever was started while it loaded starts now.

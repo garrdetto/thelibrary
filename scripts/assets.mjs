@@ -38,12 +38,15 @@ const KEEP_NODE_NAMES = /^(Wheel_|Tire_|RaceNumber_|Hitch|Trailer|Prop_)/i
  * `palette: false` keeps every material (and its name) for modules that recolor slots by name; `keepAttributes: true` keeps UVs on
  * untextured materials whose textures the module paints at runtime.
  * `instance: false` skips GPU instancing of repeated meshes, for modules that find and pose every part by its node name.
+ * `woods` (the Dells trees) keeps every tree node, the custom foliage normals and plain float buffers: the module
+ * instances each tree itself.
  */
 const PRESETS = [
   { match: /^maplestreet\/houses\//, name: 'house', join: true, simplify: 0.0005, textureQuality: 92 },
   { match: /^shorttrack\/(truck_race_|pace_car_|props_kit)/, name: 'vehicle', join: true, flatten: false, palette: false, simplify: 0, textureQuality: 92 },
   { match: /^(maplestreet\/town|sandlot3d\/ballpark_|shorttrack\/track_|botwreck\/arena|botwreck\/crates)/, name: 'static', join: true, simplify: 0, textureQuality: 92 },
   { match: /^shorttrack\/(crowd|trees)_/, name: 'instanced', join: false, simplify: 0, textureQuality: 92, compress: false },
+  { match: /^shorttrack\/dells_woods\.glb$/, name: 'woods', join: false, flatten: false, palette: false, instance: false, keepAttributes: true, simplify: 0, textureQuality: 90, compress: false },
   { match: /^hood\/furniture\.glb$/, name: 'props', join: true, flatten: false, palette: false, simplify: 0, textureQuality: 92 },
   { match: /^(sandlot3d\/(athlete|field_detail)|hood\/(sim|vehicles)|proskater\/board)\.glb$/, name: 'slots', join: false, flatten: false, palette: false, keepAttributes: true, simplify: 0, textureQuality: 92 },
   { match: /^(proskater\/skater|sandlot3d\/toons\/p\d+|gspro\/golfer)\.glb$/, name: 'character', join: false, flatten: false, simplify: 0, textureQuality: 92 },

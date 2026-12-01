@@ -16,10 +16,12 @@ export type DellsLayout = {
   boards: { rows: number; pitch: number; firstRow: number; seat: number; pegEvery: number; from: number; to: number }
   /** The big metal grandstand on top of the hill in turn 1. */
   metal: { at: number; width: number; height: number; rows: number; depth: number; setBack: number }
-  /** Pit lot behind the back stretch (`lot`), the entrance chute off turn 2 (`entry`) and the exit onto the back stretch.
+  /** Pit lot behind the back stretch (`lot`, from `inner` to `outer` metres behind the wall: asphalt for the first
+   * `paved` metres, gravel beyond, with the haulers parked from `haulers` metres out), the chute off turn 2 (`entry`)
+   * and the lane back onto the back stretch (`exit`).
    * `ramp`: the pit entrance leaves the track `after` metres past the middle of turns 1–2 and climbs at `grade` degrees,
    * cut `width` metres wide into the hillside, until it reaches the top of the hill's slope. */
-  pits: { entry: [number, number]; lot: [number, number]; exit: [number, number]; inner: number; outer: number; ramp?: { after: number; grade: number; width: number } }
+  pits: { entry: [number, number]; lot: [number, number]; exit: [number, number]; inner: number; outer: number; paved?: number; haulers?: number; ramp?: { after: number; grade: number; width: number } }
   /** Land the owner raised or lowered in the admin Track builder: from/to in quarters of the lap, inner/outer metres
    * out from the centreline, height in metres (negative lowers), grade the slope of its sides in degrees. */
   areas?: TerrainArea[]
@@ -71,7 +73,7 @@ export const DELLS_LAYOUT: DellsLayout = {
   hill: { gradeDeg: 18, climb: 30, top: 34, back: 60, fade: 25, from: 3.5, to: 1.8, taper: 0.3, shelf: 8 },
   boards: { rows: 14, pitch: 1.0, firstRow: 1.6, seat: 0.45, pegEvery: 2.4, from: 0, to: 1.5 },
   metal: { at: 1.25, width: 40, height: 20, rows: 26, depth: 0.85, setBack: 1.5 },
-  pits: { entry: [1.8, 2], lot: [2, 2.88], exit: [2.32, 2.5], inner: 7, outer: 52, ramp: { after: 13.7, grade: 4, width: 7 } },
+  pits: { entry: [1.8, 2], lot: [2, 2.74], exit: [2.32, 2.5], inner: 7, outer: 106, paved: 44, haulers: 58, ramp: { after: 13.7, grade: 4, width: 7 } },
   lidar: true,
 }
 
@@ -476,61 +478,155 @@ export function lidarY(s: number, lat: number, base: number, b: Bends): number {
   return Math.max(0.05, base + lidarRel(quarterOf(s, b), d)) * edge
 }
 
-/** Dells Raceway Park's infield, from the aerial photo (Esri World Imagery): a grass strip inside the racing surface,
- * then the infield pit road, an asphalt ring between low white concrete walls: widest down the front stretch where the
- * pit stalls are (dark stall boxes with white lines against the inner wall), round both ends, and only a narrow lane
- * down the back stretch, where the grass strip is wider. Inside it the centre pad: bare light ground with a band of
- * grass down its back-stretch side. The pit road is entered off turn 4 and left onto turn 1. The checkered flag area is
- * painted on the grass strip at the finish line. Sizes are metres; they shrink for small corner radii. */
+/** Dells Raceway Park's infield, measured from the owner's aerial photo and a straight-down aerial of the real track
+ * (2026-11-30). From the racing surface inwards: a grass ring; the pit road, asphalt between low white concrete walls,
+ * shaped like a U that is open toward the back stretch: it is entered from the end of the back stretch (turn 3), runs
+ * round the north end, down the front-stretch side past the stalls, round the south end and back out onto the start
+ * of the back stretch (turn 2); and in the middle the bare tan pad, walled toward the pit road and toward the back
+ * stretch, with a band of grass inside the back wall. Down the back stretch a paved lane runs inside the yellow line.
+ * The checkered flag area is a wedge painted between the racing surface and the pit road wall at the finish line.
+ * Sizes are metres at the real corner radius; they shrink with a smaller one. */
 export const DELLS_INFIELD = {
-  grass: 9, grassBack: 13, ring: 9, ringFront: 14, ringBack: 5, wall: 0.3, wallH: 0.85, laneW: 7, padGrass: 11,
-  stalls: [0.1, 0.9] as const, stall: 5, stallDepth: 6, entry: [3.68, 3.95] as const, exit: [1.05, 1.32] as const,
-  checker: { from: -12, to: 6, square: 1.5 },
+  /** Grass between the racing surface and the pit road's outer wall. */
+  grass: 10.5,
+  wall: 0.4, wallH: 0.85,
+  /** Pit road width down the front stretch and round the north end, and round the south end. */
+  road: 17, roadSouth: 12.5,
+  /** Pit stalls against the pad's wall: length along the wall and depth. */
+  stall: 6, stallDepth: 5,
+  /** Paved lane inside the yellow line down the back stretch, the grass between it and the back wall, and the band of
+   * grass inside that wall. */
+  lane: 4.5, backGrass: 7.4, padGrass: 7.8,
+  /** Lap quarters where the pit road's outer wall ends: at turn 3 (the way in) and at turn 2 (the way out). */
+  wallEnds: [3.33, 1.86] as const,
+  /** Lanes between the pit road and the back stretch: lap quarters they cover and their width. */
+  enter: [2.9, 3.3] as const, exit: [1.78, 2.16] as const, laneW: 7.5,
+  /** Checkered flag area: half length along the racing surface, half length at the pit road wall, square size. */
+  checker: { half: 14.5, tip: 3.5, square: 1.2 },
+  /** Inside edge radius of the real track's racing surface; the plan is drawn for this and scales below it. */
+  realEdge: 42.292,
 }
+
+/** A point of the infield plan in world metres: x along the track (turns 1–2 at +x), z toward the front stretch. */
+export type PlanPoint = [number, number]
 
 export type DellsInfield = {
-  /** Inner edge of the racing surface's apron (positive metres in from the centreline). */
+  /** Scale of the plan (1 at the real corner radius) and whether the pit road fits at all. */
+  k: number
+  road: boolean
+  /** Inside edge of the racing surface as a positive distance in from the centreline (the half width). */
   edge: number
-  /** Outer face of the pit road's outer wall, the asphalt's two edges, and the inner wall's inner face, as negative
-   * lats at `s` (the centre pad runs from `pad(s)` in to `-R`, the oval's middle). */
-  outerWall: (s: number) => number
-  roadOut: (s: number) => number
-  roadIn: (s: number) => number
-  pad: (s: number) => number
-  /** How much of the back-stretch layout applies at `s` (0 front stretch and ends, 1 down the back stretch). */
-  back: (s: number) => number
-  R: number
-  /** Lane centre (lat) of the turn 4 entry and turn 1 exit across the grass, and the stretch of lap each covers. */
-  lanes: Array<{ s0: number; s1: number; lat: (s: number) => number; open: [number, number] }>
-  checker: { s0: number; s1: number; lat0: number; lat1: number }
+  /** How far in from the racing surface the pit road's outer wall stands at `s` (it swings out to the racing surface
+   * at its turn 2 end). */
+  outerInset: (s: number) => number
+  /** Centre lines of the three walls: the pit road's outer wall, the pad's wall toward the pit road, and the back wall. */
+  walls: { outer: PlanPoint[]; pad: PlanPoint[]; back: PlanPoint[] }
+  /** Outlines: all the asphalt inside the walls, the tan pad, and the band of grass on it. */
+  yard: PlanPoint[]
+  pad: PlanPoint[]
+  padGrass: PlanPoint[]
+  /** The two lanes across the grass: where along the lap, their centre (metres in from the racing surface) and width. */
+  lanes: Array<{ name: 'enter' | 'exit'; s0: number; s1: number; inset: (s: number) => number; width: (s: number) => number }>
+  /** The paved lane down the back stretch: lap span and its two edges (metres in from the racing surface). */
+  backLane: { s0: number; s1: number; from: number; to: number }
+  /** Pit stalls: each a quad on the pit road against the pad's wall. */
+  stalls: PlanPoint[][]
+  /** Painted lane lines on the pit road (centre lines). */
+  lines: PlanPoint[][]
+  /** The checkered wedge in track coordinates: `s0`–`s1` along the racing surface at `lat0`, `t0`–`t1` at the pit road
+   * wall at `lat1`. */
+  checker: { s0: number; s1: number; t0: number; t1: number; lat0: number; lat1: number; square: number }
+  /** Where the scoring pylon stands (beside the checkers, behind the pit road wall). */
+  pylon: PlanPoint
 }
 
-/** The infield laid out for a track: `ap` is the apron width inside the racing surface. */
-export function dellsInfield(b: Bends, ap: number, sLine: number): DellsInfield {
-  const I = DELLS_INFIELD, R = b.TURN / Math.PI, edge = b.HW + ap + 0.3, room = Math.max(6, R - edge)
-  const k = Math.min(1, room / 40)
-  const side = (s: number, from: number, to: number) => {
-    const q = quarterOf(s, b), d = q > 3.5 ? q - 4 : q
-    return smooth((d - from + 0.2) / 0.2) * smooth((to + 0.2 - d) / 0.2)
+/** The infield laid out for a track; `sLine` is the finish line. */
+export function dellsInfield(b: Bends, sLine: number): DellsInfield {
+  const I = DELLS_INFIELD, R = b.TURN / Math.PI, rin = R - b.HW, k = Math.min(1, rin / I.realEdge), Lh = b.L / 2
+  const road = rin >= 16
+  const g = I.grass * k, w = I.wall, ro = rin - g
+  const point = (s: number, inset: number): PlanPoint => { const p = trackPoint(s, -b.HW - inset, b); return [p.x, p.z] }
+  const [qNorth, qSouth] = I.wallEnds, sNorth = quarterS(qNorth, b), sSouth = quarterS(qSouth, b) + b.P, sFlare = quarterS(1.5, b) + b.P
+  const outerInset = (s: number) => {
+    let u = s
+    while (u < sNorth) u += b.P
+    while (u > sNorth + b.P) u -= b.P
+    return g + (2.9 * k - g) * smooth((u - sFlare) / (sSouth - sFlare))
   }
-  const frontW = (s: number) => side(s, -0.05, 1.05), back = (s: number) => side(s, 2.05, 2.95)
-  const outerWall = (s: number) => -(edge + (I.grass + (I.grassBack - I.grass) * back(s)) * k)
-  const roadOut = (s: number) => outerWall(s) - I.wall
-  const roadIn = (s: number) => roadOut(s) - k * (I.ring + (I.ringFront - I.ring) * frontW(s) - (I.ring - I.ringBack) * back(s))
-  const pad = (s: number) => roadIn(s) - I.wall
-  const lane = (q0: number, q1: number, intoRoad: boolean) => {
-    let s0 = quarterS(q0, b), s1 = quarterS(q1, b)
-    if (s1 < s0) s1 += b.P
-    const mid = (s: number) => (roadOut(s) + roadIn(s)) / 2, a = -b.HW - 1
-    const lat = (s: number) => { const t = smooth((s - s0) / (s1 - s0)); return intoRoad ? a + (mid(s) - a) * t : mid(s) + (a - mid(s)) * t }
-    let lo = s1, hi = s0
-    for (let s = s0; s <= s1; s += 0.25) if (Math.abs(lat(s) - outerWall(s)) < I.laneW / 2 + 0.5) { lo = Math.min(lo, s); hi = Math.max(hi, s) }
-    return { s0, s1, lat, open: [lo - 0.5, hi + 0.5] as [number, number] }
+  const along = (s0: number, s1: number, inset: (s: number) => number, step = 1.5): PlanPoint[] => {
+    const n = Math.max(2, Math.ceil((s1 - s0) / step)), out: PlanPoint[] = []
+    for (let i = 0; i <= n; i++) { const s = s0 + ((s1 - s0) * i) / n; out.push(point(s, inset(s))) }
+    return out
   }
-  const c = I.checker
+  const outer = along(sNorth, sSouth, outerInset)
+  const outerFace = along(sNorth, sSouth, s => outerInset(s) + w / 2)
+
+  const zp = ro - w - I.road * k, xn = -(Lh + ro - w - I.road * k), xs = Lh + ro - w - I.roadSouth * k
+  const zb = -(rin - (I.lane + I.backGrass) * k - 0.4), zg = zb + w + I.padGrass * k, cr = 6 * k
+  const arc = (cx: number, cz: number, a0: number, a1: number): PlanPoint[] => Array.from({ length: 7 }, (_x, i) => { const a = a0 + ((a1 - a0) * i) / 6; return [cx + Math.cos(a) * cr, cz + Math.sin(a) * cr] as PlanPoint })
+  const padWall: PlanPoint[] = [[xn, -7.3 * k], ...arc(xn + cr, zp - cr, Math.PI, Math.PI / 2), ...arc(xs - cr, zp - cr, Math.PI / 2, 0), [xs, -21 * k]]
+  const bez = (a: PlanPoint, c: PlanPoint, e: PlanPoint, n = 10): PlanPoint[] => Array.from({ length: n + 1 }, (_x, i) => { const t = i / n, u = 1 - t; return [u * u * a[0] + 2 * u * t * c[0] + t * t * e[0], u * u * a[1] + 2 * u * t * c[1] + t * t * e[1]] as PlanPoint })
+  const backStart: PlanPoint = [-Lh - 15.4 * k, -20.9 * k], backEnd: PlanPoint = [Lh + 14 * k, zb + w / 2]
+  const back: PlanPoint[] = [...bez(backStart, [-Lh - 3 * k, zb + w / 2], [-Lh + 7 * k, zb + w / 2]), backEnd]
+  const shift = (pts: PlanPoint[], d: number): PlanPoint[] => pts.map(([x, z]) => [x, z + d] as PlanPoint)
+
+  const xg = 15.7 * (Lh / 42.05) * k, padBack = zb + w
+  const pad: PlanPoint[] = [...padWall, [backEnd[0] - 1, padBack], [xg, padBack], [xg - 3.7 * k, zg], [-Lh + 2 * k, zg], [-Lh - 12 * k, -14.5 * k]]
+  const padGrass: PlanPoint[] = [[xg, padBack], [xg - 3.7 * k, zg], [-Lh + 2 * k, zg], [-Lh - 12 * k, -14.5 * k], ...shift(back.slice(0, -1), w / 2 + 0.05)]
+  const yard: PlanPoint[] = [...outerFace, ...shift([...back].reverse(), w / 2)]
+
+  const [e0, e1] = I.enter, [x0, x1] = I.exit
+  const mouthIn = 14 * k, mouthOut = 7 * k, mid = 0.4 + (I.lane * k) / 2
+  const sE0 = quarterS(e0, b), sE1 = quarterS(e1, b), sX0 = quarterS(x0, b), sX1 = quarterS(x1, b)
+  const lanes: DellsInfield['lanes'] = [
+    { name: 'enter', s0: sE0, s1: sE1 + 6, inset: s => mid + (mouthIn - mid) * smooth((s - sE0) / (sE1 - sE0)) + Math.max(0, s - sE1) * 0.5, width: s => (I.lane + (I.laneW - I.lane) * smooth((s - sE0) / (sE1 - sE0))) * k },
+    { name: 'exit', s0: sX0 - 4, s1: sX1, inset: s => mouthOut + (mid - mouthOut) * smooth((s - sX0) / (sX1 - sX0)), width: s => (I.laneW + (I.lane - I.laneW) * smooth((s - sX0) / (sX1 - sX0))) * k },
+  ]
+  const backLane = { s0: sX1, s1: sE0, from: 0.4, to: 0.4 + I.lane * k }
+
+  const stalls: PlanPoint[][] = [], lines: PlanPoint[][] = [], sd = I.stallDepth * k, face = w / 2
+  if (road) {
+    const f0 = xn + cr + 1, f1 = xs - cr - 1, nf = Math.max(1, Math.round((f1 - f0) / I.stall)), df = (f1 - f0) / nf
+    for (let i = 0; i < nf; i++) stalls.push([[f0 + i * df, zp + face], [f0 + (i + 1) * df, zp + face], [f0 + (i + 1) * df, zp + face + sd], [f0 + i * df, zp + face + sd]])
+    const s0z = -20 * k, s1z = zp - cr - 1, ns = Math.max(1, Math.round((s1z - s0z) / I.stall)), ds = (s1z - s0z) / ns
+    for (let i = 0; i < ns; i++) stalls.push([[xs + face, s0z + i * ds], [xs + face + sd, s0z + i * ds], [xs + face + sd, s0z + (i + 1) * ds], [xs + face, s0z + (i + 1) * ds]])
+    const n0z = -6 * k, n1z = zp - cr - 1, nn = Math.max(1, Math.round((n1z - n0z) / I.stall)), dn = (n1z - n0z) / nn
+    for (let i = 0; i < nn; i++) stalls.push([[xn - face, n0z + i * dn], [xn - face - sd, n0z + i * dn], [xn - face - sd, n0z + (i + 1) * dn], [xn - face, n0z + (i + 1) * dn]])
+    lines.push(along(quarterS(3.62, b), quarterS(1.3, b) + b.P, () => g + w + 5.2 * k, 2))
+    lines.push([[f0 - 2, zp + face + sd + 3.6 * k], [f1 + 2, zp + face + sd + 3.6 * k]])
+  }
+
+  const C = I.checker
   return {
-    edge, outerWall, roadOut, roadIn, pad, back, R,
-    lanes: [lane(I.entry[0], I.entry[1], true), lane(I.exit[0], I.exit[1], false)],
-    checker: { s0: sLine + c.from, s1: sLine + c.to, lat0: -edge - 0.8, lat1: outerWall(sLine) + 0.8 },
+    k, road, edge: b.HW, outerInset, walls: { outer, pad: padWall, back }, yard, pad, padGrass, lanes, backLane, stalls, lines,
+    checker: { s0: sLine - C.half, s1: sLine + C.half, t0: sLine - C.tip, t1: sLine + C.tip, lat0: -b.HW - 0.45, lat1: -b.HW - (road ? g - 0.15 : Math.min(g, rin * 0.5)), square: C.square },
+    pylon: point(sLine - C.tip - 2.2, g + w + 1.4),
   }
+}
+
+/** Where the woods stand round Dells Raceway Park (from the aerial photos): metres behind the outside wall at which the
+ * trees begin, by lap quarter. Round turns 3 and 4 the woods come right up to the track; behind the pits and south of
+ * the track they stand beyond the lots; west of the front stretch is open field. */
+export const DELLS_WOODS = {
+  edge: [[0, 150], [1, 150], [1.5, 130], [2, 118], [2.7, 114], [2.8, 14], [2.9, 8], [3.9, 8], [3.97, 44], [4, 150]] as Array<[number, number]>,
+  /** Lap quarters where the woods are thick; elsewhere only scattered trees stand past the edge. */
+  thick: [1.3, 3.97] as [number, number],
+  sparse: 0.16,
+  /** How far past the edge the woods run before thinning out. */
+  depth: 130,
+}
+
+/** Metres behind the outside wall where the trees begin at lap quarter `q`. */
+export function woodsEdge(q: number): number {
+  const K = DELLS_WOODS.edge, u = mod(q, 4)
+  for (let i = 0; i + 1 < K.length; i++) if (u >= K[i][0] && u <= K[i + 1][0]) return K[i][1] + (K[i + 1][1] - K[i][1]) * smooth((u - K[i][0]) / (K[i + 1][0] - K[i][0]))
+  return K[0][1]
+}
+
+/** Share of the ground that is wooded at lap quarter `q`, `d` metres behind the outside wall (0 on open ground). */
+export function woodsCover(q: number, d: number): number {
+  const W = DELLS_WOODS, past = d - woodsEdge(q)
+  if (past < 0) return 0
+  const u = mod(q, 4), thick = u >= W.thick[0] && u <= W.thick[1]
+  return (thick ? 1 : W.sparse) * (1 - smooth((past - (W.depth - 50)) / 50))
 }

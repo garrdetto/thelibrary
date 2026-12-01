@@ -30,6 +30,7 @@ Output of `pnpm assets:report` after `pnpm assets --force` on the sources in `as
 | proskater/skater.glb | 3.74 | 0.73 | 1 → 1 | 1 → 1 |
 | tello/quarry.glb | 3.73 | 1.53 | 16 → 16 | 8 → 8 |
 | sandlot3d/ballpark_stadium.glb | 3.29 | 1.22 | 64 → 19 | 43 → 14 |
+| shorttrack/dells_woods.glb | 3.23 | 0.93 | 18 → 18 | 5 → 5 |
 | shorttrack/truck_race_lod0.glb | 3.06 | 0.89 | 29 → 29 | 15 → 15 |
 | shorttrack/truck_livery_1.glb | 2.98 | 0.62 | 187 → 36 | 25 → 16 |
 | shorttrack/truck_livery_3.glb | 2.77 | 0.55 | 187 → 36 | 25 → 16 |
