@@ -9,16 +9,16 @@ export const PIT_EXIT_GAP: number
 export const DELLS_PIT_BUILDING: { id: string; kind: 'building'; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: 'concrete' }
 export function dellsWallGaps(layout: DellsLayout, b: { L: number; TURN: number; P: number; HW: number }): Array<[number, number]>
 export function gapRuns(a: number, b: number, gaps: Array<[number, number]>): Array<[number, number]>
-export const DELLS_TURN_EDGE: { concrete: number; strip: number; reach: number; taper: number; rib: number; stripe: number; concreteTint: number }
+export const DELLS_TURN_EDGE: { concrete: number; strip: number; band: number; reach: number; taper: number; rib: number; dirt: number; concreteTint: number }
 export function dellsTurnEdge(b: { P: number; L: number; TURN: number }): { spans: number[][]; straights: number[][]; k: (s: number) => number }
 export function dellsApron(opts: {
   addMesh: (geo: THREE.BufferGeometry, mat: THREE.Material) => unknown
   ribbon: (fa: Pt, fb: Pt, s0: number, s1: number, segs: number, rep: number, mode: string) => THREE.BufferGeometry
   center: (s: number) => { x: number; z: number; nx: number; nz: number }
   heightAt: (s: number, lat: number) => number
-  P: number; L: number; TURN: number; HW: number; AP: number
+  P: number; L: number; TURN: number; HW: number; AP?: number
   TEX: Record<string, THREE.Texture | null | undefined> | null
-}): { straights: number[][]; k: (s: number) => number }
+}): { straights: number[][]; line: number[][]; k: (s: number) => number }
 export function buildDellsRaceway(opts: {
   scene: THREE.Object3D
   center: (s: number) => { x: number; z: number; nx: number; nz: number }
