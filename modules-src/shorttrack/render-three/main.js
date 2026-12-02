@@ -209,7 +209,7 @@ let quality=store.get('sts_q','low');
 
 const MODE_NAMES={'time-attack':'Time Attack','race':'Solo Race','multiplayer':'Online'};
 const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-'+String(Date.now()).slice(-12).padStart(12,'0');
-// Record boards: the next vehicle model races on versioned keys (`prison-v2` ...); the classic boards are read-only.
+// Record boards: the next vehicle model posts to versioned keys (`prison-v2` ...); the server reads every mode and the classic key as one book per track.
 const REC_TRACK=WORLD.model==='next'?TRACK.rec+'-v2':TRACK.rec;
 const REC={lists:{},state:{},me:null,warned:false,classicAttack:null};let runLap=0;
 async function fetchRecords(mode){
@@ -226,24 +226,23 @@ function recRows(list,mine){return '<tr><th>#</th><th>Driver</th><th>Lap</th><th
 const fmtLap=ms=>{const t=ms/1000,m=Math.floor(t/60);return (m?m+':'+String((t%60).toFixed(3)).padStart(6,'0'):(t).toFixed(3));};
 async function showRecords(boxId,mode){
   const box=$(boxId);if(!box)return;box.dataset.mode=mode;
-  box.innerHTML='<div class="rectabs" role="tablist">'+Object.keys(MODE_NAMES).map(m=>`<button role="tab" aria-selected="${m===mode}" class="${m===mode?'on':''}" data-rec="${m}">${MODE_NAMES[m]}</button>`).join('')+'</div><div class="recscroll"><table class="rec"></table></div><p>Loading...</p>';
+  box.innerHTML='<div class="recscroll"><table class="rec"></table></div><p>Loading...</p>';
   const res=await fetchRecords(mode);if(box.dataset.mode!==mode)return;
   box.querySelector('table').innerHTML=res.records?recRows(res.records,REC.me):'';
-  box.querySelector('p').textContent=res.error||`Every ${MODE_NAMES[mode]} lap \u00b7 ${TRACK.name}`+(race.mode===mode&&player&&player.bestLap?` \u00b7 your best this session ${fmtLap(player.bestLap*1000)}`:'');
+  box.querySelector('p').textContent=res.error||`Every lap in every mode \u00b7 ${TRACK.name}`+(player&&player.bestLap?` \u00b7 your best this session ${fmtLap(player.bestLap*1000)}`:'');
 }
 function submitLap(ms){
   if(LAB)return;
   if(ms<=0||WORLD.model!=='next'||TT.blocksLaps())return;
   const veh=player?.lv.veh||myLv.veh;
   if(!vehicleCountsForRecords(veh)){if(!REC.offWarned){REC.offWarned=true;toast(`Laps in the ${VEHICLES[veh]?.name||'this vehicle'} don’t count toward records`);}return;}
-  const mode=race.mode;runLap++;const best=(REC.lists[mode]||[])[0];
+  const mode=race.mode;runLap++;const book=REC.lists[mode]||REC.lists['time-attack']||[],best=book[0];
   fetch('/api/racing',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'lap',run:RUN_ID,lap:runLap,milliseconds:Math.round(ms),mode,track:REC_TRACK,vehicle:veh})})
     .then(async r=>{
       if(r.status===401||(r.status===403&&!REC.me)){if(!REC.warned){REC.warned=true;toast('Sign in on the library to save your lap records');}return;}
       if(!r.ok){console.warn('lap submit',r.status);return;}
-      const attack=mode==='time-attack';
-      if(attack&&(!best||ms<best.milliseconds))bigMsg('NEW TRACK RECORD',`${MODE_NAMES[mode]} \u00b7 ${fmtLap(ms)}`,3);
-      else if(attack&&((REC.lists[mode]||[]).length<20||ms<REC.lists[mode][19].milliseconds))toast(`Top 20 lap: ${fmtLap(ms)}`);
+      if(!best||ms<best.milliseconds)bigMsg('NEW TRACK RECORD',`${MODE_NAMES[mode]} \u00b7 ${fmtLap(ms)}`,3);
+      else if(book.length<20||ms<book[19].milliseconds)toast(`Top 20 lap: ${fmtLap(ms)}`);
       fetchRecords(mode);try{if(window.parent!==window)window.parent.postMessage({type:'tl-lap',track:REC_TRACK,mode},location.origin);}catch(e){}
     }).catch(()=>{});
 }

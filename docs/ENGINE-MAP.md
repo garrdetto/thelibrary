@@ -15,7 +15,7 @@ The index of every file the learning modules depend on. Read `AGENTS.md`, then t
 - `src/lib/use-blinking-favicon.ts` — unread-message favicon blink — `GroupChat.tsx`.
 - `src/components/ModuleHub.tsx` — homepage library grid and featured module — `index.tsx`.
 - `src/components/ModuleScoreboard.tsx` — top-10 board under scored iframes, refreshes on `tl-score-saved` — `index.tsx`.
-- `src/components/LapRecordBoard.tsx` — lap-record tabs for racing and Short Track Showdown, refreshes on `tl-lap`; `archive` adds a read-only Current/Classic book switch (Short Track's `-v2` boards and the classic ones) — `Racing.tsx`, `index.tsx`.
+- `src/components/LapRecordBoard.tsx` — lap-record tabs for racing and Short Track Showdown, refreshes on `tl-lap`; one mode hides the mode tabs (Short Track: one book per track, every mode and the classic key merged server-side); `archive` adds an optional read-only book switch (unused now) — `Racing.tsx`, `index.tsx`.
 - `src/components/FairwayRecordBoard.tsx` — Fairway Nine record book (Round / Closest to the pin / Match history tabs, admin reset), refreshes on `tl-fairway` — `index.tsx`.
 - `src/components/AnglerRecordBoard.tsx` — Northwoods Angler record book: the top 3 of every species with when each was caught (species filter, admin reset), refreshes on `tl-angler` — `index.tsx`. `src/lib/angler.ts` — its types and fetch client.
 - `src/lib/fairway.ts` — browser-safe Fairway Nine board types, limits, formatting and the fetch client (`fetchFairwayBoard`, `saveFairwayRecord`) — `FairwayRecordBoard.tsx`, `routes/fairway.ts`.
