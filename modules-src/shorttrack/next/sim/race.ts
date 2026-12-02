@@ -3,7 +3,7 @@ import type { AiLevel, Difficulty, TrackDef } from './config'
 import { createCar, speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, mod, rng } from './math'
-import { aiCtl } from './ai'
+import { aiCtl, paceLane } from './ai'
 import { collidePair, place, stepCar } from './physics'
 import { Track } from './track'
 import { newRaceState } from './world'
@@ -58,15 +58,29 @@ export function formV(w: World): number {
   if (v === undefined) {
     const T = w.track, R = T.R
     v = w.cfg.aiPaceSpeed
-    const { outer, inner } = gridLanes(w)
-    for (const lat of [inner, outer]) for (let i = 0; i <= 8; i++) {
-      const s = T.T1 + (T.TURN * i) / 8
+    const { outer, inner } = gridLanes(w), onLine = onLineForm(w)
+    for (const file of [0, 1]) for (let i = 0; i <= 8; i++) {
+      const s = T.T1 + (T.TURN * i) / 8, lat = onLine ? paceLane(w, file, s) : file ? outer : inner
       v = Math.min(v, ((0.9 * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat))) * R) / (R + lat))
     }
     v *= paceLap(w)
     formCache.set(w, v)
   }
   return v
+}
+
+/** On asphalt on the next vehicle model the formation drives the racing line, two wide (`paceLane` in `ai.ts`). */
+export const onLineForm = (w: World): boolean => w.model === 'next' && !w.track.dirt
+
+/**
+ * The formation's speed now: `formV` until the front row is `LAUNCH_D` m from the line on the green-flag lap, then
+ * rising at `LAUNCH_A` m/s² (the stock car's full-throttle pull at that speed) so the whole field goes to the throttle
+ * together and holds its order to the green. Worked out from `formP`, so guests get the same number.
+ */
+export function formNow(w: World): number {
+  const v = formV(w), p = w.race.formP
+  if (!launching(w) || p == null) return v
+  return Math.sqrt(v * v + 2 * LAUNCH_A * (p + LAUNCH_D))
 }
 
 /** + = behind the slot. */
@@ -80,7 +94,7 @@ function slotErr(w: World, c: SimCar): number {
 
 export function formSpeed(w: World, c: SimCar): number {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2, k = inTurn ? (R + lat) / R : 1
-  let v = (formV(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
+  let v = (formNow(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
   if (inTurn) v = Math.min(v, 0.95 * paceLap(w) * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
   return v
 }
@@ -96,9 +110,10 @@ export function rollAt(w: World, c: SimCar, v: number): void {
 /**
  * Coming to the green (from the owner): every car, the AI and the drivers' own, goes to full throttle just before the
  * start/finish line, once the front row is within `LAUNCH_D` m of it on the lap the green comes out. The formation
- * holds until then; past it only the gap to the car ahead limits a car.
+ * speeds up with them (`formNow`), so nobody pulls out of line or runs into the car ahead before the green.
  */
 export const LAUNCH_D = 30
+export const LAUNCH_A = 3.2
 export function launching(w: World): boolean {
   const race = w.race
   return w.model === 'next' && race.ph === 'pace' && race.formP != null && race.formP > -LAUNCH_D && race.formP < w.track.P / 4
@@ -107,7 +122,6 @@ export function launching(w: World): boolean {
 export function capFor(w: World, c: SimCar): number | null {
   const race = w.race, CFG = w.cfg
   if (c.isPace) return null
-  if (race.ph === 'pace' && launching(w)) return null
   if (race.ph === 'pace') {
     if (race.formP == null) return (c.ai ? CFG.aiPaceSpeed : CFG.paceSpeed) * paceLap(w)
     return c.ai ? null : formSpeed(w, c) + 0.6
@@ -238,7 +252,7 @@ export function updateBoosts(w: World, dt: number): void {
 /** One physics step for every visible car, then the pairwise contacts. `input` drives the human-controlled car. */
 export function simulate(w: World, dt: number, input: (c: SimCar) => Controls | null): void {
   const race = w.race
-  if (race.ph === 'pace' && race.formP != null) race.formP += formV(w) * dt
+  if (race.ph === 'pace' && race.formP != null) race.formP += formNow(w) * dt
   const arr: SimCar[] = []
   w.cars.forEach((c) => {
     if (c.vis) arr.push(c)
