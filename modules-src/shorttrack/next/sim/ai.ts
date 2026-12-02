@@ -2,7 +2,7 @@ import { speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, lerp, mod, wrapA } from './math'
 import { resetCar } from './physics'
-import { capFor, formSpeed, launching, paceLap } from './race'
+import { capFor, formSpeed, gridLanes, onLineForm, paceLap } from './race'
 import { lineLat } from './railDriver'
 import type { World } from './world'
 
@@ -24,6 +24,8 @@ export const NEXT_SHIFT = 1.4
 export const NEXT_SIDE = { gap: 0.2, room: 0, shift: 1.2 }
 /** How far (m) the AI keeps its body off the wall on the line: the Lab car's line pulled in a little, as the AI field's cars yaw more at the wall. */
 export const WALL_ROOM = 0.6
+/** The AI's steering keeps its body `keep` m off the wall, looking `look` s ahead at how fast it is closing on it (the Lab driver's guard). */
+export const WALL_AIM = { keep: 0.3, look: 0.5 }
 
 /**
  * The racing line. On asphalt on the next vehicle model every AI car drives the Setup Lab test car's line single file
@@ -40,7 +42,7 @@ export function aiLine(w: World, s: number): number {
  * The Lab line as the AI field drives it, every metre: kept `WALL_ROOM` off the wall and never climbing toward the wall
  * faster than `LINE_SLOPE` m a metre, so a car coming off the apron arrives at the wall instead of sliding into it.
  */
-export const LINE_SLOPE = 0.09
+export const LINE_SLOPE = 0.2
 const tables = new WeakMap<World, Float32Array>()
 function lineTable(w: World): Float32Array {
   let t = tables.get(w)
@@ -220,9 +222,21 @@ function startLane(w: World, c: SimCar, gl: number): number {
   return c.startFile ? lo + wide : lo
 }
 
+/**
+ * The pace laps on the racing line (asphalt, next vehicle model; from the owner): the inside file (`file` 0) drives the
+ * line, the outside file (1) a fifth of a car width off its door, both kept inside the wall and the apron.
+ */
+export function paceLane(w: World, file: number, s: number): number {
+  const { LINE_LO, LINE_HI, SIDE_TIGHT } = aiConsts(w)
+  const lo = clamp(aiLine(w, s), LINE_LO, LINE_HI - SIDE_TIGHT)
+  return file ? lo + SIDE_TIGHT : lo
+}
+
+const formFile = (w: World, c: SimCar): number => (c.fileLane > gridLanes(w).inner + 0.1 ? 1 : 0)
+
 export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   const CFG = w.cfg, T = w.track, race = w.race, DIRT = T.dirt, P = T.P, R = T.R, T1 = T.T1, T2 = T.T2, TURN = T.TURN, HW = T.HW
-  const { AI_GAP, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT, SIDE_SHIFT, LINE_LO, LINE_HI, RAIL } = aiConsts(w, c)
+  const { AI_GAP, AI_TOUCH, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT, SIDE_SHIFT, LINE_LO, LINE_HI, RAIL } = aiConsts(w, c)
   const s = c.tp.s, v = c.vf, ph = race.ph
   let lane: number, target: number
   if (c.isPace) {
@@ -236,15 +250,17 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     c.looseT = Math.max(0, (c.looseT || 0) - dt)
     c.evadeT = Math.max(0, (c.evadeT || 0) - dt)
     const gl = aiLine(w, s), onLine = (o: number) => clamp(o, LINE_LO, LINE_HI)
-    c.startHoldT = Math.max(0, (c.startHoldT || 0) - dt)
-    const cur = slow ? c.fileLane : c.startHoldT > 0 ? startLane(w, c, gl) : onLine(gl + c.passOff)
+    if (w.model !== 'next' || c.cross >= 2) c.startHoldT = Math.max(0, (c.startHoldT || 0) - dt)
+    const form = ph === 'pace' && race.formP != null && onLineForm(w)
+    const cur = form ? paceLane(w, formFile(w, c), s) : slow ? c.fileLane : c.startHoldT > 0 ? startLane(w, c, gl) : onLine(gl + c.passOff)
     let ahead: SimCar | null = null, aheadD = 1e9, haz: SimCar | null = null, hazD = 1e9
+    const twoWide = RAIL && (form || (ph === 'green' && c.cross < 2 && c.gridRow != null))
     for (const o of w.cars.values()) {
       if (o === c || !o.vis) continue
       const ds = mod(o.tp.s - s, P)
       if (ds > 90) continue
       const dl = slow ? Math.abs(o.tp.lat - cur) : Math.min(Math.abs(o.tp.lat - cur), Math.abs(o.tp.lat - c.tp.lat))
-      if (ds < 45 && dl < AI_GAP && ds < aheadD) {
+      if (ds < 45 && dl < (twoWide ? AI_TOUCH : AI_GAP) && ds < aheadD) {
         aheadD = ds
         ahead = o
       }
@@ -279,7 +295,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
         }
       }
     }
-    lane = slow ? c.fileLane : onLine((RAIL ? aiLine(w, T1 + TURN / 2) : T.GROOVE_LOW) + c.passOff)
+    lane = form ? cur : slow ? c.fileLane : onLine((RAIL ? aiLine(w, T1 + TURN / 2) : T.GROOVE_LOW) + c.passOff)
     const mu = CFG.aiGrip * (c.gripB || 1) * Math.max(0.8, 1 - 0.0012 * (c.dmg.l + c.dmg.rt))
     const muP = CFG.grip * (c.gripB || 1) * Math.max(0.8, 1 - 0.0012 * (c.dmg.l + c.dmg.rt) - 0.0006 * (c.dmg.f + c.dmg.r))
     const laneNow = lane
@@ -296,7 +312,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
       target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1) * Math.max(0, dT - 6))
     }
     if (RAIL && !slow) target = Math.min(target, lineSpeed(w, c, mu, muP, M ? M.md : 1, (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)))
-    if (ph === 'pace' && race.formP != null && !c.fin && !launching(w)) target = Math.min(target, formSpeed(w, c))
+    if (ph === 'pace' && race.formP != null && !c.fin) target = Math.min(target, formSpeed(w, c))
     if (ahead) {
       const bumping = c.bumpT > 0 && ahead.id === c.bumpOn && !slow
       const safe = ph === 'pace' ? 2.5 : slow ? 7 : bumping ? 0 : (DIRT ? 2.6 : 1.6) + Math.max(0, v) * (DIRT ? 0.14 : 0.1), cl = Math.max(0, v - ahead.vf)
@@ -325,7 +341,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     if (next && c.hitGripT > 0) target *= 1 - c.hitGripR * 0.35
     {
       const room = HW - 1.3 * CFG.carScale * (c.fw || 1) - c.tp.lat, drift = latVel(w, c)
-      if (drift > 0 && room < drift * (DIRT ? 0.7 : 0.9)) target = Math.min(target, v - (DIRT ? 0.8 : 0.6))
+      if (drift > 0 && room < drift * (DIRT ? 0.7 : 0.9) && !(twoWide && room > 0.3)) target = Math.min(target, v - (DIRT ? 0.8 : 0.6))
     }
     const cap = capFor(w, c)
     if (cap) target = Math.min(target, cap - 0.3)
@@ -343,6 +359,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     c.brkAt = ahead && gap < 14 ? 0.8 : 2.5
   }
   const Ld = 8 + Math.abs(v) * 0.45, tg = T.center(s + Ld)
+  if (!c.isPace && ph === 'pace' && race.formP != null && onLineForm(w)) lane = paceLane(w, formFile(w, c), s + Ld)
   if (!c.isPace && !(ph === 'pace' || ph === 'caution' || c.fin)) {
     const base = aiLine(w, s + Ld)
     lane = c.startHoldT > 0 ? startLane(w, c, base) : clamp(base + c.passOff, LINE_LO, AI_LINE_MAX)
@@ -356,6 +373,12 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     const move = lane - base - c.relLane
     if (w.model !== 'next' || DIRT || c.evadeT > 0 || Math.abs(move) > NEXT_PASS.dead) c.relLane += clamp(move, -rate, rate)
     lane = clamp(base + c.relLane, LINE_LO, AI_LINE_MAX)
+    if (RAIL) {
+      const here = T.center(s), sh = Math.sin(c.h), ch = Math.cos(c.h), yaw = Math.abs(sh * here.tz - ch * here.tx)
+      const toWall = Math.max(0, c.vx * here.nx + c.vz * here.nz), hw = 0.95 * CFG.carScale * (c.fw || 1), hl = 2.35 * CFG.carScale * (c.fl || 1)
+      const edge = HW + 0.1 - c.tp.lat - hw * Math.sqrt(1 - yaw * yaw) - hl * yaw
+      lane = Math.min(lane, c.tp.lat + edge - WALL_AIM.keep - toWall * WALL_AIM.look)
+    }
   }
   const tx = tg.x + tg.nx * lane, tz = tg.z + tg.nz * lane
   const dx = tx - c.x, dz = tz - c.z, dist = Math.hypot(dx, dz) || 1, alpha = wrapA(Math.atan2(dx, dz) - c.h)
@@ -375,6 +398,8 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
  * trims c.paceK, which scales its corner speed and power (and grip when it needs more). Green-flag laps only.
  */
 const PACE_K: [number, number] = [0.82, 1.1]
+/** The next vehicle model's AI may trim further up, so Hard can reach its record laps on every track. */
+const NEXT_PACE_MAX = 1.3
 
 export function aiPace(w: World, c: SimCar, oldSp: number, nsp: number): void {
   const race = w.race, P = w.track.P
@@ -391,7 +416,7 @@ export function aiPace(w: World, c: SimCar, oldSp: number, nsp: number): void {
   c.paceCk[hit] = now
   if (prev == null || now - race.greenT < c.lapTgt * 1.2) return
   const lt = now - prev, err = clamp(lt / c.lapTgt - 1, -0.05, 0.05)
-  c.paceK = clamp((c.paceK || 1) * (1 + 0.85 * err), PACE_K[0], PACE_K[1])
+  c.paceK = clamp((c.paceK || 1) * (1 + 0.85 * err), PACE_K[0], w.model === 'next' ? NEXT_PACE_MAX : PACE_K[1])
   aiPaceApply(c)
 }
 

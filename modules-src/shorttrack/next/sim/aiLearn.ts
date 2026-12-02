@@ -60,7 +60,7 @@ export const AI_LEARN: Record<Difficulty, { share: number; chase: number }> = {
  * learned, and the most trim it adds at a time.
  */
 export const CHASE_SHARE: [number, number] = [0.05, 0.25]
-export const CHASE_MAX = 1.1
+export const CHASE_MAX = 1.3
 const CHASE_TRIM = 0.02
 /** A car within this of the lap it is after leaves its marks alone. */
 const CHASE_NEAR = 1.002
@@ -195,7 +195,8 @@ export function aiLearnLap(L: AiLearn, lap: number | null): void {
 }
 
 /**
- * One race lap done. On a lap with clear track that was still slower than the lap the car is after, it takes more of
+ * One race lap done. The lap the car is after is its own lap target (`lapTgt`), or a quicker driver's best times its
+ * level's `chase` when that is quicker, never past `floor`. On a lap with clear track that was still slower, it takes more of
  * what it learned: enough share to close the gap (`span` is the lap time the whole share is worth), and once it uses
  * everything, a little pace trim. Returns true when it stepped up.
  */
@@ -207,8 +208,9 @@ export function aiChaseLap(L: AiLearn, c: SimCar, lap: number | null, quickest: 
     L.own = Math.min(L.own, lap as number)
     L.seen++
   }
-  if (!L.found || !(L.chase > 0) || !Number.isFinite(quickest) || L.seen < CHASE_LAPS) return false
-  const want = Math.max(quickest * L.chase, L.floor || 0)
+  const own = c.lapTgt > 0 ? c.lapTgt : Infinity, rival = L.chase > 0 && Number.isFinite(quickest) ? quickest * L.chase : Infinity
+  if (!L.found || !Number.isFinite(Math.min(own, rival)) || L.seen < CHASE_LAPS) return false
+  const want = Math.max(Math.min(own, rival), L.floor || 0)
   if (L.own <= want * CHASE_NEAR) return false
   if (L.share < 1) {
     L.share = Math.min(1, L.share + clamp((L.own - want) / L.span, CHASE_SHARE[0], CHASE_SHARE[1]))

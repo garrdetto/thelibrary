@@ -1983,7 +1983,7 @@ function crashSnd(v,dist){
   src.connect(f).connect(g).connect(AU.master);src.start(t,Math.random());src.stop(t+0.9);
 }
 const ENGINE_GAIN={on:0.2,off:0.12,idle:0.06,rival:0.17};
-const rpmOf=c=>c.rail?c.rail.rpm:engineRpm(AU.gearing,c.vf,c.thr);
+const rpmOf=c=>c.rail?c.rail.rpm:engineRpm(AU.gearing,c.ai&&c.paceK>1?c.vf/Math.cbrt(c.powB/(c.powB0||1)):c.vf,c.thr);
 function audioUpdate(){
   if(!AU.ctx)return;AU.seen=performance.now();AU.stale=0;if(AU.asleep){AU.asleep=false;AU.ctx.resume();}
   const t=AU.ctx.currentTime,inRace=!!player&&mode!=='menu'&&mode!=='garage'&&mode!=='lobby';

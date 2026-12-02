@@ -87,14 +87,14 @@ function race(human: boolean, laps: number) {
   return { w, ai, adopted, start, host }
 }
 
-test('the field races on what practice found, at the lap of its level, and stays there with no driver to race', () => {
+test('the field races on what practice found, at the lap of its level, and steps up only toward its own lap target with no driver to race', () => {
   const r = race(false, 8)
   assert.equal(r.adopted, 7)
   assert.equal(r.w.race.ph, 'done')
   for (const c of r.ai) assert.ok(c.learn?.found, 'every AI car carries the practice')
   assert.ok(r.start.every((s) => s.share >= 0 && s.share <= 1 && s.k === practised.paceK))
   assert.ok(Math.max(...r.start.map((s) => s.share)) - Math.min(...r.start.map((s) => s.share)) > 0.005, 'each car a little off the share of its level, as its lap target is')
-  assert.deepEqual(r.ai.map((c) => ({ share: c.learn?.share, k: c.paceK })), r.start, 'nobody steps up')
+  r.ai.forEach((c, i) => { if (c.learn?.share !== r.start[i].share || c.paceK !== r.start[i].k) assert.ok(c.lapTgt > 0, 'a car only steps up toward its own lap target') })
   const best = Math.min(...r.ai.map((c) => c.bestLap ?? 99))
   assert.ok(best < TARGET * 1.01 && best > TARGET * 0.9, `quickest AI lap ${best.toFixed(2)} s around the ${TARGET.toFixed(2)} s of the level`)
 })

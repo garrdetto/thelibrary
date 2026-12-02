@@ -3,7 +3,7 @@ import type { AiLevel, Difficulty, TrackDef } from './config'
 import { createCar, speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, mod, rng } from './math'
-import { aiCtl } from './ai'
+import { aiCtl, paceLane } from './ai'
 import { collidePair, place, stepCar } from './physics'
 import { Track } from './track'
 import { newRaceState } from './world'
@@ -58,15 +58,29 @@ export function formV(w: World): number {
   if (v === undefined) {
     const T = w.track, R = T.R
     v = w.cfg.aiPaceSpeed
-    const { outer, inner } = gridLanes(w)
-    for (const lat of [inner, outer]) for (let i = 0; i <= 8; i++) {
-      const s = T.T1 + (T.TURN * i) / 8
+    const { outer, inner } = gridLanes(w), onLine = onLineForm(w)
+    for (const file of [0, 1]) for (let i = 0; i <= 8; i++) {
+      const s = T.T1 + (T.TURN * i) / 8, lat = onLine ? paceLane(w, file, s) : file ? outer : inner
       v = Math.min(v, ((0.9 * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat))) * R) / (R + lat))
     }
     v *= paceLap(w)
     formCache.set(w, v)
   }
   return v
+}
+
+/** On asphalt on the next vehicle model the formation drives the racing line, two wide (`paceLane` in `ai.ts`). */
+export const onLineForm = (w: World): boolean => w.model === 'next' && !w.track.dirt
+
+/**
+ * The formation's speed now: `formV` until the front row is `LAUNCH_D` m from the line on the green-flag lap, then
+ * rising at `LAUNCH_A` m/s² (the stock car's full-throttle pull at that speed) so the whole field goes to the throttle
+ * together and holds its order to the green. Worked out from `formP`, so guests get the same number.
+ */
+export function formNow(w: World): number {
+  const v = formV(w), p = w.race.formP
+  if (!launching(w) || p == null) return v
+  return Math.sqrt(v * v + 2 * LAUNCH_A * (p + LAUNCH_D))
 }
 
 /** + = behind the slot. */
@@ -80,7 +94,7 @@ function slotErr(w: World, c: SimCar): number {
 
 export function formSpeed(w: World, c: SimCar): number {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2, k = inTurn ? (R + lat) / R : 1
-  let v = (formV(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
+  let v = (formNow(w) + clamp(slotErr(w, c) * 0.5, launching(w) ? 0 : -5, 5)) * k
   if (inTurn) v = Math.min(v, 0.95 * paceLap(w) * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
   return v
 }
@@ -96,9 +110,10 @@ export function rollAt(w: World, c: SimCar, v: number): void {
 /**
  * Coming to the green (from the owner): every car, the AI and the drivers' own, goes to full throttle just before the
  * start/finish line, once the front row is within `LAUNCH_D` m of it on the lap the green comes out. The formation
- * holds until then; past it only the gap to the car ahead limits a car.
+ * speeds up with them (`formNow`), so nobody pulls out of line or runs into the car ahead before the green.
  */
 export const LAUNCH_D = 30
+export const LAUNCH_A = 8
 export function launching(w: World): boolean {
   const race = w.race
   return w.model === 'next' && race.ph === 'pace' && race.formP != null && race.formP > -LAUNCH_D && race.formP < w.track.P / 4
@@ -107,7 +122,6 @@ export function launching(w: World): boolean {
 export function capFor(w: World, c: SimCar): number | null {
   const race = w.race, CFG = w.cfg
   if (c.isPace) return null
-  if (race.ph === 'pace' && launching(w)) return null
   if (race.ph === 'pace') {
     if (race.formP == null) return (c.ai ? CFG.aiPaceSpeed : CFG.paceSpeed) * paceLap(w)
     return c.ai ? null : formSpeed(w, c) + 0.6
@@ -238,7 +252,7 @@ export function updateBoosts(w: World, dt: number): void {
 /** One physics step for every visible car, then the pairwise contacts. `input` drives the human-controlled car. */
 export function simulate(w: World, dt: number, input: (c: SimCar) => Controls | null): void {
   const race = w.race
-  if (race.ph === 'pace' && race.formP != null) race.formP += formV(w) * dt
+  if (race.ph === 'pace' && race.formP != null) race.formP += formNow(w) * dt
   const arr: SimCar[] = []
   w.cars.forEach((c) => {
     if (c.vis) arr.push(c)
@@ -269,15 +283,18 @@ export function tick(w: World, input: (c: SimCar) => Controls | null, raceHost: 
 
 export type GridEntry = { id: string; number: string; ai: boolean; sk?: number; dc?: number; pa?: number; gb?: number; pb?: number; lc?: number; ag?: number; tl?: number }
 
-/** The record laps Hard races between (s): the track's 10th fastest lap of all time (`fast`) and its 20th (`slow`). */
+/**
+ * The laps Hard races between (s): the track's 10th fastest Time Attack lap of all time less `spread` (`fast`) and its
+ * 20th plus `spread` (`slow`).
+ */
 export type LapBand = { fast: number; slow: number }
-export const HARD_BAND = { fast: 10, slow: 20 }
+export const HARD_BAND = { fast: 10, slow: 20, spread: 0.2 }
 
 /** The Hard band from a track's record laps (ms, quickest first), or null with fewer than 3; a shorter board uses its slowest laps. */
 export function hardBand(laps: number[]): LapBand | null {
   const l = laps.filter((ms) => ms > 0).sort((a, b) => a - b).slice(0, HARD_BAND.slow)
   if (l.length < 3) return null
-  return { fast: l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000, slow: l[l.length - 1] / 1000 }
+  return { fast: +(l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000 - HARD_BAND.spread).toFixed(3), slow: +(l[l.length - 1] / 1000 + HARD_BAND.spread).toFixed(3) }
 }
 
 /** A car's lap target from one draw `u` in [0, 1): Hard anywhere in the band, the other levels round the baseline. */
