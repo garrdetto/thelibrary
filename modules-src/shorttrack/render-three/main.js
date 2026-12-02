@@ -188,7 +188,7 @@ let camPref=store.get('sts_cam','chase');if(!CAM_MODES.includes(camPref))camPref
 let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('night')==='1',diff:'medium',cam:camPref,veh:''};
 // AI_LEVELS (sim/config.ts) sets each level's corner aim, braking, passing reach, grip and power edge and aggression.
 // pace/vary: lap-time target as a multiple of the track baseline (the average of its top 20 Time Attack laps),
-// with each car drawn within +/- vary of it, so a Hard field runs right at the record-board average.
+// with each car drawn within +/- vary of it, so a Medium field runs right at the record-board average and a Hard field about 2.5 % under it.
 // Track baseline: the average of the top 20 Time Attack laps on this track (seconds), or null with too few laps.
 // A new board with fewer than 3 laps borrows the classic board's (the next model laps within 3 % of it).
 function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);

@@ -14,8 +14,8 @@ function classicMean(track: TrackId, diff: Difficulty): number {
 }
 
 for (const track of TRACKS) {
-  test(`next vehicle model: ${track} medium AI laps within ${track === 'dirt' ? 5 : 3} % of the classic traces`, () => {
-    const r = runRace(track, 'medium', 5, 'next')
+  test(`next vehicle model: ${track} easy AI (the former medium) laps within ${track === 'dirt' ? 5 : 3} % of the classic medium traces`, () => {
+    const r = runRace(track, 'easy', 5, 'next')
     const ref = classicMean(track, 'medium'), err = Math.abs(r.meanLap / ref - 1) * 100
     assert.equal(r.done, true)
     assert.equal(r.nan, 0)
