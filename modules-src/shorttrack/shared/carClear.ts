@@ -4,8 +4,9 @@
  * spoiler are only regions of the body's texture; this marks them texel by texel.
  *
  * The body's shape is measured first (`measureGreenhouse`): the centreline roof profile gives the
- * roof, the cowl at the bottom of the windshield and the hood, and the places where the upper body
- * turns to the side give the A-pillars and the sail panels. Then every texel is placed on the body
+ * roof, the cowl at the bottom of the windshield and the hood, the places where the upper body
+ * turns to the side give the A-pillars and the sail panels, and a height map of the whole top
+ * surface lets glass that curves down at its sides (lower than the centreline) still count. Then every texel is placed on the body
  * through its triangle and sorted:
  * - windshield: between the roof's front edge and the cowl, inside the pillars; when the model's
  *   texture has darker glass there (generated models usually do), only the dark part;
@@ -29,6 +30,8 @@ export type Greenhouse = {
   zc: number
   binWidth: number
   ytop: Float64Array
+  /** The body's top surface: the highest point in each length × width cell (`BINS` × `ZBINS`). */
+  surface: Float64Array
   limit: Float64Array
   roofFront: number
   roofRear: number
@@ -38,6 +41,7 @@ export type Greenhouse = {
 }
 
 const BINS = 64
+const ZBINS = 24
 
 function faceNormal(pos: ArrayLike<number>, a: number, b: number, c: number): [number, number, number] {
   const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2]
@@ -110,10 +114,24 @@ export function measureGreenhouse(pos: ArrayLike<number>, index: ArrayLike<numbe
       else limit[k] = last
     }
   }
+  const surface = new Float64Array(BINS * ZBINS).fill(-Infinity)
+  const zbin = (z: number) => Math.min(ZBINS - 1, Math.max(0, Math.floor(((z - zc) / halfWidth + 1) * ZBINS / 2)))
+  const cell = Math.min(binWidth, halfWidth * 2 / ZBINS) / 2
+  for (let t = 0; t < n; t++) {
+    const a = corner(index, t, 0), bb = corner(index, t, 1), c = corner(index, t, 2)
+    const span = Math.max(Math.hypot(pos[a * 3] - pos[bb * 3], pos[a * 3 + 2] - pos[bb * 3 + 2]), Math.hypot(pos[a * 3] - pos[c * 3], pos[a * 3 + 2] - pos[c * 3 + 2]), Math.hypot(pos[bb * 3] - pos[c * 3], pos[bb * 3 + 2] - pos[c * 3 + 2]))
+    const steps = Math.min(64, Math.max(1, Math.ceil(span / cell)))
+    for (let i = 0; i <= steps; i++) for (let j = 0; i + j <= steps; j++) {
+      const u = i / steps, w = j / steps, r = 1 - u - w
+      const x = r * pos[a * 3] + u * pos[bb * 3] + w * pos[c * 3], y = r * pos[a * 3 + 1] + u * pos[bb * 3 + 1] + w * pos[c * 3 + 1], z = r * pos[a * 3 + 2] + u * pos[bb * 3 + 2] + w * pos[c * 3 + 2]
+      const k = bin(x) * ZBINS + zbin(z)
+      if (y > surface[k]) surface[k] = y
+    }
+  }
   let deckY = Infinity
   for (let k = 0; k < BINS; k++) if (xAt(k) > lo[0] + 0.045 * length && xAt(k) < lo[0] + 0.09 * length) deckY = Math.min(deckY, ytop[k])
   if (!Number.isFinite(deckY)) deckY = NaN
-  return { lo: [...lo], hi: [...hi], length, height, halfWidth, zc, binWidth, ytop, limit, roofFront, roofRear, hoodY, cowl, deckY }
+  return { lo: [...lo], hi: [...hi], length, height, halfWidth, zc, binWidth, ytop, surface, limit, roofFront, roofRear, hoodY, cowl, deckY }
 }
 
 /** 0 body, 1 windshield, 2 spoiler, 3 rear window for a point on the body with face normal `n`. */
@@ -123,7 +141,8 @@ export function regionAt(g: Greenhouse, p: [number, number, number], n: [number,
   const f = (x - lo[0]) / g.binWidth - 0.5, k = Math.min(BINS - 1, Math.max(0, Math.floor(f))), t = Math.min(1, Math.max(0, f - k))
   const yt = g.ytop[k] + (g.ytop[Math.min(BINS - 1, k + 1)] - g.ytop[k]) * t
   if (Number.isFinite(g.deckY) && x < lo[0] + 0.06 * L && y > g.deckY + 0.01 * H) return 2
-  if (y < yt - 0.1 * H || Math.abs(n[1]) < 0.2) return 0
+  const top = g.surface[Math.min(BINS - 1, Math.max(0, Math.floor((x - lo[0]) / g.binWidth))) * ZBINS + Math.min(ZBINS - 1, Math.max(0, Math.floor(((p[2] - g.zc) / hw + 1) * ZBINS / 2)))]
+  if ((Number.isFinite(top) ? y < top - 0.1 * H : y < yt - 0.1 * H) || Math.abs(n[1]) < 0.2) return 0
   const lim = g.limit[Math.min(BINS - 1, Math.max(0, Math.floor((x - lo[0]) / g.binWidth)))]
   if (!Number.isFinite(lim) || z > lim - 0.04 * hw) return 0
   if (Number.isFinite(g.cowl) && x > g.roofFront - 0.02 * L && x < g.cowl + 0.01 * L && y > g.hoodY + 0.01 * H) return 1
