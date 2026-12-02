@@ -6,7 +6,7 @@ import { boundsOf } from '../shared/carRepaint'
 type V = [number, number, number]
 
 /** A box body with a sloped greenhouse and a spoiler plate on the tail, built from fine grids like a scanned mesh. */
-function sampleCar(sideFrom = 0.9) {
+function sampleCar(sideFrom = 0.9, droop = 0) {
   const pos: number[] = [], index: number[] = []
   const quad = (a: V, b: V, c: V, d: V, n = 8) => {
     const base = pos.length / 3
@@ -28,7 +28,8 @@ function sampleCar(sideFrom = 0.9) {
   }
   box(-2.5, 2.5, 0.2, 0.9, 1)
   const cab: [number, number][] = [[0.9, 0.9], [0.1, 1.3], [-1.0, 1.3], [-2.0, 0.9]]
-  for (let k = 0; k < 3; k++) quad([cab[k][0], cab[k][1], -0.7], [cab[k + 1][0], cab[k + 1][1], -0.7], [cab[k + 1][0], cab[k + 1][1], 0.7], [cab[k][0], cab[k][1], 0.7], 12)
+  for (let k = droop ? 1 : 0; k < 3; k++) quad([cab[k][0], cab[k][1], -0.7], [cab[k + 1][0], cab[k + 1][1], -0.7], [cab[k + 1][0], cab[k + 1][1], 0.7], [cab[k][0], cab[k][1], 0.7], 12)
+  if (droop) for (const s of [-1, 1]) quad([cab[0][0], cab[0][1], 0], [cab[1][0], cab[1][1], 0], [cab[1][0], cab[1][1] - droop, s * 0.7], [cab[0][0], cab[0][1], s * 0.7], 12)
   for (const s of [-1, 1]) {
     const k = (0.9 - sideFrom) / 0.8
     quad([sideFrom, 0.9 + 0.4 * k, s * 0.7], [0.1, 1.3, s * 0.7], [-1.0, 1.3, s * 0.7], [-2.0, 0.9, s * 0.7], 12)
@@ -111,4 +112,12 @@ test('the bottom of the windshield stays glass when its sides are not found down
   const car = sampleCar(0.5)
   const g = measureGreenhouse(car.pos, car.index, boundsOf([car.pos]))!
   assert.equal(regionAt(g, [0.75, 0.97, 0], [0.45, 0.89, 0]), 1)
+})
+
+test('a windshield that curves down at its sides stays glass into its lower corners', () => {
+  const car = sampleCar(0.9, 0.4)
+  const g = measureGreenhouse(car.pos, car.index, boundsOf([car.pos]))!
+  const corner: V = [0.4, 1.15 - 0.4 * 0.625 * (0.6 / 0.7), 0.6]
+  assert.equal(regionAt(g, corner, [0.45, 0.89, 0.2]), 1)
+  assert.equal(regionAt(g, [0.4, 0.75, 0.6], [0.45, 0.89, 0.2]), 0)
 })
