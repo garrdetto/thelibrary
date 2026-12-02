@@ -2,7 +2,7 @@ import { speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, lerp, mod, wrapA } from './math'
 import { resetCar } from './physics'
-import { capFor, formSpeed, gridLanes, onLineForm, paceLap } from './race'
+import { LAUNCH_A, LAUNCH_D, capFor, formSpeed, formV, gridLanes, onLineForm, paceLap } from './race'
 import { lineLat } from './railDriver'
 import type { World } from './world'
 
@@ -23,11 +23,11 @@ type AiConsts = { LINE_LO: number; LINE_HI: number; RAIL: boolean; AI_TOUCH: num
 export const NEXT_SHIFT = 1.4
 export const NEXT_SIDE = { gap: 0.2, room: 0, shift: 1.2 }
 /** How far (m) the AI keeps its body off the wall on the line: the Lab car's line pulled in a little, as the AI field's cars yaw more at the wall. */
-export const WALL_ROOM = +(process.env.ST_ROOM ?? 0.6)
+export const WALL_ROOM = 0.6
 /** The AI's steering keeps its body `keep` m off the wall, looking `look` s ahead at how fast it is closing on it (the Lab driver's guard). */
 export const WALL_AIM = { keep: 0.3, look: 0.5 }
 /** How hard the AI aims below the line by how far above it the car is running, so it holds the line through a turn instead of drifting up. */
-export const AIM_K = +(process.env.ST_AIM ?? 1)
+export const AIM_K = 0.5
 
 /**
  * The racing line. On asphalt on the next vehicle model every AI car drives the Setup Lab test car's line single file
@@ -44,7 +44,7 @@ export function aiLine(w: World, s: number): number {
  * The Lab line as the AI field drives it, every metre: kept `WALL_ROOM` off the wall and never climbing toward the wall
  * faster than `LINE_SLOPE` m a metre, so a car coming off the apron arrives at the wall instead of sliding into it.
  */
-export const LINE_SLOPE = +(process.env.ST_SLOPE ?? 0.2)
+export const LINE_SLOPE = 0.2
 const tables = new WeakMap<World, Float32Array>()
 function lineTable(w: World): Float32Array {
   let t = tables.get(w)
@@ -252,7 +252,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     c.looseT = Math.max(0, (c.looseT || 0) - dt)
     c.evadeT = Math.max(0, (c.evadeT || 0) - dt)
     const gl = aiLine(w, s), onLine = (o: number) => clamp(o, LINE_LO, LINE_HI)
-    c.startHoldT = Math.max(0, (c.startHoldT || 0) - dt)
+    if (c.cross >= 2) c.startHoldT = Math.max(0, (c.startHoldT || 0) - dt)
     const form = ph === 'pace' && race.formP != null && onLineForm(w)
     const cur = form ? paceLane(w, formFile(w, c), s) : slow ? c.fileLane : c.startHoldT > 0 ? startLane(w, c, gl) : onLine(gl + c.passOff)
     let ahead: SimCar | null = null, aheadD = 1e9, haz: SimCar | null = null, hazD = 1e9
@@ -314,6 +314,10 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     }
     if (RAIL && !slow) target = Math.min(target, lineSpeed(w, c, mu, muP, M ? M.md : 1, (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)))
     if (ph === 'pace' && race.formP != null && !c.fin) target = Math.min(target, formSpeed(w, c))
+    if (ph === 'green' && c.cross < 2 && c.gridRow != null && onLineForm(w)) {
+      const d = mod(T.S_LINE - s, P), fv = formV(w)
+      if (d < P / 2) target = Math.min(target, Math.sqrt(fv * fv + 2 * LAUNCH_A * Math.max(0, LAUNCH_D - d)))
+    }
     if (ahead) {
       const bumping = c.bumpT > 0 && ahead.id === c.bumpOn && !slow
       const safe = ph === 'pace' ? 2.5 : slow ? 7 : bumping ? 0 : (DIRT ? 2.6 : 1.6) + Math.max(0, v) * (DIRT ? 0.14 : 0.1), cl = Math.max(0, v - ahead.vf)

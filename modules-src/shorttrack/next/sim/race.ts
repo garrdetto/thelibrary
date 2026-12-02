@@ -113,7 +113,7 @@ export function rollAt(w: World, c: SimCar, v: number): void {
  * speeds up with them (`formNow`), so nobody pulls out of line or runs into the car ahead before the green.
  */
 export const LAUNCH_D = 30
-export const LAUNCH_A = 3.2
+export const LAUNCH_A = 8
 export function launching(w: World): boolean {
   const race = w.race
   return w.model === 'next' && race.ph === 'pace' && race.formP != null && race.formP > -LAUNCH_D && race.formP < w.track.P / 4
