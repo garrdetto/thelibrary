@@ -93,9 +93,21 @@ export function rollAt(w: World, c: SimCar, v: number): void {
   c.vf = sp
 }
 
+/**
+ * Coming to the green (from the owner): every car, the AI and the drivers' own, goes to full throttle just before the
+ * start/finish line, once the front row is within `LAUNCH_D` m of it on the lap the green comes out. The formation
+ * holds until then; past it only the gap to the car ahead limits a car.
+ */
+export const LAUNCH_D = 30
+export function launching(w: World): boolean {
+  const race = w.race
+  return w.model === 'next' && race.ph === 'pace' && race.formP != null && race.formP > -LAUNCH_D && race.formP < w.track.P / 4
+}
+
 export function capFor(w: World, c: SimCar): number | null {
   const race = w.race, CFG = w.cfg
   if (c.isPace) return null
+  if (race.ph === 'pace' && launching(w)) return null
   if (race.ph === 'pace') {
     if (race.formP == null) return (c.ai ? CFG.aiPaceSpeed : CFG.paceSpeed) * paceLap(w)
     return c.ai ? null : formSpeed(w, c) + 0.6
@@ -257,11 +269,28 @@ export function tick(w: World, input: (c: SimCar) => Controls | null, raceHost: 
 
 export type GridEntry = { id: string; number: string; ai: boolean; sk?: number; dc?: number; pa?: number; gb?: number; pb?: number; lc?: number; ag?: number; tl?: number }
 
+/** The record laps Hard races between (s): the track's 10th fastest lap of all time (`fast`) and its 20th (`slow`). */
+export type LapBand = { fast: number; slow: number }
+export const HARD_BAND = { fast: 10, slow: 20 }
+
+/** The Hard band from a track's record laps (ms, quickest first), or null with fewer than 3; a shorter board uses its slowest laps. */
+export function hardBand(laps: number[]): LapBand | null {
+  const l = laps.filter((ms) => ms > 0).sort((a, b) => a - b).slice(0, HARD_BAND.slow)
+  if (l.length < 3) return null
+  return { fast: l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000, slow: l[l.length - 1] / 1000 }
+}
+
+/** A car's lap target from one draw `u` in [0, 1): Hard anywhere in the band, the other levels round the baseline. */
+function lapTarget(u: number, A: AiLevel, diff: Difficulty, baseline: number | null, band: LapBand | null): number {
+  if (diff === 'hard' && band) return +(band.fast + u * (band.slow - band.fast)).toFixed(3)
+  return baseline ? +(baseline * A.pace * (1 + (u * 2 - 1) * A.vary)).toFixed(3) : 0
+}
+
 /**
  * The host's grid, drawn exactly as the classic `hostStart` drew it: the fixed AI field shuffled, numbers a human
  * runs sitting out, per-car skill from a seeded stream, and the whole grid shuffled.
  */
-export function buildGrid(rand: () => number, humans: { id: string; number: string }[], field: string[], settings: { ai: number; diff: Difficulty; levels?: Record<Difficulty, AiLevel> }, baseline: number | null, maxCars: number): GridEntry[] {
+export function buildGrid(rand: () => number, humans: { id: string; number: string }[], field: string[], settings: { ai: number; diff: Difficulty; levels?: Record<Difficulty, AiLevel> }, baseline: number | null, maxCars: number, band: LapBand | null = null): GridEntry[] {
   const ents: GridEntry[] = humans.map((p) => ({ id: p.id, number: p.number, ai: false }))
   const r = rng((rand() * 1e9) | 0), used = new Set(ents.map((e) => e.number)), humanNums = new Set(used), nAI = Math.min(settings.ai, maxCars - ents.length)
   const ro = field.slice()
@@ -274,7 +303,7 @@ export function buildGrid(rand: () => number, humans: { id: string; number: stri
     const number = roster[i]
     used.add(number)
     const A = (settings.levels ?? AI_LEVELS)[settings.diff || 'medium']
-    ents.push({ id: 'ai' + i, number, ai: true, sk: +(A.sk[0] + r() * A.sk[1]).toFixed(3), dc: A.dc, pa: A.pass, gb: A.gb, pb: A.pb, lc: A.lc, ag: A.ag, tl: baseline ? +(baseline * A.pace * (1 + (r() * 2 - 1) * A.vary)).toFixed(3) : 0 })
+    ents.push({ id: 'ai' + i, number, ai: true, sk: +(A.sk[0] + r() * A.sk[1]).toFixed(3), dc: A.dc, pa: A.pass, gb: A.gb, pb: A.pb, lc: A.lc, ag: A.ag, tl: lapTarget(r(), A, settings.diff, baseline, band) })
   }
   for (let i = ents.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1))

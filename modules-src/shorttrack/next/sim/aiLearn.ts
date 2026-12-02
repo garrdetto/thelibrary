@@ -112,6 +112,8 @@ export type AiLearn = {
   chase: number
   own: number
   seen: number
+  /** The quickest lap it ever goes after (s; 0: no limit). Hard stops at the track's 10th fastest lap of all time. */
+  floor: number
 }
 
 export function newAiLearn(marks: AiMarks = MARK_START): AiLearn {
@@ -119,7 +121,7 @@ export function newAiLearn(marks: AiMarks = MARK_START): AiLearn {
   return {
     m: { ...marks }, best: Infinity, trial: null, step: { ...MARK_STEP }, dir: { ...PUSH }, miss: zero(), rest: zero(),
     next: 0, timing: true, dirty: true, wide: 0, slide: 0, line: -1, clock: 0, skip: GREEN_SKIP, t0: null, dmg: 0, laps: 0, gains: 0, band: false, frozen: false,
-    found: null, share: 0, span: 1, chase: 0, own: Infinity, seen: 0,
+    found: null, share: 0, span: 1, chase: 0, own: Infinity, seen: 0, floor: 0,
   }
 }
 
@@ -131,9 +133,9 @@ export function marksShare(m: AiMarks, share: number): AiMarks {
 }
 
 /** A race car's learner: it drives `share` of what practice found and steps up when a driver is quicker. */
-export function raceLearner(found: AiMarks, share: number, span: number, chase: number): AiLearn {
+export function raceLearner(found: AiMarks, share: number, span: number, chase: number, floor = 0): AiLearn {
   const s = clamp(share, 0, 1)
-  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), chase }
+  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), chase, floor: Math.max(0, floor) }
 }
 
 /** Starts the next trial: the next mark that isn't resting and has room to move. */
@@ -206,7 +208,7 @@ export function aiChaseLap(L: AiLearn, c: SimCar, lap: number | null, quickest: 
     L.seen++
   }
   if (!L.found || !(L.chase > 0) || !Number.isFinite(quickest) || L.seen < CHASE_LAPS) return false
-  const want = quickest * L.chase
+  const want = Math.max(quickest * L.chase, L.floor || 0)
   if (L.own <= want * CHASE_NEAR) return false
   if (L.share < 1) {
     L.share = Math.min(1, L.share + clamp((L.own - want) / L.span, CHASE_SHARE[0], CHASE_SHARE[1]))

@@ -45,7 +45,7 @@ import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS
 import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
 import { ENGINE_IDLE_RPM, ENGINE_LIMIT_RPM, createEngine, engineGearing, engineRpm, fetchEngineLoops } from './engine-sample.js';
-import { createWorld, standings as simStandings, simulate as simSimulate, raceControl, updateBoosts, beginRace as simBeginRace, buildGrid, formV, forgetFormV } from '../next/sim/race';
+import { createWorld, standings as simStandings, simulate as simSimulate, raceControl, updateBoosts, beginRace as simBeginRace, buildGrid, hardBand, formV, forgetFormV } from '../next/sim/race';
 
 // ===================== UTILS =====================
 const TAU=Math.PI*2, clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t, mod=(a,n)=>((a%n)+n)%n, smooth=t=>t*t*(3-2*t);
@@ -194,6 +194,11 @@ let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('nigh
 function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
   let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);
   return l.length>=3?l.reduce((a,b)=>a+b,0)/l.length/1000:null;}
+// Hard races between the track's 10th and 20th fastest Time Attack laps of all time (hardBand in sim/race.ts): each car's
+// lap target is drawn in that band, practice aims at its quick end, and no car chases a quicker driver past it.
+function aiHardBand(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
+  let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);return hardBand(l);}
+function aiBand(diff){return diff==='hard'?aiHardBand():null;}
 // ag: chance an AI races a car alongside hard (holds its line, door to door) instead of giving it room
 // Each vehicle (truck, Super Late Model) keeps its own saved paint scheme; 'sts_livery' remembers the last one used.
 const lvKey=v=>'sts_livery_'+v;
@@ -1780,7 +1785,7 @@ function hostStart(){
   readHostSettings();
   const field=AI_FIELD.map(l=>cleanLv(l)),byNum=new Map(field.map(l=>[l.number,l]));
   const humans=[...NET.players.values()].filter(p=>!p.away).map(p=>({id:p.id,number:p.lv.number}));
-  const grid=buildGrid(()=>SIM.rand(),humans,field.map(l=>l.number),{ai:settings.ai,diff:settings.diff||'medium'},aiBaseline(),CFG.maxCars)
+  const grid=buildGrid(()=>SIM.rand(),humans,field.map(l=>l.number),{ai:settings.ai,diff:settings.diff||'medium'},aiBaseline(),CFG.maxCars,aiBand(settings.diff||'medium'))
     .map(({number,...e})=>({...e,lv:hostVehicle(e.ai?byNum.get(number):NET.players.get(e.id).lv,myLv.veh)}));
   const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);
   if(NET.online)holdBegin(new Set(grid.filter(e=>!e.ai&&e.id!=='host'&&NET.conns.has(e.id)).map(e=>e.id)));
@@ -1816,7 +1821,7 @@ function holdTick(now){
 function startAiPractice(){
   AIP=null;if(WORLD.model!=='next'||LAB||DIRT||!NET.host)return;
   const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return;
-  const diff=settings.diff||'medium',base=aiBaseline(),target=base?base*AI_LEVELS[diff].pace:null;
+  const diff=settings.diff||'medium',base=aiBaseline(),band=aiBand(diff),target=band?band.fast:base?base*AI_LEVELS[diff].pace:null;
   const key=[TRACK_ID,diff,target?target.toFixed(3):'-',ai.stockCar,ai.fl,ai.fw,TT.isTesting()?JSON.stringify(CFG):''].join('|'),done=AIP_DONE.get(key);
   if(done){fieldAdopt(done);return;}
   AIP={key,job:aiPractice(WORLD.def,'next',diff,target,{cfg:{...CFG},stockCar:ai.stockCar,fl:ai.fl,fw:ai.fw})};
@@ -1828,7 +1833,7 @@ function aiPracticeFrame(){
 // With ?autopilot=1 (a demo: the AI drives the player's car too) that car runs on as much of the practice as a car may race on, so
 // there is a quick driver for the field to go after.
 function fieldAdopt(r){
-  adoptPractice(WORLD,r);
+  const band=aiBand(r.diff);adoptPractice(WORLD,r,band?band.fast:0);
   if(AUTOPILOT&&player&&!player.learn){const A=AI_LEVELS.hard;Object.assign(player,{skill:A.sk[0],aiDecel:A.dc,passD:A.pass,laneCD:A.lc,aggr:A.ag});player.learn=raceLearner(r.found,1,1,0);}
 }
 // What the field has learned, for the running order box: how much of its practice it is racing on.

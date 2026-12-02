@@ -2,7 +2,8 @@ import { speedOf } from './car'
 import type { Controls, SimCar } from './car'
 import { clamp, lerp, mod, wrapA } from './math'
 import { resetCar } from './physics'
-import { capFor, formSpeed, paceLap } from './race'
+import { capFor, formSpeed, launching, paceLap } from './race'
+import { lineLat } from './railDriver'
 import type { World } from './world'
 
 /**
@@ -10,16 +11,51 @@ import type { World } from './world'
  * across); AI_GAP adds a safety margin; AI_PASS is the lane width used to pull alongside; AI_SHIFT how fast (m/s)
  * the AI moves across the track; AI_CORNER the share of the real grip limit used in the turns.
  */
-type AiConsts = { AI_TOUCH: number; AI_GAP: number; AI_PASS: number; AI_SHIFT: number; AI_CORNER: number; CAR_LEN: number; AI_LINE_MAX: number; SIDE_LEN: number; SIDE_TIGHT: number; SIDE_ROOM: number; SIDE_SHIFT: number }
+type AiConsts = { LINE_LO: number; LINE_HI: number; RAIL: boolean; AI_TOUCH: number; AI_GAP: number; AI_PASS: number; AI_SHIFT: number; AI_CORNER: number; CAR_LEN: number; AI_LINE_MAX: number; SIDE_LEN: number; SIDE_TIGHT: number; SIDE_ROOM: number; SIDE_SHIFT: number }
 
 /**
  * Asphalt on the next vehicle model: cars race each other tight and move across the track smoothly. `NEXT_SHIFT` is
  * how fast (m/s) a car changes lane; with a car alongside it only moves when the two would be closer than a door's
- * width plus `NEXT_SIDE.tight` (`room` more when it chooses to give room), and then at `NEXT_SIDE.shift` m/s, not in
- * a swerve. The classic model keeps its wider gaps and quicker moves for its recorded traces.
+ * width plus `NEXT_SIDE.gap` of a car's width (from the owner: about a fifth of a car width between the inside and outside
+ * car, whether it races the other car hard or gives it room), and then at `NEXT_SIDE.shift` m/s, not in a swerve. The
+ * classic model keeps its wider gaps and quicker moves for its recorded traces.
  */
 export const NEXT_SHIFT = 1.4
-export const NEXT_SIDE = { tight: 0.3, room: 0.35, shift: 1.2 }
+export const NEXT_SIDE = { gap: 0.2, room: 0, shift: 1.2 }
+/** How far (m) the AI keeps its body off the wall on the line: the Lab car's line pulled in a little, as the AI field's cars yaw more at the wall. */
+export const WALL_ROOM = 0.6
+
+/**
+ * The racing line. On asphalt on the next vehicle model every AI car drives the Setup Lab test car's line single file
+ * (`lineLat` in `railDriver.ts`: by the outside wall on the straights, down to the apron through the middle of each turn
+ * and back up to the wall on exit); the classic model and dirt keep the track's groove.
+ */
+export function aiLine(w: World, s: number): number {
+  if (!aiConsts(w).RAIL) return w.track.grooveLat(s)
+  const t = lineTable(w), n = t.length, x = mod(s, w.track.P), i = Math.floor(x), f = x - i
+  return lerp(t[i % n], t[(i + 1) % n], f)
+}
+
+/**
+ * The Lab line as the AI field drives it, every metre: kept `WALL_ROOM` off the wall and never climbing toward the wall
+ * faster than `LINE_SLOPE` m a metre, so a car coming off the apron arrives at the wall instead of sliding into it.
+ */
+export const LINE_SLOPE = 0.09
+const tables = new WeakMap<World, Float32Array>()
+function lineTable(w: World): Float32Array {
+  let t = tables.get(w)
+  if (!t) {
+    const T = w.track, k = aiConsts(w), n = Math.ceil(T.P)
+    t = new Float32Array(n)
+    for (let i = 0; i < n; i++) t[i] = clamp(lineLat(T, i), k.LINE_LO, k.LINE_HI)
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < n; i++) t[i] = Math.min(t[i], t[(i + n - 1) % n] + LINE_SLOPE)
+      for (let i = n - 1; i >= 0; i--) t[i] = Math.min(t[i], t[(i + 1) % n] + LINE_SLOPE)
+    }
+    tables.set(w, t)
+  }
+  return t
+}
 /**
  * Passing without weaving (same model and surface): a car pulls out only once it has been held up for `held` s
  * within `near` car lengths of the car ahead, stays in its lane at least `stay` s, waits `back` s after coming back to
@@ -28,6 +64,43 @@ export const NEXT_SIDE = { tight: 0.3, room: 0.35, shift: 1.2 }
 export const NEXT_PASS = { near: 3, held: 0.7, stay: 4, back: 3, dead: 0.2 }
 
 const cache = new WeakMap<World, Map<string, AiConsts>>()
+const radii = new WeakMap<World, Float32Array>()
+
+/** The racing line's radius (m) at every metre of the lap, from three points `LINE_SPAN` m apart. */
+const LINE_SPAN = 4
+function lineRadii(w: World): Float32Array {
+  let r = radii.get(w)
+  if (!r) {
+    const T = w.track, n = Math.ceil(T.P), out = new Float32Array(n)
+    const at = (s: number) => {
+      const c = T.center(s), l = aiLine(w, s)
+      return [c.x + c.nx * l, c.z + c.nz * l]
+    }
+    for (let i = 0; i < n; i++) {
+      const [ax, az] = at(i - LINE_SPAN), [bx, bz] = at(i), [cx, cz] = at(i + LINE_SPAN)
+      const ab = Math.hypot(bx - ax, bz - az), bc = Math.hypot(cx - bx, cz - bz), ca = Math.hypot(ax - cx, az - cz)
+      const cross = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax))
+      out[i] = cross < 1e-6 ? 1e4 : Math.min(1e4, (ab * bc * ca) / (2 * cross))
+    }
+    radii.set(w, (r = out))
+  }
+  return r
+}
+
+/**
+ * The speed the racing line allows here: each point ahead is taken at the grip its real radius and banking give (as
+ * the level's own turn speed is), and the car must be able to brake down to it in the distance left.
+ */
+function lineSpeed(w: World, c: SimCar, mu: number, muP: number, mark: number, decel: number): number {
+  const T = w.track, r = lineRadii(w), n = r.length, { AI_CORNER } = aiConsts(w, c), v = Math.max(0, c.vf), reach = Math.min(90, (v * v) / (2 * decel) + 8)
+  let best = Infinity
+  for (let d = 0; d <= reach; d += 2) {
+    const s = c.tp.s + d, R = r[Math.floor(mod(s, T.P)) % n], lat = aiLine(w, s)
+    const lim = Math.min(Math.sqrt(T.aMaxAt(s, lat, muP) * R) * AI_CORNER, Math.sqrt(T.aMaxAt(s, lat, mu) * R) * 0.95 * c.skill * aiCornerK(c)) * mark
+    best = Math.min(best, Math.sqrt(lim * lim + 2 * decel * Math.max(0, d - 4)))
+  }
+  return best
+}
 
 /** Racecraft spacing for car `c`: lengths follow its footprint length, lateral gaps its width (smaller bodies race closer). */
 export function aiConsts(w: World, c?: Pick<SimCar, 'fl' | 'fw'>): AiConsts {
@@ -36,10 +109,12 @@ export function aiConsts(w: World, c?: Pick<SimCar, 'fl' | 'fw'>): AiConsts {
   if (!byCar) cache.set(w, (byCar = new Map()))
   let k = byCar.get(key)
   if (!k) {
-    const CS = w.cfg.carScale, DIRT = w.track.dirt, tight = w.model === 'next' && !DIRT, room = (DIRT ? 1.0 : 0.6) * Math.min(1, fw * 1.4), AI_TOUCH = 2 * CS * fw, AI_GAP = AI_TOUCH + room
+    const T = w.track, CS = w.cfg.carScale, DIRT = T.dirt, tight = w.model === 'next' && !DIRT, room = (DIRT ? 1.0 : 0.6) * Math.min(1, fw * 1.4), AI_TOUCH = 2 * CS * fw, AI_GAP = AI_TOUCH + room
+    const LINE_LO = tight ? Math.min(T.LINE_MIN, lineLat(T, T.T1 + T.TURN / 2)) : T.LINE_MIN, LINE_HI = tight ? Math.max(T.LINE_MAX, T.HW - CS * fw - WALL_ROOM) : T.LINE_MAX
     k = {
-      AI_TOUCH, AI_GAP, AI_PASS: AI_GAP + 0.9 * Math.min(1, fw * 1.4), AI_SHIFT: DIRT ? 2.2 : tight ? NEXT_SHIFT : 2.8, AI_CORNER: DIRT ? 0.975 : 0.998, CAR_LEN: 5.5 * CS * fl, AI_LINE_MAX: w.track.LINE_MAX - 0.5,
-      SIDE_LEN: 6.6 * CS * fl, SIDE_TIGHT: tight ? AI_TOUCH + NEXT_SIDE.tight : AI_GAP + 0.2, SIDE_ROOM: tight ? NEXT_SIDE.room : Math.min(1, fw * 1.4), SIDE_SHIFT: tight ? NEXT_SIDE.shift : 4.5,
+      LINE_LO, LINE_HI, RAIL: tight,
+      AI_TOUCH, AI_GAP, AI_PASS: AI_GAP + 0.9 * Math.min(1, fw * 1.4), AI_SHIFT: DIRT ? 2.2 : tight ? NEXT_SHIFT : 2.8, AI_CORNER: DIRT ? 0.975 : 0.998, CAR_LEN: 5.5 * CS * fl, AI_LINE_MAX: tight ? LINE_HI : T.LINE_MAX - 0.5,
+      SIDE_LEN: 6.6 * CS * fl, SIDE_TIGHT: tight ? AI_TOUCH * (1 + NEXT_SIDE.gap) : AI_GAP + 0.2, SIDE_ROOM: tight ? NEXT_SIDE.room : Math.min(1, fw * 1.4), SIDE_SHIFT: tight ? NEXT_SIDE.shift : 4.5,
     }
     byCar.set(key, k)
   }
@@ -89,7 +164,7 @@ function laneClear(w: World, c: SimCar, lat: number): boolean {
  * lane, door to door) or give room (an extra car-width and a small lift when the other car is level or ahead).
  */
 function sideBySide(w: World, c: SimCar, lane: number): { lane: number; lift: number } {
-  const { SIDE_LEN, SIDE_TIGHT, SIDE_ROOM, AI_GAP } = aiConsts(w, c), T = w.track
+  const { SIDE_LEN, SIDE_TIGHT, SIDE_ROOM, AI_GAP, LINE_LO, LINE_HI, RAIL } = aiConsts(w, c)
   let o: SimCar | null = null, best = 1e9, ds = 0
   for (const q of w.cars.values()) {
     if (q === c || !q.vis || q.isPace) continue
@@ -116,9 +191,9 @@ function sideBySide(w: World, c: SimCar, lane: number): { lane: number; lift: nu
     const p = clamp((c.aggr ?? 0.5) + lead * 0.2 + (o.isPlayer ? 0 : -0.05), 0.03, 0.97)
     c.sideMode = w.rand() < p ? 'hard' : 'room'
   }
-  const dlat = o.tp.lat - c.tp.lat, outside = Math.abs(dlat) > 0.4 ? dlat > 0 : String(c.id) < String(o.id), sep = SIDE_TIGHT + (c.sideMode === 'room' ? SIDE_ROOM : 0.1)
+  const dlat = o.tp.lat - c.tp.lat, outside = Math.abs(dlat) > 0.4 ? dlat > 0 : String(c.id) < String(o.id), sep = SIDE_TIGHT + (c.sideMode === 'room' ? SIDE_ROOM : RAIL ? 0 : 0.1)
   let ln = outside ? Math.min(lane, o.tp.lat - sep) : Math.max(lane, o.tp.lat + sep)
-  ln = clamp(ln, T.LINE_MIN, T.LINE_MAX)
+  ln = clamp(ln, LINE_LO, LINE_HI)
   let lift = 1
   if (c.sideMode === 'room') {
     if (ds > -1.5) lift = 0.985
@@ -130,24 +205,24 @@ function sideBySide(w: World, c: SimCar, lane: number): { lane: number; lift: nu
 
 /** Picks the side to pass on: inside first, the outside if that is the only room. */
 function passLane(w: World, c: SimCar, ahead: SimCar, gl: number): number | null {
-  const { AI_PASS, AI_GAP } = aiConsts(w, c), T = w.track
-  const onLine = (o: number) => clamp(o, T.LINE_MIN, T.LINE_MAX), low = onLine(Math.min(gl, ahead.tp.lat) - AI_PASS), high = onLine(Math.max(gl, ahead.tp.lat) + AI_PASS)
+  const { AI_PASS, AI_GAP, LINE_LO, LINE_HI } = aiConsts(w, c)
+  const onLine = (o: number) => clamp(o, LINE_LO, LINE_HI), low = onLine(Math.min(gl, ahead.tp.lat) - AI_PASS), high = onLine(Math.max(gl, ahead.tp.lat) + AI_PASS)
   const opts = [low, high].filter((l) => Math.abs(l - ahead.tp.lat) >= AI_GAP + 0.3)
   if (c.tp.lat > ahead.tp.lat + 0.8) opts.reverse()
   for (const l of opts) if (laneClear(w, c, l)) return l
   return null
 }
 
-/** Two wide off the green: the inside file runs the groove, the outside file a lane width above it. */
+/** Two wide off the green: the inside file runs the line, the outside file beside it (on asphalt a fifth of a car width off its door). */
 function startLane(w: World, c: SimCar, gl: number): number {
-  const { AI_LINE_MAX, AI_PASS } = aiConsts(w, c)
-  const lo = clamp(gl, w.track.LINE_MIN, AI_LINE_MAX - AI_PASS)
-  return c.startFile ? lo + AI_PASS : lo
+  const { AI_LINE_MAX, AI_PASS, SIDE_TIGHT, RAIL, LINE_LO } = aiConsts(w, c), wide = RAIL ? SIDE_TIGHT : AI_PASS
+  const lo = clamp(gl, LINE_LO, AI_LINE_MAX - wide)
+  return c.startFile ? lo + wide : lo
 }
 
 export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   const CFG = w.cfg, T = w.track, race = w.race, DIRT = T.dirt, P = T.P, R = T.R, T1 = T.T1, T2 = T.T2, TURN = T.TURN, HW = T.HW
-  const { AI_GAP, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT, SIDE_SHIFT } = aiConsts(w, c)
+  const { AI_GAP, AI_CORNER, CAR_LEN, AI_LINE_MAX, AI_SHIFT, SIDE_SHIFT, LINE_LO, LINE_HI, RAIL } = aiConsts(w, c)
   const s = c.tp.s, v = c.vf, ph = race.ph
   let lane: number, target: number
   if (c.isPace) {
@@ -160,7 +235,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     c.bumpT = Math.max(0, (c.bumpT || 0) - dt)
     c.looseT = Math.max(0, (c.looseT || 0) - dt)
     c.evadeT = Math.max(0, (c.evadeT || 0) - dt)
-    const gl = T.grooveLat(s), onLine = (o: number) => clamp(o, T.LINE_MIN, T.LINE_MAX)
+    const gl = aiLine(w, s), onLine = (o: number) => clamp(o, LINE_LO, LINE_HI)
     c.startHoldT = Math.max(0, (c.startHoldT || 0) - dt)
     const cur = slow ? c.fileLane : c.startHoldT > 0 ? startLane(w, c, gl) : onLine(gl + c.passOff)
     let ahead: SimCar | null = null, aheadD = 1e9, haz: SimCar | null = null, hazD = 1e9
@@ -204,7 +279,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
         }
       }
     }
-    lane = slow ? c.fileLane : onLine(T.GROOVE_LOW + c.passOff)
+    lane = slow ? c.fileLane : onLine((RAIL ? aiLine(w, T1 + TURN / 2) : T.GROOVE_LOW) + c.passOff)
     const mu = CFG.aiGrip * (c.gripB || 1) * Math.max(0.8, 1 - 0.0012 * (c.dmg.l + c.dmg.rt))
     const muP = CFG.grip * (c.gripB || 1) * Math.max(0.8, 1 - 0.0012 * (c.dmg.l + c.dmg.rt) - 0.0006 * (c.dmg.f + c.dmg.r))
     const laneNow = lane
@@ -220,7 +295,8 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
       const dT = (s < T1 ? T1 : T2) - s
       target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1) * Math.max(0, dT - 6))
     }
-    if (ph === 'pace' && race.formP != null && !c.fin) target = Math.min(target, formSpeed(w, c))
+    if (RAIL && !slow) target = Math.min(target, lineSpeed(w, c, mu, muP, M ? M.md : 1, (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)))
+    if (ph === 'pace' && race.formP != null && !c.fin && !launching(w)) target = Math.min(target, formSpeed(w, c))
     if (ahead) {
       const bumping = c.bumpT > 0 && ahead.id === c.bumpOn && !slow
       const safe = ph === 'pace' ? 2.5 : slow ? 7 : bumping ? 0 : (DIRT ? 2.6 : 1.6) + Math.max(0, v) * (DIRT ? 0.14 : 0.1), cl = Math.max(0, v - ahead.vf)
@@ -268,8 +344,8 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   }
   const Ld = 8 + Math.abs(v) * 0.45, tg = T.center(s + Ld)
   if (!c.isPace && !(ph === 'pace' || ph === 'caution' || c.fin)) {
-    const base = T.grooveLat(s + Ld)
-    lane = c.startHoldT > 0 ? startLane(w, c, base) : clamp(base + c.passOff, T.LINE_MIN, AI_LINE_MAX)
+    const base = aiLine(w, s + Ld)
+    lane = c.startHoldT > 0 ? startLane(w, c, base) : clamp(base + c.passOff, LINE_LO, AI_LINE_MAX)
     if (c.evadeT > 0) lane = c.evadeLane
     if (c.looseT > 0) lane = Math.min(AI_LINE_MAX, lane + 0.6)
     const want = lane, sb = sideBySide(w, c, lane)
@@ -279,7 +355,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     const rate = (c.evadeT > 0 ? 7 : sb.lane !== want ? SIDE_SHIFT : AI_SHIFT) * dt
     const move = lane - base - c.relLane
     if (w.model !== 'next' || DIRT || c.evadeT > 0 || Math.abs(move) > NEXT_PASS.dead) c.relLane += clamp(move, -rate, rate)
-    lane = clamp(base + c.relLane, T.LINE_MIN, AI_LINE_MAX)
+    lane = clamp(base + c.relLane, LINE_LO, AI_LINE_MAX)
   }
   const tx = tg.x + tg.nx * lane, tz = tg.z + tg.nz * lane
   const dx = tx - c.x, dz = tz - c.z, dist = Math.hypot(dx, dz) || 1, alpha = wrapA(Math.atan2(dx, dz) - c.h)
@@ -287,7 +363,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   const sliding = !c.isPace && (DIRT ? Math.abs(c.av) > 0.8 : Math.abs(c.av) > 0.32 || c.slip > 2.6)
   const steer = clamp(delta / sm - (sliding ? clamp(c.av * 0.6, -0.5, 0.5) : 0), -1, 1)
   if (c.learn && !c.learn.found && !c.isPace) {
-    c.learn.wide += Math.abs(c.tp.lat - (T.grooveLat(s) + c.passOff)) * dt
+    c.learn.wide += Math.abs(c.tp.lat - (aiLine(w, s) + c.passOff)) * dt
     if (sliding) c.learn.slide += dt
   }
   const brkAt = !c.isPace && c.aiTurn && !c.brkTight ? 5 : c.brkAt || 2.5
