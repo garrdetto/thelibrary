@@ -62,6 +62,33 @@ test('windshield, rear window and spoiler are told apart from paint', () => {
   assert.equal(regionAt(g, [-2.45, 1.05, 0.3], aft), 2)
 })
 
+test('a windshield with few vertices is still glass down its middle', () => {
+  const pos: number[] = [], index: number[] = []
+  const quad = (a: V, b: V, c: V, d: V) => {
+    const k = pos.length / 3
+    pos.push(...a, ...b, ...c, ...d)
+    index.push(k, k + 1, k + 2, k, k + 2, k + 3)
+  }
+  const strip = (pts: [number, number][], z = 0.7) => {
+    for (let k = 0; k + 1 < pts.length; k++) for (const [z0, z1] of [[-z, 0], [0, z]]) {
+      quad([pts[k][0], pts[k][1], z0], [pts[k + 1][0], pts[k + 1][1], z0], [pts[k + 1][0], pts[k + 1][1], z1], [pts[k][0], pts[k][1], z1])
+    }
+  }
+  const run = (x0: number, x1: number, y: number) => { const out: [number, number][] = []; for (let x = x0; x >= x1 - 1e-6; x -= 0.1) out.push([x, y]); return out }
+  strip(run(2.5, 0.9, 0.9), 1); strip([[0.9, 0.9], [0.1, 1.3]]); strip(run(0.1, -1.0, 1.3)); strip([[-1.0, 1.3], [-2.0, 0.9]]); strip(run(-2.0, -2.5, 0.9), 1)
+  const top = (x: number) => (x > 0.1 ? 1.3 - (x - 0.1) * 0.5 : x > -1 ? 1.3 : 1.3 + (x + 1) * 0.4)
+  for (const s of [-1, 1]) for (let x = 0.8; x > -1.95; x -= 0.1) {
+    const xn = x - 0.1
+    quad([x, 0.92, s * 0.7], [xn, 0.92, s * 0.7], [xn, top(xn) - 0.02, s * 0.7], [x, top(x) - 0.02, s * 0.7])
+  }
+  pos.push(0, 0, -1, 0, 0, 1)
+  const p = new Float32Array(pos)
+  const g = measureGreenhouse(p, new Uint32Array(index), boundsOf([p]))!
+  assert.ok(g)
+  assert.equal(regionAt(g, [0.5, 1.1, 0], [0.45, 0.89, 0]), 1)
+  assert.equal(regionAt(g, [0.5, 1.02, 0.2], [-0.45, -0.89, 0]), 1, 'the inside face of the glass too')
+})
+
 test('spoiler triangles are only the plate on the tail', () => {
   const car = sampleCar()
   const found = spoilerTriangles(car.pos, car.index, boundsOf([car.pos]), 0, car.index.length / 3)

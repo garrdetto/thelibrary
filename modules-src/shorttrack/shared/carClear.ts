@@ -53,6 +53,20 @@ function faceNormal(pos: ArrayLike<number>, a: number, b: number, c: number): [n
 const triangleCount = (pos: ArrayLike<number>, index: ArrayLike<number> | null) => Math.floor((index ? index.length : pos.length / 3) / 3)
 const corner = (index: ArrayLike<number> | null, t: number, k: number) => (index ? index[t * 3 + k] : t * 3 + k)
 
+/** Empty profile bins (a coarse mesh has no vertex in them) take the straight line between their filled neighbours. */
+function fillGaps(ytop: Float64Array) {
+  let prev = -1
+  for (let k = 0; k <= BINS; k++) {
+    if (k < BINS && !Number.isFinite(ytop[k])) continue
+    for (let j = prev + 1; j < k; j++) {
+      if (prev < 0) ytop[j] = k < BINS ? ytop[k] : 0
+      else if (k >= BINS) ytop[j] = ytop[prev]
+      else ytop[j] = ytop[prev] + ((ytop[k] - ytop[prev]) * (j - prev)) / (k - prev)
+    }
+    prev = k
+  }
+}
+
 /** The roof, cowl, pillars and deck of a body in the car frame (+x forward, +y up), or null if it has no roof to measure. */
 export function measureGreenhouse(pos: ArrayLike<number>, index: ArrayLike<number> | null, b: Bounds): Greenhouse | null {
   const lo = b.min, hi = b.max
@@ -66,7 +80,7 @@ export function measureGreenhouse(pos: ArrayLike<number>, index: ArrayLike<numbe
     const k = bin(pos[i])
     if (pos[i + 1] > ytop[k]) ytop[k] = pos[i + 1]
   }
-  for (let k = 0; k < BINS; k++) if (!Number.isFinite(ytop[k])) ytop[k] = k ? ytop[k - 1] : 0
+  fillGaps(ytop)
   const xAt = (k: number) => lo[0] + (k + 0.5) * binWidth
   let top = 0
   for (let k = 1; k < BINS; k++) if (ytop[k] > ytop[top]) top = k
