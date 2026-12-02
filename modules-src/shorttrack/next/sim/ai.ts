@@ -91,7 +91,7 @@ function lineRadii(w: World): Float32Array {
  * The speed the racing line allows here: each point ahead is taken at the grip its real radius and banking give (as
  * the level's own turn speed is), and the car must be able to brake down to it in the distance left.
  */
-function lineSpeed(w: World, c: SimCar, mu: number, muP: number, mark: number, decel: number): number {
+function lineSpeed(w: World, c: SimCar, _mu: number, muP: number, mark: number, decel: number): number {
   const T = w.track, r = lineRadii(w), n = r.length, { AI_CORNER } = aiConsts(w, c), v = Math.max(0, c.vf), reach = Math.min(90, (v * v) / (2 * decel) + 8)
   let best = Infinity
   for (let d = 0; d <= reach; d += 2) {
