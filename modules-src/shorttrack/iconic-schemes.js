@@ -137,7 +137,28 @@ export const ICONIC_FIELD=[
     side:[['poly',[[0.25,0],[0.45,0.5],[1,0.75],[1,0]],'#111111'],['streak',0.22,0.0,1,0.82,0.03,0.03,'#ff6a00'],['logo',0.22,0.7,0.8,'goduddy']],
     hood:{color:'#7bd12f',logo:['goduddy',1.1,1.75]}},
 ];
-export const ICONIC=Object.fromEntries(ICONIC_FIELD.map(f=>[f.scheme,f]));
+// The Straight Rail Setup Lab's test car, painted as the owner's reference photo (2026-11-30, "use it exactly, even with
+// the current sponsors"): a black body, a slate wash under orange and gold flames sweeping forward from the rear quarter,
+// a stars-and-stripes 11 edged in orange on the doors, a white 11 edged in blue on the roof, KENDALL over the door, the
+// AMERICAN FAMILY INSURANCE banner on the rear quarter and hood, and the small fender, rocker and hood decals.
+export const LAB_CAR={name:'Setup Lab',number:'11',scheme:'lab11',num:{fill:'#ffffff',outline:'#f39a4a',accent:'#1f3a93'},
+  roofNum:{style:'outline',fill:'#eef1f6',outline:'#1f3a93',accent:'#1f3a93'},
+  primary:'#0b0d14',secondary:'#f28c1b',accent:'#ffc93c',
+  logos:{amfam:{kind:'duo',text:'AMERICAN FAMILY',sub:'I N S U R A N C E',bg2:'#ffffff',fg:'#1f4fb0',bg:'#1f4fb0',sfg:'#ffffff',edge:'#ffffff',aspect:0.3},
+    amfamhood:{kind:'duo',text:'AMERICAN FAMILY',sub:'INSURANCE',bg2:'#ffffff',fg:'#1f4fb0',bg:'#1f4fb0',sfg:'#ffffff',edge:'#ffffff',aspect:0.6},
+    hoodseal:{kind:'oval',text:'RACING',bg:'#ffffff',fg:'#c8102e',edge:'#c8102e',aspect:0.9},
+    rocker:{kind:'box',text:'RACING TIRES',bg:'#1f4fb0',fg:'#ffffff',edge:'#ffffff',aspect:0.3}},
+  side:[['poly',[[0.04,0.03],[0.04,0.3],[0.3,0.36],[0.6,0.5],[0.85,0.66],[1,0.74],[1,0.03]],'#7d889c'],
+    ['streak',1,0.16,0.18,0.12,0.16,0.0,'#1a2236'],
+    ['streak',1,0.62,0.08,0.3,0.34,0.0,'#c4410e'],['streak',1,0.6,0.16,0.33,0.24,0.0,'#f28c1b'],['streak',1,0.58,0.28,0.38,0.12,0.0,'#ffc93c'],
+    ['streak',1,0.76,0.2,0.47,0.03,0.0,'#ffffff'],['streak',1,0.44,0.36,0.24,0.025,0.0,'#ffffff'],
+    ['logo',0.85,0.74,1.25,'amfam'],
+    ['text',0.86,0.47,0.07,'LOCAL AGENT','#ffffff','#0b0d14',true],['text',0.86,0.37,0.07,'YOUR HOMETOWN, WI','#ffffff','#0b0d14',true],
+    ['text',0.48,1.0,0.085,'KENDALL','#ffffff','#0b0d14',false],
+    ['text',0.2,0.66,0.08,'PUMP & WELL','#f28c1b','#0b0d14',true],['text',0.2,0.5,0.07,'CONSTRUCTION','#ffffff','#0b0d14',false],
+    ['logo',0.67,0.12,0.42,'rocker'],['text',0.05,0.16,0.07,'S108','#ffffff','#0b0d14',false]],
+  hood:{color:'#0b0d14',logo:['amfamhood',0.62,1.45],logos:[['hoodseal',0.42,2.05]]},deck:'#0b0d14'};
+export const ICONIC=Object.fromEntries([...ICONIC_FIELD,LAB_CAR].map(f=>[f.scheme,f]));
 
 function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
 const FONT='"Arial Black",Impact,sans-serif';
@@ -160,6 +181,10 @@ export function logoCanvas(key,defs){
   const mainText=(y,h,maxW)=>{const s=fitText(g,L.text,h,maxW);if(L.stroke){g.lineWidth=s*0.16;g.strokeStyle=L.stroke;g.strokeText(L.text,W/2,y);}g.fillStyle=L.fg;g.fillText(L.text,W/2,y);};
   const subText=(y,h,maxW)=>{if(!L.sub)return;fitText(g,L.sub,h,maxW,'900','normal');g.fillStyle=L.sfg||L.fg;if(L.stroke){g.lineWidth=h*0.14;g.strokeStyle=L.stroke;g.strokeText(L.sub,W/2,y);}g.fillText(L.sub,W/2,y);};
   switch(L.kind){
+    case 'duo':{rr(g,lw,lw,W-2*lw,H-2*lw,H*0.1);g.fillStyle=L.bg;g.fill();g.save();g.clip();g.fillStyle=L.bg2;g.fillRect(0,0,W,H*0.52);g.restore();
+      g.lineWidth=lw;g.strokeStyle=edge;g.stroke();
+      fitText(g,L.text,H*0.36,W*0.88,'900','normal');g.fillStyle=L.fg;g.fillText(L.text,W/2,H*0.3);
+      fitText(g,L.sub,H*0.3,W*0.84,'900','normal');g.fillStyle=L.sfg;g.fillText(L.sub,W/2,H*0.74);break;}
     case 'box':rr(g,lw,lw,W-2*lw,H-2*lw,H*0.14);g.fillStyle=L.bg;g.fill();g.lineWidth=lw;g.strokeStyle=edge;g.stroke();
       if(L.sub){mainText(H*0.4,H*0.42,W*0.86);subText(H*0.76,H*0.2,W*0.8);}else mainText(H*0.52,H*0.62,W*0.86);break;
     case 'oval':g.beginPath();g.ellipse(W/2,H/2,W/2-lw,H/2-lw,0,0,Math.PI*2);g.fillStyle=L.bg;g.fill();g.lineWidth=lw;g.strokeStyle=edge;g.stroke();
@@ -234,5 +259,5 @@ export function drawSchemeHood(g,sch,E,putLogo,o={}){
     if(H.nose){g.fillStyle=H.nose[0];g.fillRect(E.xf-H.nose[1],-w,H.nose[1]+0.6,2*w);}
     for(const [hw,c] of H.stripes||[]){g.fillStyle=c;g.fillRect(E.x0-0.1,-hw,E.xf-E.x0+0.8,2*hw);}
   }
-  if(o.layer!=='base'&&H.logo){const cv=logoCanvas(H.logo[0],sch.logos);if(cv)putLogo(cv,H.logo[2]??(E.x0+E.xf)/2,H.logo[1]);}
+  if(o.layer!=='base')for(const lg of [H.logo,...(H.logos||[])]){if(!lg)continue;const cv=logoCanvas(lg[0],sch.logos);if(cv)putLogo(cv,lg[2]??(E.x0+E.xf)/2,lg[1]);}
 }

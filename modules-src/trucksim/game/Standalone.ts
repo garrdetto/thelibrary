@@ -17,7 +17,8 @@ import { LotRenderer } from '../render/Lots'
 import { MaterialLibrary } from '../render/Materials'
 import { buildTruckVisual } from '../render/models/TruckVisual'
 import type { TruckVisual } from '../render/models/TruckVisual'
-import { lowerTier, resolveTier } from '../render/Quality'
+import { lowerTier, qualitySettings, resolveTier, saveTier } from '../render/Quality'
+import { SeeThrough } from '../render/SeeThrough'
 import type { QualityTier } from '../render/Quality'
 import { createWorkZones } from '../render/work/WorkZones'
 import { createAtmosphere } from '../render/world/Atmosphere'
@@ -26,31 +27,37 @@ import { createPipeline } from '../render/world/Pipeline'
 import type { WorldPipeline } from '../render/world/Pipeline'
 import { DEALER_DISPLAY_SPOTS, createSiteLayer, siteStaticBoxes } from '../render/world/Sites'
 import { createWorldRenderer } from '../render/world/WorldRenderer'
-import { truckResale } from '../shared/Actions'
-import { FUEL_PRICE_PER_L, OWN_WASH_WATER, PUBLIC_WASH_PRICE, REPAIR_COST_PER_POINT, RESALE_SHARE, TRAILER_BY_ID, TRUCKS, TRUCK_BY_ID, defaultLook, lookCost } from '../shared/Catalog'
-import { FUEL_STATION_MARKUP, REPAIR_LABOUR_MARKUP, level } from '../shared/Economy'
+import { OWN_WASH_WATER, PUBLIC_WASH_PRICE, TRUCKS, TRUCK_BY_ID, defaultLook, designLook } from '../shared/Catalog'
+import { MAX_TRUCKS, level } from '../shared/Economy'
 import type { Profile } from '../shared/Economy'
 import { generateJobs, jobSlot } from '../shared/Jobs'
-import { hasService } from '../shared/Lots'
 import { COUNTY } from '../shared/RoadGraph'
 import { getTerrain } from '../shared/Terrain'
-import { ALL_ZONES, DEFAULT_SPAWN, LOTS, SITES, SITE_BY_ID, ZONE_BY_ID, lotExtent } from '../shared/WorldLayout'
+import { ALL_ZONES, DEFAULT_SPAWN, LOTS, ROADS, SITES, SITE_BY_ID, lotExtent } from '../shared/WorldLayout'
+import { Traffic, buildLanes } from '../sim/Traffic'
+import type { Obstacle } from '../sim/Traffic'
+import { TrafficVisuals } from '../render/TrafficVisuals'
 import type { LotSpec } from '../shared/WorldLayout'
 import { SimWorld } from '../sim/SimWorld'
+import type { ObstacleSource } from '../sim/SimWorld'
+import { chunkTreeObstacles } from '../render/world/PropsPlacement'
+import { RoadEdgeLayer, railBoxes } from '../render/world/RoadEdges'
+import { RoadsideLayer, roadsideBoxes } from '../render/world/Roadside'
 import { TruckAudio } from '../systems/Audio'
 import { Keys } from '../systems/Keys'
 import { MemoryGuard } from '../systems/MemoryGuard'
 import { Scope } from '../systems/Scope'
 import { Hud } from '../ui/Hud'
-import { openDealer, openFleet, openGarage } from '../ui/Shop'
-import { openHelp, openJobBoard, openMap, openPause, showStart } from '../ui/Panels'
+import { openHelp, openMap, openPause, showStart } from '../ui/Panels'
+import { openDevPanel } from '../ui/DevPanel'
 import type { PanelHandle } from '../ui/Panels'
 import { BuildMode } from './BuildMode'
 import { WashMode } from './WashMode'
-import { CameraRig } from './Cameras'
+import { CameraRig, cameraBuildView } from './Cameras'
 import type { FollowSubject } from './Cameras'
-import { CountyMap } from './MapDraw'
+import { HaulMap, fullMapToWorld } from './MapDraw'
 import type { MapMarkers } from './MapDraw'
+import { TruckPanels } from './TruckPanels'
 import { TruckSession } from './TruckSession'
 import type { SessionView, WashPlace } from './TruckSession'
 import type { ToastKind, TruckHost } from './TruckHost'
@@ -62,6 +69,10 @@ export interface BootProgress {
 const DAY_MINUTES_PER_SECOND = 1
 const DEALER_SHOW = 520
 const DEALER_HIDE = 720
+
+
+/** How many background vehicles drive around the rig on each graphics tier. */
+const TRAFFIC_BY_TIER: Record<QualityTier, number> = { low: 8, medium: 14, high: 22, ultra: 30 }
 
 export class Standalone implements TruckHost {
   readonly scene: Scene
@@ -89,12 +100,21 @@ export class Standalone implements TruckHost {
   private hours = 8.5
   private audio = new TruckAudio()
   private volume = 0.7
-  private countyMap = new CountyMap()
+  private countyMap = new HaulMap()
   private readonly markers: MapMarkers = { rig: { x: 0, z: 0, heading: 0 }, target: null, route: null, ownLot: null }
   private readonly follow: FollowSubject = { x: 0, y: 0, z: 0, heading: 0, span: 10, eye: { x: 0, y: 0, z: 0 }, speed: 0 }
   private readonly highlight = new Set<string>()
   private readonly cameraPos = new Vector3()
+  private readonly lookInput = { yaw: 0, pitch: 0 }
+  private readonly seeThrough = new SeeThrough()
+  private traffic: Traffic | null = null
+  private trafficVisuals: TrafficVisuals | null = null
+  private readonly rigObstacles: Obstacle[] = [{ x: 0, z: 0, vx: 0, vz: 0, half: 4 }, { x: 0, z: 0, vx: 0, vz: 0, half: 7 }]
+  private worldRenderer: ReturnType<typeof createWorldRenderer> | null = null
+  private readonly underPoints = [{ x: 0, z: 0 }]
   private dealerVisuals: TruckVisual[] = []
+  private panelSet: TruckPanels | null = null
+
   private guard!: MemoryGuard
   private lastCash = -1
   private lastBuildKey = ''
@@ -122,6 +142,22 @@ export class Standalone implements TruckHost {
     return host
   }
 
+  private get panels(): TruckPanels {
+    const host = this
+    return (this.panelSet ??= new TruckPanels({
+      uiRoot: this.uiRoot,
+      get progress() {
+        return host.progress
+      },
+      world: COUNTY,
+      session: () => this.session,
+      toast: (text, kind) => this.hud.toast(text, kind),
+      open: (make) => this.openPanel(make),
+      closed: () => this.closed(),
+      lotFor: (index) => this.lotFor(index),
+    }))
+  }
+
   get keys(): ReadonlySet<string> {
     return this.keysSource.codes
   }
@@ -141,6 +177,14 @@ export class Standalone implements TruckHost {
     const profile = this.progress.profile
     const land = profile.lot === index ? profile.land : this.progress.lots.find((lot) => lot.index === index)?.land ?? 0
     return lotExtent(spec, land)
+  }
+
+  /** The county road under (x, z), or Millbrook (the session tries sites first). */
+  placeName(x: number, z: number): string | null {
+    const town = SITE_BY_ID.town
+    if (town && Math.abs(x - town.x) <= town.w / 2 && Math.abs(z - town.z) <= town.d / 2) return town.name
+    const road = this.terrain.roadAt(x, z)
+    return road && road.distance < road.half + 6 ? road.road.name : null
   }
 
   spawnPoint(): { x: number; z: number; heading: number } {
@@ -170,6 +214,12 @@ export class Standalone implements TruckHost {
     report(0.3, 'Grading the county roads…')
     this.physics = this.scope.track(await SimWorld.create(this.terrain))
     for (const site of SITES) for (const box of siteStaticBoxes(site.id)) this.physics.addStaticBox(box)
+    this.physics.setObstacleSource(this.treeSource())
+    for (const box of railBoxes(this.terrain)) this.physics.addStaticBox(box)
+    for (const box of roadsideBoxes((x, z) => this.terrain.heightAt(x, z))) this.physics.addStaticBox(box)
+    this.traffic = new Traffic(buildLanes(ROADS), (x, z) => this.terrain.heightAt(x, z), Math.floor(Date.now() / 60000), TRAFFIC_BY_TIER[this.tier])
+    this.trafficVisuals = new TrafficVisuals(scene, this.frameRoot, this.mats, this.physics, this.traffic)
+    this.scope.defer(() => this.trafficVisuals?.dispose())
     this.keysSource = this.scope.track(new Keys(window, { canvas: this.canvas }))
     this.cameras = this.scope.track(new CameraRig(scene, this.canvas, (x, z) => this.terrain.heightAt(x, z)))
     report(0.45, 'Raising the sun…')
@@ -177,10 +227,11 @@ export class Standalone implements TruckHost {
     this.pipeline = createPipeline(scene, this.cameras.drive, this.tier)
     this.guard = this.scope.track(new MemoryGuard(scene, {}))
     report(0.6, 'Building the sites…')
-    const siteLayer = createSiteLayer(scene, this.mats, this.terrain)
-    const worldRenderer = this.scope.track(createWorldRenderer(scene, this.frameRoot, this.terrain, this.guard, this.tier, [siteLayer], { atmosphere: this.atmosphere }))
+    this.scope.defer(() => this.seeThrough.dispose())
+    const siteLayer = createSiteLayer(scene, this.mats, this.terrain, this.seeThrough)
+    const worldRenderer = this.worldRenderer = this.scope.track(createWorldRenderer(scene, this.frameRoot, this.terrain, this.guard, this.tier, [siteLayer, new RoadEdgeLayer(scene, this.mats, this.terrain), new RoadsideLayer(scene, this.mats)], { atmosphere: this.atmosphere }))
     const workZones = this.scope.track(createWorkZones(scene, this.frameRoot, this.mats, ALL_ZONES, (x, z) => this.terrain.heightAt(x, z)))
-    this.lotsRenderer = this.scope.track(new LotRenderer(scene, this.frameRoot, this.mats, this.terrain))
+    this.lotsRenderer = this.scope.track(new LotRenderer(scene, this.frameRoot, this.mats, this.terrain, this.seeThrough))
     this.hud = this.scope.track(new Hud(this.uiRoot))
     this.session = this.scope.track(new TruckSession(this, {
       openDealer: () => this.openDealerPanel(),
@@ -227,13 +278,23 @@ export class Standalone implements TruckHost {
       const now = performance.now()
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrame) / 1000))
       lastFrame = now
+      this.updateTraffic(dt)
       const view = this.session.frame(dt, (before) => {
         this.physics.step(dt, before)
       })
       const p = this.session.rigPosition()
       this.physics.stream(this.session.excavator ? [p, this.session.excavator.pose().position] : [p], 2)
-      if (this.building === null && this.washing === null) this.cameras.update(dt, this.session.followSubject(this.follow))
+      if (this.building === null && this.washing === null) {
+        const keys = this.keysSource
+        const look = this.panel === null && this.session.controlling === 'truck'
+        this.lookInput.yaw = look ? (keys.down('ArrowLeft') ? 1 : 0) - (keys.down('ArrowRight') ? 1 : 0) : 0
+        this.lookInput.pitch = look ? (keys.down('ArrowUp') ? 1 : 0) - (keys.down('ArrowDown') ? 1 : 0) : 0
+        this.cameras.update(dt, this.session.followSubject(this.follow), this.lookInput)
+      }
       this.washing?.update(dt)
+      this.underPoints[0].x = p.x
+      this.underPoints[0].z = p.z
+      this.seeThrough.update(this.building === null && this.washing === null ? this.underPoints : [], dt)
       const active = this.cameras.active
       this.cameraPos.copyFrom(active.globalPosition)
       worldRenderer.update(this.cameraPos, now)
@@ -337,6 +398,7 @@ export class Standalone implements TruckHost {
       this.clockTimer = 0.25
       this.atmosphere.setTime(this.hours)
       if (this.session.truck) this.session.truck.headlights = this.session.truck.headlights || this.atmosphere.night > 0.6
+      this.session.darkness = this.atmosphere.night
     }
   }
 
@@ -358,6 +420,7 @@ export class Standalone implements TruckHost {
     this.markers.rig.heading = p.heading
     this.markers.target = view.target
     this.markers.route = view.route
+    this.markers.waypoint = this.session.waypoint
   }
 
   private updateAudio(view: SessionView): void {
@@ -373,6 +436,43 @@ export class Standalone implements TruckHost {
     this.tier = tier
     this.atmosphere.setQuality(tier)
     this.pipeline?.setTier(tier)
+    this.worldRenderer?.setTier(tier)
+    this.physics.setObstacleSource(this.treeSource())
+    if (this.traffic) this.traffic.target = TRAFFIC_BY_TIER[tier]
+  }
+
+  /** Moves the background traffic around the rig (which it treats as traffic) and poses its visuals and bodies. */
+  private updateTraffic(dt: number): void {
+    if (!this.traffic || !this.trafficVisuals || this.paused()) return
+    const session = this.session
+    const truck = session.truck
+    const p = session.rigPosition()
+    const obstacles = this.rigObstacles
+    const speed = truck?.speed ?? 0
+    const fx = Math.sin(p.heading), fz = Math.cos(p.heading)
+    obstacles[0].x = p.x
+    obstacles[0].z = p.z
+    obstacles[0].vx = fx * speed
+    obstacles[0].vz = fz * speed
+    obstacles[0].half = truck ? (truck.model.frontZ - truck.model.rearZ) / 2 : 4
+    const trailer = session.trailer
+    const used = trailer ? 2 : 1
+    if (trailer) {
+      const tp = trailer.pose().position
+      obstacles[1].x = tp.x
+      obstacles[1].z = tp.z
+      obstacles[1].vx = fx * speed
+      obstacles[1].vz = fz * speed
+      obstacles[1].half = (trailer.model.frontZ - trailer.model.rearZ) / 2
+    }
+    this.traffic.update(dt, p, obstacles.slice(0, used))
+    this.trafficVisuals.sync(dt, this.atmosphere.night > 0.5)
+  }
+
+  /** Tree trunks as solid obstacles at the current tier's tree density, so the truck stops at every tree it can see. */
+  private treeSource(): ObstacleSource {
+    const density = qualitySettings(this.tier).propDensity
+    return (cx, cz) => chunkTreeObstacles(this.terrain, cx, cz, density)
   }
 
   private openPanel(open: () => PanelHandle): void {
@@ -391,15 +491,20 @@ export class Standalone implements TruckHost {
     if (!this.started || this.building || this.washing || this.panel) return
     switch (e.code) {
       case 'KeyJ': this.openJobBoardPanel(); break
-      case 'KeyM': this.openPanel(() => openMap(this.uiRoot, { draw: (ctx, w, h) => this.countyMap.drawFull(ctx, w, h, this.markers), onClose: this.closed })); break
+      case 'Escape':
+      case 'KeyM': this.openMapPanel(); break
       case 'KeyO': this.openFleetPanel(); break
       case 'KeyY': this.enterBuildMode(); break
       case 'KeyC': this.cameras.toggleView(); break
       case 'F1': e.preventDefault(); this.openPanel(() => openHelp(this.uiRoot, { onClose: this.closed })); break
       case 'F9': this.session.respawn(); this.hud.toast('Rig brought back to your lot', 'info'); break
-      case 'Escape': this.openPanel(() => openPause(this.uiRoot, {
+      case 'F10': if (this.progress.admin) { e.preventDefault(); this.openDevPanel() } break
+      case 'KeyP': this.openPanel(() => openPause(this.uiRoot, {
         tier: this.tier, volume: this.volume,
-        onTier: (tier) => this.setTier(tier),
+        onTier: (tier) => {
+          saveTier(tier)
+          this.setTier(tier)
+        },
         onVolume: (v) => {
           this.volume = v
           this.audio.setVolume(v)
@@ -410,142 +515,95 @@ export class Standalone implements TruckHost {
     }
   }
 
+  private openDevPanel(): void {
+    const progress = this.progress
+    const active = () => progress.profile.trucks.find((t) => t.uid === progress.profile.activeTruck)
+    this.openPanel(() => openDevPanel(this.uiRoot, {
+      sandboxed: progress.sandboxed,
+      tier: this.tier,
+      hours: this.hours,
+      onSandbox: () => {
+        if (progress.enterSandbox()) this.hud.toast('Sandbox on: nothing is saved until you reload', 'info')
+      },
+      onSpawnTruck: async (modelId, designId) => {
+        const model = TRUCK_BY_ID[modelId]
+        if (!model) return
+        progress.sandboxEdit((p) => {
+          while (p.trucks.length >= MAX_TRUCKS) {
+            const spare = p.trucks.findIndex((t) => t.uid !== p.activeTruck)
+            if (spare < 0) break
+            p.trucks.splice(spare, 1)
+          }
+        })
+        const bought = await progress.act({ action: 'buy-truck', model: modelId, look: designLook(model, designId) })
+        const uid = bought.ok ? bought.profile.trucks.at(-1)?.uid : undefined
+        if (uid) await progress.act({ action: 'select', truck: uid, trailer: progress.profile.activeTrailer })
+        this.hud.toast(bought.ok ? `Driving the ${model.brand} ${model.name}` : bought.message, bought.ok ? 'good' : 'warn')
+      },
+      onSpawnTrailer: async (modelId) => {
+        const bought = await progress.act({ action: 'buy-trailer', model: modelId })
+        const uid = bought.ok ? bought.profile.trailers.at(-1)?.uid : undefined
+        if (uid) await progress.act({ action: 'select', truck: progress.profile.activeTruck, trailer: uid })
+        this.hud.toast(bought.ok ? 'Trailer hitched at your lot' : bought.message, bought.ok ? 'good' : 'warn')
+      },
+      onTeleport: (x, z) => this.session.truck?.teleport(x, z, 0),
+      onHours: (hours) => {
+        this.hours = hours
+        this.atmosphere.setTime(hours)
+      },
+      onTier: (tier) => this.setTier(tier),
+      onTruckState: (change) => {
+        const uid = active()?.uid
+        if (!uid) return
+        progress.sandboxEdit((p) => {
+          const truck = p.trucks.find((t) => t.uid === uid)
+          if (!truck) return
+          if (change === 'dirty') truck.dirt = 100
+          else if (change === 'clean') truck.dirt = 0
+          else if (change === 'damage') truck.damage = 60
+          else if (change === 'repair') truck.damage = 0
+          else truck.fuelL = TRUCK_BY_ID[truck.model]?.fuelTankL ?? truck.fuelL
+        })
+      },
+      memory: () => {
+        const report = (window as Window & { __truckMem?: () => { pressure: string; counts: Record<string, number>; drawCalls: number; heapMegabytes: number | null } }).__truckMem?.()
+        if (!report) return 'No memory report yet.'
+        const counts = Object.entries(report.counts).map(([k, v]) => `${k} ${v}`).join(' · ')
+        return `${report.pressure.toUpperCase()} · ${counts} · draw calls ${report.drawCalls}${report.heapMegabytes !== null ? ` · heap ${Math.round(report.heapMegabytes)} MB` : ''}`
+      },
+      onClose: this.closed,
+    }))
+  }
+
+  private openMapPanel(): void {
+    this.openPanel(() => openMap(this.uiRoot, {
+      draw: (ctx, w, h) => this.countyMap.drawFull(ctx, w, h, this.markers),
+      onPick: (x, y, w, h) => {
+        const point = fullMapToWorld(x, y, w, h)
+        if (!point) return
+        this.session.setWaypoint(point)
+        this.markers.waypoint = point
+        this.markers.route = this.session.route
+      },
+      onClearPick: () => {
+        this.session.setWaypoint(null)
+        this.markers.waypoint = null
+        this.markers.route = null
+      },
+      onClose: this.closed,
+    }))
+  }
+
   private openJobBoardPanel(): void {
-    const siteName = (id: string) => {
-      const zone = ZONE_BY_ID[id]
-      return zone ? `${SITE_BY_ID[zone.site]?.name ?? zone.site} · ${zone.label}` : id
-    }
-    this.openPanel(() => {
-      const board = openJobBoard(this.uiRoot, {
-        jobs: generateJobs(COUNTY, jobSlot(Date.now())),
-        profile: this.progress.profile,
-        canTake: (job) => this.session.canTake(job),
-        siteName,
-        onAccept: async (job) => {
-          const result = await this.progress.act({ action: 'accept-job', job: job.id })
-          this.hud.toast(result.message || (result.ok ? 'Job accepted' : 'Could not take that job'), result.ok ? 'good' : 'warn')
-          if (result.ok) {
-            board.close()
-          } else board.update(this.progress.profile)
-        },
-        onAbandon: async () => {
-          const result = await this.progress.act({ action: 'abandon-job' })
-          this.hud.toast(result.message || 'Job abandoned', result.ok ? 'info' : 'warn')
-          board.update(this.progress.profile)
-        },
-        onClose: this.closed,
-      })
-      return board
-    })
+    this.panels.jobBoard()
   }
 
   private openDealerPanel(): void {
-    this.openPanel(() => {
-      const dealer = openDealer(this.uiRoot, {
-        profile: this.progress.profile,
-        onBuyTruck: async (model, look) => {
-          const result = await this.progress.act({ action: 'buy-truck', model, look })
-          this.hud.toast(result.message || (result.ok ? 'Bought! It is waiting at your lot' : 'Could not buy that'), result.ok ? 'good' : 'warn')
-          dealer.update(this.progress.profile)
-        },
-        onBuyTrailer: async (model) => {
-          const result = await this.progress.act({ action: 'buy-trailer', model })
-          this.hud.toast(result.message || (result.ok ? 'Bought! It is waiting at your lot' : 'Could not buy that'), result.ok ? 'good' : 'warn')
-          dealer.update(this.progress.profile)
-        },
-        onClose: this.closed,
-      })
-      return dealer
-    })
-  }
-
-  private atServiceOrShop(): boolean {
-    const p = this.session.rigPosition()
-    const lot = this.lotFor(this.progress.profile.lot)
-    if (lot && hasService(this.progress.profile.build) && p.x >= lot.x && p.x <= lot.x + lot.w && p.z >= lot.z && p.z <= lot.z + lot.d) return true
-    return ALL_ZONES.some((zone) => zone.kind === 'service' && Math.abs(p.x - zone.x) < zone.w / 2 + 6 && Math.abs(p.z - zone.z) < zone.d / 2 + 6)
+    this.panels.dealer()
   }
 
   private openFleetPanel(): void {
-    const profile = () => this.progress.profile
-    const shop = () => hasService(profile().build)
-    this.openPanel(() => {
-      const fleet = openFleet(this.uiRoot, {
-        profile: profile(),
-        onSelect: async (truck, trailer) => {
-          const result = await this.progress.act({ action: 'select', truck, trailer })
-          this.hud.toast(result.message || (result.ok ? 'Your rig is ready at the lot' : 'Could not switch rigs'), result.ok ? 'good' : 'warn')
-          fleet.update(profile())
-        },
-        onSell: async (kind, uid) => {
-          const result = await this.progress.act(kind === 'truck' ? { action: 'sell-truck', uid } : { action: 'sell-trailer', uid })
-          this.hud.toast(result.message || (result.ok ? 'Sold' : 'Could not sell that'), result.ok ? 'good' : 'warn')
-          fleet.update(profile())
-        },
-        onRepair: async (uid) => {
-          if (!this.atServiceOrShop()) {
-            this.hud.toast('Drive to a service bay or a shop on your lot for repairs', 'warn')
-            return
-          }
-          const result = await this.progress.act({ action: 'repair', uid })
-          this.hud.toast(result.message || (result.ok ? 'Repaired' : 'Could not repair'), result.ok ? 'good' : 'warn')
-          fleet.update(profile())
-        },
-        onRefuel: () => this.hud.toast('Pull into a fuel lane (or your own fuel island) and press E', 'info'),
-        onCustomise: (uid) => {
-          if (uid !== profile().activeTruck) {
-            this.hud.toast('Select that truck first, then customise it', 'info')
-            return
-          }
-          fleet.close()
-          this.openGaragePanel()
-        },
-        repairCost: (uid) => {
-          const truck = profile().trucks.find((t) => t.uid === uid)
-          const trailer = profile().trailers.find((t) => t.uid === uid)
-          const damage = truck?.damage ?? trailer?.damage ?? 0
-          return Math.round(damage * REPAIR_COST_PER_POINT * (shop() ? 1 : REPAIR_LABOUR_MARKUP))
-        },
-        refuelCost: (uid) => {
-          const truck = profile().trucks.find((t) => t.uid === uid)
-          const model = truck ? TRUCK_BY_ID[truck.model] : null
-          return truck && model ? Math.round(Math.max(0, model.fuelTankL - truck.fuelL) * FUEL_PRICE_PER_L * FUEL_STATION_MARKUP) : 0
-        },
-        sellValue: (kind, uid) => {
-          if (kind === 'truck') {
-            const truck = profile().trucks.find((t) => t.uid === uid)
-            const model = truck ? TRUCK_BY_ID[truck.model] : null
-            return truck && model ? truckResale(model.price, truck.damage) : 0
-          }
-          const trailer = profile().trailers.find((t) => t.uid === uid)
-          const model = trailer ? TRAILER_BY_ID[trailer.model] : null
-          return trailer && model ? Math.round(model.price * RESALE_SHARE * (1 - trailer.damage / 200)) : 0
-        },
-        onClose: this.closed,
-      })
-      return fleet
-    })
-  }
-
-  private openGaragePanel(): void {
-    const profile = this.progress.profile
-    const truck = profile.trucks.find((t) => t.uid === profile.activeTruck)
-    if (!truck) return
-    this.openPanel(() => openGarage(this.uiRoot, {
-      profile,
-      truck,
-      onPreview: (look) => this.session.previewLook(look),
-      price: (look) => lookCost(truck.look, look),
-      onSave: async (look) => {
-        const result = await this.progress.act({ action: 'customize', uid: truck.uid, look })
-        this.hud.toast(result.message || (result.ok ? 'Fresh look saved' : 'Could not save that look'), result.ok ? 'good' : 'warn')
-        this.session.previewLook(null)
-      },
-      onClose: () => {
-        this.session.previewLook(null)
-        this.closed()
-      },
-    }))
+    this.panels.fleet()
   }
 
   private startWash(place: WashPlace): void {
@@ -554,6 +612,7 @@ export class Standalone implements TruckHost {
       void this.session.finishWash(place, 0)
       return
     }
+    const own = place === 'own' ? this.session.ownWash() : null
     this.keysSource.clear()
     this.pipeline?.dispose()
     this.pipeline = null
@@ -562,7 +621,9 @@ export class Standalone implements TruckHost {
       scene: this.scene, canvas: this.canvas, cameras: this.cameras, uiRoot: this.uiRoot, layer, audio: this.audio,
       center: this.session.truckCentre(),
       seeThrough: place === 'own' && this.progress.profile.lot !== null ? this.lotsRenderer.meshes(this.progress.profile.lot) : [],
-      place: place === 'own' ? 'Your wash bay' : 'Crossroads truck wash',
+      mats: this.mats,
+      hoseFrom: own?.kind === 'washer' ? own.reel : null,
+      place: place === 'own' ? (own?.kind === 'washer' ? 'Your pressure washer' : 'Your wash bay') : 'Crossroads truck wash',
       cost: place === 'own' ? OWN_WASH_WATER : PUBLIC_WASH_PRICE,
       onFinish: (cleaned) => {
         this.washing = null
@@ -587,7 +648,7 @@ export class Standalone implements TruckHost {
     this.pipeline = null
     this.hud.setVisible(false)
     this.building = new BuildMode({
-      scene: this.scene, canvas: this.canvas, cameras: this.cameras, lots: this.lotsRenderer, progress: this.progress, uiRoot: this.uiRoot, lot,
+      canvas: this.canvas, view: cameraBuildView(this.scene, this.canvas, this.cameras), lots: this.lotsRenderer, progress: this.progress, uiRoot: this.uiRoot, lot,
       currentLot: () => this.lotFor(this.progress.profile.lot) ?? lot,
       heightAt: (x, z) => this.terrain.heightAt(x, z),
       toast: (text, kind) => this.hud.toast(text, kind),

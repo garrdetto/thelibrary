@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import { build, type InlineConfig, type Plugin } from 'vite'
 import { bakeFoxLakeMap } from './modules-src/foxlake/tools/bake-map'
+import { railsetupOriginal } from './modules-src/railsetup/tools/original-page'
 
 const repoRoot = dirname(fileURLToPath(import.meta.url))
 const modulesSrc = join(repoRoot, 'modules-src')
@@ -79,7 +80,7 @@ export function learningModulesConfig(watch = false): InlineConfig {
     base: '/modules/',
     publicDir: false,
     logLevel: 'warn',
-    plugins: [cleanPreviousOutput(ids), foxDollar(), renameModulePages(), foxLakeMap(), tailwindcss()],
+    plugins: [cleanPreviousOutput(ids), foxDollar(), renameModulePages(), railsetupOriginal(), foxLakeMap(), tailwindcss()],
     build: {
       outDir: modulesOut,
       emptyOutDir: false,
@@ -97,6 +98,9 @@ export function learningModulesConfig(watch = false): InlineConfig {
           assetFileNames: `${chunkDir}/[name]-[hash][extname]`,
           manualChunks(id, { getModuleInfo }) {
             const path = id.replace(/\\/g, '/')
+            // Vite's dynamic-import helper is used by most entries. Left to Rollup it was folded into the PlayCanvas
+            // chunk, so every page with a dynamic import downloaded and ran all of PlayCanvas (2.2 MB) to get it.
+            if (path.includes('vite/preload-helper')) return 'preload-helper'
             const usesNodeRenderer = getModuleInfo(id)?.importedIds.some((dep) => webgpuBuild.test(dep.replace(/\\/g, '/')))
             if (threeAddon.test(path) && usesNodeRenderer) return 'vendor-webgpu'
             return vendorChunks.find((chunk) => chunk.match.test(path))?.name

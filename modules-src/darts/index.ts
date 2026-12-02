@@ -1,6 +1,6 @@
 /** Darts entry: boots the shared engine, builds the pub and board, locks the camera to the thrower's eye, wires the throw gesture to a local or online session, plays every dart's flight, keeps the overlay in step, answers the chat's room requests and frees everything on pagehide. */
 import * as THREE from 'three/webgpu'
-import { App, HubBridge, Scores, applyEnvironment, createLighting, createPost, resolveQuality } from '../../engine'
+import { App, HubBridge, Scores, applyEnvironment, createLighting, createPost, mountGraphicsSettings, resolveQuality } from '../../engine'
 import { config } from './config'
 import { initEmbedFull } from '../_shared/embed-full.js'
 import { DartsSocket, roomInfo } from './net/Socket'
@@ -201,6 +201,7 @@ async function boot(): Promise<void> {
     }
   }
   const quality = resolveQuality(config.engine.quality, app.backend)
+  mountGraphicsSettings(quality.tier)
   app.setPixelRatioCap(quality.settings.pixelRatioCap)
   const sharp = quality.tier === 'high' || quality.tier === 'ultra'
   let renderFloor = sharp ? config.board.renderHeightFloor : 0
@@ -216,7 +217,7 @@ async function boot(): Promise<void> {
     renderFloor = renderFloor > 1080 ? 1080 : 0
     app.setRenderHeightFloor(renderFloor)
   }
-  app.own(applyEnvironment(app.scene, config.engine.environment))
+  const environment = app.own(applyEnvironment(app.scene, config.engine.environment))
   const lighting = app.own(createLighting(config.engine.lighting, { ...quality.settings, shadows: false }))
   lighting.follow(new THREE.Vector3(0, BULL_HEIGHT, 0))
   app.graph.add('world', lighting.root)
@@ -231,6 +232,21 @@ async function boot(): Promise<void> {
     style: savedBoardStyle(settings.defaults.board),
   })
   app.own(pub)
+  const env = config.engine.environment
+  const light = config.engine.lighting
+  const usePalette = (wics: boolean) => {
+    pub.setPalette(wics)
+    environment.setBackground(wics ? '#d7d6cb' : env.background)
+    if (app.scene.fog) app.scene.fog.color.set(wics ? '#d7d6cb' : env.fogColor)
+    lighting.hemisphere.color.set(wics ? '#ffffff' : light.skyColor)
+    lighting.hemisphere.groundColor.set(wics ? '#bdbcb2' : light.groundColor)
+    lighting.sun.color.set(wics ? '#ffffff' : light.sunColor)
+  }
+  const siteTheme = (window as Window & { TLTheme?: { isWics(): boolean; onChange(listener: (theme: string) => void): () => void } }).TLTheme
+  if (siteTheme) {
+    if (siteTheme.isWics()) usePalette(true)
+    siteTheme.onChange((theme) => usePalette(theme === 'wics'))
+  }
   app.graph.add('world', pub.root)
 
   const kit = createDartKit(settings.darts)

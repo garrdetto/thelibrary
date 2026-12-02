@@ -27,6 +27,8 @@ export interface Pt {
 export interface WaterMap {
   depthAt(x: number, z: number): number
   heightAt(x: number, z: number): number
+  /** Optional: a depth `depthAt` never goes under within `r` of (x, z) (0 when unknown), so a bank search can stop at once in open water. */
+  minDepthAround?(x: number, z: number, r: number): number
 }
 
 export interface Clearance {
@@ -86,6 +88,7 @@ export function segmentDistance(p: Pt, a: Pt, b: Pt): number {
 
 /** Distance from `p` to the nearest visible bank (the reed line, water shallower than `edge`), looked for in rings out to `limit` metres; `limit` when none is that close. */
 export function shoreDistance(map: WaterMap, p: Pt, limit = ROUTE.shoreGap, edge = ROUTE.reedDepth): number {
+  if (map.minDepthAround && map.minDepthAround(p.x, p.z, limit) > edge) return limit
   for (let r = 0.5; r < limit; r += 0.5) {
     for (let k = 0; k < 24; k++) {
       const a = (k / 24) * Math.PI * 2
@@ -228,7 +231,9 @@ export function bayLoop(map: WaterMap, clear: Clearance): Pt[] {
 }
 
 export function buildLoops(map: WaterMap, clear: Clearance): Record<RouteName, Pt[]> {
-  return { shore: shoreLoop(map, clear), island: islandLoop(map, clear), bay: bayLoop(map, clear) }
+  const shore = shoreLoop(map, clear)
+  if (!ownLake()) return { shore, island: shore.map((p) => ({ ...p })), bay: shore.map((p) => ({ ...p })) }
+  return { shore, island: islandLoop(map, clear), bay: bayLoop(map, clear) }
 }
 
 /** Waypoints a deep-water run may bend through: a ring around the island and the length of the channel under the bridge. */

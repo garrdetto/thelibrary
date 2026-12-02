@@ -13,7 +13,7 @@ export type TierSettings = {
   taa: boolean
   /** Off on every tier for now: Babylon's blur misreads the three-driven camera's history (`?fx=+motionBlur` to test). */
   motionBlur: boolean
-  /** Metallic flake under clear coats, tire sheen and the asphalt detail normals. */
+  /** Metallic flake under clear coats and the asphalt detail normals. */
   surfaceDetail: boolean
   /** Point lights at the night light towers (clustered on WebGPU). */
   nightLights: boolean
@@ -31,7 +31,7 @@ export const TIERS: Record<Tier, TierSettings> = {
 export function tierOf(search: string, classic: string): Tier {
   const q = new URLSearchParams(search).get('quality')
   if (q === 'low' || q === 'medium' || q === 'high' || q === 'ultra') return q
-  return classic === 'low' ? 'low' : classic === 'high' ? 'high' : 'medium'
+  return classic === 'high' ? 'high' : classic === 'med' || classic === 'medium' ? 'medium' : 'low'
 }
 
 /**

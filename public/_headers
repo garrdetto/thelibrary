@@ -10,7 +10,11 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /modules/sprites/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/modules/railsetup/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /modules/shorttrack-car.bin
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/modules/shorttrack/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /images/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
@@ -19,4 +23,6 @@
 /modules/foxlake-map/manifest.json
   Cache-Control: no-cache
 /modules/tello/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/modules/rackreel/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800

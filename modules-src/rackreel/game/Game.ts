@@ -138,6 +138,8 @@ export interface GameExtension {
   build(host: GameHost): Promise<void>
   /** Everything is loaded: the player, vehicles and party. */
   ready?(host: GameHost): void | Promise<void>
+  /** The loading screen is gone and the start card shows (work can go on behind it). */
+  loaded?(): void
   /** Every frame, playing or not. */
   update?(dt: number): void
   /** The host world sets the clock (a shared world); Rack & Reel's own clock stops advancing. */
@@ -169,6 +171,12 @@ export interface GameExtension {
   cycleMinimapZoom?(): string
   /** The line shown when play starts, in place of Rack & Reel's own about its stands ('' for none). */
   greeting?(): string
+  /** E in a vehicle: true when the host world uses this press itself (a truck prompt), so it does not get the player out. */
+  claimsInteract?(): boolean
+  /** A key press the host world uses itself right now (a truck's gears, horn or landing gear while driving), so the game's own action for that key is skipped. */
+  claimsKey?(code: string): boolean
+  /** The prompt line while driving a land vehicle (a truck's fuel, wash or job step), '' for none. */
+  vehiclePrompt?(): string
 }
 
 export interface GameOptions {
@@ -664,6 +672,7 @@ export class Game {
     this.hud.setLoading(1, 'Ready')
     document.getElementById('loading')!.hidden = true
     document.getElementById('start')!.hidden = false
+    this.ext?.loaded?.()
     if (!this.headingOut) this.lobbies.start()
     ;(document.getElementById('start-btn') as HTMLButtonElement).focus()
   }
@@ -1046,6 +1055,7 @@ export class Game {
       this.keys.add(e.code)
       if (ARROW_KEYS.has(e.code) || e.code === 'Space' || (e.code === 'Tab' && this.mode === 'bowfish')) e.preventDefault()
       if (e.repeat) return
+      if (this.ext?.claimsKey?.(e.code)) return
       if (this.mode === 'bowfish' && this.bowfish.key(e.code)) return
       if (this.mode === 'bowfish' && (e.code === 'KeyR' || e.code === 'KeyI' || e.code === 'KeyF')) return
       if (e.code === 'Digit1') this.pickTool('rod')
@@ -1271,6 +1281,7 @@ export class Game {
       return
     }
     if (this.mode === 'vehicle') {
+      if (this.ext?.claimsInteract?.()) return
       const spot = this.vehicles.exit()
       if (!spot) {
         this.hud.toast('Too deep to step out here. Run the boat up to shore.', 'warn')
@@ -2467,7 +2478,7 @@ export class Game {
       prompt = fishPrompt || (!b || b.speed > 1.2 ? `${b?.name ?? 'The captain'} is driving — hold on` : b.anchored ? 'Left-click to cast · F to ask for the other seat · E near shore to step off' : 'Left-click to cast · E near shore to step off')
     } else if (v) {
       const idle = v.kind === 'BOAT' && Math.abs(v.speed) < 1.2 && !this.fishing.busy
-      prompt = fishPrompt || (!idle ? '' : v.anchored ? 'Left-click to cast · F to switch seats · Q to pull the anchor' : 'Left-click to cast · Q to drop anchor · E near shore to step out')
+      prompt = fishPrompt || (v.kind !== 'BOAT' ? this.ext?.vehiclePrompt?.() ?? '' : !idle ? '' : v.anchored ? 'Left-click to cast · F to switch seats · Q to pull the anchor' : 'Left-click to cast · Q to drop anchor · E near shore to step out')
     } else {
       const down = this.wildlife.nearestDown(this.foot, TAG_RANGE)
       const near = this.nearOwnVehicle()

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { TRACKS, makeConfig, trackIdOf } from '../next/sim/config'
+import { NEXT_CONTACT_KEYS, TRACKS, makeConfig, trackIdOf } from '../next/sim/config'
 import type { TrackId } from '../next/sim/config'
 import { Track } from '../next/sim/track'
 
@@ -30,11 +30,14 @@ test('track ids fall back to Prison Speedway', () => {
   assert.equal(trackIdFrom(''), 'prison')
 })
 
-for (const [id, expected] of Object.entries(fixture)) {
+/** Dells Raceway Park is now the Setup Lab's track, so it no longer has the classic module's shape. */
+const RESHAPED = new Set(['dellswide'])
+
+for (const [id, expected] of Object.entries(fixture).filter(([id]) => !RESHAPED.has(id))) {
   test(`${id}: geometry matches the classic module exactly`, () => {
     const def = TRACKS[id as TrackId]
     const cfg = makeConfig(def)
-    const classicCfg = Object.fromEntries(Object.entries(cfg).filter(([key]) => !key.startsWith('dirt')))
+    const classicCfg = Object.fromEntries(Object.entries(cfg).filter(([key]) => !key.startsWith('dirt') && !(NEXT_CONTACT_KEYS as readonly string[]).includes(key)))
     assert.deepEqual(classicCfg, expected.cfg)
     const g = new Track(def, cfg)
     const dirt = g.dirt

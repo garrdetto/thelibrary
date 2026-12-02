@@ -38,6 +38,8 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Kestrel County | `modules-src/county/` | `docs/agents/modules/county.md` |
 | Pro Skater AI | `modules-src/proskater/` | `docs/agents/modules/proskater.md` |
 | Bridge Builder | `modules-src/bridge/` | `docs/agents/modules/bridge.md` |
+| Straight Rail Setup Lab | `modules-src/railsetup/` | `docs/agents/modules/railsetup.md` |
+| Take Flight (career flight simulator) | `modules-src/takeflight/` | `docs/agents/modules/takeflight.md` |
 | Truck Simulator | `modules-src/trucksim/`, `src/server/routes/trucksim.ts` | `docs/agents/modules/trucksim.md` |
 | Sun Vault, Beanstalk Bounty, Mo' Dollaz | `modules-src/sunvault/`, `beanstalk/`, `modollaz/` | `docs/agents/modules/slots.md` |
 
@@ -64,6 +66,7 @@ The 3D code index is `docs/ENGINE-MAP.md`; the shared 3D engine is `engine/`.
 - Module pages are built from `modules-src/<id>/` into `public/modules/` by `vite.modules.ts` (generated files are git-ignored). Models in `assets-src/models/` are optimized into the committed `public/models/` by `pnpm assets`: after changing a source model, run it and commit `public/models/` too (CI's `pnpm assets:check` fails otherwise); never hand-edit `public/models/`.
 - Keep each module's rules in its renderer-free, deterministic `shared/` or `sim/` code where it has one, because Durable Objects and tests run it too.
 - Every module is embedded in an iframe at `#module-<id>`; the catalog is `src/lib/modules.ts`.
+- Every 3D module starts on its lowest graphics setting and offers a Graphics setting (saved per browser) to raise it; `?quality=` still overrides for testing. Engine modules get this from `resolveQuality` and `mountGraphicsSettings`; never pick a higher default from the device.
 
 ## Conventions
 
@@ -73,7 +76,7 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 
 ## Platform rules
 
-- All AI runs server-side. The studios (AI chat, Image Studio, Lyric Studio) run on Gemini with the `GEMINI_API_KEY` Worker secret through `src/server/studio-ai.ts`: chat and lyrics are written by `gemini-3-flash-preview`, which also vets every image request and writes its render instruction before `gemini-3.1-flash-image` draws it. Claude (`ANTHROPIC_API_KEY`) is used only by the Short Track paint designer and the site-change runs. The Voice Generator uses ElevenLabs with the `ELEVENLABS_API_KEY` Worker secret. Studios never accept or produce code (see `src/server/code-guard.ts`); each studio is only for what its name says. The rest of the site uses Gemini with the Gemini API key secret, and Meshy 3D generation (admin only) with `MESHY_API_KEY`. Text uses `gemini-3-flash-preview`; images use `gemini-3.1-flash-image`; songs use Lyria (`lyria-3.5`, `lyria-3-clip-preview`). Song Maker exception: its free mode needs no key; `public/modules/songmaker-synth.js` builds the instrumental in the browser with Web Audio, and `write` falls back to the keyless Pollinations text API, then to the offline template writer in `src/server/keyless-lyrics.ts`. Never expose environment values or provider errors.
+- All AI runs server-side. The studios (AI chat, Image Studio, Lyric Studio) run on Gemini with the `GEMINI_API_KEY` Worker secret through `src/server/studio-ai.ts`: chat and lyrics are written by `gemini-3-flash-preview`, which also vets every image request and writes its render instruction before `gemini-3.1-flash-image` draws it. With no Google key set, the studios run on OpenAI instead (`OPENAI_API_KEY`, see `docs/agents/studios.md`). Claude (`ANTHROPIC_API_KEY`) is used only by the Short Track paint designer and the site-change runs. The Voice Generator uses ElevenLabs with the `ELEVENLABS_API_KEY` Worker secret. Studios never accept or produce code (see `src/server/code-guard.ts`); each studio is only for what its name says. The rest of the site uses Gemini with the Gemini API key secret, and Meshy 3D generation (admin only) with `MESHY_API_KEY`. Text uses `gemini-3-flash-preview`; images use `gemini-3.1-flash-image`; songs use Lyria (`lyria-3.5`, `lyria-3-clip-preview`). Song Maker exception: its free mode needs no key; `public/modules/songmaker-synth.js` builds the instrumental in the browser with Web Audio, and `write` falls back to the keyless Pollinations text API, then to the offline template writer in `src/server/keyless-lyrics.ts`. Never expose environment values or provider errors.
 - Use D1 for structured records and KV for binary data. Never use local files, browser storage, or in-memory persistence for data that must persist.
 - Axiom Radar exception: the self-hosted tracker and paper-trading bot keep their working data in SQLite on the owner's machine (`data/`); do not move other features onto it.
 - Schema changes go in a new numbered file in `migrations/` and are applied with `wrangler d1 migrations apply thelibrary-db --remote`.
@@ -105,7 +108,7 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 
 - Shared engines are the single authority, used by both browser and server: `server/racing-engine.mjs` (racing), `server/park/` (Thrill Park), `modules-src/bushleague/sim/` (Bush League). Change rules there, never in the UI. A change to `server/` needs the multiplayer service redeployed; bump `/version` in `server/index.mjs` and note it in `server/README.md`.
 - Keep online simulations free of randomness outside their seeded streams so replays stay identical.
-- Every module is original: no names, characters, art, logos, uniforms or branding from commercial games, real teams, real brands or vehicles.
+- Every module is original: no names, characters, art, logos, uniforms or branding from commercial games, real teams, real brands or vehicles. One exception, from the owner: paint on Short Track Showdown's cars and trucks (a driver's AI paint, and the AI field's schemes) may carry real sponsor names and logos; real people's names stay off. See `docs/agents/modules/shorttrack.md`.
 
 ## Development
 

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { slickMaterial } from './slick-tire.js';
 import { STOCK_CAR, carIdOf, carVehicleKey, carGarage, paintMode, carSize, carFootprint, carCountsForRecords } from './shared/CustomCars';
 import { STOCK_BOUNDS, bakeLivery, boundsOf, liveryUvs, meshArea, paintWeight, tintPixels, toLiveryFrame } from './shared/carRepaint';
 import { clearGroups, clearMask, clearPixels, cutClear } from './shared/carClear';
@@ -260,7 +261,8 @@ function plainAtlas(a, livery) {
 
 // Wheels from the stock car (scaled to the custom radius and width), or plain tyres if it hasn't loaded.
 function addWheels(g, a, carAsset) {
-  const tire = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 });
+  const tire = slickMaterial(THREE);
+  const plain = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 1, metalness: 0 });
   const rim = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.35, metalness: 0.8 });
   const mats = [tire, tire, tire, tire, rim, tire], wheels = [];
   const stock = carAsset ? carAsset.filter(p => p.center) : [];
@@ -276,7 +278,7 @@ function addWheels(g, a, carAsset) {
         w.scale.set(ax.radius / ref.radius, ax.radius / ref.radius, ax.width / ref.width);
       } else {
         w = new THREE.Group();
-        const t = new THREE.Mesh(new THREE.CylinderGeometry(ax.radius, ax.radius, ax.width, 28).rotateX(Math.PI / 2), tire);
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(ax.radius, ax.radius, ax.width, 28).rotateX(Math.PI / 2), plain);
         const r = new THREE.Mesh(new THREE.CylinderGeometry(ax.radius * 0.62, ax.radius * 0.62, ax.width * 1.02, 20).rotateX(Math.PI / 2), rim);
         w.add(t, r);
       }
@@ -300,12 +302,13 @@ export function buildCustomCar(a, lv, ctx) {
   const paints = [], deform = [];
   const livery = a.parts.some(p => p.paint) && ctx.livery ? ctx.livery(lv) : null;
   let bodyMesh = null;
-  const painted = [];
+  const painted = [], glassMats = [];
   for (const p of a.parts) {
     const mat = paintFor(a, p, lv, livery);
     const geo = p.geo.clone();
     if (p.paint === 'plain' && p.liveryUv && mat.map) geo.setAttribute('uv', p.liveryUv.clone());
     const clear = p.clear && mat.alphaTest > 0 ? clearMaterial(p) : null;
+    if (clear) glassMats.push(clear);
     const mesh = new THREE.Mesh(geo, clear ? [mat, clear] : mat); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh);
     if (p.paint) painted.push({ part: p, mat });
     bodyMesh = bodyMesh || mesh;
@@ -317,7 +320,7 @@ export function buildCustomCar(a, lv, ctx) {
   const tl = a.rec.lights.tail;
   if (tl) for (const side of [1, -1]) { const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.24), brakeMat); lamp.position.set(tl.x, tl.y, tl.z * side); g.add(lamp); }
   const bumperF = new THREE.Group(), bumperR = new THREE.Group(); body.add(bumperF, bumperR);
-  return { root, body, bodyMesh, orig: deform[0]?.orig, deform, wheels, bumperF, bumperR, paints, light: null, brakeMat, tm: true, tmg: g, car: true, custom: a, painted, liveryOn: !!livery, modelScale: ctx.modelScale * size, size, footprint: a.footprint || (a.footprint = carFootprint(a.rec, a.bounds)), crisp: !!ctx.crisp, numbers: null };
+  return { root, body, bodyMesh, orig: deform[0]?.orig, deform, wheels, bumperF, bumperR, paints, light: null, brakeMat, tm: true, tmg: g, car: true, custom: a, painted, liveryOn: !!livery, modelScale: ctx.modelScale * size, size, footprint: a.footprint || (a.footprint = carFootprint(a.rec, a.bounds)), crisp: !!ctx.crisp, numbers: null, glassMats };
 }
 
 /** Repaints a built custom car in place with a new livery (painted-on numbers changed, or their font arrived). */

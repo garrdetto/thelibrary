@@ -12,6 +12,9 @@
  * the dock) is Rack & Reel's own, moved onto Lake Montello (lake/LakeSite.ts); the UTV, the quad and the boat come
  * only when the account owns them (`Account.rides`).
  */
+import { LifeSimTrucks } from '../trucks/LifeSimTrucks'
+import { TruckingMode } from '../trucks/TruckingMode'
+import { BINDINGS } from '../../trucksim/systems/Keys'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -73,10 +76,18 @@ const NEAR_ON_FOOT = 0.08
 const NEAR_DRIVING = 0.4
 /** Rack & Reel's cabin lights, in the sealed lake country. */
 const SEALED_LIGHTS = ['cabin-lamp', 'cabin-stove']
+/** Truck Simulator's driving and rig keys, which belong to the truck while you sit in its cab. */
+const TRUCK_KEY_CODES: ReadonlySet<string> = new Set(BINDINGS.filter((b) => b.group !== 'menu').flatMap((b) => b.codes))
 const GARAGE_KEY = 'KeyV'
 const HOME_KEY = 'KeyH'
 const GO_HOME_COOLDOWN_MS = 15 * 60 * 1000
 const TOWN_BUILD_DELAY = 1.5
+/**
+ * Milliseconds of Montello's build per frame: longer behind the start screen and the character creator, where nobody is
+ * steering and a lower frame rate goes unnoticed, so most of the town is up by the time play starts; short once playing.
+ */
+const BUILD_SLICE_WAITING = 28
+const BUILD_SLICE_PLAYING = 8
 
 /** Same identity key as Fox Plains, so one browser is one neighbor in both. */
 function persistentKey(): string {
@@ -100,6 +111,8 @@ export interface TownOptions {
   site: LakeSite
   /** `?at=`: a Montello map point (metres) to stand on once play starts, the World Editor's "Open in Life Sim". */
   at?: { x: number; z: number } | null
+  /** Truck Simulator's page: Montello in trucking mode (`TruckingMode`), starting in your rig at your Haulers Lane lot. */
+  trucking?: boolean
 }
 
 /** What the places in town (the outfitter's counter) call to open Rack & Reel's gear, wardrobe and catalog. */
@@ -114,6 +127,10 @@ export class FoxLakeTown implements GameExtension {
   readonly drivesClock = true
   private host!: GameHost
   private root!: TransformNode
+  /** Truck Simulator in Montello (`?trucks`, or the Truck Simulator page), or null. */
+  private trucks: LifeSimTrucks | null = null
+  /** The Truck Simulator page's dash, panels and lot builder over the truck host, or null in Life Sim. */
+  private trucking: TruckingMode | null = null
   private gfx!: TownGfx
   private physics!: Physics
   private mats!: Mats
@@ -161,6 +178,10 @@ export class FoxLakeTown implements GameExtension {
   private readonly land: TelloLand
   private readonly start: StreetSpot
   private townWait = TOWN_BUILD_DELAY
+  /** The start card is showing: Montello's build may begin behind it. */
+  private startCard = false
+  /** Where play will start (scene), which Montello's ground and woods stream round until play starts (the player stands in the sealed lake country till then). */
+  private waitingFocus: { x: number; z: number } | null = null
   private townStarted = false
   private townReady = false
   /** `?at=` until it has been done: the map point, and where the player was first put (scene) once they have been. */
@@ -239,6 +260,17 @@ export class FoxLakeTown implements GameExtension {
     const sky = scene.getMeshByName('sky') as Mesh | null
     if (sky) this.gfx.bakeSky(sky)
     this.cars = new Cars(scene, this.physics, this.models, host.vehicles)
+    const physics = this.physics
+    const heightAt = (x: number, z: number) => this.land.heightAt(x, -z)
+    const makeTrucks = (events: ConstructorParameters<typeof LifeSimTrucks>[6] = {}) => new LifeSimTrucks(host, this.root, physics, heightAt, (b) => physics.addStaticBox({ cx: b.x, cy: b.y, cz: b.z, hx: b.hx, hy: b.hy, hz: b.hz, rotY: b.rotY }), (c) => physics.removeStatic(c), events)
+    if (this.opts.trucking) {
+      this.trucking = new TruckingMode(host, makeTrucks, heightAt)
+      this.trucks = this.trucking.trucks
+      void this.trucking.start().catch((error) => console.error('Truck Simulator could not start in Montello', error))
+    } else if (new URLSearchParams(location.search).has('trucks')) {
+      this.trucks = makeTrucks()
+      void this.trucks.start().catch((error) => console.error('Truck Simulator could not start in Montello', error))
+    }
     this.cars.ground = (x, z) => this.land.heightAt(x, -z)
     this.cars.onImpact = (kind, dv, at) => {
       if (this.account?.garage.includes(kind as never)) this.send({ t: 'crash', kind: kind as never, dv, at })
@@ -266,7 +298,7 @@ export class FoxLakeTown implements GameExtension {
       drivingKind: () => this.cars.driving()?.kind ?? null,
     })
     await Promise.all([STARTER_TRUCK, 'trailer', 'mower'].map((k) => this.models.preload(k).catch(() => null)))
-    this.placeStarterCars()
+    if (!this.opts.trucking) this.placeStarterCars()
     this.wading = new Wading(host.terrain, this.cars, (text) => host.hud.toast(text, 'warn'))
     this.cars.flooded = (car) => this.wading?.flooded(car) ?? false
     this.map = new TelloMap({
@@ -488,15 +520,20 @@ export class FoxLakeTown implements GameExtension {
 
   update(dt: number): void {
     if (!this.cars) return
-    this.acc += dt
-    let steps = 0
-    while (this.acc >= STEP && steps < MAX_STEPS) {
-      this.fixed(STEP)
-      this.acc -= STEP
-      steps++
+    const run = () => {
+      this.acc += dt
+      let steps = 0
+      while (this.acc >= STEP && steps < MAX_STEPS) {
+        this.fixed(STEP)
+        this.acc -= STEP
+        steps++
+      }
+      if (steps === MAX_STEPS) this.acc = 0
+      this.physics.interpolate(this.acc / STEP)
     }
-    if (steps === MAX_STEPS) this.acc = 0
-    this.physics.interpolate(this.acc / STEP)
+    if (this.trucks) this.trucks.frame(dt, run)
+    else run()
+    this.trucking?.frame(dt)
     this.cars.syncAll()
     const night = this.host.lighting.night
     this.cars.visuals(night)
@@ -512,7 +549,7 @@ export class FoxLakeTown implements GameExtension {
     this.host.ctx.camera.minZ = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
     if (this.casinoMounted) this.casino.update(dt)
     this.map?.update(dt)
-    this.montello.update(dt)
+    this.montello.update(dt, this.host.playing ? undefined : this.waitingFocus ?? undefined)
     this.jumpToStart()
     this.startMontello(dt)
     this.places?.update(dt)
@@ -542,24 +579,37 @@ export class FoxLakeTown implements GameExtension {
     pts.push({ x: t.x, z: t.z })
     const drive = pts.length
     this.cars.focusPoints(pts)
+    this.trucks?.focus(pts)
     this.montello.solidTrees(pts.slice(drive))
     this.physics.stream(pts, dt)
     this.wading?.step(dt)
     this.physics.step(dt)
   }
 
+  /** The start card shows: Montello's build may begin behind it. */
+  loaded(): void {
+    this.startCard = true
+  }
+
   /**
-   * Builds Montello's buildings, ground, water and trees once the game is running: a moment after you start, in small
-   * slices between frames (tello/world/Montello.ts), so driving and turning stay smooth while it builds. Its ground
-   * and walls are already solid from the loading screen (`buildSolids`).
+   * Builds Montello's buildings, ground, water and trees while the game runs, in slices between frames
+   * (tello/world/Montello.ts): from the start screen on, round where play will start, in long slices until play starts and
+   * short ones after, so driving and turning stay smooth while the rest goes up. With `?at=` the start point is only
+   * known once play starts, so the build waits for that (and a moment more) as before. Its ground and walls are already
+   * solid from the loading screen (`buildSolids`).
    */
   private startMontello(dt: number): void {
-    if (this.townStarted || !this.host.playing) return
-    this.townWait -= dt
-    if (this.townWait > 0) return
+    if (this.townStarted || (!this.startCard && !this.host.playing)) return
+    if (this.jump || this.opts.trucking) {
+      if (!this.host.playing) return
+      this.townWait -= dt
+      if (this.townWait > 0) return
+    }
     this.townStarted = true
+    const at = this.host.playing ? null : this.spawn()?.at ?? null
+    this.waitingFocus = at ? { x: at.x, z: at.z } : null
     void this.montello
-      .build()
+      .build(undefined, () => (this.host.playing ? BUILD_SLICE_PLAYING : BUILD_SLICE_WAITING), this.waitingFocus ?? undefined)
       .then(() => {
         this.montello.ready()
         this.townReady = true
@@ -674,6 +724,20 @@ export class FoxLakeTown implements GameExtension {
     return ''
   }
 
+  /** E in a land vehicle: the truck keeps it while one of its prompts is showing. */
+  /** While driving the rig, Truck Simulator's driving and rig keys (gears, horn, lights, landing gear, bed) are the truck's. */
+  claimsKey(code: string): boolean {
+    return code !== 'KeyE' && (this.trucks?.driving ?? false) && TRUCK_KEY_CODES.has(code)
+  }
+
+  claimsInteract(): boolean {
+    return this.trucks?.claimsInteract() ?? false
+  }
+
+  vehiclePrompt(): string {
+    return this.trucks?.prompt() ?? ''
+  }
+
   interact(): boolean {
     if (this.dev?.interact()) return true
     if (this.casinoMounted && this.casino.interact()) return true
@@ -692,7 +756,7 @@ export class FoxLakeTown implements GameExtension {
       if (ctrl) this.map.hide()
       return
     }
-    if (!this.host.playing || this.host.hud.modalOpen) return
+    if (!this.host.playing || this.host.hud.modalOpen || this.claimsKey(e.code)) return
     if (ctrl) this.map?.show()
     else if (e.code === GARAGE_KEY) this.swapGarageVehicle()
     else if (e.code === HOME_KEY) this.goHome()

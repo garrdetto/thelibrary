@@ -1,12 +1,12 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { CLEAR_GLASS, CLEAR_SPOILER, clearGroups, clearPixels, cutClear, measureGreenhouse, regionAt, spoilerTriangles } from '../shared/carClear'
+import { CLEAR_GLASS, CLEAR_SPOILER, clearGroups, clearPixels, cutClear, measureGreenhouse, mirroredGlass, regionAt, spoilerTriangles } from '../shared/carClear'
 import { boundsOf } from '../shared/carRepaint'
 
 type V = [number, number, number]
 
 /** A box body with a sloped greenhouse and a spoiler plate on the tail, built from fine grids like a scanned mesh. */
-function sampleCar() {
+function sampleCar(sideFrom = 0.9, droop = 0) {
   const pos: number[] = [], index: number[] = []
   const quad = (a: V, b: V, c: V, d: V, n = 8) => {
     const base = pos.length / 3
@@ -28,9 +28,11 @@ function sampleCar() {
   }
   box(-2.5, 2.5, 0.2, 0.9, 1)
   const cab: [number, number][] = [[0.9, 0.9], [0.1, 1.3], [-1.0, 1.3], [-2.0, 0.9]]
-  for (let k = 0; k < 3; k++) quad([cab[k][0], cab[k][1], -0.7], [cab[k + 1][0], cab[k + 1][1], -0.7], [cab[k + 1][0], cab[k + 1][1], 0.7], [cab[k][0], cab[k][1], 0.7], 12)
+  for (let k = droop ? 1 : 0; k < 3; k++) quad([cab[k][0], cab[k][1], -0.7], [cab[k + 1][0], cab[k + 1][1], -0.7], [cab[k + 1][0], cab[k + 1][1], 0.7], [cab[k][0], cab[k][1], 0.7], 12)
+  if (droop) for (const s of [-1, 1]) quad([cab[0][0], cab[0][1], 0], [cab[1][0], cab[1][1], 0], [cab[1][0], cab[1][1] - droop, s * 0.7], [cab[0][0], cab[0][1], s * 0.7], 12)
   for (const s of [-1, 1]) {
-    quad([0.9, 0.9, s * 0.7], [0.1, 1.3, s * 0.7], [-1.0, 1.3, s * 0.7], [-2.0, 0.9, s * 0.7], 12)
+    const k = (0.9 - sideFrom) / 0.8
+    quad([sideFrom, 0.9 + 0.4 * k, s * 0.7], [0.1, 1.3, s * 0.7], [-1.0, 1.3, s * 0.7], [-2.0, 0.9, s * 0.7], 12)
   }
   const spoilerFirst = index.length / 3
   quad([-2.45, 0.9, -0.9], [-2.45, 0.9, 0.9], [-2.45, 1.1, 0.9], [-2.45, 1.1, -0.9])
@@ -85,4 +87,37 @@ test('the clear look is tinted and see-through, and the body is cut out under it
   const body = new Uint8ClampedArray(16).fill(255)
   cutClear(body, mask)
   assert.deepEqual([body[3], body[7], body[11], body[15]], [255, 0, 0, 255])
+})
+
+test('paint where the other side has glass goes back to glass, only inside the region', () => {
+  const pos: number[] = [], index: number[] = [], material: number[] = []
+  const tri = (z: number, x: number, y: number, m: number) => {
+    const b = pos.length / 3
+    pos.push(x - 0.1, y - 0.1, z, x + 0.1, y - 0.1, z, x, y + 0.1, z)
+    index.push(b, b + 1, b + 2)
+    material.push(m)
+  }
+  tri(0.6, -1.4, 1.05, 2)
+  tri(-0.6, -1.4, 1.05, 0)
+  tri(0.6, 0.5, 1.05, 2)
+  tri(-0.6, 0.5, 1.05, 0)
+  tri(0.6, -1.4, 0.6, 0)
+  tri(-0.6, -1.4, 0.6, 0)
+  const region = { min: [-1.85, 0.98, -1] as [number, number, number], max: [-1.1, 1.2, -0.3] as [number, number, number] }
+  assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length, region), [1])
+  assert.deepEqual(mirroredGlass(pos, index, material, 0, 2, 0, material.length).sort(), [1, 3])
+})
+
+test('the bottom of the windshield stays glass when its sides are not found down to the cowl', () => {
+  const car = sampleCar(0.5)
+  const g = measureGreenhouse(car.pos, car.index, boundsOf([car.pos]))!
+  assert.equal(regionAt(g, [0.75, 0.97, 0], [0.45, 0.89, 0]), 1)
+})
+
+test('a windshield that curves down at its sides stays glass into its lower corners', () => {
+  const car = sampleCar(0.9, 0.4)
+  const g = measureGreenhouse(car.pos, car.index, boundsOf([car.pos]))!
+  const corner: V = [0.4, 1.15 - 0.4 * 0.625 * (0.6 / 0.7), 0.6]
+  assert.equal(regionAt(g, corner, [0.45, 0.89, 0.2]), 1)
+  assert.equal(regionAt(g, [0.4, 0.75, 0.6], [0.45, 0.89, 0.2]), 0)
 })

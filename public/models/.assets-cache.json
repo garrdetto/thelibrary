@@ -1668,5 +1668,225 @@
   "matsBefore": 1,
   "matsAfter": 1,
   "preset": "character"
+ },
+ "takeflight/wren_cockpit.glb": {
+  "hash": "55e2d8ddb1f3437f8d6235c6683c5eb8972a99f0",
+  "before": 225976,
+  "after": 80988,
+  "primsBefore": 11,
+  "primsAfter": 11,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "aircraft"
+ },
+ "takeflight/wren_lod2.glb": {
+  "hash": "049dde8fea8391c7433af22e785dfafa02e5a506",
+  "before": 115496,
+  "after": 79560,
+  "primsBefore": 31,
+  "primsAfter": 28,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/wren_lod1.glb": {
+  "hash": "9fb390aa6054038199755a7636dadfcccf0c9b58",
+  "before": 186176,
+  "after": 105232,
+  "primsBefore": 31,
+  "primsAfter": 28,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/wren_lod0.glb": {
+  "hash": "c4760b3def006114e2c48adcff26602f53a044da",
+  "before": 331040,
+  "after": 148460,
+  "primsBefore": 31,
+  "primsAfter": 28,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/duet_lod2.glb": {
+  "hash": "29087cac2f70c6fd70522c361df7d61836981abf",
+  "before": 108140,
+  "after": 73048,
+  "primsBefore": 35,
+  "primsAfter": 27,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/duet_cockpit.glb": {
+  "hash": "e6f3be1ad06019ce4245fc1d38fa2a42dc4526cd",
+  "before": 135392,
+  "after": 51776,
+  "primsBefore": 9,
+  "primsAfter": 8,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "aircraft"
+ },
+ "takeflight/duet_lod1.glb": {
+  "hash": "7ce4f0f043c73c1d4a648e9b81bf0e648fb505cb",
+  "before": 161980,
+  "after": 92240,
+  "primsBefore": 35,
+  "primsAfter": 27,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/duet_lod0.glb": {
+  "hash": "7fc374aaf4c8924bd6977117642c5466e46f9165",
+  "before": 270024,
+  "after": 121464,
+  "primsBefore": 35,
+  "primsAfter": 27,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/sprite_cockpit.glb": {
+  "hash": "9ebab471383040fa97dc46ccc70ab653e9baed80",
+  "before": 123468,
+  "after": 47460,
+  "primsBefore": 9,
+  "primsAfter": 8,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "aircraft"
+ },
+ "takeflight/sprite_lod1.glb": {
+  "hash": "3ad2fc656af0646ced490f612d5a4f59b0f21488",
+  "before": 153352,
+  "after": 97492,
+  "primsBefore": 31,
+  "primsAfter": 29,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/sprite_lod2.glb": {
+  "hash": "142a6f16aeff4ec622e68d23c1d3aaac853c6ee2",
+  "before": 102900,
+  "after": 77420,
+  "primsBefore": 31,
+  "primsAfter": 29,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/sprite_lod0.glb": {
+  "hash": "709954e9e489f6101da012134e8f585499e51869",
+  "before": 255188,
+  "after": 126192,
+  "primsBefore": 31,
+  "primsAfter": 29,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/vesta_cockpit.glb": {
+  "hash": "285102636f0446fb57920d294c772446b89b85d2",
+  "before": 70796,
+  "after": 31652,
+  "primsBefore": 9,
+  "primsAfter": 8,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "aircraft"
+ },
+ "takeflight/vesta_lod0.glb": {
+  "hash": "11ac57ff97120614442558c00ea6c5a4997173d0",
+  "before": 241912,
+  "after": 112692,
+  "primsBefore": 34,
+  "primsAfter": 30,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/vesta_lod2.glb": {
+  "hash": "3330166bd9d00814784fd8644385281a42650f1e",
+  "before": 108340,
+  "after": 71092,
+  "primsBefore": 34,
+  "primsAfter": 30,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/vesta_lod1.glb": {
+  "hash": "46df0a1eb4c1294d6800aa2beeab8fbc35a41ca8",
+  "before": 153008,
+  "after": 87032,
+  "primsBefore": 34,
+  "primsAfter": 30,
+  "matsBefore": 7,
+  "matsAfter": 7,
+  "preset": "aircraft"
+ },
+ "takeflight/haulmaster_lod2.glb": {
+  "hash": "8d8792937397e86026ef7913af3ca593d666b047",
+  "before": 118340,
+  "after": 80452,
+  "primsBefore": 42,
+  "primsAfter": 34,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/haulmaster_lod1.glb": {
+  "hash": "4b9cfead0cd3a50646deefd7514a785427d51ca7",
+  "before": 169192,
+  "after": 98096,
+  "primsBefore": 42,
+  "primsAfter": 34,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "takeflight/haulmaster_cockpit.glb": {
+  "hash": "30a7bd4bd29528e6f727a738884d65b74c3337c5",
+  "before": 64360,
+  "after": 30532,
+  "primsBefore": 9,
+  "primsAfter": 9,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "aircraft"
+ },
+ "takeflight/haulmaster_lod0.glb": {
+  "hash": "4543b79ebc82371a85e23903feb39b1645f82526",
+  "before": 269256,
+  "after": 123724,
+  "primsBefore": 42,
+  "primsAfter": 34,
+  "matsBefore": 8,
+  "matsAfter": 8,
+  "preset": "aircraft"
+ },
+ "railsetup/chassis.glb": {
+  "hash": "41be2bfa102e2fb031a5332c4a7358c61e7dc9c5",
+  "before": 6827928,
+  "after": 2523980,
+  "primsBefore": 143,
+  "primsAfter": 143,
+  "matsBefore": 0,
+  "matsAfter": 0,
+  "preset": "chassis"
+ },
+ "shorttrack/dells_woods.glb": {
+  "hash": "2a6fdb8f7b7a0db9ddb5bd6eccc772c2b77e23f1",
+  "before": 3228884,
+  "after": 932360,
+  "primsBefore": 18,
+  "primsAfter": 18,
+  "matsBefore": 5,
+  "matsAfter": 5,
+  "preset": "woods"
  }
 }

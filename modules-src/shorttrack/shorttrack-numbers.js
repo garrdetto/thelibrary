@@ -33,6 +33,7 @@ export const NUM_STYLES = [
   { id: 'split', name: 'Split', roles: 'The top half is Fill, the bottom half Accent, edged in Outline.' },
   { id: 'hollow', name: 'Hollow', roles: 'Fill colors the line and Outline its outer edge; the paint shows through.' },
   { id: 'neon', name: 'Neon', roles: 'Fill colors the digits, which glow in Accent.' },
+  { id: 'flag', name: 'Stars and stripes', roles: 'The digits are a flag: red and white stripes with an Accent field of white stars, edged in Outline.' },
 ];
 
 export const NUM_PRESETS = [
@@ -56,11 +57,15 @@ export const numFamily = f => `"${f.family}", "Arial Black", Impact, sans-serif`
 export const numCssFont = (f, px) => `${f.italic ? 'italic ' : ''}${f.weight} ${px}px ${numFamily(f)}`;
 
 const sheetLink = typeof document !== 'undefined' ? document.querySelector('link[data-num-fonts]') : null;
+// The page asks for the fonts' style sheet without waiting for it (media="print" in index.html, so it never holds up
+// the menu); it is switched on here once it has arrived.
+const useSheet = () => { if (sheetLink && sheetLink.media === 'print') sheetLink.media = 'all'; };
 const sheetReady = new Promise(resolve => {
-  if (!sheetLink || sheetLink.sheet) { resolve(); return; }
-  sheetLink.addEventListener('load', () => resolve(), { once: true });
+  if (!sheetLink) { resolve(); return; }
+  if (sheetLink.sheet) { useSheet(); resolve(); return; }
+  sheetLink.addEventListener('load', () => { useSheet(); resolve(); }, { once: true });
   sheetLink.addEventListener('error', () => resolve(), { once: true });
-  setTimeout(resolve, 8000);
+  setTimeout(() => { useSheet(); resolve(); }, 8000);
 });
 const settled = new Set();
 const pending = new Map();
@@ -165,6 +170,28 @@ export function drawNumberArt(canvas, o, glyphPx = 320) {
       ring(o.accent, 0.035 * H); ring(o.accent, 0.035 * H);
       ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)';
       ring(o.accent, 0.035 * H); fill(o.fill); break;
+    case 'flag': {
+      ring(o.outline, thin);
+      shade.width = canvas.width; shade.height = canvas.height;
+      const s = shade.getContext('2d'); prep(s); at(s);
+      fill('#000', s);
+      s.globalCompositeOperation = 'source-in';
+      const x0 = -L - e, w = gw + 2 * e, band = gh / 13;
+      for (let i = 0; i < 13; i++) { s.fillStyle = i % 2 ? '#ffffff' : '#c8102e'; s.fillRect(x0, -A + i * band, w, band + 0.5); }
+      const cw = w * 0.46, ch = band * 7;
+      s.fillStyle = o.accent; s.fillRect(x0, -A, cw, ch);
+      s.fillStyle = '#ffffff';
+      const r = band * 0.32;
+      for (let row = 0; row < 5; row++) for (let col = 0; col < 6; col++) {
+        const cx = x0 + (col + (row % 2 ? 1 : 0.5)) * (cw / 6.5), cy = -A + (row + 0.6) * (ch / 5.2);
+        s.beginPath();
+        for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.42 : r; s.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+        s.closePath(); s.fill();
+      }
+      s.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(shade, 0, 0); ctx.restore();
+      break;
+    }
     default:
       ring(o.outline, thin); fill(o.fill);
   }

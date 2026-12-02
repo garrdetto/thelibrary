@@ -1,4 +1,5 @@
 import { Camera } from '@babylonjs/core/Cameras/camera'
+import { Viewport } from '@babylonjs/core/Maths/math.viewport'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -99,6 +100,8 @@ export type FrameOptions = {
   night: boolean
   /** The rear-view mirror rectangle in CSS pixels from the top left, or null when it is hidden. */
   mirror: { x: number; y: number; w: number; h: number } | null
+  /** Extra views drawn over the main one (CSS pixels from the top left), e.g. the track test's replay angles. */
+  views?: { camera: THREE.PerspectiveCamera; x: number; y: number; w: number; h: number }[]
 }
 
 export type ThreeInputs = {
@@ -263,9 +266,14 @@ export class Presenter {
   }
 
   /** Hooks up the classic module's three.js objects and bakes the day sky and its lighting. */
-  attach(inputs: ThreeInputs): void {
+  /**
+   * Takes the page's scene and bakes the sky and its light. The bakes are long, so `pause` is awaited between them:
+   * the page passes one that lets it answer a tap while the track loads.
+   */
+  async attach(inputs: ThreeInputs, pause: () => Promise<void> = () => Promise.resolve()): Promise<void> {
     this.inputs = inputs
     const texture = bakeSky(this.scene, inputs.sky)
+    await pause()
     this.dome = skyDome(this.scene, texture, 1500)
     ;(this.dome.material as PBRMaterial).imageProcessingConfiguration = this.materialIp
     this.dome.layerMask = SCENE_LAYER
@@ -277,9 +285,11 @@ export class Presenter {
     probe.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE
     const probeMat = (this.dome.material as PBRMaterial).clone('sky-day-probe')
     probeMat.reflectionTexture = bakeEnvironmentCube(this.scene, inputs.sky, inputs.ground, 4)
+    await pause()
     // the sun disc carries radiance in the tens of thousands; an unfiltered cube would smear it over whole mip
     // texels and every glossy surface would reflect a blown-out sky, so the reflection copy leaves it out
     probeMat.albedoTexture = bakeSky(this.scene, inputs.sky, 12)
+    await pause()
     probe.cubeTexture.setMaterialForRendering(this.dome, probeMat)
     probe.cubeTexture.sphericalPolynomial = this.irradiance(inputs)
     this.scene.environmentTexture = probe.cubeTexture
@@ -445,6 +455,7 @@ export class Presenter {
     this.pipeline.bloomThreshold = o.bloom.threshold
     this.pipeline.bloomWeight = o.bloom.strength
     this.syncMirror(t, o)
+    this.syncViews(o)
     this.engine.beginFrame()
     this.scene.render()
     this.engine.endFrame()
@@ -545,6 +556,28 @@ export class Presenter {
     this.scene.fogStart = fog.near
     this.scene.fogEnd = fog.far
     this.scene.fogColor.set(fog.color.r, fog.color.g, fog.color.b)
+  }
+
+  private readonly viewCams: ThreeCamera[] = []
+
+  /** Extra cameras with their own viewports, drawn after the main view (without its post effects). */
+  private syncViews(o: FrameOptions): void {
+    const list = o.views ?? []
+    while (this.viewCams.length < list.length) {
+      const cam = new ThreeCamera(`view${this.viewCams.length}`, Vector3.Zero(), this.scene)
+      cam.layerMask = SCENE_LAYER
+      this.viewCams.push(cam)
+    }
+    const canvas = this.engine.getRenderingCanvas()!, cw = canvas.clientWidth || 1, ch = canvas.clientHeight || 1
+    list.forEach((v, i) => {
+      const cam = this.viewCams[i]
+      v.camera.updateMatrixWorld()
+      cam.copyFrom(v.camera)
+      cam.viewport = new Viewport(v.x / cw, 1 - (v.y + v.h) / ch, v.w / cw, v.h / ch)
+    })
+    const want = [this.camera, ...this.viewCams.slice(0, list.length)]
+    const now = this.scene.activeCameras ?? []
+    if (now.length !== want.length || now.some((c, i) => c !== want[i])) this.scene.activeCameras = want
   }
 
   private syncMirror(t: ThreeInputs, o: FrameOptions): void {

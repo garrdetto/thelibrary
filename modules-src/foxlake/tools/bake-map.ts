@@ -41,6 +41,7 @@ export function bakeFoxLakeMap(root: string, log: (text: string) => void = conso
   const grids = gzipSync(packed.grids, { level: 9 })
   writeFileSync(join(out, manifest.grids), grids)
   writeFileSync(join(out, manifest.doc), packed.doc)
+  manifest.size = packed.grids.length
   writeFileSync(manifestPath, JSON.stringify(manifest))
   log(`foxlake-map: baked ${manifest.grids} (${(grids.length / 1048576).toFixed(1)} MB) in ${((Date.now() - started) / 1000).toFixed(1)} s`)
   return manifest

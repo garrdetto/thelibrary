@@ -13,17 +13,30 @@ const SIZE = 512
 const RANGES = [140, 320, WORLD_SIZE / 2]
 
 export class Minimap {
-  private readonly base: HTMLCanvasElement
+  private baseCanvas: HTMLCanvasElement | null = null
   private readonly canvas: HTMLCanvasElement
   private readonly g: CanvasRenderingContext2D
   private zoom = 0
   private timer = 0
 
-  constructor(terrain: Terrain, host: HTMLElement) {
-    this.base = document.createElement('canvas')
-    this.base.width = SIZE
-    this.base.height = SIZE
-    const bg = this.base.getContext('2d')!
+  constructor(private readonly terrain: Terrain, host: HTMLElement) {
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = 360
+    this.canvas.height = 360
+    this.canvas.setAttribute('role', 'img')
+    this.canvas.setAttribute('aria-label', 'Minimap')
+    this.g = this.canvas.getContext('2d')!
+    host.append(this.canvas)
+  }
+
+  /** The property's shaded picture, painted the first time the map is drawn (a host world with its own map never needs it). */
+  private get base(): HTMLCanvasElement {
+    if (this.baseCanvas) return this.baseCanvas
+    const terrain = this.terrain
+    const base = document.createElement('canvas')
+    base.width = SIZE
+    base.height = SIZE
+    const bg = base.getContext('2d')!
     const img = bg.createImageData(SIZE, SIZE)
     for (let j = 0; j < SIZE; j++) {
       for (let i = 0; i < SIZE; i++) {
@@ -59,13 +72,8 @@ export class Minimap {
       }
     }
     bg.putImageData(img, 0, 0)
-    this.canvas = document.createElement('canvas')
-    this.canvas.width = 360
-    this.canvas.height = 360
-    this.canvas.setAttribute('role', 'img')
-    this.canvas.setAttribute('aria-label', 'Minimap')
-    this.g = this.canvas.getContext('2d')!
-    host.append(this.canvas)
+    this.baseCanvas = base
+    return base
   }
 
   cycleZoom(): string {
