@@ -27,6 +27,29 @@ export type TrackDef = {
   bareInfield?: boolean
 }
 
+const PARKOVAL: TrackDef = {
+  name: 'Thrill Park Speedway', miles: '0.33 mi', rec: 'parkoval',
+  L: 136.6, R: 41.9, W: 16, APRON: 6,
+  turnBank: 12, straightBank: 4, bankIn: 55, bankOut: 42,
+  grooveHigh: 4.5, grooveLow: -4.7,
+  steer: 0.95, smooth: 1.6,
+  grip: 1.2, apronGrip: 0.94, gripUp: 1.15,
+  minLap: 9000,
+  theme: 'park',
+}
+
+/** The Thrill Park Speedway layout the Setup Lab's test track takes its setting and transitions from. */
+export const LAB_BASE = { L: 163, R: 33.5 }
+
+/**
+ * The Setup Lab's test track is Dells Raceway Park (Lyndon, near Wisconsin Dells): a 0.333 mile asphalt oval with 9°
+ * turns and 6° straights. The Lab's corner radius reshapes it at the same lap length, no straight is shorter than
+ * 350 ft and no turn banked under 5°. It is set in Dells Raceway Park's own surroundings (`theme: 'dells'`,
+ * `shared/DellsScenery.ts`), not the Thrill Park. Short Track Showdown's Dells Raceway Park (`dellswide`) is this
+ * track at the defaults.
+ */
+export const LAB_TRACK = { P: 0.3333 * 1609.344, minStraight: 350 * 0.3048, radiusFt: 165, bank: 9, straightBank: 6, minBank: 5 }
+
 export const TRACKS: Record<TrackId, TrackDef> = {
   prison: {
     name: 'Prison Speedway', miles: '0.29 mi', rec: 'prison',
@@ -57,14 +80,8 @@ export const TRACKS: Record<TrackId, TrackDef> = {
     minLap: 8000,
   },
   dellswide: {
-    name: 'Dells Raceway Park', miles: '0.27 mi', rec: 'dellswide',
-    L: 122, R: 30, W: 16, APRON: 6,
-    turnBank: 19, straightBank: 10, bankIn: 60, bankOut: 40,
-    grooveHigh: 4.4, grooveLow: -4.7,
-    steer: 1.15, smooth: 1.75,
-    gripUp: 1.2,
-    minLap: 7000,
-    bareInfield: true,
+    ...labTrack({ radiusFt: LAB_TRACK.radiusFt, bankDeg: LAB_TRACK.bank, straightBankDeg: LAB_TRACK.straightBank }),
+    name: 'Dells Raceway Park', rec: 'dellsrp',
   },
   dirt: {
     name: 'Beaver Dam Raceway', miles: '0.3 mi', rec: 'dirt',
@@ -76,16 +93,7 @@ export const TRACKS: Record<TrackId, TrackDef> = {
     minLap: 8000,
     surface: 'dirt',
   },
-  parkoval: {
-    name: 'Thrill Park Speedway', miles: '0.33 mi', rec: 'parkoval',
-    L: 136.6, R: 41.9, W: 16, APRON: 6,
-    turnBank: 12, straightBank: 4, bankIn: 55, bankOut: 42,
-    grooveHigh: 4.5, grooveLow: -4.7,
-    steer: 0.95, smooth: 1.6,
-    grip: 1.2, apronGrip: 0.94, gripUp: 1.15,
-    minLap: 9000,
-    theme: 'park',
-  },
+  parkoval: PARKOVAL,
 }
 
 export function trackIdOf(value: string | null | undefined): TrackId {
@@ -153,9 +161,9 @@ export type AiLevel = { sk: [number, number]; dc: number; pass: number; gb: numb
 export type Difficulty = 'easy' | 'medium' | 'hard'
 
 export const AI_LEVELS: Record<Difficulty, AiLevel> = {
-  easy: { sk: [1.17, 0.03], dc: 10.7, pass: 41, gb: 1.081, pb: 1.0375, lc: 1.52, ag: 0.5, pace: 1.0375, vary: 0.010 },
-  medium: { sk: [1.2, 0.025], dc: 11.2, pass: 46, gb: 1.106, pb: 1.0625, lc: 1.28, ag: 0.81, pace: 1.01875, vary: 0.008 },
-  hard: { sk: [1.23, 0.02], dc: 11.7, pass: 51, gb: 1.131, pb: 1.081, lc: 1.04, ag: 0.95, pace: 0.99375, vary: 0.006 },
+  easy: { sk: [1.2, 0.025], dc: 11.2, pass: 46, gb: 1.106, pb: 1.0625, lc: 1.28, ag: 0.81, pace: 1.01875, vary: 0.008 },
+  medium: { sk: [1.23, 0.02], dc: 11.7, pass: 51, gb: 1.131, pb: 1.081, lc: 1.04, ag: 0.95, pace: 0.99375, vary: 0.006 },
+  hard: { sk: [1.26, 0.015], dc: 12.2, pass: 56, gb: 1.156, pb: 1.1, lc: 0.8, ag: 1, pace: 0.96875, vary: 0.004 },
 }
 
 export const STEP = 1 / 120
@@ -164,22 +172,11 @@ export const STEP = 1 / 120
 export const TRUCK_DIM = { FA: 1.62, RA: -1.55 }
 export const TRUCK_SCALE = 0.9
 
-/** The Thrill Park Speedway layout the Setup Lab's test track takes its setting and transitions from. */
-export const LAB_BASE = { L: 163, R: 33.5 }
-
 /** The turn radius (m) the saved park's lot was cleared around; tracks with other radii move the scenery to keep its room. */
 export const PARK_LOT_R = 33.5
 
-/**
- * The Setup Lab's test track is Dells Raceway Park (Lyndon, near Wisconsin Dells): a 0.333 mile asphalt oval with 9°
- * turns and 6° straights. The Lab's corner radius reshapes it at the same lap length, no straight is shorter than
- * 350 ft and no turn banked under 5°. It is set in Dells Raceway Park's own surroundings (`theme: 'dells'`,
- * `shared/DellsScenery.ts`), not the Thrill Park.
- */
-export const LAB_TRACK = { P: 0.3333 * 1609.344, minStraight: 350 * 0.3048, radiusFt: 165, bank: 9, straightBank: 6, minBank: 5 }
-
 export function labTrack(spec: { radiusFt: number; bankDeg: number; straightBankDeg: number }): TrackDef {
-  const base = { ...TRACKS.parkoval, ...LAB_BASE }, rMax = (LAB_TRACK.P - 2 * LAB_TRACK.minStraight) / (2 * Math.PI)
+  const base = { ...PARKOVAL, ...LAB_BASE }, rMax = (LAB_TRACK.P - 2 * LAB_TRACK.minStraight) / (2 * Math.PI)
   const R = clamp(spec.radiusFt * 0.3048, 12, rMax), L = (LAB_TRACK.P - 2 * Math.PI * R) / 2, P = 2 * L + 2 * Math.PI * R
   const span = (L / 2 + (Math.PI * R) / 2) / (base.L / 2 + (Math.PI * base.R) / 2), bank = Math.max(LAB_TRACK.minBank, spec.bankDeg)
   return {

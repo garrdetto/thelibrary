@@ -67,7 +67,7 @@ export const NEXT_TUNE = {
   pitchH: 0.25, rollH: 0.6, left: 0.55, sideDraft: 0.08,
 }
 /** Per-track grip trims for the next model, by record id, calibrated against the Phase 0 AI lap traces. */
-export const TRACK_GRIP: Record<string, number> = { dellswide: 1.04 }
+export const TRACK_GRIP: Record<string, number> = {}
 
 export function newDyn(): Dyn {
   return { r: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, alpha: [0, 0, 0, 0], fz: [0, 0, 0, 0], use: [0, 0, 0, 0], fb: 0, ax: 0, ay: 0, draft: 0, avOut: 0 }

@@ -30,7 +30,10 @@ test('track ids fall back to Prison Speedway', () => {
   assert.equal(trackIdFrom(''), 'prison')
 })
 
-for (const [id, expected] of Object.entries(fixture)) {
+/** Dells Raceway Park is now the Setup Lab's track, so it no longer has the classic module's shape. */
+const RESHAPED = new Set(['dellswide'])
+
+for (const [id, expected] of Object.entries(fixture).filter(([id]) => !RESHAPED.has(id))) {
   test(`${id}: geometry matches the classic module exactly`, () => {
     const def = TRACKS[id as TrackId]
     const cfg = makeConfig(def)

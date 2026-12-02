@@ -159,16 +159,20 @@ test('Dells scenery: the painted lines are the finish line, two more across turn
   for (const [a, z] of DELLS_LINES.inner.turns) assert.ok(Math.floor(a) === Math.floor(z) && Math.floor(a) % 2 === 1, 'the inner broken line is painted through the turns only')
 })
 
-test('Dells scenery: drawings inside the track are left out, the pit exit is an opening in the wall', async () => {
+test('Dells scenery: drawings inside the track are left out, the pit chute and pit exit are openings in the wall', async () => {
   const { shownItems } = await import('../shared/DellsScenery')
-  const { dellsWallGaps, gapRuns } = await import('../dells-raceway.js')
+  const { dellsWallGaps, dellsPitGaps, gapRuns } = await import('../dells-raceway.js')
+  const { pitRamp } = await import('../shared/DellsScenery')
   const items = [
     { id: 'a', kind: 'infield', name: 'Infield', q: 0.5, lat: -40, yaw: 0, w: 100, d: 40, h: 0, rise: 0, color: '#888888', surface: 'dirt' },
     { id: 'b', kind: 'building', name: 'Shed', q: 2.5, lat: 40, yaw: 0, w: 8, d: 6, h: 3, rise: 0, color: '#ffffff', surface: 'concrete' },
   ] as const
   assert.deepEqual(shownItems({ ...DELLS_LAYOUT, items: items as never }, b).map(it => it.id), ['b'])
-  const gaps = dellsWallGaps(DELLS_LAYOUT, b), x1 = quarterS(DELLS_LAYOUT.pits.exit[1], b)
-  assert.ok(gaps[0][0] < x1 - 10 && gaps[0][1] > x1, 'the opening ends where the exit lane meets the track')
+  const gaps = dellsWallGaps(DELLS_LAYOUT, b), pit = dellsPitGaps(DELLS_LAYOUT, b), x1 = quarterS(DELLS_LAYOUT.pits.exit[1], b)
+  assert.ok(pit.exit[0] < x1 - 10 && pit.exit[1] > x1, 'the exit opening ends where the exit lane meets the track')
+  const ramp = pitRamp(DELLS_LAYOUT, b, 1.25)
+  assert.ok(pit.entry[0] < ramp.s0 && pit.entry[1] > ramp.s0 + 7, 'the chute opening spans where the ramp leaves the track')
+  assert.ok(pit.entry[1] < pit.exit[0], 'the chute comes before the exit')
   const runs = gapRuns(0, b.P, gaps)
-  assert.equal(runs.length, 2); assert.equal(runs[0][1], gaps[0][0]); assert.equal(runs[1][0], gaps[0][1])
+  assert.equal(runs.length, 3); assert.equal(runs[0][1], pit.entry[0]); assert.equal(runs[1][0], pit.entry[1]); assert.equal(runs[1][1], pit.exit[0]); assert.equal(runs[2][0], pit.exit[1])
 })
