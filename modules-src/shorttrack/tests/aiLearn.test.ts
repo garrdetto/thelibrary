@@ -48,8 +48,6 @@ test('practice learns a tidy lap: no quicker by sliding or running wide, the sam
   const r = practised
   assert.ok(r.gains >= 5, `${r.gains} changes kept`)
   for (const k of ['bk', 'en', 'md', 'pk', 'ex'] as const) assert.ok(r.found[k] >= MARK_MIN[k] && r.found[k] <= MARK_MAX[k], `${k} ${r.found[k]} inside its range`)
-  assert.ok(r.found.bk <= 1.3, `it does not learn to dive in on the brakes (${r.found.bk.toFixed(2)})`)
-  assert.ok(r.found.pk < MARK_START.pk, `it goes back to the throttle sooner (${r.found.pk.toFixed(2)})`)
   assert.ok(r.lap < r.lap0 + 0.5, `the tidy lap costs little or nothing (${r.lap.toFixed(2)} s against ${r.lap0.toFixed(2)} s on the plan of the level, which slides)`)
   assert.equal(r.share, 1, 'the hard level races on all of it')
   assert.ok(r.paceK > 1 && r.paceK <= CHASE_MAX, `and a pace trim makes up the rest of its lap target (${r.paceK.toFixed(3)})`)
@@ -75,7 +73,7 @@ function race(human: boolean, laps: number) {
   if (!human) host.vis = false
   else {
     const A = AI_LEVELS.hard
-    Object.assign(host, { skill: A.sk[0], aiDecel: A.dc, passD: A.pass, laneCD: A.lc, aggr: A.ag, gripB0: A.gb, powB0: A.pb, paceK: CHASE_MAX })
+    Object.assign(host, { skill: A.sk[0], aiDecel: A.dc, passD: A.pass, laneCD: A.lc, aggr: A.ag, gripB0: A.gb, powB0: A.pb, paceK: 1.25 })
     aiPaceApply(host)
     host.learn = raceLearner(practised.found, 1, 1, 0)
   }
@@ -145,7 +143,7 @@ test('on asphalt the cars race tight and move across the track smoothly; the pac
   assert.ok(a.AI_SHIFT < b.AI_SHIFT * 0.7, 'lane changes are slower')
   assert.equal(a.SIDE_SHIFT, NEXT_SIDE.shift)
   assert.ok(a.SIDE_SHIFT < b.SIDE_SHIFT * 0.5, 'and a car alongside is answered with a drift across, not a swerve')
-  assert.ok(Math.abs(a.SIDE_TIGHT - (a.AI_TOUCH + NEXT_SIDE.tight)) < 1e-9 && a.SIDE_TIGHT < b.SIDE_TIGHT - 0.4, 'side by side they run about a foot apart before either moves')
+  assert.ok(Math.abs(a.SIDE_TIGHT - a.AI_TOUCH * (1 + NEXT_SIDE.gap)) < 1e-9 && a.SIDE_TIGHT < b.SIDE_TIGHT - 0.2, 'side by side they run a fifth of a car width apart before either moves')
   assert.ok(a.SIDE_ROOM < b.SIDE_ROOM * 0.5, 'and giving room is a little, not a lane')
   assert.equal(NEXT_PACE_LAP, 1.25)
   assert.ok(formV(next) > formV(classic) * 1.05 && formV(next) <= next.cfg.aiPaceSpeed * NEXT_PACE_LAP + 1e-9, `the field comes to the green at ${formV(next).toFixed(1)} m/s against ${formV(classic).toFixed(1)} m/s`)

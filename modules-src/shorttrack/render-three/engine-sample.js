@@ -31,7 +31,7 @@ export function loopWeights(rpms,rpm){
 // so the engine reaches `ENGINE_TOP_RPM` where the straight ends. That speed is estimated from the track: leaving the
 // turn at the speed its grip and banking allow and pulling flat out down the straight, of which drivers reach
 // `REACH` (they lift and brake before the straight ends; measured with the AI field on every track).
-const REACH=0.88;
+const REACH=0.77;
 export function engineGearing(cfg){
   const tan=Math.tan(cfg.turnBank*Math.PI/180);
   let v=Math.sqrt(cfg.g*cfg.R*(cfg.grip+tan)/Math.max(0.2,1-cfg.grip*tan));
