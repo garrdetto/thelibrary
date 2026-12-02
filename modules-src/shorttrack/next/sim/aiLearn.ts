@@ -51,9 +51,9 @@ export const SLIDE_COST = 1.5
  * lap it goes after when a driver is quicker than it (a multiple of that driver's best lap).
  */
 export const AI_LEARN: Record<Difficulty, { share: number; chase: number }> = {
-  easy: { share: 0.5, chase: 1.03 },
-  medium: { share: 0.75, chase: 1.012 },
-  hard: { share: 1, chase: 0.995 },
+  easy: { share: 0.75, chase: 1.012 },
+  medium: { share: 1, chase: 0.995 },
+  hard: { share: 1, chase: 0.978 },
 }
 /**
  * Stepping up: the least and most share a car adds at a time, the most pace trim a car may reach once it uses all it
