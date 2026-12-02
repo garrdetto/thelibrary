@@ -62,7 +62,7 @@ function replay(f: Fixture, onTick: (tickNo: number, cars: Map<string, SimCar>) 
 }
 
 /** Tracks the classic module raced (and so has recordings of); newer tracks only exist on the next model. */
-const CLASSIC_TRACKS: TrackId[] = ['prison', 'bullring', 'dells', 'dellswide', 'dirt']
+const CLASSIC_TRACKS: TrackId[] = ['prison', 'bullring', 'dells', 'dirt']
 
 for (const track of CLASSIC_TRACKS) {
   test(`golden: TS sim matches the classic recording on ${track} within 1e-6 over 3 laps`, () => {

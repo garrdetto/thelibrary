@@ -10,12 +10,19 @@ const mod = (a, n) => ((a % n) + n) % n;
 /** Length of each painted section of Dells' outside wall: about 20 yards, black and white in turn. */
 export const DELLS_WALL_STRIPE = 18.288;
 
-/** The pit exit opening in the outside wall (the owner, 2026-11-30: coned off, no wall): where the exit lane from the
- * pit lot meets the back stretch, `PIT_EXIT_GAP` metres of lap ending at the lane's end. */
+/** The two openings in the outside wall to the pit lot behind the back stretch (the owner, 2026-12-02: no wall, two
+ * cones across each, the car is still held by the invisible wall): the chute off turn 2 (`entry`, from a metre before
+ * the ramp leaves the track for `PIT_ENTRY_GAP` metres) and the lane back onto the back stretch (`exit`,
+ * `PIT_EXIT_GAP` metres of lap ending at the lane's end). */
+export const PIT_ENTRY_GAP = 11;
 export const PIT_EXIT_GAP = 14;
+export function dellsPitGaps(layout, b) {
+  const e0 = quarterS(1.5, b) + (layout.pits.ramp?.after ?? 13.7) - 1, x1 = quarterS(layout.pits.exit[1], b);
+  return { entry: [e0, e0 + PIT_ENTRY_GAP], exit: [x1 - PIT_EXIT_GAP, x1 + 1] };
+}
 export function dellsWallGaps(layout, b) {
-  const x1 = quarterS(layout.pits.exit[1], b);
-  return [[x1 - PIT_EXIT_GAP, x1 + 1]];
+  const g = dellsPitGaps(layout, b);
+  return [g.entry, g.exit];
 }
 
 /** The stretches of `a`–`b` left between the gaps. */
@@ -341,7 +348,6 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   {
     const Pt = layout.pits, plain = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0xd0d0d0, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const gravel = new THREE.MeshStandardMaterial({ map: TEX.concrete || null, color: TEX.concrete ? 0xc9b99a : 0xa39678, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    const gate = new THREE.MeshStandardMaterial({ color: 0xe8c21a, roughness: 0.9, metalness: 0, side: DS });
     const l0 = quarterS(Pt.lot[0], b), l1 = quarterS(Pt.lot[1], b);
     const x0 = quarterS(Pt.exit[0], b), x1 = quarterS(Pt.exit[1], b);
     const ramp = pitRamp(layout, b, wallTop(quarterS(1.5, b))), e0 = ramp.s0, hw = ramp.width / 2 - 0.3;
@@ -351,7 +357,6 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     flat(s => at(s, HW + 3, wallTop(s) + 0.03), s => at(s, foot + 1.5, wallTop(s) + 0.03), e0 - 1, e0 + 7, 6, plain);
     flat(onLane(-hw), onLane(hw), e0, l0 + 6, Math.ceil((l0 + 6 - e0) / 1.5), plain);
     flat(s => at(s, HW + 3, Math.max(0.045, ground(s, HW + 3) + 0.045)), s => at(s, HW + Pt.inner + 1, ground(s, HW + Pt.inner + 1) + 0.045), x0, x1, 20, plain);
-    add(ribbon(s => at(s, HW + 0.1, heightAtWall(s) + 0.05), s => at(s, HW + 0.1, wallTop(s) - 0.05), e0, e0 + 9, 6, 3, 'along'), gate);
     function heightAtWall(s) { return wallTop(s) - 1.25; }
 
     const paved = Pt.paved ?? 44, lotGrid = (lat0, lat1, mat) => {
@@ -365,12 +370,21 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     lotGrid(HW + Pt.inner, HW + paved, lotMat);
     lotGrid(HW + paved, HW + Pt.outer, gravel);
 
-    // the exit onto the back stretch: no wall, an opening coned off along the wall line
+    // the chute off turn 2 and the exit onto the back stretch: no wall, yellow wall ends, two cones across each opening
     {
-      const [g0, g1] = dellsWallGaps(layout, b)[0];
+      const gaps = dellsPitGaps(layout, b), yellow = new THREE.MeshStandardMaterial({ color: 0xe8c21a, roughness: 0.9, metalness: 0, side: DS }), cones = [];
+      const [n0, n1] = gaps.entry;
+      flat(s => at(s, HW - 0.2, heightAtWall(s) + 0.01), s => at(s, HW + 3.2, wallTop(s) + 0.035), n0, n1, 10, plain);
+      const [g0, g1] = gaps.exit;
       flat(s => at(s, HW - 0.2, heightAtWall(s) + 0.01), s => at(s, HW + 3.2, Math.max(heightAtWall(s), ground(s, HW + 3.2)) + 0.04), g0, g1, 12, plain);
-      const cones = [];
-      for (let s = g0 + 0.6; s < g1 - 0.3; s += 1.6) cones.push(s);
+      for (const [a, z] of [gaps.entry, gaps.exit]) {
+        for (const s of [a, z]) {
+          const pos = [...at(s, HW + 0.15, 0), ...at(s, HW + 3, 0), ...at(s, HW + 3, wallTop(s)), ...at(s, HW + 0.15, wallTop(s))];
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals();
+          add(g, yellow);
+        }
+        cones.push(a + (z - a) / 3, a + (2 * (z - a)) / 3);
+      }
       const cone = new THREE.ConeGeometry(0.17, 0.7, 12).translate(0, 0.38, 0), base = new THREE.BoxGeometry(0.42, 0.03, 0.42).translate(0, 0.015, 0);
       const band = new THREE.CylinderGeometry(0.105, 0.125, 0.1, 12).translate(0, 0.48, 0);
       const orange = new THREE.MeshStandardMaterial({ color: 0xff5a14, roughness: 0.8, metalness: 0 }), whiteBand = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.8, metalness: 0 });
@@ -441,7 +455,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
       }
     }
     {
-      const [g0] = dellsWallGaps(layout, b)[0], a0 = l0 + 3, long = 5.6, gap = 0.5, boards = adBoards();
+      const [g0] = dellsPitGaps(layout, b).exit, a0 = l0 + 3, long = 5.6, gap = 0.5, boards = adBoards();
       for (let i = 0, s = a0; s + long < g0 - 2; i++, s += long + gap) {
         const geo = ribbon(q => at(q, HW + 0.42, wallTop(q) + 0.2), q => at(q, HW + 0.42, wallTop(q) + 1.5), s + long, s, 4, -long, 'along');
         add(geo, boards[i % boards.length]);
