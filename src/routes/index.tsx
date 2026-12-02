@@ -57,10 +57,9 @@ type StudioView = StudioMode | 'voice'
 type View = StudioView | 'home' | 'admin' | ModuleId
 const studioViews: readonly string[] = ['chat', 'image', 'lyrics', 'voice']
 const isPlayId = isEmbeddedModuleId
-const shortTrackModes = ['time-attack', 'race', 'multiplayer'] as const
-const shortTrackModeNames = { 'time-attack': 'Time Attack', race: 'Solo Race', multiplayer: 'Online' }
+const shortTrackModes = ['race'] as const
+const shortTrackModeNames = { race: 'All laps' }
 const shortTrackTracks = [{ id: 'prison-v2', name: 'Prison Speedway (0.29 mi)' }, { id: 'shorttrack-v2', name: 'Madison International Raceway (0.5 mi)' }, { id: 'dells-v2', name: 'Fox Speedway (0.3 mi)' }, { id: 'dellsrp-v2', name: 'Dells Raceway Park (0.33 mi)' }, { id: 'dirt-v2', name: 'Beaver Dam Raceway (0.3 mi)' }, { id: 'parkoval-v2', name: 'Thrill Park Speedway (0.33 mi)' }] as const
-const shortTrackArchive = { label: 'Classic', note: 'Laps set on the classic vehicle physics. This book is read-only.', trackOf: (track: string) => track.replace(/-v2$/, '') }
 
 const genreOptions = ['Indie pop', 'Pop', 'Pop-punk', 'Rap', 'Old school rap', 'Trap', 'Drill', 'Boyband pop', 'R&B / Soul', 'Hip-hop', 'Emo', 'Punk rock', 'Metal', 'Grunge', 'Country', 'Folk', 'Alternative rock', 'Indie rock', 'Electronic', 'EDM', 'Reggaeton', 'Afrobeats', 'K-pop', 'Funk', 'Blues', 'Jazz', 'Gospel']
 
@@ -522,7 +521,7 @@ function Studio() {
         {view === 'home' && access.username && <ScoreNotices username={access.username} onOpen={id => switchView(id)}/>}
         {view === 'home' && <ModuleHub username={access.username} onLaunch={id => switchView(id)} account={null} online={null}/>}
         {activePlay && <section className={`play-frame${mobileFull.full ? ' is-mobile-full' : ''}`} aria-label={activePlay.label}>{mobileFull.full && !mobileFull.ack && <button type="button" className="play-full-exit" onClick={mobileFull.exit} aria-label="Exit full screen"><Minimize2 size={18}/></button>}<div className="play-frame-bar"><button type="button" className="play-frame-menu" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={18}/></button><strong>{activePlay.label}{devPlayActive && <span className="play-dev-tag">Developer instance</span>}</strong><div className="play-frame-actions">{access.isAdmin && activePlay.id === 'maplestreet' && <>{devPlayActive && <button type="button" className="play-dev-exit" onClick={() => setDevPlay(false)}>Exit developer instance</button>}<button type="button" className="play-dev-button" onClick={openDevPanel} aria-pressed={devPlayActive}><Wrench size={14}/> Developer Panel</button></>}{access.isAdmin && activePlay.id === 'foxlake' && <button type="button" className="play-dev-button" onClick={openDevPanel} title="Opens Life Sim's developer panel (F8 inside the world does the same)"><Wrench size={14}/> Developer Panel</button>}{mobileFull.available && !mobileFull.full && <button type="button" className="play-dev-button" onClick={mobileFull.enter}><Maximize2 size={14}/> Full screen</button>}<a href={devPlayActive ? `${activePlay.src}?dev=1&solo=1&panel=1` : activePlay.src} target="_blank" rel="noopener" aria-label="Open full screen in a new tab"><ExternalLink size={14} aria-hidden="true"/><span className="play-frame-open-label">Open full screen</span></a></div></div><iframe ref={playFrame} key={`${activePlay.id}:${playRoom ?? ''}:${devPlayActive ? 'dev' : ''}`} src={playSrc} title={activePlay.label} allow="autoplay; fullscreen; gamepad" allowFullScreen/></section>}
-        {activePlay?.id === 'shorttrack' && <LapRecordBoard track="prison-v2" trackName="Prison Speedway (0.29 mi)" modes={shortTrackModes} modeNames={shortTrackModeNames} trackOptions={shortTrackTracks} archive={shortTrackArchive}/>}
+        {activePlay?.id === 'shorttrack' && <LapRecordBoard track="prison-v2" trackName="Prison Speedway (0.29 mi)" modes={shortTrackModes} modeNames={shortTrackModeNames} trackOptions={shortTrackTracks}/>}
         {activePlay?.id === 'fairway' && <FairwayRecordBoard/>}
         {activePlay?.id === 'rackreel' && <RackReelRecordBoard/>}
         {activePlay?.id === 'darts' && <DartsRecordBoard/>}

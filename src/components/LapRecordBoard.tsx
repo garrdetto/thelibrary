@@ -26,6 +26,7 @@ function formatLap(milliseconds: number) {
 export function LapRecordBoard<Mode extends string>({ track: defaultTrack, trackName: defaultTrackName, modes, modeNames, initialMode, refreshKey, status, onRetry, trackOptions, archive }: LapRecordBoardProps<Mode>) {
   const [track, setTrack] = useState(defaultTrack)
   const [archived, setArchived] = useState(false)
+  const oneBook = modes.length < 2
   const bookTrack = archive && archived ? archive.trackOf(track) : track
   const trackName = trackOptions?.find(option => option.id === track)?.name ?? defaultTrackName
   const [mode, setMode] = useState<Mode>(initialMode ?? modes[0])
@@ -62,8 +63,8 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
 
   useRecordResetTarget({
     key: `laps:${bookTrack}:${mode}`,
-    label: `${archive && archived ? `${archive.label} ` : ''}${modeNames[mode]} lap records`,
-    description: `Every saved ${modeNames[mode]} lap on ${trackName} will be deleted for all drivers. Other modes keep their records.`,
+    label: oneBook ? `${trackName} lap records` : `${archive && archived ? `${archive.label} ` : ''}${modeNames[mode]} lap records`,
+    description: oneBook ? `Every saved lap on ${trackName} will be deleted for all drivers.` : `Every saved ${modeNames[mode]} lap on ${trackName} will be deleted for all drivers. Other modes keep their records.`,
     reset: async () => { await postReset('/api/racing', 'POST', { action: 'reset-records', mode, track: bookTrack }); setLapVersion(value => value + 1) },
   })
 
@@ -92,7 +93,7 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
         <div>
           <span className="lap-board-eyebrow">All-time record book</span>
           <h2 id={titleId}>{trackName} fastest laps</h2>
-          <p>Every lap ever recorded on this track, fastest first. Each track and mode keeps its own book.</p>
+          <p>Every lap ever recorded on this track, fastest first. {oneBook ? 'Every mode counts toward the same book.' : 'Each track and mode keeps its own book.'}</p>
         </div>
         {onRetry && <button type="button" className="lap-board-retry" onClick={onRetry}>Refresh / retry saving</button>}
       </div>
@@ -105,12 +106,12 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
         <button type="button" aria-pressed={!archived} className={archived ? '' : 'is-active'} onClick={() => setArchived(false)}>Current</button>
         <button type="button" aria-pressed={archived} className={archived ? 'is-active' : ''} onClick={() => setArchived(true)}>{archive.label}</button>
       </div>}
-      <div className="lap-board-tabs" role="tablist" aria-label="Record book mode" onKeyDown={moveTab}>
+      {!oneBook && <div className="lap-board-tabs" role="tablist" aria-label="Record book mode" onKeyDown={moveTab}>
         {modes.map(item => (
           <button key={item} type="button" role="tab" data-mode={item} aria-selected={item === mode} tabIndex={item === mode ? 0 : -1} className={item === mode ? 'is-active' : ''} onClick={() => setMode(item)}>{modeNames[item]}</button>
         ))}
-      </div>
-      <div role="tabpanel" aria-label={`${modeNames[mode]} fastest laps`}>
+      </div>}
+      <div role={oneBook ? 'region' : 'tabpanel'} aria-label={oneBook ? `${trackName} fastest laps` : `${modeNames[mode]} fastest laps`}>
         {archive && archived && <p className="lap-board-note">{archive.note}</p>}
         {status && <p className="lap-board-note" role="status">{status}</p>}
         {error && <p className="lap-board-note" role="status">{error}</p>}
@@ -125,7 +126,7 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
                   </tr>
                 ))}</tbody>
               </table></div>
-            : !error && <p className="lap-board-note">{archive && archived ? `No ${archive.label.toLowerCase()} laps in ${modeNames[mode]}.` : `No laps in ${modeNames[mode]} yet. Set the first one.`}</p>}
+            : !error && <p className="lap-board-note">{archive && archived ? `No ${archive.label.toLowerCase()} laps in ${modeNames[mode]}.` : oneBook ? 'No laps yet. Set the first one.' : `No laps in ${modeNames[mode]} yet. Set the first one.`}</p>}
       </div>
     </section>
   )
