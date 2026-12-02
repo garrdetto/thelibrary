@@ -22,7 +22,7 @@ export const PRACTICE_LAPS = 70
 /** Laps to settle on new marks before a lap is timed, bisection rounds for the share, and laps for the pace trim. */
 const SETTLE = 2
 const ROUNDS = 6
-const TRIM_LAPS = 8
+const TRIM_LAPS = 14
 /** The least lap time the whole share is taken to be worth (s), so a small gain doesn't turn into wild steps. */
 const SPAN_MIN = 0.3
 

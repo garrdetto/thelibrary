@@ -11,10 +11,10 @@ import { lineLat } from '../next/sim/railDriver'
 const FIELD = ICONIC_FIELD.map((f: { number: string }) => String(f.number ?? '').replace(/\D/g, '').slice(0, 3))
 const LAPS = Array.from({ length: 25 }, (_x, i) => 12000 + i * 40)
 
-test('Hard draws every lap target between the 10th and 20th fastest record laps', () => {
+test('Hard draws every lap target between the 10th and 20th fastest record laps, 0.2 s either side', () => {
   const band = hardBand(LAPS)!
-  assert.equal(band.fast, 12.36)
-  assert.equal(band.slow, 12.76)
+  assert.equal(band.fast, 12.16)
+  assert.equal(band.slow, 12.96)
   assert.equal(hardBand([12000, 12100]), null)
   const grid = buildGrid(rng(3), [{ id: 'host', number: '7' }], FIELD, { ai: 19, diff: 'hard' }, 12.4, 20, band)
   const tl = grid.filter((e) => e.ai).map((e) => e.tl as number)
@@ -24,7 +24,7 @@ test('Hard draws every lap target between the 10th and 20th fastest record laps'
   assert.ok(medium.filter((e) => e.ai).every((e) => Math.abs((e.tl as number) - 12.4 * 0.99375) < 0.1), 'other levels keep the baseline')
 })
 
-test('a Hard car never chases a quicker driver past the 10th fastest lap', () => {
+test('a Hard car never chases a quicker driver past the 10th fastest lap less 0.2 s', () => {
   const found = { ...MARK_START, en: MARK_START.en + 0.1 }, car = { paceK: 1 } as never, apply = () => {}
   const L = raceLearner(found, 0.5, 2, 0.978, 12.36)
   const laps = [12.3, 12.3, 12.3, 12.3].map((t) => aiChaseLap(L, car, t, 11.5, apply))

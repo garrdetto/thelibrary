@@ -82,7 +82,7 @@ for (const track of ['prison', 'dirt', 'parkoval'] as TrackId[]) {
     beginRace(w, buildGrid(rand, [{ id: 'host', number: '7' }], FIELD, { ai: 5, diff: 'hard' }, base, w.cfg.maxCars),
       { attack: false, laps: 5, mode: 'race', myId: 'host', host: true, make: simCarFactory(() => false) })
     const A = AI_LEVELS.hard, host = w.cars.get('host')!
-    Object.assign(host, { isPlayer: false, ai: true, skill: A.sk[0] + A.sk[1] / 2, aiDecel: A.dc, passD: A.pass, gripB: A.gb, powB: A.pb, gripB0: A.gb, powB0: A.pb, laneCD: A.lc, aggr: A.ag, lapTgt: base * A.pace })
+    Object.assign(host, { isPlayer: false, ai: true, skill: A.sk[0] + A.sk[1] / 2, aiDecel: A.dc, passD: A.pass, gripB: A.gb, powB: A.pb, gripB0: A.gb, powB0: A.pb, laneCD: A.lc, aggr: A.ag, lapTgt: 0 })
     const gearing = engineGearing(w.cfg) as number
     let lo = Infinity, hi = 0
     for (let n = 0; w.race.ph !== 'done' && n < 120 * 150; n++) {

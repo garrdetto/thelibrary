@@ -94,7 +94,7 @@ function slotErr(w: World, c: SimCar): number {
 
 export function formSpeed(w: World, c: SimCar): number {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2, k = inTurn ? (R + lat) / R : 1
-  let v = (formNow(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
+  let v = (formNow(w) + clamp(slotErr(w, c) * 0.5, launching(w) ? 0 : -5, 5)) * k
   if (inTurn) v = Math.min(v, 0.95 * paceLap(w) * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
   return v
 }
@@ -283,15 +283,18 @@ export function tick(w: World, input: (c: SimCar) => Controls | null, raceHost: 
 
 export type GridEntry = { id: string; number: string; ai: boolean; sk?: number; dc?: number; pa?: number; gb?: number; pb?: number; lc?: number; ag?: number; tl?: number }
 
-/** The record laps Hard races between (s): the track's 10th fastest lap of all time (`fast`) and its 20th (`slow`). */
+/**
+ * The laps Hard races between (s): the track's 10th fastest Time Attack lap of all time less `spread` (`fast`) and its
+ * 20th plus `spread` (`slow`).
+ */
 export type LapBand = { fast: number; slow: number }
-export const HARD_BAND = { fast: 10, slow: 20 }
+export const HARD_BAND = { fast: 10, slow: 20, spread: 0.2 }
 
 /** The Hard band from a track's record laps (ms, quickest first), or null with fewer than 3; a shorter board uses its slowest laps. */
 export function hardBand(laps: number[]): LapBand | null {
   const l = laps.filter((ms) => ms > 0).sort((a, b) => a - b).slice(0, HARD_BAND.slow)
   if (l.length < 3) return null
-  return { fast: l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000, slow: l[l.length - 1] / 1000 }
+  return { fast: +(l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000 - HARD_BAND.spread).toFixed(3), slow: +(l[l.length - 1] / 1000 + HARD_BAND.spread).toFixed(3) }
 }
 
 /** A car's lap target from one draw `u` in [0, 1): Hard anywhere in the band, the other levels round the baseline. */
