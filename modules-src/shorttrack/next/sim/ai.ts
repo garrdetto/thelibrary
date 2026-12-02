@@ -96,7 +96,7 @@ function lineSpeed(w: World, c: SimCar, mu: number, muP: number, mark: number, d
   let best = Infinity
   for (let d = 0; d <= reach; d += 2) {
     const s = c.tp.s + d, R = r[Math.floor(mod(s, T.P)) % n], lat = aiLine(w, s)
-    const lim = Math.min(Math.sqrt(T.aMaxAt(s, lat, muP) * R) * AI_CORNER, Math.sqrt(T.aMaxAt(s, lat, mu) * R) * 0.95 * c.skill * aiCornerK(c)) * mark
+    const lim = Math.sqrt(T.aMaxAt(s, lat, muP) * R) * AI_CORNER * aiCornerK(c) * mark
     best = Math.min(best, Math.sqrt(lim * lim + 2 * decel * Math.max(0, d - 4)))
   }
   return best

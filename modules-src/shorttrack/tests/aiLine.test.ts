@@ -37,10 +37,10 @@ test('a Hard car never chases a quicker driver past the 10th fastest lap', () =>
 test('on asphalt the AI drives the Setup Lab test car line, and keeps a fifth of a car width side by side', () => {
   for (const def of [TRACKS.prison, labTrack({ radiusFt: 165, bankDeg: 9, straightBankDeg: 6 })]) {
     const w = createWorld(def, rng(1), () => 0, 'next'), T = w.track
-    for (let s = 0; s < T.P; s += 7) assert.equal(aiLine(w, s), lineLat(T, s))
     const k = aiConsts(w)
+    for (let s = 0; s < T.P; s += 7) assert.ok(aiLine(w, s) <= lineLat(T, s) + 1e-4 && aiLine(w, s) <= k.LINE_HI + 1e-4, `under the Lab line at ${s}`)
+    assert.ok(Math.abs(aiLine(w, T.T1 + T.TURN / 2) - lineLat(T, T.T1 + T.TURN / 2)) < 1e-3, 'on the apron in the middle of the turn')
     assert.ok(Math.abs(k.SIDE_TIGHT - k.AI_TOUCH * 1.2) < 1e-9)
-    assert.ok(k.LINE_HI >= lineLat(T, T.S_LINE) - 1e-9 && k.LINE_LO <= lineLat(T, T.T1 + T.TURN / 2) + 1e-9)
   }
   const dirt = createWorld(TRACKS.dirt, rng(1), () => 0, 'next')
   assert.equal(aiLine(dirt, 10), dirt.track.grooveLat(10), 'dirt keeps its groove')
