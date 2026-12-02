@@ -6,14 +6,17 @@ import { poolCueOverlay, poolPractice, poolPreferences } from './routes/pool'
 import { racing } from './routes/racing'
 import { fairway } from './routes/fairway'
 import { bridge } from './routes/bridge'
+import { railsetup } from './routes/railsetup'
 import { arenaStats } from './routes/arena-stats'
 import { angler } from './routes/angler'
 import { anglerLake } from './routes/angler-lake'
 import { rackreel } from './routes/rackreel'
 import { rackreelLobbies } from './routes/rackreel-lobbies'
+import { takeflight } from './routes/takeflight'
 import { trucksim } from './routes/trucksim'
 import { casino } from './routes/casino'
 import { sunvault } from './routes/sunvault'
+import { slotWallet } from './routes/slot-wallet'
 import { beanstalk } from './routes/beanstalk'
 import { modollaz } from './routes/modollaz'
 import { bushleague } from './routes/bushleague'
@@ -36,6 +39,7 @@ import { clipart } from './routes/clipart'
 import { groupChat } from './routes/chat'
 import { moduleScores } from './routes/scores'
 import { moduleLayout } from './routes/module-layout'
+import { trackBuilder } from './routes/track-builder'
 import { lifesimTuning } from './routes/lifesim-tuning'
 import { worldEdits } from './routes/world-edits'
 import { scoreNotices } from './routes/score-notices'
@@ -45,6 +49,8 @@ import { asset, learning, library, lyricPresets, studio } from './routes/studio'
 import { voice } from './routes/voice'
 import { axiomRadar } from './routes/axiom-radar'
 import { axiomBot } from './routes/axiom-bot'
+import { axiomHost } from './routes/axiom-host'
+import { pcImages } from './routes/pc-images'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 
@@ -60,14 +66,17 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/racing': racing,
   '/api/fairway': fairway,
   '/api/bridge': bridge,
+  '/api/railsetup': railsetup,
   '/api/arena-stats': arenaStats,
   '/api/angler': angler,
   '/api/angler-lake': anglerLake,
   '/api/rackreel': rackreel,
   '/api/rackreel-lobbies': rackreelLobbies,
+  '/api/takeflight': takeflight,
   '/api/trucksim': trucksim,
   '/api/casino': casino,
   '/api/sunvault': sunvault,
+  '/api/slot-wallet': slotWallet,
   '/api/beanstalk': beanstalk,
   '/api/modollaz': modollaz,
   '/api/bushleague': bushleague,
@@ -90,6 +99,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/group-chat': groupChat,
   '/api/module-scores': moduleScores,
   '/api/module-layout': moduleLayout,
+  '/api/track-builder': trackBuilder,
   '/api/lifesim-tuning': lifesimTuning,
   '/api/world-edits': worldEdits,
   '/api/score-notices': scoreNotices,
@@ -111,6 +121,11 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/admin/axiom/bot/sync': axiomBot,
   '/api/admin/axiom/bot/settings': axiomBot,
   '/api/admin/axiom/bot/command': axiomBot,
+  '/api/admin/axiom/host': axiomHost,
+  '/api/admin/axiom/host/sync': axiomHost,
+  '/api/admin/axiom/host/command': axiomHost,
+  '/api/pc-images': pcImages,
+  '/api/pc-images/sync': pcImages,
 }
 
 export async function handleApi(request: Request, env: Env) {

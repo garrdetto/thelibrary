@@ -37,16 +37,22 @@ const KEEP_NODE_NAMES = /^(Wheel_|Tire_|RaceNumber_|Hitch|Trailer|Prop_)/i
  * quantization and meshopt (instanced crowds and trees: their per-instance float transforms only grow when quantized).
  * `palette: false` keeps every material (and its name) for modules that recolor slots by name; `keepAttributes: true` keeps UVs on
  * untextured materials whose textures the module paints at runtime.
+ * `instance: false` skips GPU instancing of repeated meshes, for modules that find and pose every part by its node name.
+ * `woods` (the Dells trees) keeps every tree node, the custom foliage normals and plain float buffers: the module
+ * instances each tree itself.
  */
 const PRESETS = [
   { match: /^maplestreet\/houses\//, name: 'house', join: true, simplify: 0.0005, textureQuality: 92 },
   { match: /^shorttrack\/(truck_race_|pace_car_|props_kit)/, name: 'vehicle', join: true, flatten: false, palette: false, simplify: 0, textureQuality: 92 },
   { match: /^(maplestreet\/town|sandlot3d\/ballpark_|shorttrack\/track_|botwreck\/arena|botwreck\/crates)/, name: 'static', join: true, simplify: 0, textureQuality: 92 },
   { match: /^shorttrack\/(crowd|trees)_/, name: 'instanced', join: false, simplify: 0, textureQuality: 92, compress: false },
+  { match: /^shorttrack\/dells_woods\.glb$/, name: 'woods', join: false, flatten: false, palette: false, instance: false, keepAttributes: true, simplify: 0, textureQuality: 90, compress: false },
   { match: /^hood\/furniture\.glb$/, name: 'props', join: true, flatten: false, palette: false, simplify: 0, textureQuality: 92 },
   { match: /^(sandlot3d\/(athlete|field_detail)|hood\/(sim|vehicles)|proskater\/board)\.glb$/, name: 'slots', join: false, flatten: false, palette: false, keepAttributes: true, simplify: 0, textureQuality: 92 },
   { match: /^(proskater\/skater|sandlot3d\/toons\/p\d+|gspro\/golfer)\.glb$/, name: 'character', join: false, flatten: false, simplify: 0, textureQuality: 92 },
   { match: /^sandlot3d\//, name: 'figure', join: true, simplify: 0, textureQuality: 92 },
+  { match: /^takeflight\//, name: 'aircraft', join: false, flatten: false, palette: false, keepLeaves: true, keepAttributes: true, simplify: 0, textureQuality: 92 },
+  { match: /^railsetup\//, name: 'chassis', join: false, flatten: false, palette: false, keepLeaves: true, instance: false, simplify: 0, textureQuality: 92 },
   { match: /^tello\//, name: 'kit', join: false, flatten: false, palette: false, keepAttributes: true, simplify: 0, textureQuality: 92 },
   { match: /./, name: 'rig', join: true, flatten: false, simplify: 0, textureQuality: 92 },
 ]
@@ -353,7 +359,7 @@ async function worker() {
   const optimize = async (document, preset) => {
     document.setLogger(quiet)
     const keep = rootNames(document)
-    await document.transform(fn.unpartition(), fn.dedup(), fn.instance({ min: 5 }))
+    await document.transform(fn.unpartition(), fn.dedup(), ...(preset.instance === false ? [] : [fn.instance({ min: 5 })]))
     if (preset.palette !== false) await document.transform(fn.palette({ min: 5 }))
     if (preset.flatten !== false) await document.transform(fn.flatten())
     if (preset.join) {
@@ -362,7 +368,7 @@ async function worker() {
     }
     await document.transform(fn.weld())
     if (preset.simplify > 0) await document.transform(fn.simplify({ simplifier: MeshoptSimplifier, ratio: 0, error: preset.simplify, lockBorder: true }))
-    await document.transform(fn.resample(), fn.prune({ keepAttributes: preset.keepAttributes === true }), fn.sparse())
+    await document.transform(fn.resample(), fn.prune({ keepAttributes: preset.keepAttributes === true, keepLeaves: preset.keepLeaves === true }), fn.sparse())
     for (const texture of document.getRoot().listTextures()) {
       const size = texture.getSize()
       const tiny = !size || Math.max(size[0], size[1]) <= 256

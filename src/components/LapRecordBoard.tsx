@@ -76,6 +76,15 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-mode="${next}"]`)?.focus()
   }
 
+  function moveTrack(event: KeyboardEvent<HTMLDivElement>) {
+    if (!trackOptions || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return
+    event.preventDefault()
+    const index = trackOptions.findIndex(option => option.id === track)
+    const next = trackOptions[(index + (event.key === 'ArrowRight' ? 1 : trackOptions.length - 1)) % trackOptions.length].id
+    setTrack(next)
+    event.currentTarget.querySelector<HTMLButtonElement>(`[data-track="${next}"]`)?.focus()
+  }
+
   const titleId = `lap-board-${defaultTrack}`
   return (
     <section className="lap-board" aria-labelledby={titleId}>
@@ -84,10 +93,14 @@ export function LapRecordBoard<Mode extends string>({ track: defaultTrack, track
           <span className="lap-board-eyebrow">All-time record book</span>
           <h2 id={titleId}>{trackName} fastest laps</h2>
           <p>Every lap ever recorded on this track, fastest first. Each track and mode keeps its own book.</p>
-          {trackOptions && trackOptions.length > 1 && <label className="lap-board-track"><span>Track</span><select value={track} onChange={event => setTrack(event.target.value)}>{trackOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>}
         </div>
         {onRetry && <button type="button" className="lap-board-retry" onClick={onRetry}>Refresh / retry saving</button>}
       </div>
+      {trackOptions && trackOptions.length > 1 && <div className="lap-board-tabs" role="tablist" aria-label="Track" onKeyDown={moveTrack}>
+        {trackOptions.map(option => (
+          <button key={option.id} type="button" role="tab" data-track={option.id} aria-selected={option.id === track} tabIndex={option.id === track ? 0 : -1} className={option.id === track ? 'is-active' : ''} onClick={() => setTrack(option.id)}>{option.name}</button>
+        ))}
+      </div>}
       {archive && <div className="lap-board-tabs lap-board-books" role="group" aria-label="Record book">
         <button type="button" aria-pressed={!archived} className={archived ? '' : 'is-active'} onClick={() => setArchived(false)}>Current</button>
         <button type="button" aria-pressed={archived} className={archived ? 'is-active' : ''} onClick={() => setArchived(true)}>{archive.label}</button>

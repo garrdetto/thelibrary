@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { AudioLines, Bot, Brush, Car, FerrisWheel, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Mountain, Music2, Package, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
+import { AudioLines, Bot, Brush, Car, FerrisWheel, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
 import { WorkspaceAdmin } from './WorkspaceAdmin'
 import { SiteChanges } from './SiteChanges'
 import { AdminOverview } from './admin/AdminOverview'
@@ -20,6 +20,8 @@ const WorldEditor = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.reso
 const LifeSimResetCharacter = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./lifesim/ResetCharacter'))
 const AxiomBot = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/AxiomBot'))
 const MusicLibrary = lazy<ComponentType<{ onOpenPerson: (id: string) => void }>>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/MusicLibrary'))
+const TrackBuilder = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/TrackBuilder'))
+const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/PcImages'))
 const BushLeagueAssets = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./bushleague/BushLeagueAssets'))
 
 const areas = [
@@ -38,20 +40,22 @@ const sections = [
   { id: 'voice', area: 'site', group: 'Studios', label: 'Voice Generator', icon: AudioLines, title: 'Voice Generator', blurb: 'Design, remix and delete ElevenLabs voices, then hear them read your own text.' },
   { id: 'people', area: 'site', group: 'Accounts', label: 'People & permissions', icon: Users, title: 'People & permissions', blurb: 'Click anyone to choose what they can use and see: studios, the music player, Axiom Radar and modules you have hidden from everyone else. Passwords are never shown; reset one if someone forgets theirs.' },
   { id: 'music', area: 'site', group: 'Accounts', label: 'Music player', icon: ListMusic, title: 'Music player', blurb: 'Upload MP3s and choose who hears them. People you switch on get a player in the corner, with your tracks and live Wisconsin radio, that keeps playing as they move around the site.' },
+  { id: 'pc-images', area: 'site', group: 'Tools', label: 'PC images', icon: Monitor, title: 'Pictures from my PC', blurb: 'Describe a picture and your own PC makes it with your own plans: Claude Code draws it, ChatGPT (through Codex) or Gemini (through Antigravity) makes it, and it comes back to this page. Only the owner can use it.' },
   { id: 'image-editor', area: 'site', group: 'Tools', label: 'Image editor', icon: ImageUp, title: 'Image editor', blurb: 'Upload images in bulk, select text to remove, rewrite or fill with Gemini, and save them as numbered files: name1, name2 and on until you change the name.' },
   { id: 'clipart', area: 'site', group: 'Tools', label: 'Clipart generator', icon: Brush, title: 'HD clipart generator', blurb: 'Turn batches of photographs into realistic HD clipart with free Cloudflare Workers AI image-to-image engines (or Gemini), with full style control, a reference image, before-and-after preview and ZIP export.' },
   { id: 'gspro', area: 'site', group: 'Tools', label: 'GSPro Analyzer', icon: LandPlot, title: 'GSPro Analyzer', blurb: 'Stream every GSPro shot live from your simulator PC, save it, and break it down by club with dispersion, gapping and tips. Opens on its own page.' },
   { id: 'axiom-radar', area: 'site', group: 'Tools', label: 'Axiom Radar', icon: Radar, title: 'Axiom Radar', blurb: 'Coins ranked by live Axiom viewers with price moves, holder quality, smart holders and buy and watch signals. Opens on its own page.' },
   { id: 'axiom-bot', area: 'site', group: 'Tools', label: 'Axiom Bot', icon: Bot, title: 'Axiom Bot', blurb: 'Start, stop and watch the Solana sniper and copy-trade bot: mode, buy size, slippage and a Dry Run safety switch, with its wallet balance and a live feed of every detection, quote, simulation and trade.' },
-  { id: 'world-editor', area: 'modules', group: 'Life Sim', label: 'World editor', icon: Mountain, title: 'Life Sim world editor', blurb: 'Reshape Montello: raise, lower, flatten and smooth the land, fill or drain water and fix the rivers, build and redraw roads with sidewalks and smooth curves, change or remove buildings, draw and trim parking lots, plant or clear trees, and put up guardrails, streetlights and brick walls. Publish when it looks right.' },
   { id: 'vehicles', area: 'modules', group: 'Life Sim', label: 'Vehicles', icon: Car, title: 'Life Sim vehicles', blurb: 'Build and publish vehicles for Life Sim’s dealership. They are for Life Sim only; tune their top speed and handling in Life Sim’s developer panel (F8).' },
   { id: 'lifesim-reset', area: 'modules', group: 'Life Sim', label: 'Reset character', icon: UserRoundX, title: 'Reset a Life Sim character', blurb: 'Send yourself or any player back to the character creator. Cash, gear and clothes are kept.' },
   { id: 'maplestreet', area: 'modules', group: 'Fox Plains', label: 'Items', icon: Package, title: 'Fox Plains items', blurb: 'Publish Buy-mode furniture and props to the shared town.' },
   { id: 'shorttrack-cars', area: 'modules', group: 'Short Track Showdown', label: 'Race cars', icon: Flag, title: 'Short Track race cars', blurb: 'Generate car bodies with Meshy, fit wheels, paint and race numbers, and publish them to the Short Track Showdown vehicle list.' },
   { id: 'shorttrack-handling', area: 'modules', group: 'Short Track Showdown', label: 'Handling', icon: Gauge, title: 'Short Track handling', blurb: 'Grip, power, brakes and steering for each track. Changes apply to every driver and the AI field from their next race.' },
+  { id: 'track-builder', area: 'modules', group: 'Short Track Showdown', label: 'Track builder', icon: Mountain, title: 'Dells track builder', blurb: 'Build the scenery around the Setup Lab test track (Dells Raceway Park) in 3D: sculpt the land, add and move parking lots, infield, buildings and the spotter tower, shape the hillside and stands, and send items to Claude on your PC to build with Meshy and Blender.' },
   { id: 'bushleague', area: 'modules', group: 'Bush League Baseball', label: 'Assets', icon: Trophy, title: 'Bush League Baseball assets', blurb: 'Generate players, gear, park props and mascots with Meshy from the committed prompt list, then refine, rig, animate and download them for the Blender clean-up.' },
   { id: 'darts', area: 'modules', group: 'Darts', label: 'Settings', icon: Target, title: 'Darts settings', blurb: 'Tune the throw meter, offer or hide the classic meter, and pick the colours of both boards and the darts.' },
   { id: 'park-rides', area: 'modules', group: 'Thrill Park', label: 'Ride creator', icon: FerrisWheel, title: 'Thrill Park ride creator', blurb: 'Generate rides with Meshy, set how they move and what they cost, and publish them to every park’s build menu.' },
+  { id: 'world-editor', area: 'modules', group: 'Life Sim world', label: 'World editor', icon: Mountain, title: 'Life Sim world editor', blurb: 'Reshape Montello: raise, lower, flatten and smooth the land, fill or drain water and fix the rivers, build and redraw roads with sidewalks and smooth curves, change or remove buildings, draw and trim parking lots, plant or clear trees, and put up guardrails, streetlights and brick walls. Publish when it looks right.' },
 ] as const
 type Section = (typeof sections)[number]['id']
 const studioIds: readonly string[] = ['chat', 'image', 'lyrics', 'voice']
@@ -159,8 +163,10 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'axiom-radar' && <p className="race-loading"><a href="/axiom-radar">Open the Axiom Radar</a> It runs on its own page.</p>}
         {section === 'axiom-bot' && <Suspense fallback={<Loading text="Opening the Axiom Bot…"/>}><AxiomBot/></Suspense>}
         {section === 'gspro' && <p className="race-loading"><a href="/gspro">Open the GSPro Analyzer</a> It runs on its own page.</p>}
+        {section === 'pc-images' && <Suspense fallback={<Loading text="Opening PC images…"/>}><PcImages/></Suspense>}
         {section === 'image-editor' && <Suspense fallback={<Loading text="Opening the image editor…"/>}><ImageEditor/></Suspense>}
         {section === 'clipart' && <Suspense fallback={<Loading text="Opening the clipart generator…"/>}><ClipartGenerator/></Suspense>}
+        {section === 'track-builder' && <Suspense fallback={<Loading text="Opening the track builder…"/>}><TrackBuilder/></Suspense>}
         {section === 'world-editor' && <Suspense fallback={<Loading text="Opening the world editor…"/>}><WorldEditor/></Suspense>}
         {section === 'lifesim-reset' && <Suspense fallback={<Loading text="Opening the character reset…"/>}><LifeSimResetCharacter/></Suspense>}
         {section === 'maplestreet' && <Suspense fallback={<Loading text="Opening the item editor…"/>}><MapleStreetItemEditor/></Suspense>}

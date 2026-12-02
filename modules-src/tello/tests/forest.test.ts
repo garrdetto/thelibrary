@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import { COVER, isGzip, parseGrids, treeUnits, type MapDoc } from '../data/MapData'
 import { TelloLand } from '../region'
-import { Forest, INFILL_GAP, INFILL_ROAD, TREE_STAND, type TreeSpot } from '../world/Forest'
+import { DROP_RADIUS, Forest, INFILL_GAP, INFILL_ROAD, TREE_STAND, type TreeSpot } from '../world/Forest'
 import { resample } from '../world/Poly'
 
 const dir = 'public/modules/tello/'
@@ -159,4 +159,53 @@ test('trunks are solid for cars once something drives near them, and a walker is
   const pushed = forest.push(t.x + 0.01, t.z, 0.3)
   assert.ok(pushed && Math.hypot(pushed.x - t.x, pushed.z - t.z) >= t.r + 0.3 - 1e-6, 'a walker is pushed clear of the trunk')
   assert.equal(forest.push(t.x + 400, t.z + 400, 0.3), null)
+})
+
+test('stands far behind a mover are taken down a few at a time and planted again with the same trees when it comes back', async () => {
+  const live = new Map<number, TreeSpot[]>()
+  let next = 0
+  const sink = { addStaticBox: () => null, addStaticCylinder: () => null, addHeightfield: () => {}, removeStatic: () => {} }
+  const forest = new Forest(land, (spots) => {
+    const id = next++
+    live.set(id, [...spots])
+    return id
+  }, sink, (id) => live.delete(id as number))
+  await forest.plantAround(0, 0, 720)
+  const first = new Map([...live.values()].map((spots) => [`${Math.floor(spots[0].x / TREE_STAND)},${Math.floor(spots[0].z / TREE_STAND)}`, spots]))
+  const before = live.size
+  const far = { x: land.toSceneX(0) + DROP_RADIUS + 3 * TREE_STAND, z: land.toSceneZ(0) }
+  for (let k = 0; k < 400; k++) forest.update(0.2, far.x, far.z)
+  assert.ok(live.size < before + 400, 'far stands were taken down')
+  for (const spots of live.values()) {
+    const cx = (Math.floor(spots[0].x / TREE_STAND) + 0.5) * TREE_STAND
+    const cz = (Math.floor(spots[0].z / TREE_STAND) + 0.5) * TREE_STAND
+    assert.ok(Math.hypot(cx - far.x, cz - far.z) < DROP_RADIUS + TREE_STAND, 'only stands near the mover stay planted')
+  }
+  await forest.plantAround(0, 0, 720)
+  for (const spots of live.values()) {
+    const key = `${Math.floor(spots[0].x / TREE_STAND)},${Math.floor(spots[0].z / TREE_STAND)}`
+    const was = first.get(key)
+    if (was) assert.deepEqual(spots, was, `stand ${key} came back with the same trees`)
+  }
+})
+
+test('the depth floor round a point is never deeper than the water anywhere within reach of it', () => {
+  let checked = 0
+  let open = 0
+  for (let k = 0; k < 4000 && checked < 400; k++) {
+    const x = land.x0 + 200 + ((k * 7919) % 997) / 997 * (land.size - 400)
+    const z = land.z0 + 200 + ((k * 104729) % 991) / 991 * (land.size - 400)
+    if (land.depthAt(x, z) <= 0) continue
+    checked++
+    const floor = land.minDepthAround(x, z, 9)
+    if (floor > 0) open++
+    for (let r = 0.5; r < 9; r += 0.5) {
+      for (let a = 0; a < 24; a++) {
+        const t = (a / 24) * Math.PI * 2
+        const d = land.depthAt(x + Math.cos(t) * r, z + Math.sin(t) * r)
+        assert.ok(d >= floor, `depth ${d} under the floor ${floor} near ${x}, ${z}`)
+      }
+    }
+  }
+  assert.ok(checked > 50 && open > 0, `${checked} wet points checked, ${open} in open water`)
 })

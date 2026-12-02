@@ -38,7 +38,7 @@ const TREE_SWAY: Record<TreeKind, Pick<FoliageLook, 'threshold' | 'range' | 'swa
 }
 const WHITE: Rgb = [1, 1, 1]
 
-interface Stand {
+export interface Stand {
   node: TransformNode
   center: Vector3
   casters: Mesh[]
@@ -194,8 +194,12 @@ export class Foliage {
    * around town), built like the lake country's stands: same models, sway,
    * tints, far versions and cached shadows. Trunk colliders are the host's.
    */
-  /** Plants trees grouped in square stands `standSize` metres wide (wider stands for far-reaching woods mean fewer meshes). */
-  plantTrees(spots: readonly { x: number; y: number; z: number; kind: TreeKind; scale: number; yaw: number }[], standSize = STAND_SIZE): void {
+  /**
+   * Plants trees grouped in square stands `standSize` metres wide (wider stands for far-reaching woods mean fewer meshes)
+   * and returns the stands made, which `removeTrees` takes down again.
+   */
+  plantTrees(spots: readonly { x: number; y: number; z: number; kind: TreeKind; scale: number; yaw: number }[], standSize = STAND_SIZE): Stand[] {
+    const made: Stand[] = []
     const cells = new Map<string, typeof spots[number][]>()
     for (const s of spots) {
       const key = `${Math.floor(s.x / standSize)},${Math.floor(s.z / standSize)}`
@@ -231,7 +235,25 @@ export class Foliage {
         this.addTree(stand, kind, 'crown', matrices, this.crownTints[kind].toArray(), this.crownMaterial(kind))
       }
       this.stands.push(stand)
+      made.push(stand)
       this.onStand?.(stand)
+    }
+    this.shadowsStale = true
+    return made
+  }
+
+  /** Takes down stands `plantTrees` made (a host world dropping woods far behind the player); their meshes leave the scene. */
+  removeTrees(stands: readonly Stand[]): void {
+    for (const stand of stands) {
+      const at = this.stands.indexOf(stand)
+      if (at < 0) continue
+      this.stands.splice(at, 1)
+      this.shadowStands.delete(stand)
+      for (const mesh of stand.meshes) {
+        if (this.shading.lightProbe === mesh) this.shading.lightProbe = null
+        mesh.dispose()
+      }
+      stand.node.dispose()
     }
     this.shadowsStale = true
   }

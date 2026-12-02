@@ -26,7 +26,7 @@ test('a designed scheme comes through clean and converts for the painters', () =
   assert.equal(p.logos.chomp.text, 'CHOMP')
 })
 
-test('real brands, markup and unknown shapes never reach the car', () => {
+test('markup and unknown shapes never reach the car; real sponsor names do', () => {
   const s = sanitizeScheme({
     ...base,
     logos: { a: { kind: 'box', text: 'Budweiser', bg: '#ff0000', fg: '#ffffff', edge: '#ffffff' }, b: { kind: 'box', text: '<script>', bg: '#000000', fg: '#ffffff', edge: '#ffffff' } },
@@ -38,10 +38,11 @@ test('real brands, markup and unknown shapes never reach the car', () => {
     ],
     hood: { color: 'javascript:alert(1)', logo: ['a', 1, 1.7] },
   })!
-  assert.deepEqual(s.logos, {})
-  assert.equal(s.side.length, 0)
+  assert.deepEqual(Object.keys(s.logos), ['a'])
+  assert.equal(s.logos.a.text, 'Budweiser')
+  assert.deepEqual(s.side.map(o => o.type), ['text', 'logo'])
   assert.equal(s.hood.color, s.primary)
-  assert.equal(s.hood.logo, null)
+  assert.deepEqual(s.hood.logo, ['a', 1, 1.7])
 })
 
 test('sizes and counts are capped', () => {

@@ -1,0 +1,155 @@
+import * as THREE from 'three'
+import { itemBaseY, itemPose, shownItems } from './shared/DellsScenery'
+import type { Bends, DellsLayout, SceneryItem } from './shared/DellsScenery'
+
+/** A sign board's canvas texture: red letters on a light board. */
+function signTexture(text: string): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96
+  const g = c.getContext('2d')!
+  g.fillStyle = '#f4efe2'; g.fillRect(0, 0, 512, 96)
+  g.strokeStyle = '#b3261e'; g.lineWidth = 8; g.strokeRect(4, 4, 504, 88)
+  g.fillStyle = '#b3261e'; g.font = 'bold 58px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.fillText(text, 256, 52)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
+  return t
+}
+
+const matte = (color: THREE.ColorRepresentation) => new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 })
+
+type Ctx = { glassMat: THREE.Material; mats: Map<string, THREE.Material> }
+function mat(ctx: Ctx, key: string, make: () => THREE.Material) {
+  let m = ctx.mats.get(key)
+  if (!m) ctx.mats.set(key, (m = make()))
+  return m
+}
+
+function part(group: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); return mesh
+}
+
+function surfacePad(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const pad = part(g, new THREE.BoxGeometry(it.w, 0.12, it.d), mat(ctx, `pad${it.color}`, () => matte(it.color)), 0, 0.0, 0)
+  pad.castShadow = false
+  if (it.kind !== 'parking' || it.surface === 'grass' || it.surface === 'dirt') return
+  const line = mat(ctx, 'line', () => matte(0xf0f0ea)), stall = 2.7, deep = 5.5, rows: number[] = []
+  for (let z = -it.d / 2 + deep / 2; z + deep / 2 <= it.d / 2 + 0.01; z += deep * 2 + 7) { rows.push(z); if (z + deep <= it.d / 2) rows.push(z + deep) }
+  const n = Math.max(0, Math.floor(it.w / stall))
+  const spots: Array<[number, number]> = []
+  for (const z of rows) for (let i = 0; i <= n; i++) spots.push([-n * stall / 2 + i * stall, z])
+  if (!spots.length) return
+  const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.02, deep - 0.4), line, spots.length), o = new THREE.Object3D()
+  spots.forEach(([x, z], i) => { o.position.set(x, 0.07, z); o.updateMatrix(); inst.setMatrixAt(i, o.matrix) })
+  inst.receiveShadow = true; g.add(inst)
+}
+
+function building(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const wall = mat(ctx, `wall${it.color}`, () => matte(it.color)), roof = mat(ctx, 'roof', () => matte(0x4a4f55)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
+  part(g, new THREE.BoxGeometry(it.w, it.h, it.d), wall, 0, it.h / 2, 0)
+  part(g, new THREE.BoxGeometry(it.w + 0.6, 0.3, it.d + 0.6), roof, 0, it.h + 0.15, 0)
+  const trimB = mat(ctx, 'bTrim', () => matte(0xe8e6df))
+  part(g, new THREE.BoxGeometry(it.w + 0.7, 0.18, 0.1), trimB, 0, it.h + 0.05, -it.d / 2 - 0.32)
+  for (const x of [-it.w / 2 - 0.03, it.w / 2 + 0.03]) for (const z of [-it.d / 2 - 0.03, it.d / 2 + 0.03]) part(g, new THREE.BoxGeometry(0.16, it.h, 0.16), trimB, x, it.h / 2, z).castShadow = false
+  part(g, new THREE.BoxGeometry(it.w + 0.1, 0.3, it.d + 0.1), mat(ctx, 'base', () => matte(0x8f8b83)), 0, 0.15, 0)
+  const doorH = Math.min(2.2, it.h * 0.8), doorW = Math.min(1.2, it.w / 3)
+  part(g, new THREE.BoxGeometry(doorW + 0.3, doorH + 0.15, 0.06), trimB, 0, (doorH + 0.15) / 2, -it.d / 2 - 0.02).castShadow = false
+  part(g, new THREE.BoxGeometry(doorW + 0.8, 0.12, 1), roof, 0, doorH + 0.45, -it.d / 2 - 0.5)
+  part(g, new THREE.BoxGeometry(Math.min(1.2, it.w / 3), Math.min(2.2, it.h * 0.8), 0.08), dark, 0, Math.min(2.2, it.h * 0.8) / 2, -it.d / 2 - 0.04)
+  const win = Math.floor((it.w - 3) / 3.5)
+  for (let i = 0; i < win; i++) {
+    const x = -it.w / 2 + 2 + i * 3.5 + (i >= win / 2 ? 2 : 0)
+    if (Math.abs(x) < 1.2 || x > it.w / 2 - 1) continue
+    for (let y = 1.6; y + 1 < it.h; y += 3.2) part(g, new THREE.BoxGeometry(1.4, 1, 0.08), ctx.glassMat, x, y, -it.d / 2 - 0.04)
+  }
+}
+
+function spotter(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const steel = mat(ctx, 'steel', () => new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.8, metalness: 0.35 }))
+  const wall = mat(ctx, `wall${it.color}`, () => matte(it.color)), roof = mat(ctx, 'roof', () => matte(0x4a4f55))
+  const deck = it.h, hw = it.w / 2, hd = it.d / 2, booth = 2.6
+  for (const [x, z] of [[-hw + 0.2, -hd + 0.2], [hw - 0.2, -hd + 0.2], [-hw + 0.2, hd - 0.2], [hw - 0.2, hd - 0.2]]) part(g, new THREE.BoxGeometry(0.25, deck, 0.25), steel, x, deck / 2, z)
+  for (let y = 2.5; y < deck - 0.5; y += 2.5) for (const z of [-hd + 0.2, hd - 0.2]) part(g, new THREE.BoxGeometry(it.w - 0.4, 0.12, 0.12), steel, 0, y, z)
+  part(g, new THREE.BoxGeometry(it.w + 1.2, 0.25, it.d + 1.2), steel, 0, deck, 0)
+  part(g, new THREE.BoxGeometry(it.w, 1.1, it.d), wall, 0, deck + 0.68, 0)
+  part(g, new THREE.BoxGeometry(it.w - 0.1, booth - 1.1, it.d - 0.1), ctx.glassMat, 0, deck + 1.23 + (booth - 1.1) / 2, 0)
+  for (const [x, z] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) part(g, new THREE.BoxGeometry(0.15, booth, 0.15), wall, x, deck + booth / 2 + 0.12, z)
+  part(g, new THREE.BoxGeometry(it.w + 1, 0.25, it.d + 1), roof, 0, deck + booth + 0.25, 0)
+  for (const x of [-it.w / 2 - 0.6, it.w / 2 + 0.6]) part(g, new THREE.BoxGeometry(0.06, 1, it.d + 1.2), steel, x, deck + 0.6, 0)
+  const rungs = Math.floor(deck / 0.35)
+  for (const x of [-0.25, 0.25]) part(g, new THREE.BoxGeometry(0.06, deck, 0.06), steel, x, deck / 2, hd + 0.5)
+  for (let i = 1; i < rungs; i++) part(g, new THREE.BoxGeometry(0.5, 0.04, 0.04), steel, 0, i * 0.35, hd + 0.5).castShadow = false
+}
+
+function concession(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const inner = new THREE.Group(); inner.scale.set(it.w / 12, it.h / 3.4, it.d / 5); g.add(inner)
+  const siding = mat(ctx, `wall${it.color}`, () => matte(it.color)), trim = mat(ctx, 'trim', () => new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.9, metalness: 0 }))
+  const dark = mat(ctx, 'dark', () => matte(0x2a2622)), roofMat = mat(ctx, 'roof', () => matte(0x4a4f55))
+  const counter = mat(ctx, 'counter', () => new THREE.MeshStandardMaterial({ color: 0xa8acaf, roughness: 0.8, metalness: 0.2 }))
+  const W = 12, D = 5, Ht = 3.4
+  part(inner, new THREE.BoxGeometry(W, 0.4, D + 1), mat(ctx, 'slab', () => matte(0x9a978f)), 0, 0.2, 0)
+  part(inner, new THREE.BoxGeometry(W, Ht, D), siding, 0, 0.4 + Ht / 2, 0)
+  for (const x of [-3.6, 0, 3.6]) {
+    part(inner, new THREE.BoxGeometry(3, 1.3, 0.1), dark, x, 2.35, -D / 2 - 0.01)
+    part(inner, new THREE.BoxGeometry(3.2, 0.12, 0.6), counter, x, 1.65, -D / 2 - 0.3)
+  }
+  part(inner, new THREE.BoxGeometry(W + 0.8, 0.3, D + 1.6), roofMat, 0, 0.4 + Ht + 0.15, 0.2)
+  const awning = new THREE.Group(); awning.position.set(0, 0.4 + Ht - 0.35, -D / 2); awning.rotation.x = -0.35; inner.add(awning)
+  for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(W / 8, 0.06, 1.6), i % 2 ? siding : trim); m.position.set(-W / 2 + W / 16 + (i * W) / 8, 0, -0.8); m.castShadow = true; awning.add(m) }
+  const sign = mat(ctx, 'sign', () => new THREE.MeshStandardMaterial({ map: signTexture('CONCESSIONS'), roughness: 0.9, metalness: 0 }))
+  part(inner, new THREE.BoxGeometry(7, 1.2, 0.15), [trim, trim, trim, trim, trim, sign], 0, 0.4 + Ht + 0.95, -D / 2 - 0.2)
+  for (const x of [-5.4, 5.4]) part(inner, new THREE.BoxGeometry(0.4, 0.2, 0.4), counter, x, 0.4 + Ht + 0.5, 0.8)
+  const menu = mat(ctx, 'menu', () => matte(0x1f3b2c)), menuText = mat(ctx, 'menuText', () => matte(0xe8e2c8))
+  for (const x of [-3.6, 0, 3.6]) {
+    part(inner, new THREE.BoxGeometry(2.6, 0.55, 0.05), menu, x, 3.35, -D / 2 - 0.03)
+    for (let r = 0; r < 3; r++) part(inner, new THREE.BoxGeometry(1.6 - r * 0.3, 0.05, 0.02), menuText, x - 0.3, 3.5 - r * 0.15, -D / 2 - 0.06).castShadow = false
+  }
+  const bin = mat(ctx, 'bin', () => matte(0x24527a))
+  for (const x of [-6.6, 6.6]) part(inner, new THREE.CylinderGeometry(0.32, 0.28, 0.95, 10), bin, x, 0.875, -D / 2 - 0.8)
+  part(inner, new THREE.BoxGeometry(0.9, 2.1, 0.06), dark, W / 2 - 1.2, 1.45, D / 2 + 0.03)
+  const table = mat(ctx, 'table', () => matte(0x8a6a46))
+  for (const [x, z] of [[-4, -6.5], [0, -7.5], [4, -6.5]]) {
+    part(inner, new THREE.BoxGeometry(1.8, 0.08, 0.8), table, x, 0.75, z)
+    for (const dz of [-0.65, 0.65]) part(inner, new THREE.BoxGeometry(1.8, 0.06, 0.3), table, x, 0.45, z + dz)
+    for (const dx of [-0.7, 0.7]) part(inner, new THREE.BoxGeometry(0.08, 0.75, 1.5), table, x + dx, 0.375, z)
+  }
+}
+
+function pressbox(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const wall = mat(ctx, `wall${it.color}`, () => matte(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
+  const trim = mat(ctx, 'pbTrim', () => matte(0xf2f2ee)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
+  const steel = mat(ctx, 'steel', () => new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.8, metalness: 0.35 }))
+  const hw = it.w / 2, hd = it.d / 2, sill = Math.min(1.1, it.h * 0.35), glassH = Math.max(0.6, it.h - sill - 0.5)
+  part(g, new THREE.BoxGeometry(it.w, sill, it.d), wall, 0, sill / 2, 0)
+  part(g, new THREE.BoxGeometry(it.w, it.h - sill - glassH, it.d), wall, 0, it.h - (it.h - sill - glassH) / 2, 0)
+  part(g, new THREE.BoxGeometry(it.w, glassH, 0.12), wall, 0, sill + glassH / 2, hd - 0.06)
+  for (const x of [-hw + 0.06, hw - 0.06]) part(g, new THREE.BoxGeometry(0.12, glassH, it.d), wall, x, sill + glassH / 2, 0)
+  part(g, new THREE.BoxGeometry(it.w - 0.2, glassH, 0.06), ctx.glassMat, 0, sill + glassH / 2, -hd + 0.1)
+  const panes = Math.max(2, Math.round(it.w / 1.6))
+  for (let i = 0; i <= panes; i++) part(g, new THREE.BoxGeometry(0.1, glassH, 0.14), trim, -hw + (i * it.w) / panes, sill + glassH / 2, -hd + 0.06)
+  part(g, new THREE.BoxGeometry(it.w + 0.1, 0.1, 0.3), trim, 0, sill, -hd + 0.05)
+  part(g, new THREE.BoxGeometry(it.w + 1.2, 0.22, it.d + 1.4), roof, 0, it.h + 0.11, -0.3)
+  part(g, new THREE.BoxGeometry(it.w + 1.2, 0.3, 0.08), trim, 0, it.h + 0.05, -hd - 1)
+  part(g, new THREE.BoxGeometry(0.9, Math.min(2, it.h * 0.7), 0.06), dark, hw * 0.5, Math.min(2, it.h * 0.7) / 2, hd + 0.03)
+  for (const x of [-hw + 0.8, hw - 0.8]) part(g, new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6), steel, x, it.h + 0.9, 0)
+  part(g, new THREE.BoxGeometry(it.w * 0.45, 0.06, 0.06), steel, 0, it.h + 1.55, 0)
+  const sign = mat(ctx, 'pbSign', () => new THREE.MeshStandardMaterial({ map: signTexture('PRESS'), roughness: 0.9, metalness: 0 }))
+  part(g, new THREE.BoxGeometry(Math.min(3.2, it.w * 0.5), 0.6, 0.1), [trim, trim, trim, trim, trim, sign], 0, it.h + 0.55, -hd - 0.95)
+}
+
+const BUILDERS = { building, spotter, concession, pressbox, parking: surfacePad, infield: surfacePad }
+
+/** One placed item as a group at its spot, standing on the levelled ground (`base` is the wall-top walkway height). */
+export function buildItem(it: SceneryItem, layout: DellsLayout, b: Bends, base: (s: number) => number, ctx: Ctx): THREE.Group {
+  const g = new THREE.Group(), pose = itemPose(it, b)
+  BUILDERS[it.kind](g, it, ctx)
+  const y = it.kind === 'infield' || it.kind === 'parking' ? 0.05 : 0
+  g.position.set(pose.x, itemBaseY(it, base(it.q), layout, b) + y, pose.z); g.rotation.y = pose.yaw
+  g.userData.itemId = it.id
+  return g
+}
+
+/** Every placed item of a layout, added to `parent`. Returns the groups by item id. */
+export function buildDellsItems(parent: THREE.Object3D, layout: DellsLayout, b: Bends, wallTopAtQ: (q: number) => number, glassMat: THREE.Material): Map<string, THREE.Group> {
+  const ctx: Ctx = { glassMat, mats: new Map() }, out = new Map<string, THREE.Group>()
+  for (const it of shownItems(layout, b)) { const g = buildItem(it, layout, b, wallTopAtQ, ctx); parent.add(g); out.set(it.id, g) }
+  return out
+}

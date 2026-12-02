@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FIELD_REFS } from '../../../../modules-src/shorttrack/shared/FieldRefs'
 import type { FieldRef } from '../../../../modules-src/shorttrack/shared/FieldRefs'
 import type { CustomScheme } from '../../../../modules-src/shorttrack/shared/PaintScheme'
+import { FIELD_SHEETS, fieldSheetPath } from '../../../../modules-src/shorttrack/shared/FieldSheets'
 
 type FieldState = { designs: Record<string, CustomScheme>; info: Record<string, { updatedAt: number; research: string }> }
 
@@ -99,7 +100,7 @@ export function FieldPaint() {
 
   const missing = FIELD_REFS.filter(f => !state?.designs[f.scheme]).map(f => f.scheme)
   return <div className="stf">
-    <p className="adm-help">The AI paint designer (Claude Opus) looks up each opponent's real car on the web and recreates its paint: colors, stripes, panels, hood and roof art and number colors. Sponsors stay parodies (the real logos and names are never painted). A designed car races with its new scheme for everyone; Use hand-made goes back to the built-in scheme. Each car takes a minute or two.</p>
+    <p className="adm-help">Each opponent races in a painted sheet of its real car's scheme, real sponsor logos included, where one has been published with the site (shown under the car). The designs made here are what a car shows for the moment before its sheet has loaded, and all it shows when it has no sheet: the AI paint designer (Claude Opus) looks up the real car on the web and recreates its paint with simple shapes. Use hand-made goes back to the built-in scheme. Each car takes a minute or two.</p>
     <div className="stf-bar">
       <button type="button" disabled={!state || !!busy || !missing.length} onClick={() => setQueue(missing)}>Design all missing ({missing.length})</button>
       <button type="button" disabled={!state || !!busy} onClick={() => setQueue(FIELD_REFS.map(f => f.scheme))}>Redesign all</button>
@@ -118,6 +119,10 @@ export function FieldPaint() {
           </div>
           {scheme ? <div className="stf-look"><SchemePreview scheme={scheme}/><Swatches scheme={scheme}/><span>{scheme.name}{info ? ` · ${new Date(info.updatedAt).toLocaleString()}` : ''}</span></div>
             : <p className="stf-ref">Hand-made scheme (not designed yet)</p>}
+          {(() => {
+            const sheets = FIELD_SHEETS[car.scheme], layout = sheets?.car ? 'car' as const : sheets?.truck ? 'truck' as const : null
+            return layout && <div className="stf-look"><img className="stf-sheet" src={`/modules/${fieldSheetPath(car.scheme, layout)}`} alt={`Painted sheet for car ${car.number}`} loading="lazy"/><span>Races in its painted sheet: {sheets![layout]!.name}</span></div>
+          })()}
           <label className="stf-notes">Notes for the designer (optional)<input value={notes[car.scheme] ?? ''} maxLength={400} placeholder="e.g. use the 1998 version with the silver stripe" onChange={event => setNotes(n => ({ ...n, [car.scheme]: event.target.value }))}/></label>
           <div className="stf-actions">
             <button type="button" disabled={!!busy} onClick={() => void designOne(car)}>{busy === car.scheme ? 'Painting…' : scheme ? 'Redesign' : 'Design with AI'}</button>

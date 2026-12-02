@@ -3,7 +3,7 @@
  * one of these; the Garage keeps it in the livery as `custom`, and the same side, hood and logo painters
  * that draw the AI field's iconic schemes (`iconic-schemes.js`) draw it on the truck, the stock car and
  * every custom car. Everything is sanitised here, on the Worker and again in every page that receives a
- * livery, so a scheme can never carry more than plain shapes, colours and short text.
+ * livery, so a scheme can never carry more than plain shapes, colours and short text (real sponsor names included).
  *
  * Side art uses the iconic frame: t runs 0 (front bumper) → 1 (rear bumper), s runs 0 (rocker) → 1
  * (beltline), up to 1.15 for the window line. Sizes are metres on a 5.3 m long car.
@@ -36,7 +36,11 @@ export type CustomScheme = {
 
 export const SCHEME_LIMITS = { sideOps: 40, polyPoints: 16, logos: 4, stripes: 4, text: 16, logoText: 14, logoSub: 18, name: 32, prompt: 400 } as const
 
-/** Real makes, sponsors and series stay out of painted text: designs are original. */
+/**
+ * Real makes, sponsors and series. A driver's paint may carry them (the owner allows real sponsor names and logos),
+ * so `sanitizeScheme` no longer strips them; the list still checks that the hand-made look-alike field's parody
+ * sponsors stay parodies.
+ */
 export const SCHEME_BRAND_PATTERN = /\b(ford|chevy|chevrolet|gmc|dodge|ram|jeep|chrysler|cadillac|buick|pontiac|toyota|lexus|honda|acura|nissan|mazda|subaru|hyundai|kia|volkswagen|vw|audi|porsche|bmw|mercedes|volvo|ferrari|lamborghini|maserati|bugatti|bentley|mclaren|corvette|mustang|camaro|camry|nascar|arca|indycar|formula ?1|f1|mobil ?1|pennzoil|valvoline|quaker ?state|castrol|shell|exxon|sunoco|goodyear|firestone|bridgestone|michelin|stp|monster energy|red ?bull|coca[- ]?cola|coke|pepsi|mountain dew|budweiser|bud light|miller|coors|busch|jack daniels?|mcdonald'?s|wendy'?s|burger king|home depot|lowe'?s|dewalt|fedex|ups|dupont|axalta|gm goodwrench|goodwrench|interstate|napa|m&m'?s|mars|snickers|skittles|kellogg'?s|tide|target|walmart|amazon|google|apple|nike|adidas|wrangler)\b/i
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -51,7 +55,7 @@ const color = (v: unknown, fallback: Hex): Hex => hex(v, fallback) as Hex
 const words = (v: unknown, max: number) => {
   if (typeof v !== 'string') return ''
   const t = v.replace(/\s+/g, ' ').trim().slice(0, max)
-  return PLAIN.test(t) && !SCHEME_BRAND_PATTERN.test(t) ? t : ''
+  return PLAIN.test(t) ? t : ''
 }
 const KINDS: SchemeLogoKind[] = ['box', 'oval', 'script', 'shield', 'star']
 const LOGO_KEY = /^[a-z][a-z0-9]{0,15}$/

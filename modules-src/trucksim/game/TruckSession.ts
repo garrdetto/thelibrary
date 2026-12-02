@@ -10,19 +10,18 @@ import { buildExcavator } from '../render/models/MachineVisual'
 import type { ExcavatorVisual } from '../render/models/MachineVisual'
 import { buildTrailerVisual } from '../render/models/TrailerVisual'
 import type { TrailerVisual } from '../render/models/TrailerVisual'
+import { HeadBeam } from '../render/models/HeadBeam'
 import { buildTruckVisual } from '../render/models/TruckVisual'
 import type { TruckVisual } from '../render/models/TruckVisual'
 import { createDirtLayer } from '../render/models/DirtLayer'
 import type { DirtLayer } from '../render/models/DirtLayer'
 import type { WorkZoneActivity } from '../render/work/WorkZones'
-import { CARGO_BY_ID, DIRT_PER_KM, FUEL_PRICE_PER_L, OWN_WASH_WATER, PUBLIC_WASH_PRICE, REPAIR_COST_PER_POINT, TRAILER_BY_ID, TRUCK_BY_ID, haulFor } from '../shared/Catalog'
+import { CARGO_BY_ID, CLEAN_DIRT_LIMIT, DIRT_PER_KM, FUEL_PRICE_PER_L, OWN_WASH_WATER, PUBLIC_WASH_PRICE, REPAIR_COST_PER_POINT, TRAILER_BY_ID, TRUCK_BY_ID, WASHER_REACH_M, haulFor } from '../shared/Catalog'
 import type { TrailerModel, TruckLook, TruckModel } from '../shared/Catalog'
 import { FUEL_STATION_MARKUP, REPAIR_LABOUR_MARKUP } from '../shared/Economy'
 import type { OwnedTruck, Profile } from '../shared/Economy'
-import { hasService, itemFootprint } from '../shared/Lots'
-import { route } from '../shared/RoadGraph'
-import { getTerrain } from '../shared/Terrain'
-import { SITE_BY_ID, SITES, headingDelta, inRect, inZone, lotSpawn } from '../shared/WorldLayout'
+import { hasService, itemFootprint, washSpots } from '../shared/Lots'
+import { headingDelta, inRect, inZone, lotSpawn } from '../shared/WorldLayout'
 import type { LotSpec, Zone } from '../shared/WorldLayout'
 import { COUPLING_MESSAGES, attachNeck, checkCouple, couple, detachNeck, uncouple } from '../sim/Coupling'
 import { ExcavatorRig } from '../sim/ExcavatorRig'
@@ -42,6 +41,9 @@ import { strapCount } from './Procedures'
 import type { KeyState, MachineView, ProcKey, ProcedureContext, ProcedureStatus, TrailerView, TruckView } from './Procedures'
 import type { TruckHost } from './TruckHost'
 
+/** Headlamp height above the ground (m) for the beam the driven truck throws. */
+const HEADLAMP_Y = 1.15
+
 export interface SessionEvents {
   openDealer(): void
   jobDone(message: string, pay: number): void
@@ -52,6 +54,12 @@ export interface SessionEvents {
 
 /** Where a wash happens: the travel center's lane or your own wash bay. */
 export type WashPlace = 'own' | 'public'
+
+/** A map waypoint counts as reached within this many metres. */
+export const WAYPOINT_ARRIVE_M = 30
+
+/** Where on your own lot the truck can be washed: inside a wash bay, or within hose reach of a pressure washer (its reel position). */
+export type OwnWash = { kind: 'bay' } | { kind: 'washer'; reel: { x: number; y: number; z: number } }
 
 export interface SessionView {
   gauges: GaugeValues
@@ -258,6 +266,9 @@ export class TruckSession {
   private trailerModel: TrailerModel | null = null
   private ownedTruck: OwnedTruck | null = null
   private truckVisual: TruckVisual | null = null
+  private beam: HeadBeam | null = null
+  /** How dark it is (0 midday … 1 night), set by the host each frame; scales the headlight beam. */
+  darkness = 1
   private dirt: DirtLayer | null = null
   private dirtTimer = 0
   private washing = false
@@ -281,6 +292,7 @@ export class TruckSession {
   private sentOdometerM = 0
   private sentFuelL = 0
   private routeTimer = 0
+  private picked: { x: number; z: number } | null = null
   private placeTimer = 0
   private routePoints: [number, number][] | null = null
   private routeLength = 0
@@ -291,7 +303,6 @@ export class TruckSession {
   private disposed = false
   private readonly unsubscribe: () => void
   private readonly view: SessionView
-  private readonly terrain = getTerrain()
   private lastPayloadShown = -1
   private lastDumpShown = -1
 
@@ -391,6 +402,8 @@ export class TruckSession {
       this.untrackCasters(this.truckVisual.meshes)
       this.truckVisual.dispose()
     }
+    this.beam?.dispose()
+    this.beam = null
     this.truck?.dispose()
     const spawn = this.spawnPoint()
     const truck = new TruckRig(this.host.physics, model, spawn)
@@ -403,6 +416,7 @@ export class TruckSession {
     this.parkingBrake = true
     this.truckVisual = buildTruckVisual(this.host.scene, this.host.frameRoot, model, owned.look, this.host.mats)
     this.trackCasters(this.truckVisual.meshes)
+    this.beam = new HeadBeam(this.host.scene, this.truckVisual.root, model.frontZ, HEADLAMP_Y)
     this.dirt = createDirtLayer(this.host.scene, this.truckVisual.root, this.truckVisual.layout)
     this.dirt.setDirt(owned.dirt)
     this.lastDumpShown = -1
@@ -498,7 +512,7 @@ export class TruckSession {
       slot += 1
       if (z > lot.z + lot.d - 6) break
       const visual = buildTruckVisual(this.host.scene, this.host.frameRoot, model, owned.look, this.host.mats)
-      const y = this.terrain.heightAt(baseX, z)
+      const y = this.host.physics.heightAt(baseX, z)
       visual.update(this.staticTruckPose(model, baseX, y, z, heading))
       this.parked.push({ uid: owned.uid, visual })
       this.trackCasters(visual.meshes)
@@ -513,7 +527,7 @@ export class TruckSession {
       tslot += 1
       if (z > lot.z + lot.d - 6) break
       const visual = buildTrailerVisual(this.host.scene, this.host.frameRoot, model, owned.color, this.host.mats)
-      visual.update(this.staticTrailerPose(model, x, this.terrain.heightAt(x, z), z, heading))
+      visual.update(this.staticTrailerPose(model, x, this.host.physics.heightAt(x, z), z, heading))
       this.parked.push({ uid: owned.uid, visual })
       this.trackCasters(visual.meshes)
     }
@@ -734,7 +748,7 @@ export class TruckSession {
     const zone = this.zoneUnderTruck()
     const lot = this.lot
     const atShop = Boolean(lot && hasService(profile.build) && p.x >= lot.x && p.x <= lot.x + lot.w && p.z >= lot.z && p.z <= lot.z + lot.d)
-    const atBay = this.inOwnWashBay(p.x, p.z)
+    const atBay = this.ownWashAt(p.x, p.z) !== null
     if (!zone && !atShop && !atBay) return null
     const press = this.pressed('interact') && owned !== 'interact'
     if (zone?.kind === 'wash' || atBay) {
@@ -742,7 +756,7 @@ export class TruckSession {
       const cost = place === 'own' ? OWN_WASH_WATER : PUBLIC_WASH_PRICE
       if (this.washing || performance.now() < this.washReadyAt) return null
       const dirt = this.dirt?.level ?? owner.dirt
-      if (dirt < 3) return place === 'own' ? 'Your wash bay: the truck is already clean' : 'Truck wash: your truck is already clean'
+      if (dirt < 3) return place === 'own' ? 'Your wash: the truck is already clean' : 'Truck wash: your truck is already clean'
       if (press) {
         if (cost > profile.cash) this.host.toast(`A wash costs $${cost.toLocaleString()}`, 'warn')
         else {
@@ -756,15 +770,16 @@ export class TruckSession {
     const damage = owner.damage
     if (zone?.kind === 'dealer') {
       if (press) this.events.openDealer()
-      return `Press E to step inside ${SITE_BY_ID[zone.site]?.name ?? 'the dealership'}`
+      return `Press E to step inside ${this.host.world.site(zone.site)?.name ?? 'the dealership'}`
     }
     if (zone?.kind === 'service' || atShop) {
       const markup = atShop ? 1 : REPAIR_LABOUR_MARKUP
       const repair = Math.round(damage * REPAIR_COST_PER_POINT * markup)
       const fuel = atShop ? Math.round(missing * FUEL_PRICE_PER_L) : 0
       if (press) void this.serviceRig(atShop)
-      if (repair <= 0 && fuel <= 0) return atShop ? 'Your shop: the rig is fuelled and in good shape' : 'Service bay: nothing to fix'
-      return atShop ? `Press E to fuel and fix up at your shop ($${(repair + fuel).toLocaleString()})` : `Press E for repairs ($${repair.toLocaleString()})`
+      const washHint = atShop && (this.dirt?.level ?? owner.dirt) >= CLEAN_DIRT_LIMIT && washSpots(profile.build).length === 0 ? ' · Put a pressure washer beside your steel shop to wash the truck here' : ''
+      if (repair <= 0 && fuel <= 0) return atShop ? `Your shop: the rig is fuelled and in good shape${washHint}` : 'Service bay: nothing to fix'
+      return atShop ? `Press E to fuel and fix up at your shop ($${(repair + fuel).toLocaleString()})${washHint}` : `Press E for repairs ($${repair.toLocaleString()})`
     }
     if (zone?.kind === 'fuel') {
       const cost = Math.round(missing * FUEL_PRICE_PER_L * FUEL_STATION_MARKUP)
@@ -774,15 +789,51 @@ export class TruckSession {
     return null
   }
 
-  private inOwnWashBay(x: number, z: number): boolean {
+  /** The own-lot wash at truck centre (x, z): a wash bay it stands in, or the nearest pressure washer within `WASHER_REACH_M`. */
+  ownWashAt(x: number, z: number): OwnWash | null {
     const lot = this.lot
-    if (!lot) return false
-    for (const item of this.host.progress.profile.build) {
-      if (item.def !== 'wash-bay') continue
+    if (!lot) return null
+    let washer: OwnWash | null = null
+    let nearest = Infinity
+    for (const item of washSpots(this.host.progress.profile.build)) {
       const f = itemFootprint(item)
-      if (x >= lot.x + f.x - 1 && x <= lot.x + f.x + f.w + 1 && z >= lot.z + f.z - 1 && z <= lot.z + f.z + f.d + 1) return true
+      if (item.def === 'wash-bay') {
+        if (x >= lot.x + f.x - 1 && x <= lot.x + f.x + f.w + 1 && z >= lot.z + f.z - 1 && z <= lot.z + f.z + f.d + 1) return { kind: 'bay' }
+        continue
+      }
+      const cx = lot.x + f.x + f.w / 2
+      const cz = lot.z + f.z + f.d / 2
+      const distance = Math.hypot(x - cx, z - cz)
+      if (distance <= WASHER_REACH_M && distance < nearest) {
+        nearest = distance
+        washer = { kind: 'washer', reel: { x: cx, y: this.host.physics.heightAt(cx, cz) + 1.12, z: cz } }
+      }
     }
-    return false
+    return washer
+  }
+
+  /** The destination picked on the map (null clears it); the minimap shows the road route to it until the rig gets there. */
+  setWaypoint(point: { x: number; z: number } | null): void {
+    this.picked = point ? { x: point.x, z: point.z } : null
+    this.routeTimer = 2
+    const p = this.truck?.pose().position
+    this.routePoints = point && p ? this.host.world.route(p.x, p.z, point.x, point.z).points : null
+    if (!point) this.routeTimer = 0
+  }
+
+  /** The GPS route the minimap shows (to the picked waypoint, else the job's next stop). */
+  get route(): readonly [number, number][] | null {
+    return this.routePoints
+  }
+
+  get waypoint(): { x: number; z: number } | null {
+    return this.picked
+  }
+
+  /** The own-lot wash where the truck stands now, or null. */
+  ownWash(): OwnWash | null {
+    const p = this.truck?.pose().position
+    return p ? this.ownWashAt(p.x, p.z) : null
   }
 
   private refreshDirt(): void {
@@ -900,11 +951,11 @@ export class TruckSession {
       const arm = loader.ai.armPose()
       const zone = loader.zone
       const eq = zone.equipment ?? { x: zone.x, z: zone.z + 12, heading: zone.heading }
-      const y = this.terrain.heightAt(eq.x, eq.z)
+      const y = this.host.physics.heightAt(eq.x, eq.z)
       const rotation = { x: 0, y: Math.sin(eq.heading / 2), z: 0, w: Math.cos(eq.heading / 2) }
       let machine: ExcavatorPose | LoaderPose
       if (loader.ai.kind === 'excavator') {
-        machine = { position: { x: eq.x, y, z: eq.z }, rotation, swing: arm.swing, boom: arm.boom, stick: arm.stick, bucket: arm.bucket, trackL: 0, trackR: 0 }
+        machine = { position: { x: eq.x, y, z: eq.z }, rotation, swing: arm.swing, boom: arm.boom, stick: arm.stick, bucket: arm.bucket, trackL: 0, trackR: 0, fill: arm.fill }
       } else {
         const reach = 9 * arm.travel
         const fx = Math.sin(eq.heading)
@@ -917,10 +968,11 @@ export class TruckSession {
     }
   }
 
-  private updateVisuals(): void {
+  private updateVisuals(dt: number): void {
     const truck = this.truck
     if (truck && this.truckVisual) {
       this.truckVisual.update(truck.pose())
+      this.beam?.update(truck.headlights, dt, this.darkness)
       if (truck.dump) {
         const fill = truck.dump.loadKg / Math.max(1, truck.model.dump?.capacityKg ?? 1)
         if (Math.abs(fill - this.lastDumpShown) > 0.004) {
@@ -966,11 +1018,11 @@ export class TruckSession {
   private placeName(x: number, z: number): string {
     const lot = this.lot
     if (lot && x >= lot.x && x <= lot.x + lot.w && z >= lot.z && z <= lot.z + lot.d) return `${this.host.progress.profile.company} — your lot`
-    for (const site of SITES) if (site.kind !== 'lotDistrict' && site.kind !== 'town' && inRect(site, x, z, 25)) return site.name
-    const town = SITE_BY_ID.town
-    if (town && inRect(town, x, z)) return town.name
-    const road = this.terrain.roadAt(x, z)
-    if (road && road.distance < road.half + 6) return road.road.name
+    const sites = this.host.world.sites
+    for (const site of sites) if (site.kind !== 'lotDistrict' && site.kind !== 'town' && inRect(site, x, z, 25)) return site.name
+    const named = this.host.placeName?.(x, z)
+    if (named) return named
+    for (const site of sites) if ((site.kind === 'town' || site.kind === 'lotDistrict') && inRect(site, x, z)) return site.name
     return 'Open country'
   }
 
@@ -1024,7 +1076,7 @@ export class TruckSession {
       const mp = this.excavator.pose().position
       if (Math.hypot(mp.x - px, mp.z - pz) > MACHINE_REACH * 2) this.controlling = 'truck'
     }
-    this.updateVisuals()
+    this.updateVisuals(dt)
     this.updateParked()
     this.dirtTimer += dt
     if (this.dirtTimer > 1) {
@@ -1051,12 +1103,18 @@ export class TruckSession {
     }
     this.routeTimer -= dt
     const target = runner && runner.stage !== 'complete' ? runner.target() : null
-    if (target && this.routeTimer <= 0) {
+    if (this.picked && Math.hypot(this.picked.x - px, this.picked.z - pz) < WAYPOINT_ARRIVE_M) {
+      this.picked = null
+      this.routeTimer = 0
+      this.host.toast('You have arrived', 'good')
+    }
+    const goal = this.picked ?? target
+    if (goal && this.routeTimer <= 0) {
       this.routeTimer = 2
-      const path = route(px, pz, target.x, target.z)
+      const path = this.host.world.route(px, pz, goal.x, goal.z)
       this.routePoints = path.points
-      this.routeLength = path.length
-    } else if (!target) {
+      this.routeLength = this.picked ? 0 : path.length
+    } else if (!goal) {
       this.routePoints = null
       this.routeLength = 0
     }
@@ -1083,8 +1141,8 @@ export class TruckSession {
       const job = view.job ?? { cargo: '', massKg: 0, from: '', to: '', distanceKm: 0, pay: 0, arrowRad: 0 }
       job.cargo = cargo?.name ?? runner.job.cargo
       job.massKg = runner.job.massKg
-      job.from = SITE_BY_ID[runner.pickup.site]?.name ?? runner.pickup.label
-      job.to = SITE_BY_ID[runner.drop.site]?.name ?? runner.drop.label
+      job.from = this.host.world.site(runner.pickup.site)?.name ?? runner.pickup.label
+      job.to = this.host.world.site(runner.drop.site)?.name ?? runner.drop.label
       job.distanceKm = (this.routeLength || Math.hypot(target.x - px, target.z - pz)) / 1000
       job.pay = runner.job.pay
       job.arrowRad = -headingDelta(bearing, heading)
@@ -1193,6 +1251,8 @@ export class TruckSession {
     this.dirt?.dispose()
     this.dirt = null
     if (this.truckVisual) this.truckVisual.dispose()
+    this.beam?.dispose()
+    this.beam = null
     for (const mesh of this.casters) this.host.removeCaster(mesh)
     this.casters.length = 0
     if (this.trailer && this.truck && this.trailer.tractor === this.truck) uncouple(this.truck, this.trailer)

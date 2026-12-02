@@ -443,28 +443,31 @@ export function throatMask(template: SkinnedTemplate, body: TailoredBody, size: 
  * texture, and over anything that isn't skin in the bare band just above the neckline (mask level 2).
  */
 export function cleanThroat(ctx: CanvasRenderingContext2D, size: number, mask: Uint8Array): void {
-  const image = ctx.getImageData(0, 0, size, size)
+  const area = maskArea(mask, size)
+  if (!area) return
+  const { x0, y0, w, h, cells } = area
+  const image = ctx.getImageData(x0, y0, w, h)
   const d = image.data
   let r = 0
   let g = 0
   let b = 0
   let n = 0
-  const cloth = new Uint8Array(size * size)
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i]) continue
-    const R = d[i * 4] / 255
-    const G = d[i * 4 + 1] / 255
-    const B = d[i * 4 + 2] / 255
+  const cloth: number[] = []
+  for (const i of cells) {
+    const at = ((((i / size) | 0) - y0) * w + (i % size) - x0) * 4
+    const R = d[at] / 255
+    const G = d[at + 1] / 255
+    const B = d[at + 2] / 255
     const lum = R * 0.3 + G * 0.59 + B * 0.11
     const orange = R > 0.4 && R - B > 0.36 && G < R * 0.7
     const camo = G >= R * 0.93 && lum > 0.12 && lum < 0.7
     const pale = lum > 0.7 && R - B < 0.12
     const skinny = R > 0.45 && R > G && G > B && R - B > 0.15 && R - B < 0.45
-    if (orange || camo || pale || (mask[i] === 2 && !skinny)) cloth[i] = 1
-    else if (R > 0.45 && R > G && G > B && R - B > 0.15 && R - B < 0.45) {
-      r += d[i * 4]
-      g += d[i * 4 + 1]
-      b += d[i * 4 + 2]
+    if (orange || camo || pale || (mask[i] === 2 && !skinny)) cloth.push(i)
+    else if (skinny) {
+      r += d[at]
+      g += d[at + 1]
+      b += d[at + 2]
       n++
     }
   }
@@ -472,14 +475,39 @@ export function cleanThroat(ctx: CanvasRenderingContext2D, size: number, mask: U
   r /= n
   g /= n
   b /= n
-  for (let i = 0; i < cloth.length; i++) {
-    if (!cloth[i]) continue
+  for (const i of cloth) {
+    const at = ((((i / size) | 0) - y0) * w + (i % size) - x0) * 4
     const k = 0.94 + ((i * 2654435761) >>> 28) / 160
-    d[i * 4] = r * k
-    d[i * 4 + 1] = g * k
-    d[i * 4 + 2] = b * k
+    d[at] = r * k
+    d[at + 1] = g * k
+    d[at + 2] = b * k
   }
-  ctx.putImageData(image, 0, 0)
+  ctx.putImageData(image, x0, y0)
+}
+
+/** The marked cells of a throat mask and the rectangle round them, worked out once per mask (every head texture uses the same one). */
+const maskAreas = new WeakMap<Uint8Array, { x0: number; y0: number; w: number; h: number; cells: Int32Array } | null>()
+
+function maskArea(mask: Uint8Array, size: number): { x0: number; y0: number; w: number; h: number; cells: Int32Array } | null {
+  if (maskAreas.has(mask)) return maskAreas.get(mask)!
+  const cells: number[] = []
+  let x0 = size
+  let y0 = size
+  let x1 = -1
+  let y1 = -1
+  for (let i = 0; i < mask.length && i < size * size; i++) {
+    if (!mask[i]) continue
+    cells.push(i)
+    const x = i % size
+    const y = (i / size) | 0
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  const area = cells.length ? { x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1, cells: Int32Array.from(cells) } : null
+  maskAreas.set(mask, area)
+  return area
 }
 
 interface Entry {
