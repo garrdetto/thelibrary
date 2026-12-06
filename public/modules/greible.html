@@ -102,7 +102,7 @@ const $ = id => document.getElementById(id);
 const LENGTHS = [6, 7, 8], RECENT = 60;
 const lists = {};
 let n = LENGTHS.includes(Number(store.get('greible-length'))) ? Number(store.get('greible-length')) : 6;
-let answer = '', rows = [], current = '', done = false, busy = false, startAt = 0, endAt = 0, timer = 0, loadToken = 0;
+let answer = '', rows = [], current = '', done = false, busy = false, startAt = 0, startWall = 0, endAt = 0, timer = 0, overlayTimer = 0, loadToken = 0;
 const keyState = {};
 
 function fmt(ms) {
@@ -196,10 +196,14 @@ function paintKeys() {
   document.querySelectorAll('#keys button[id]').forEach(b => { b.className = keyState[b.dataset.key] || ''; });
 }
 
+function elapsed() {
+  if (!startAt) return 0;
+  return endAt ? endAt - startAt : Math.max(performance.now() - startAt, Date.now() - startWall);
+}
+
 function tick() {
-  const now = endAt || (startAt ? performance.now() : 0);
   const clock = $('clock');
-  clock.textContent = fmt(startAt ? now - startAt : 0);
+  clock.textContent = fmt(elapsed());
   clock.className = 'lcd' + (endAt ? ' done' : startAt ? ' run' : '');
   if (startAt && !endAt) timer = requestAnimationFrame(tick);
 }
@@ -207,6 +211,7 @@ function tick() {
 async function newRound() {
   const token = ++loadToken;
   cancelAnimationFrame(timer);
+  clearTimeout(overlayTimer);
   done = true; busy = false; rows = []; current = ''; startAt = 0; endAt = 0;
   for (const k in keyState) delete keyState[k];
   $('overlay').classList.remove('show');
@@ -234,7 +239,9 @@ function shake() {
 
 async function submitGuess() {
   if (current.length < n) { say('Not enough letters.'); shake(); return; }
+  const token = loadToken;
   const list = await loadList(n);
+  if (token !== loadToken || done) return;
   if (!list.words.has(current)) { say('Not in the word list.'); shake(); return; }
   const marks = score(current), word = current;
   rows.push({ word, marks });
@@ -250,7 +257,7 @@ async function submitGuess() {
 }
 
 function win() {
-  endAt = performance.now();
+  endAt = startAt + elapsed();
   done = true;
   const ms = Math.max(10, Math.round((endAt - startAt) / 10) * 10);
   tick();
@@ -265,7 +272,7 @@ function win() {
   if (window.tlScores && ms >= 1000) window.tlScores.submit('greible-' + n, ms, { detail: answer });
   else if (ms < 1000) saveNote = ' Times under one second are not saved.';
   say('');
-  setTimeout(() => {
+  overlayTimer = setTimeout(() => {
     $('ovTitle').textContent = record ? 'New best!' : 'Solved!';
     $('ovWord').textContent = answer.toUpperCase();
     $('ovTime').textContent = fmtShort(ms);
@@ -277,11 +284,11 @@ function win() {
 
 function lose() {
   done = true;
-  endAt = performance.now();
+  endAt = startAt + elapsed();
   tick();
   store.set('greible-streak-' + n, '0');
   stats();
-  setTimeout(() => {
+  overlayTimer = setTimeout(() => {
     $('ovTitle').textContent = 'Out of guesses';
     $('ovWord').textContent = answer.toUpperCase();
     $('ovTime').textContent = '';
@@ -296,7 +303,7 @@ function press(key) {
   if (key === 'Enter') { void submitGuess(); return; }
   if (key === 'Backspace') { current = current.slice(0, -1); paintRow(rows.length); return; }
   if (/^[a-z]$/.test(key) && current.length < n) {
-    if (!startAt) { startAt = performance.now(); tick(); }
+    if (!startAt) { startAt = performance.now(); startWall = Date.now(); tick(); }
     current += key; say(''); paintRow(rows.length);
   }
 }
