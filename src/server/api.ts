@@ -21,7 +21,6 @@ import { sunvault } from './routes/sunvault'
 import { slotWallet } from './routes/slot-wallet'
 import { beanstalk } from './routes/beanstalk'
 import { modollaz } from './routes/modollaz'
-import { bushleague } from './routes/bushleague'
 import { darts } from './routes/darts'
 import { dartsRecords } from './routes/darts-records'
 import { dartsSettings } from './routes/darts-settings'
@@ -83,7 +82,6 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/slot-wallet': slotWallet,
   '/api/beanstalk': beanstalk,
   '/api/modollaz': modollaz,
-  '/api/bushleague': bushleague,
   '/api/darts': darts,
   '/api/darts-records': dartsRecords,
   '/api/darts-settings': dartsSettings,

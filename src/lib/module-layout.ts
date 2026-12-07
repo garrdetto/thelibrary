@@ -41,7 +41,7 @@ export const defaultCategories: ModuleCategory[] = [
 ]
 
 const defaultAssignments: Partial<Record<ModuleId, string[]>> = {
-  sandlot3d: ['sports'], sandlot: ['sports'], fairway: ['sports'], darts: ['sports'], bushleague: ['sports'], proskater: ['sports'], pingpong: ['sports'], pool: ['sports'],
+  sandlot3d: ['sports'], sandlot: ['sports'], fairway: ['sports'], darts: ['sports'], proskater: ['sports'], pingpong: ['sports'], pool: ['sports'],
   shorttrack: ['racing'], racing: ['racing'], oval: ['racing'], demoderby: ['racing'], botwreck: ['racing'], county: ['racing', 'worlds'],
   maplestreet: ['worlds'], trucksim: ['worlds'], quarry: ['worlds'], bridge: ['worlds', 'puzzles'], foxlake: ['worlds', 'outdoors'], hood: ['worlds'], park: ['worlds', 'business'], park2: ['worlds', 'business'],
   angler: ['outdoors'], rackreel: ['outdoors'], gonefishing: ['arcade', 'outdoors'],
