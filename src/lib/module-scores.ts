@@ -16,7 +16,7 @@ export const scoredModules = {
   demoderby: { title: 'Best Heats', metric: 'Points', order: 'desc', unit: 'points', min: 1, max: 1_000_000, note: 'Hits landed, knockouts, time survived and 1,000 for the win. Saved as you drive, so a heat cut short still counts, and finalized when you are knocked out or the heat ends.' },
   darts: { title: 'Best Count Up', metric: 'Total', order: 'desc', unit: 'points', min: 1, max: 1_440, note: 'Solo Count Up over eight rounds (24 darts) on Normal or Hard steadiness. Saved as you throw, so a match cut short by closing the page or losing connection still counts, and finalized when the eighth round ends.' },
   foodchain: { title: 'High Scores', metric: 'Score', order: 'desc', unit: 'points', min: 1, max: 100_000_000, note: 'Saved as you swim, so a dive you leave unfinished still counts, and finalized when your last life is eaten.' },
-  keep: { title: 'High Scores', metric: 'Score', order: 'desc', unit: 'points', min: 1, max: 100_000_000, note: 'Saved as you defend, so a siege you leave unfinished still counts, and finalized when the wall falls.' },
+  'keep-endless': { title: 'High Scores', metric: 'Score', order: 'desc', unit: 'points', min: 1, max: 2_000_000_000, parent: 'keep', label: 'Endless siege', note: 'The siege never ends: raiders grow stronger every wave until the wall falls. Saved as you defend, so a siege you leave unfinished still counts, and finalized when the wall falls.' },
   giant: { title: 'High Scores', metric: 'Score', order: 'desc', unit: 'points', min: 1, max: 10_000_000, note: 'One ninety-second round. Saved as you toss, and finalized when the clock runs out.' },
   'gonefishing-yd': { title: 'Longest Fish', metric: 'Distance', order: 'desc', unit: 'yards', min: 1, max: 40_000, parent: 'gonefishing', label: 'Longest fish', note: 'The longest fish in one five-fish round, measured in yards to the hundredth from the hole to where it stopped after its bounces and slide (400 yards at most). Saved after every fish, and finalized when the fifth fish stops.' },
   appleshot: { title: 'Longest Streaks', metric: 'In a row', order: 'desc', unit: 'apples', min: 1, max: 10_000, note: 'Apples split in a row, starting from 20 ft with the volunteer stepping back 1.70 ft after every hit. Saved as you shoot, and finalized when an arrow misses.' },
@@ -50,6 +50,7 @@ export type ScoredModuleId = keyof typeof scoredModules
 export const scoreBoardGroups: Partial<Record<string, ScoredModuleId[]>> = {
   greible: ['greible-6', 'greible-7', 'greible-8'],
   gonefishing: ['gonefishing-yd'],
+  keep: ['keep-endless'],
   arena: ['arena-range', 'arena-horde'],
   proskater: ['proskater-blitz', 'proskater-showdown', 'proskater-story', 'proskater-free'],
   sunvault: ['sunvault-win', 'sunvault-multiple', 'sunvault-total'],
