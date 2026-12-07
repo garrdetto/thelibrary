@@ -4,7 +4,6 @@ import type { Env } from './server/env'
 
 export { FoxLakeWorld, MapleStreetWorld } from './server/maplestreet-world'
 export { AnglerLake } from './server/angler-lake'
-export { BushLeagueMatch } from './server/bushleague-match'
 export { HoodLot } from './server/hood-lot'
 export { DartsRoom } from './server/darts-room'
 export { QuarryWorld } from './server/quarry-world'

@@ -36,7 +36,6 @@ export type Env = {
   MAPLE_WORLD?: DurableObjectNamespace
   FOX_LAKE_WORLD?: DurableObjectNamespace
   ANGLER_LAKE?: DurableObjectNamespace
-  BUSHLEAGUE_MATCH?: DurableObjectNamespace
   HOOD_LOT?: DurableObjectNamespace
   DARTS_ROOM?: DurableObjectNamespace
   QUARRY_WORLD?: DurableObjectNamespace

@@ -23,7 +23,6 @@ const MusicLibrary = lazy<ComponentType<{ onOpenPerson: (id: string) => void }>>
 const TrackBuilder = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/TrackBuilder'))
 const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/PcImages'))
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
-const BushLeagueAssets = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./bushleague/BushLeagueAssets'))
 
 const areas = [
   { id: 'site', label: 'Site', icon: ShieldCheck },
@@ -53,7 +52,6 @@ const sections = [
   { id: 'shorttrack-cars', area: 'modules', group: 'Short Track Showdown', label: 'Race cars', icon: Flag, title: 'Short Track race cars', blurb: 'Generate car bodies with Meshy, fit wheels, paint and race numbers, and publish them to the Short Track Showdown vehicle list.' },
   { id: 'shorttrack-handling', area: 'modules', group: 'Short Track Showdown', label: 'Handling', icon: Gauge, title: 'Short Track handling', blurb: 'Grip, power, brakes and steering for each track. Changes apply to every driver and the AI field from their next race.' },
   { id: 'track-builder', area: 'modules', group: 'Short Track Showdown', label: 'Track builder', icon: Mountain, title: 'Dells track builder', blurb: 'Build the scenery around the Setup Lab test track (Dells Raceway Park) in 3D: sculpt the land, add and move parking lots, infield, buildings and the spotter tower, shape the hillside and stands, and send items to Claude on your PC to build with Meshy and Blender.' },
-  { id: 'bushleague', area: 'modules', group: 'Bush League Baseball', label: 'Assets', icon: Trophy, title: 'Bush League Baseball assets', blurb: 'Generate players, gear, park props and mascots with Meshy from the committed prompt list, then refine, rig, animate and download them for the Blender clean-up.' },
   { id: 'quarry-outfits', area: 'modules', group: 'Quarry Works', label: 'Outfits', icon: Pickaxe, title: 'Quarry Works outfits', blurb: 'Vest and reflective-trim colours, the overall level each one needs, and which colours can be mixed or are locked together.' },
   { id: 'darts', area: 'modules', group: 'Darts', label: 'Settings', icon: Target, title: 'Darts settings', blurb: 'Tune the throw meter, offer or hide the classic meter, and pick the colours of both boards and the darts.' },
   { id: 'park-rides', area: 'modules', group: 'Thrill Park', label: 'Ride creator', icon: FerrisWheel, title: 'Thrill Park ride creator', blurb: 'Generate rides with Meshy, set how they move and what they cost, and publish them to every park’s build menu.' },
@@ -175,7 +173,6 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'vehicles' && <Suspense fallback={<Loading text="Opening the vehicle editor…"/>}><MapleStreetVehicleEditor/></Suspense>}
         {section === 'shorttrack-cars' && <Suspense fallback={<Loading text="Opening the car editor…"/>}><ShortTrackCarEditor/></Suspense>}
         {section === 'shorttrack-handling' && <Suspense fallback={<Loading text="Opening the handling settings…"/>}><ShortTrackHandling/></Suspense>}
-        {section === 'bushleague' && <Suspense fallback={<Loading text="Opening the asset batch…"/>}><BushLeagueAssets/></Suspense>}
         {section === 'quarry-outfits' && <Suspense fallback={<Loading text="Opening the Quarry Works outfits…"/>}><QuarryOutfits/></Suspense>}
         {section === 'darts' && <Suspense fallback={<Loading text="Opening the Darts settings…"/>}><DartsSettings/></Suspense>}
         {section === 'park-rides' && <Suspense fallback={<Loading text="Opening the ride creator…"/>}><ParkRideCreator/></Suspense>}
