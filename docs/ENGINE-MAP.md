@@ -555,6 +555,20 @@ Committed prebuilt in `public/modules/quarry/` (`index.html`, `boot.js`, `ui.js`
 - `web/boot.js` — WebGPU start-up, graphics presets, `Module.qGet` split-asset stitcher; `web/ui.js` — HUD; `web/net.js` — `QSite` profile and world link.
 - `src/server/quarry-world.ts` — `QuarryWorld` Durable Object; `src/server/routes/quarry.ts` — `/api/quarry`.
 
+### homebuilder — Home Builder (`modules-src/homebuilder/`, C++20 → WebAssembly with Emscripten 7.0.1, WebGPU through `emdawnwebgpu`, not on `engine/`; plan in `ARCHITECTURE_PLAN.md`, rules in `docs/agents/modules/homebuilder.md`)
+
+Built by `vite.modules.ts` like the other modules; the wasm is committed in `modules-src/homebuilder/wasm/` and checked by `node scripts/homebuilder-wasm.mjs --check`. Private (`privateModuleIds`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/homebuilder.webp`.
+
+- `index.html`, `index.ts`, `client/main.ts` — page, WebGPU check, quality sizing, frame loop, `window.__hb`.
+- `client/wasm/Engine.ts`, `client/wasm/Protocol.ts` — loader and C API wrapper; command encoders and event decoder.
+- `native/CMakeLists.txt`, `native/CMakePresets.json`, `native/cmake/Dependencies.cmake`, `native/cmake/Shaders.cmake` — build, pins, WGSL embedding.
+- `native/src/core/Ring.*`, `native/src/core/Protocol.h` — command/event record buffers and their types.
+- `native/src/gpu/Device.*` — adapter, device, optional features, canvas surface and configuration.
+- `native/src/render/TriangleRenderer.*`, `native/shaders/triangle.wgsl` — Milestone 1 pipeline.
+- `native/src/scene/Scene.*` — EnTT registry and components.
+- `native/src/platform/web/App.*`, `native/src/platform/web/exports.cpp` — engine app and the exported `hb_*` functions.
+- `scripts/homebuilder-wasm.mjs` — build, stamp and `--check`.
+
 ### county — Kestrel County (`modules-src/county/`, PlayCanvas, in `modules.ts` with `public/images/modules/county.webp`)
 A separate 4 × 4 km world (airport and helicopters to come) in a glossy realistic-clipart style. Phase 1 streams the county with graded terrain, a generated road network and a town of houses, with Fox Plains 2's walking and driving imported unchanged; `?lookdev=1` keeps the Phase 0 look-development scene. It imports Fox Plains 2's `MeshBuilder`/`meshEntity`, physics (`Physics`, `Vehicle`, `VehicleModels`, `Character`), `Assets`, `AvatarKits` and `CameraRig`, and Fox Plains' `Input`, `store`, `Wardrobe`, `Economy` and vehicle registry (`CustomVehicles`, `Vehicles`) rather than copying them. Details in `modules-src/county/README.md`.
 - `modules-src/county/index.html`, `index.ts` — page shell with the world HUD, developer panel styles and the look-dev panel — `vite.modules.ts` (→ `public/modules/county.html`).

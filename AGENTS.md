@@ -37,6 +37,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Kestrel County | `modules-src/county/` | `docs/agents/modules/county.md` |
 | Pro Skater AI | `modules-src/proskater/` | `docs/agents/modules/proskater.md` |
 | Bridge Builder | `modules-src/bridge/` | `docs/agents/modules/bridge.md` |
+| Home Builder (C++/WebGPU engine) | `modules-src/homebuilder/`, `ARCHITECTURE_PLAN.md` | `docs/agents/modules/homebuilder.md` |
 | Straight Rail Setup Lab | `modules-src/railsetup/` | `docs/agents/modules/railsetup.md` |
 | Take Flight (career flight simulator) | `modules-src/takeflight/` | `docs/agents/modules/takeflight.md` |
 | Truck Simulator | `modules-src/trucksim/`, `src/server/routes/trucksim.ts` | `docs/agents/modules/trucksim.md` |
