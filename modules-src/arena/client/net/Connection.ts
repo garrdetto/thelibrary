@@ -15,6 +15,10 @@ import {
   type ArenaShot,
   type ArenaState,
   type ArenaWelcome,
+  type ArenaThrowRequest,
+  type ArenaThrown,
+  type ArenaBlastRequest,
+  type ArenaBlasted,
 } from '../../../../server/arena/protocol.mjs'
 
 export interface ArenaConnection {
@@ -23,6 +27,8 @@ export interface ArenaConnection {
   readonly room: () => ArenaRoom | null
   send(pose: ArenaPose): void
   shoot(request: ArenaShootRequest): void
+  throw(request: ArenaThrowRequest): void
+  blast(request: ArenaBlastRequest): void
   close(): void
 }
 
@@ -36,6 +42,8 @@ export interface ConnectionHandlers {
   self(player: ArenaPlayer): void
   left(id: string): void
   shot(shot: ArenaShot): void
+  thrown(thrown: ArenaThrown): void
+  blasted(blasted: ArenaBlasted): void
   damage(damage: ArenaDamage): void
   death(death: ArenaDeath): void
   respawn(respawn: ArenaRespawn): void
@@ -108,6 +116,8 @@ export function connectArena(address: string, join: JoinOptions, handlers: Conne
   })
   socket.on(ArenaEvent.left, (data: { id: string }) => handlers.left(data.id))
   socket.on(ArenaEvent.shot, (shot: ArenaShot) => handlers.shot(shot))
+  socket.on(ArenaEvent.thrown, (thrown: ArenaThrown) => handlers.thrown(thrown))
+  socket.on(ArenaEvent.blasted, (blasted: ArenaBlasted) => handlers.blasted(blasted))
   socket.on(ArenaEvent.damage, (damage: ArenaDamage) => handlers.damage(damage))
   socket.on(ArenaEvent.death, (death: ArenaDeath) => handlers.death(death))
   socket.on(ArenaEvent.respawn, (respawn: ArenaRespawn) => handlers.respawn(respawn))
@@ -129,6 +139,12 @@ export function connectArena(address: string, join: JoinOptions, handlers: Conne
     },
     shoot(request) {
       if (id) socket.emit(ArenaEvent.shoot, request)
+    },
+    throw(request) {
+      if (id) socket.emit(ArenaEvent.throw, request)
+    },
+    blast(request) {
+      if (id) socket.emit(ArenaEvent.blast, request)
     },
     close: () => socket.close(),
   }
