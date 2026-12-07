@@ -1968,5 +1968,35 @@
   "matsBefore": 5,
   "matsAfter": 5,
   "preset": "woods"
+ },
+ "arena/weapons/pistol.glb": {
+  "hash": "e8215bda59fab3148f49d96e7e7a9c8510b6994d",
+  "before": 8881968,
+  "after": 1761192,
+  "primsBefore": 1,
+  "primsAfter": 1,
+  "matsBefore": 1,
+  "matsAfter": 1,
+  "preset": "rig"
+ },
+ "arena/weapons/frag-grenade.glb": {
+  "hash": "4ea0498ff8d00936541bad3ed738f8476f8159d0",
+  "before": 10812964,
+  "after": 2217760,
+  "primsBefore": 1,
+  "primsAfter": 1,
+  "matsBefore": 1,
+  "matsAfter": 1,
+  "preset": "rig"
+ },
+ "arena/weapons/sniper-rifle.glb": {
+  "hash": "bd98e6d192f3451bdfc966febe6f0ea12a8e7e02",
+  "before": 9758380,
+  "after": 2091576,
+  "primsBefore": 1,
+  "primsAfter": 1,
+  "matsBefore": 1,
+  "matsAfter": 1,
+  "preset": "rig"
  }
 }

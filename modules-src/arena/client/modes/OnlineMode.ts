@@ -1,17 +1,21 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { ARENA_MAX_HEALTH, ARENA_MODES, type ArenaMatch, type ArenaModeId } from '../../../../server/arena/protocol.mjs'
+import { GRENADE, WEAPON_IDS } from '../../../../server/arena/weapons.mjs'
 import { connectArena, serverAddress, type ArenaConnection } from '../net/Connection'
-import { RemotePlayers, type TrackerContact } from '../net/RemotePlayers'
+import { RemotePlayers } from '../net/RemotePlayers'
+import { EventType, type ArenaEventRecord } from '../wasm/Arena'
 import { clock } from '../ui/Banner'
 import { DuelTally } from './DuelTally'
+import { readShot } from './shared'
 import type { ActiveMode, ModeContext } from './types'
 
 const TEAM_NAMES = ['Blue', 'Red'] as const
+const DEFAULT_TRACER = 0xffc870
 
 export class OnlineMode implements ActiveMode {
   id: ArenaModeId
   private readonly remotes: RemotePlayers
   private readonly names = new Map<string, string>()
+  private readonly grenades = new Map<string, number>()
   private connection: ArenaConnection | null = null
   private match: ArenaMatch | null = null
   private matchClock = 0
@@ -26,33 +30,50 @@ export class OnlineMode implements ActiveMode {
   constructor(private readonly ctx: ModeContext, mode: ArenaModeId, code: string | null) {
     this.id = mode
     this.code = code
-    this.remotes = new RemotePlayers(ctx.scene, ctx.materials, ctx.shadows)
-    ctx.weapons.setReserve(null)
-    ctx.weapons.refill()
-    ctx.hud.setHealth(ARENA_MAX_HEALTH)
-    ctx.hud.setDead(false)
-    const spawn = ctx.arena.spawn(0)
-    ctx.player.respawn(spawn.position, spawn.yaw)
-    this.setAlive(true)
-    ctx.weapons.setHooks({
-      shoot: request => {
-        if (this.match?.phase === 'live') this.tally.shot()
-        this.connection?.shoot(request)
-      },
-      team: () => this.myTeam,
-      hit: (_target, headshot) => ctx.hud.hit(headshot),
-      marker: (headshot, kill) => ctx.hud.hit(headshot, kill),
-    })
+    this.remotes = new RemotePlayers(ctx.arena)
+    ctx.arena.exports.effects_clear()
+    ctx.arena.exports.grenades_clear()
+    ctx.arena.setReserve(null)
+    this.revive(ctx.arena.spawn(0), ARENA_MAX_HEALTH)
     this.connect()
+  }
+
+  private revive(spawn: { x: number; y: number; z: number; yaw: number }, health: number): void {
+    const { ctx } = this
+    ctx.arena.respawn(spawn, spawn.yaw)
+    ctx.arena.setAlive(true)
+    ctx.arena.refill()
+    ctx.arena.setGrenades(GRENADE.perLife, 0)
+    ctx.hud.setHealth(health)
+    ctx.hud.setDead(false)
   }
 
   private nameOf(id: string): string {
     return this.names.get(id) ?? 'a player'
   }
 
-  private setAlive(alive: boolean): void {
-    this.ctx.player.alive = alive
-    this.ctx.weapons.setEnabled(alive)
+  event(event: ArenaEventRecord): void {
+    const { ctx } = this
+    const shot = readShot(event)
+    if (shot) {
+      if (this.match?.phase === 'live') this.tally.shot()
+      let hit: string | null = null
+      if (shot.actor >= 0 && shot.actor < 1000) {
+        const owner = this.remotes.playerOf(shot.actor)
+        if (owner && owner.team !== this.myTeam) hit = owner.id
+      }
+      this.connection?.shoot({ weapon: WEAPON_IDS[shot.weapon] ?? 'battle', origin: shot.origin, direction: shot.direction, end: shot.end, hit, color: shot.color })
+      return
+    }
+    if (event.type === EventType.GrenadeThrow) {
+      const f = event.f
+      this.connection?.throw({ id: event.a, origin: { x: f[0], y: f[1], z: f[2] }, velocity: { x: f[3], y: f[4], z: f[5] } })
+    } else if (event.type === EventType.GrenadeBlast && event.b === 1) {
+      const f = event.f
+      this.connection?.blast({ id: event.a, position: { x: f[0], y: f[1], z: f[2] } })
+    } else if (event.type === EventType.BlastHit) {
+      ctx.arena.hurtFlash(0.2)
+    }
   }
 
   private connect(): void {
@@ -65,17 +86,14 @@ export class OnlineMode implements ActiveMode {
       ctx.banner.message('Multiplayer is off on this page (?solo=1)')
       return
     }
+    const exports = ctx.arena.exports
     this.connection = connectArena(address, { name: ctx.playerName, mode: this.id, code: this.code }, {
       status: text => ctx.setStatus(text),
       welcome: welcome => {
         this.myTeam = welcome.team
         this.code = welcome.room.code
         this.id = welcome.room.mode
-        ctx.player.respawn(new Vector3(welcome.spawn.x, welcome.spawn.y, welcome.spawn.z), welcome.spawn.yaw)
-        this.setAlive(true)
-        ctx.weapons.refill()
-        ctx.hud.setHealth(ARENA_MAX_HEALTH)
-        ctx.hud.setDead(false)
+        this.revive(welcome.spawn, ARENA_MAX_HEALTH)
         ctx.setStatus(`${ARENA_MODES[welcome.room.mode].name} · ${TEAM_NAMES[welcome.team]} team${welcome.room.code ? ` · Code ${welcome.room.code}` : ''}`)
       },
       match: match => {
@@ -101,17 +119,28 @@ export class OnlineMode implements ActiveMode {
       },
       left: id => this.remotes.remove(id),
       shot: shot => {
-        const from = new Vector3(shot.origin.x, shot.origin.y - 0.15, shot.origin.z)
-        const to = new Vector3(shot.end.x, shot.end.y, shot.end.z)
-        ctx.weapons.effects.tracer(from, to)
-        ctx.weapons.effects.impact(to, null, false)
+        const index = Math.max(0, WEAPON_IDS.indexOf(shot.weapon))
+        exports.remote_shot(index, shot.origin.x, shot.origin.y, shot.origin.z, shot.end.x, shot.end.y, shot.end.z, shot.color ?? DEFAULT_TRACER, shot.hit ? 1 : 0)
+      },
+      thrown: thrown => {
+        const id = exports.grenade_remote(thrown.origin.x, thrown.origin.y, thrown.origin.z, thrown.velocity.x, thrown.velocity.y, thrown.velocity.z, thrown.fuse)
+        if (id > 0) this.grenades.set(`${thrown.thrower}:${thrown.id}`, id)
+      },
+      blasted: blasted => {
+        const key = `${blasted.thrower}:${blasted.id}`
+        const local = this.grenades.get(key)
+        this.grenades.delete(key)
+        const { x, y, z } = blasted.position
+        if (local === undefined || !exports.grenade_detonate(local, x, y, z)) exports.fx_explosion(x, y, z)
       },
       damage: damage => {
         const self = this.connection?.selfId()
-        if (damage.target === self) ctx.hud.setHealth(damage.health)
-        else if (damage.attacker === self) {
+        if (damage.target === self) {
+          ctx.hud.setHealth(damage.health)
+          if (damage.attacker !== self) ctx.arena.hurtFlash(Math.min(0.5, damage.amount / 60))
+        } else if (damage.attacker === self) {
           this.tally.hit()
-          ctx.weapons.marks.upgrade(damage.health <= 0, damage.headshot)
+          exports.marks_upgrade(damage.health <= 0 ? 1 : 0, damage.headshot ? 1 : 0)
           ctx.hud.hit(damage.headshot, damage.health <= 0)
         }
       },
@@ -120,23 +149,20 @@ export class OnlineMode implements ActiveMode {
         if (death.by === self && death.id !== self) this.tally.kill()
         if (death.id === self) {
           this.tally.death()
-          this.setAlive(false)
-          ctx.hud.setDead(true, this.nameOf(death.by))
+          ctx.arena.setAlive(false)
+          ctx.hud.setDead(true, death.by === self ? 'your own grenade' : this.nameOf(death.by))
         } else {
           this.remotes.setAlive(death.id, false)
         }
-        ctx.hud.announce(`${death.by === self ? 'You' : this.nameOf(death.by)} eliminated ${death.id === self ? 'you' : this.nameOf(death.id)}`)
+        const by = death.by === self ? 'You' : this.nameOf(death.by)
+        const who = death.id === self ? (death.by === self ? 'yourself' : 'you') : this.nameOf(death.id)
+        ctx.hud.announce(`${by} eliminated ${who}`)
       },
       respawn: respawn => {
-        const position = new Vector3(respawn.x, respawn.y, respawn.z)
         if (respawn.id === this.connection?.selfId()) {
-          ctx.player.respawn(position, respawn.yaw)
-          this.setAlive(true)
-          ctx.weapons.refill()
-          ctx.hud.setHealth(respawn.health)
-          ctx.hud.setDead(false)
+          this.revive(respawn, respawn.health)
         } else {
-          this.remotes.teleport(respawn.id, position)
+          this.remotes.teleport(respawn.id, respawn)
           this.remotes.setAlive(respawn.id, true)
         }
       },
@@ -202,12 +228,8 @@ export class OnlineMode implements ActiveMode {
     this.goTimer = Math.max(0, this.goTimer - dt)
     this.remotes.update(dt)
     this.describe()
-    const pose = this.ctx.player.pose()
-    this.connection?.send({ ...pose, action: this.ctx.weapons.action, weapon: this.ctx.weapons.weapon })
-  }
-
-  contacts(): TrackerContact[] {
-    return this.remotes.contacts()
+    const { arena } = this.ctx
+    this.connection?.send({ ...arena.pose(), action: arena.action, weapon: arena.weapon })
   }
 
   team(): 0 | 1 | null {
@@ -224,7 +246,8 @@ export class OnlineMode implements ActiveMode {
     this.tally.finish(false)
     this.connection?.close()
     this.remotes.clear()
+    this.grenades.clear()
+    this.ctx.arena.exports.grenades_clear()
     this.ctx.banner.hide()
   }
 }
-

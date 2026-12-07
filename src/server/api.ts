@@ -15,6 +15,7 @@ import { rackreel } from './routes/rackreel'
 import { rackreelLobbies } from './routes/rackreel-lobbies'
 import { takeflight } from './routes/takeflight'
 import { trucksim } from './routes/trucksim'
+import { quarry } from './routes/quarry'
 import { casino } from './routes/casino'
 import { sunvault } from './routes/sunvault'
 import { slotWallet } from './routes/slot-wallet'
@@ -76,6 +77,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/rackreel-lobbies': rackreelLobbies,
   '/api/takeflight': takeflight,
   '/api/trucksim': trucksim,
+  '/api/quarry': quarry,
   '/api/casino': casino,
   '/api/sunvault': sunvault,
   '/api/slot-wallet': slotWallet,

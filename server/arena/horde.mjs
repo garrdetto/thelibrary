@@ -11,6 +11,8 @@ export const HORDE = Object.freeze({
   maxAlive: 56,
   minSpawnDistance: 24,
   breakSeconds: 120,
+  grenades: 2,
+  grenadeKills: 8,
 })
 
 export const SPRINT_SPEED = 9.5
