@@ -41,6 +41,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Straight Rail Setup Lab | `modules-src/railsetup/` | `docs/agents/modules/railsetup.md` |
 | Take Flight (career flight simulator) | `modules-src/takeflight/` | `docs/agents/modules/takeflight.md` |
 | Truck Simulator | `modules-src/trucksim/`, `src/server/routes/trucksim.ts` | `docs/agents/modules/trucksim.md` |
+| Quarry Works | `modules-src/quarry/`, `src/server/quarry-world.ts`, `src/server/routes/quarry.ts` | `docs/agents/modules/quarry.md` |
 | Sun Vault, Beanstalk Bounty, Mo' Dollaz | `modules-src/sunvault/`, `beanstalk/`, `modollaz/` | `docs/agents/modules/slots.md` |
 
 The 3D code index is `docs/ENGINE-MAP.md`; the shared 3D engine is `engine/`.

@@ -1,0 +1,142 @@
+{
+ "shovel": {
+  "preview": "01a24cda-0bd6-72f3-aafa-62075ac75edc",
+  "refine": "01a24cdb-4539-745f-a331-4c5eb367b266",
+  "done": true
+ },
+ "excavator_house": {
+  "preview": "01a24cda-8b74-7132-869b-8c8f7490e000",
+  "refine": "01a24cdb-ea56-72a5-a5f1-a278c0950019",
+  "done": true
+ },
+ "excavator_boom": {
+  "preview": "01a24cda-95b1-741f-982a-8e27271c08af",
+  "refine": "01a24cdb-87a6-72b5-9ad2-4bb4d41074fe",
+  "done": true
+ },
+ "excavator_stick": {
+  "preview": "01a24cda-9e92-73cb-a436-58ae294d25ca",
+  "refine": "01a24cdb-9608-70e2-ba91-524ebc14e044",
+  "done": true
+ },
+ "excavator_bucket": {
+  "preview": "01a24cda-a941-738e-a6c1-8b43e8072abe",
+  "refine": "01a24cdb-8e1e-7788-8fd9-5c7c5f2010d5",
+  "done": true
+ },
+ "haul_truck": {
+  "preview": "01a24cda-b14e-7297-932e-c570a2599659",
+  "refine": "01a24cdb-ed48-7537-934c-473c088faf16",
+  "done": true
+ },
+ "bulldozer": {
+  "preview": "01a24cda-b86e-76fe-8fb1-d4d00ee6e4fb",
+  "refine": "01a24cdb-e593-7513-81bd-e6d84e7233cd",
+  "done": true
+ },
+ "wheel_loader": {
+  "preview": "01a24cda-c0ce-713f-954a-b3138026c397",
+  "refine": "01a24cdb-a36d-7639-adca-43d1e7709b59",
+  "done": true
+ },
+ "drill_rig": {
+  "preview": "01a24cda-c90a-701c-8026-1ee89da1741c",
+  "refine": "01a24cdb-e715-7400-bc4c-5cfff988ac79",
+  "done": true
+ },
+ "worker": {
+  "preview": "01a24cda-d1b2-766e-9cd0-0de06a4c2bce",
+  "refine": "01a24cdb-a796-77e6-be41-156b5cc347ae",
+  "done": true
+ },
+ "wheelbarrow": {
+  "preview": "01a24cda-d8a9-76d9-84bb-193b4497f252",
+  "refine": "01a24cdb-a588-712f-82b5-0fdd5b7326c7",
+  "done": true
+ },
+ "pickaxe": {
+  "preview": "01a24cda-e0d4-75d7-b1b9-f5d03dd7fc34",
+  "refine": "01a24cdb-9b36-769f-9e3f-8ff511b79501",
+  "done": true
+ },
+ "boulder": {
+  "preview": "01a24cda-e767-7030-9d6a-3c752599aa2a",
+  "refine": "01a24cdb-847a-7757-9561-ce6965d760ae",
+  "done": true
+ },
+ "site_office": {
+  "preview": "01a24cda-efe1-76c5-8171-a935580765c4",
+  "refine": "01a24cdb-a180-7648-ad77-2b5297a677a6",
+  "done": true
+ },
+ "fuel_tank": {
+  "preview": "01a24cda-f924-70aa-8196-e07d6dfb5836",
+  "refine": "01a24cdd-1c42-7661-a32b-666b9b811094",
+  "done": true
+ },
+ "dispatch_kiosk": {
+  "preview": "01a24df4-34ba-742b-8571-ce6b1959b60b",
+  "refine": "01a24df5-086f-7062-af65-0ffd0eeb9ebd",
+  "done": true
+ },
+ "light_pole": {
+  "preview": "01a24df4-3cdc-73c4-86b9-04877ac66c52",
+  "refine": "01a24df4-c971-7585-9444-b01b6fe0ba98",
+  "done": true
+ },
+ "wheel_stop": {
+  "preview": "01a24df4-4608-7658-a60c-0b1cf51f78ae",
+  "refine": "01a24df4-cbad-7422-afe8-a033ba5845cd",
+  "done": true
+ },
+ "wash_bay": {
+  "preview": "01a24e1e-b348-7001-9ed3-b117ae4cd06c",
+  "refine": "01a24e1f-ae25-772b-ab92-65fcadc3ca7b",
+  "done": true
+ },
+ "worker_orange": {
+  "preview": "01a24e27-47fa-7248-ba6e-8c526ea8efef",
+  "refine": "01a24e28-8f8f-766d-a499-59690464974a",
+  "done": true
+ },
+ "hair_short": {
+  "preview": "01a24e27-4f79-71a8-98b5-311bdfba99f0",
+  "refine": "01a24e28-d3ea-7715-b101-b2af730cd2ad",
+  "done": true
+ },
+ "hair_mullet": {
+  "preview": "01a24e27-570c-746a-ab19-3bcf2a2b650c",
+  "refine": "01a24e29-5571-70ff-85f3-a08b39a27527",
+  "done": true
+ },
+ "hair_long": {
+  "preview": "01a24e27-61fc-775c-9aa9-ae3c1a9b064a",
+  "refine": "01a24e28-cff9-7316-be96-701952fd3ce2",
+  "done": true
+ },
+ "hair_ponytail": {
+  "preview": "01a24e27-6945-7147-9a7d-5467e1efb3ee",
+  "refine": "01a24e28-d23b-7011-9fb3-d451f0fbf2de",
+  "done": true
+ },
+ "beard_full": {
+  "preview": "01a24e27-72a3-7200-aa74-69ec863111aa",
+  "refine": "01a24e28-ccaa-7624-a06f-17e41e47365a",
+  "done": true
+ },
+ "beard_goatee": {
+  "preview": "01a24e27-7d37-778d-b5bc-e33e5143031e",
+  "refine": "01a24e28-ce5f-7068-b32a-eb3877a197b2",
+  "done": true
+ },
+ "moustache": {
+  "preview": "01a24e27-8491-75e5-9ec5-50a2d4167bdd",
+  "refine": "01a24e28-d59f-718d-be68-806d0314ef04",
+  "done": true
+ },
+ "worker_orange_f": {
+  "preview": "01a24e59-63fc-71c5-87de-6d1f054cdb87",
+  "refine": "01a24e5a-2138-744d-84ae-e8ed6392c11a",
+  "done": true
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "sky.qtx": {
+  "parts": 3,
+  "sha256": "91db651d616789a57b1f73bbb3ff6808063b0a74b1b4b39a75bd6c74963bf135",
+  "size": 44739096
+ },
+ "terrain_albedo_2048.qtx": {
+  "parts": 2,
+  "sha256": "530be630c160309b32427404ee891e1b05df7081fca9212e622467e2b47c4e21",
+  "size": 33554424
+ },
+ "terrain_albedo_4096.qtx": {
+  "parts": 7,
+  "sha256": "84fbbbc0e9a3dd24eaa1754acba5a1a4b98a606e7b0a11bbb9f598814b7fabd1",
+  "size": 134217720
+ },
+ "terrain_arm_4096.qtx": {
+  "parts": 4,
+  "sha256": "73ab38634e54ea24366bcbf5bfe1a85871cc8ae01e642dbf2a168daaed72f0bd",
+  "size": 67108872
+ },
+ "terrain_normal_2048.qtx": {
+  "parts": 2,
+  "sha256": "8e1c0b66606f0167255037b281602cb06e2baaee7775d16d9cf77fc55c473635",
+  "size": 33554424
+ },
+ "terrain_normal_4096.qtx": {
+  "parts": 7,
+  "sha256": "b1ea95c14d37ee42083f0c1395eb6f8624fbee5cfa5f72383517b9d3c181026e",
+  "size": 134217720
+ }
+}

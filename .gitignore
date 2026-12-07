@@ -54,3 +54,8 @@ data/*.toml
 data/*.tmp
 data/*.lock
 axiom-session/
+modules-src/quarry/third_party/
+modules-src/quarry/build/
+modules-src/quarry/web/quarry.js
+modules-src/quarry/web/quarry.wasm
+modules-src/quarry/web/data/
