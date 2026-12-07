@@ -6,7 +6,7 @@ export const ARENA_MAX_HEALTH = 100
 export const ARENA_RESPAWN_MS = 3000
 export const ARENA_COUNTDOWN_MS = 4000
 export const ARENA_INTERMISSION_MS = 10000
-export const ARENA_ACTIONS = Object.freeze(['idle', 'firing', 'reloading', 'switching'])
+export const ARENA_ACTIONS = Object.freeze(['idle', 'firing', 'reloading', 'switching', 'throwing'])
 export const ARENA_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/
 
 export const ARENA_MODES = Object.freeze({
@@ -28,6 +28,10 @@ export const ArenaEvent = Object.freeze({
   death: 'arena:death',
   respawn: 'arena:respawn',
   match: 'arena:match',
+  throw: 'arena:throw',
+  thrown: 'arena:thrown',
+  blast: 'arena:blast',
+  blasted: 'arena:blasted',
 })
 
 export const ARENA_SPAWNS = Object.freeze([
