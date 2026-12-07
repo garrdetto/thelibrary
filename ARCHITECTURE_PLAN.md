@@ -4,7 +4,7 @@ A custom C++20 engine compiled to WebAssembly, rendering with WebGPU, for a 3D h
 
 The goal is the most capable and most realistic home modeler that runs in a browser: modern houses and barndominiums on real, hilly land, with driveways, porches, decks, landscaping and flowers outside, and finished, furnished interiors (HD furniture, carpets, cabinetry, trim, lighting) inside. Sections 1–7 are the engine core and its first seven milestones; sections 8–11 are the full feature scope, the rendering and modeling upgrades it needs, and the expansion milestones 8–14 that deliver it.
 
-Status: Milestone 1 is built (engine check: C++ → wasm WebGPU triangle inside the site, private module). What is built is documented in `docs/agents/modules/homebuilder.md`; this file stays the plan.
+Status: Milestone 1 is built (engine check inside the site, private module) and Milestone 2 is half built (2a: PBR, GPU-generated IBL, cascaded shadows, ACES, FXAA, quality tiers, orbit camera, materials lab; 2b next: glTF/KTX2 assets, HDRI skies, SSAO, TAA, debug overlay). What is built is documented in `docs/agents/modules/homebuilder.md`; this file stays the plan.
 
 Quarry Works (`modules-src/quarry/`, added after this plan was first written) is another C++/Emscripten/WebGPU/Jolt module in this repository. Home Builder keeps its own engine, but reuses Quarry's KV data serving (`src/server/quarry-data.ts`, `scripts/quarry-data.mjs`) for the 4K tier in Milestone 3 and can borrow techniques from its deferred PBR renderer in Milestone 2.
 

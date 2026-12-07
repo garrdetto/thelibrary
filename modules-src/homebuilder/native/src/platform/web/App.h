@@ -2,11 +2,9 @@
 
 #include <cstdint>
 
-#include <glm/glm.hpp>
-
 #include "core/Ring.h"
 #include "gpu/Device.h"
-#include "render/TriangleRenderer.h"
+#include "render/Renderer.h"
 #include "scene/Scene.h"
 
 namespace hb {
@@ -24,21 +22,20 @@ public:
 
 private:
   void applyCommands();
+  void applyInput();
   void onReady();
 
   RecordBuffer commands_;
   RecordBuffer events_;
   uint8_t* input_;
   Device device_;
-  TriangleRenderer triangle_;
+  Renderer renderer_;
   Scene scene_;
-  glm::vec3 background_{0.06f, 0.08f, 0.11f};
-  bool spinning_ = true;
+  Quality quality_ = Quality::High;
   bool rendererReady_ = false;
   uint32_t pendingWidth_ = 0;
   uint32_t pendingHeight_ = 0;
   uint32_t frameIndex_ = 0;
-  double lastTimeMs_ = -1.0;
 };
 
 }

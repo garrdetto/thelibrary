@@ -5,8 +5,9 @@
 namespace hb {
 
 enum class CommandType : uint16_t {
-  SetBackground = 1,
-  SetSpin = 2,
+  SetQuality = 1,
+  SetExposure = 2,
+  SetSun = 3,
 };
 
 enum class EventType : uint16_t {
@@ -34,12 +35,25 @@ enum FeatureBits : uint32_t {
   FeatureRG11B10Renderable = 1u << 5,
 };
 
-struct SetBackgroundCommand {
-  float r, g, b;
+struct SetQualityCommand {
+  uint32_t quality;
 };
 
-struct SetSpinCommand {
-  uint32_t on;
+struct SetExposureCommand {
+  float ev;
+};
+
+struct SetSunCommand {
+  float azimuthRadians;
+  float elevationRadians;
+};
+
+struct InputBlock {
+  float orbitX;
+  float orbitY;
+  float panX;
+  float panY;
+  float zoom;
 };
 
 struct ReadyEvent {
@@ -56,6 +70,8 @@ struct FrameStatsEvent {
   uint32_t width;
   uint32_t height;
   float cpuMs;
+  uint32_t draws;
+  uint32_t triangles;
 };
 
 constexpr uint32_t kInputBlockBytes = 256;
