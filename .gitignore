@@ -34,6 +34,7 @@ public/modules/railsetup/
 public/modules/modollaz.html
 public/modules/trucksim.html
 public/modules/takeflight.html
+public/modules/homebuilder.html
 __pycache__/
 .meshy-cache/
 
@@ -58,3 +59,5 @@ modules-src/quarry/build/
 modules-src/quarry/web/quarry.js
 modules-src/quarry/web/quarry.wasm
 modules-src/quarry/web/data/
+
+.homebuilder-build/

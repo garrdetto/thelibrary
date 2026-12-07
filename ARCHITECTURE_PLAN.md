@@ -4,7 +4,9 @@ A custom C++20 engine compiled to WebAssembly, rendering with WebGPU, for a 3D h
 
 The goal is the most capable and most realistic home modeler that runs in a browser: modern houses and barndominiums on real, hilly land, with driveways, porches, decks, landscaping and flowers outside, and finished, furnished interiors (HD furniture, carpets, cabinetry, trim, lighting) inside. Sections 1–7 are the engine core and its first seven milestones; sections 8–11 are the full feature scope, the rendering and modeling upgrades it needs, and the expansion milestones 8–14 that deliver it.
 
-Status: planning only. No engine source exists yet. This file is the plan to approve before Milestone 1.
+Status: Milestone 1 is built (engine check: C++ → wasm WebGPU triangle inside the site, private module). What is built is documented in `docs/agents/modules/homebuilder.md`; this file stays the plan.
+
+Quarry Works (`modules-src/quarry/`, added after this plan was first written) is another C++/Emscripten/WebGPU/Jolt module in this repository. Home Builder keeps its own engine, but reuses Quarry's KV data serving (`src/server/quarry-data.ts`, `scripts/quarry-data.mjs`) for the 4K tier in Milestone 3 and can borrow techniques from its deferred PBR renderer in Milestone 2.
 
 ---
 
@@ -156,7 +158,7 @@ Key Emscripten flags (release):
 A flat C ABI with no embind (smaller, faster, no generated glue):
 
 ```c
-uint32_t hb_init(const HbConfig*);                       // quality, canvas size, feature bits
+uint32_t hb_init(uint32_t width, uint32_t height);       // starts async WebGPU start-up; Ready/Error arrive as events
 void     hb_resize(uint32_t w, uint32_t h, float dpr);
 void     hb_frame(double timeMs);                         // driven from the rAF loop
 uint8_t* hb_command_ring(void);                           // TS writes commands here
