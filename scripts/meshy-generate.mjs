@@ -78,7 +78,7 @@ const USAGE = `Usage: node scripts/meshy-generate.mjs --prompt "<text>" --name <
   --wheels <n>           vehicles: split the n wheels into centred wheel-<k> parts that spin on their own axle
   --smooth-angle <deg>   creases sharper than this stay sharp when the shading is smoothed (default 40)
   --no-smooth            keep Meshy's normals as they are (the clean-up welds and smooths them by default)
-  --cleanup <mode>       auto | generic | bushleague-player | bushleague-prop | none (default auto: generic when Blender is installed)
+  --cleanup <mode>       auto | generic | none (default auto: generic when Blender is installed)
   --max-credits <n>      refuse to start above this estimate (default MESHY_MAX_CREDITS or 150)
   --dry-run              print the plan and estimate, spend nothing
   --fresh                ignore an earlier run with the same --name and start over
@@ -323,11 +323,8 @@ function findBlender() {
 
 const blender = opt.cleanup === 'none' ? null : findBlender()
 let mode = opt.cleanup
-if (mode === 'auto') {
-  const inBushLeague = relative(modelsRoot, outDir).split(sep)[0] === 'bushleague'
-  mode = !blender ? 'none' : inBushLeague ? (rig ? 'bushleague-player' : 'bushleague-prop') : 'generic'
-}
-if (!['generic', 'bushleague-player', 'bushleague-prop', 'none'].includes(mode)) fail('--cleanup must be auto, generic, bushleague-player, bushleague-prop or none.')
+if (mode === 'auto') mode = blender ? 'generic' : 'none'
+if (!['generic', 'none'].includes(mode)) fail('--cleanup must be auto, generic or none.')
 if (mode !== 'none' && !blender) fail(`--cleanup ${mode} needs Blender. Install it (scripts/laptop-runner/setup.sh does) or set BLENDER to its path.`)
 
 mkdirSync(outDir, { recursive: true })
@@ -349,14 +346,6 @@ if (mode === 'generic') {
   for (const line of log.split('\n')) if (line.startsWith('meshy-cleanup:')) console.log(`  ${line}`)
   if (run.status !== 0) {
     warnings.push(`Blender clean-up failed, so the raw Meshy model was used:\n${log.trim().split('\n').slice(-12).join('\n')}`)
-    used = 'none'
-  }
-} else if (mode.startsWith('bushleague-')) {
-  const kind = mode === 'bushleague-player' ? 'player' : 'prop'
-  const args = ['-b', '--factory-startup', '-P', join(repoRoot, 'scripts', 'blender', 'bushleague', 'cleanup.py'), '--', '--input', source, '--name', opt.name, '--kind', kind, '--out', outDir]
-  const run = spawnSync(blender.bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30 * 60 * 1000 })
-  if (run.status !== 0) {
-    warnings.push(`Bush League clean-up failed, so the raw Meshy model was used:\n${`${run.stdout}\n${run.stderr}`.trim().split('\n').slice(-12).join('\n')}`)
     used = 'none'
   }
 }
