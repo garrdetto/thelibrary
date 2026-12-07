@@ -611,6 +611,20 @@ A career flight simulator. Built from `modules-src/takeflight/index.html` + `ind
 - `tools/blender/` — `aircraft_kit.py` (loft, window openings picked in loft parameters with `loft_faces`/`window_picks`), `build_wren.py`, `build_fleet.py` (parametric builder for the rest of the fleet), `export_aircraft.py` (validator and LOD export). `tools/fly-check.ts`, `tools/approach-check.ts` — quick envelope prints (`npx tsx`).
 - `tests/` — `simmath`, `controls`, `determinism` (bit-identical runs, replay and snapshot continuation), `airports` (flat fields, clear approaches, spacing, every start at every airport), `world` (rebasing and airport streaming on a `NullEngine`), `fleet` (envelope per aircraft, engine failure yaw and replay), `towns` (layout, approach surfaces, obstacle crash), `weather` (presets, changing cycle, replay and snapshot continuation in changing weather), `career` (levels, XP, ratings, checkride availability and criteria, stored-profile cleanup), `scoring` (landing scores, incomplete and crashed flights, re-flown and decompressed records re-score identically), `flight` (envelope, stall, approach, landing, crash), `terrain`, `memory` (airport 50 load/unload cycles and terrain streaming back to baseline on a `NullEngine`).
 
+### quarry — Quarry Works (`modules-src/quarry/`, C++20 → WebAssembly with Emscripten, WebGPU (Dawn) and Jolt Physics, not on `engine/`; rules in `docs/agents/modules/quarry.md`)
+
+Committed prebuilt in `public/modules/quarry/` (`index.html`, `boot.js`, `ui.js`, `net.js`, `quarry.js`, `quarry.wasm`, `data/` with split parts and `parts.json`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/quarry.webp`.
+
+- `engine/src/main.cpp` — main loop, input, `qc_command` (pause, scale, look, cam, outfit, appearance, editlook…).
+- `engine/src/game.cpp` — machines, crew, hand-dig plots, haul loop, stockpile yard, equipment lot and dispatch, wash bay, ownership and the hour return, minimap (`qc_minimap`), HUD JSON; includes `game_net.inl`.
+- `engine/src/game_net.inl` — shared-world sync: authority (`simLocal`), state lines (`qc_net_state`, `qc_net_apply`), terrain bricks (`qc_bricks_take`, `qc_bricks_buf`, `qc_bricks_put`).
+- `engine/src/terrain.cpp` — 512×192×512 voxel terrain at 0.5 m (int8 SDF + material), edits, meshing, brick record/apply.
+- `engine/src/physics.cpp` — Jolt: terrain colliders, characters, wheeled and tracked vehicles, slope assist, `vehicleBodyState` / `setVehicleBodyState`.
+- `engine/src/renderer.cpp`, `engine/shaders/` — deferred PBR, cascaded shadows, SSAO, TAA, bloom; gloss share in `material.b`.
+- `engine/src/progression.cpp` — skills, XP curve, goals, achievements; saves through `Module.qSaveProgress`.
+- `web/boot.js` — WebGPU start-up, graphics presets, `Module.qGet` split-asset stitcher; `web/ui.js` — HUD; `web/net.js` — `QSite` profile and world link.
+- `src/server/quarry-world.ts` — `QuarryWorld` Durable Object; `src/server/routes/quarry.ts` — `/api/quarry`.
+
 ### county — Kestrel County (`modules-src/county/`, PlayCanvas, in `modules.ts` with `public/images/modules/county.webp`)
 A separate 4 × 4 km world (airport and helicopters to come) in a glossy realistic-clipart style. Phase 1 streams the county with graded terrain, a generated road network and a town of houses, with Fox Plains 2's walking and driving imported unchanged; `?lookdev=1` keeps the Phase 0 look-development scene. It imports Fox Plains 2's `MeshBuilder`/`meshEntity`, physics (`Physics`, `Vehicle`, `VehicleModels`, `Character`), `Assets`, `AvatarKits` and `CameraRig`, and Fox Plains' `Input`, `store`, `Wardrobe`, `Economy` and vehicle registry (`CustomVehicles`, `Vehicles`) rather than copying them. Details in `modules-src/county/README.md`.
 - `modules-src/county/index.html`, `index.ts` — page shell with the world HUD, developer panel styles and the look-dev panel — `vite.modules.ts` (→ `public/modules/county.html`).

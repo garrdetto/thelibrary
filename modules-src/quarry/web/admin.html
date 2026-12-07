@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quarry admin · Outfits</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0d1014; color: #e8e2d4; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 18px 32px; border-bottom: 1px solid #ffffff1a; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 16px; letter-spacing: .12em; text-transform: uppercase; color: #e8b54a; margin: 0; flex: 1; }
+  main { padding: 20px 32px 60px; display: grid; grid-template-columns: 1fr 340px; gap: 32px; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; margin: 22px 0 8px; }
+  p.note { color: #a79f8f; margin: 4px 0 10px; max-width: 760px; }
+  table { border-collapse: collapse; width: 100%; }
+  th { text-align: left; font-weight: 600; color: #b9b2a2; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid #ffffff1a; }
+  td { padding: 5px 8px; border-bottom: 1px solid #ffffff0d; vertical-align: middle; }
+  input[type=text], input[type=number], select { background: #1a1f25; color: #eee; border: 1px solid #ffffff26; border-radius: 5px; padding: 5px 7px; font: inherit; }
+  input[type=number] { width: 70px; } input.id { width: 120px; font-family: ui-monospace, monospace; font-size: 12px; } input.nm { width: 170px; }
+  input[type=color] { width: 40px; height: 30px; border: none; background: none; padding: 0; cursor: pointer; }
+  button { background: #222831; color: #ddd6c6; border: 1px solid #ffffff26; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button.primary { background: #e8a63a; color: #1a1408; border: none; font-weight: 700; }
+  button.del { color: #f08a7a; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 260px; }
+  .chips label { font-size: 12px; background: #1a1f25; border: 1px solid #ffffff1a; border-radius: 4px; padding: 1px 6px; cursor: pointer; }
+  .side { position: sticky; top: 16px; align-self: start; }
+  .card { background: #13171c; border: 1px solid #ffffff1a; border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+  .err { color: #f08a7a; } .ok { color: #9fd47e; }
+  .lvcalc { display: grid; grid-template-columns: 1fr 56px; gap: 3px 8px; align-items: center; font-size: 12.5px; } .lvcalc input { width: 52px; }
+  .big { font: 700 26px ui-monospace, monospace; color: #f2c14e; }
+  #msg { min-height: 20px; }
+</style>
+</head>
+<body>
+<header><h1>Quarry admin · Outfit colours</h1>
+  <button id="import">Import JSON…</button><button id="export">Export JSON</button><button id="reset">Reset to file</button><button class="primary" id="save">Save</button>
+  <input type="file" id="file" accept="application/json" hidden>
+</header>
+<main>
+  <div>
+    <div id="msg"></div>
+    <h2>Vest colours</h2>
+    <p class="note">Players can pick any vest once their <b>overall level</b> reaches the vest's level. Set <b>Locked trim</b> to tie a vest to one trim. That scheme then can't be mixed: the player always gets that trim with this vest, whatever the trim's own level.</p>
+    <table><thead><tr><th>Preview</th><th>ID</th><th>Name</th><th>Colour</th><th>Overall level</th><th>Locked trim</th><th></th></tr></thead><tbody id="vests"></tbody></table>
+    <p><button id="addVest">+ Add vest colour</button></p>
+    <h2>Reflective trim</h2>
+    <p class="note">Trim unlocks by overall level too. With no vests ticked under <b>Only with</b>, a trim can be mixed with any vest that isn't locked. Tick vests to keep this trim exclusive to them.</p>
+    <table><thead><tr><th>ID</th><th>Name</th><th>Colour</th><th>Overall level</th><th>Only with</th><th></th></tr></thead><tbody id="trims"></tbody></table>
+    <p><button id="addTrim">+ Add trim</button></p>
+    <h2>Where this applies</h2>
+    <p class="note"><b>Save</b> stores the schemes in this browser, and the game in this browser uses them right away. To apply them for every player, <b>Export JSON</b> and replace <code>web/data/outfits.json</code> on the game server with the downloaded file. This page has no login yet: anyone who can open it can change the copy in their own browser, but not the server file.</p>
+  </div>
+  <div class="side">
+    <div class="card"><h2 style="margin-top:0">Overall level</h2>
+      <p class="note">Overall level = average of all 12 skill levels × <input type="number" id="mult" step="0.05" min="0.1" style="width:60px">.</p>
+      <p class="note">Every skill at 10 → 10 × 1.3 = 13. One skill at 39 and the rest at 1 → (39 + 11) ÷ 12 × 1.3 = 5.4. All skills at 99 → 128.7, the highest possible.</p>
+      <div class="lvcalc" id="calc"></div>
+      <p>Overall level: <span class="big" id="ovl">1.3</span></p>
+      <div id="avail" class="note"></div>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety'];
+  let data = null, fileData = null;
+  const msg = (t, cls) => { $('msg').innerHTML = `<span class="${cls || ''}">${t}</span>`; };
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
+  const uniq = (list, base) => { let id = base, n = 2; while (list.some(x => x.id === id)) id = base + '-' + n++; return id; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // the same silhouette the game shows in its outfit picker
+  const vestSvg = (v, t) => `<svg width="46" height="46" viewBox="0 0 46 46"><path d="M12 6 L18 6 L23 15 L28 6 L34 6 L40 12 L37 42 L9 42 L6 12 Z" fill="${v}" stroke="#0008"/>
+    <rect x="8" y="27" width="30" height="4" fill="${t}"/><rect x="8" y="34" width="30" height="4" fill="${t}"/><rect x="14" y="7" width="4" height="20" fill="${t}"/><rect x="28" y="7" width="4" height="20" fill="${t}"/></svg>`;
+
+  const validate = () => {
+    const errs = [];
+    const ids = new Set();
+    for (const v of data.vests) { if (ids.has('v:' + v.id)) errs.push(`Duplicate vest ID "${v.id}"`); ids.add('v:' + v.id); }
+    for (const t of data.trims) { if (ids.has('t:' + t.id)) errs.push(`Duplicate trim ID "${t.id}"`); ids.add('t:' + t.id); }
+    if (!data.vests.some(v => v.level <= 0)) errs.push('At least one vest needs overall level 0, so new players have something to wear.');
+    if (!data.trims.some(t => t.level <= 0 && !t.onlyWith.length)) errs.push('At least one trim needs overall level 0 and no "only with" limit.');
+    for (const v of data.vests) if (v.lockTrim && !data.trims.some(t => t.id === v.lockTrim)) errs.push(`Vest "${v.name}" is locked to a trim that no longer exists.`);
+    for (const t of data.trims) for (const id of t.onlyWith) if (!data.vests.some(v => v.id === id)) errs.push(`Trim "${t.name}" is limited to a vest that no longer exists.`);
+    return errs;
+  };
+  const render = () => {
+    $('mult').value = data.multiplier;
+    $('vests').innerHTML = data.vests.map((v, i) => {
+      const t = data.trims.find(x => x.id === v.lockTrim) || data.trims[0] || { color: '#ccc' };
+      return `<tr><td>${vestSvg(v.color, t.color)}</td><td><input class="id" data-v="${i}" data-f="id" value="${esc(v.id)}"></td>
+        <td><input class="nm" type="text" data-v="${i}" data-f="name" value="${esc(v.name)}"></td>
+        <td><input type="color" data-v="${i}" data-f="color" value="${v.color}"></td>
+        <td><input type="number" step="0.1" min="0" max="128.7" data-v="${i}" data-f="level" value="${v.level}"></td>
+        <td><select data-v="${i}" data-f="lockTrim"><option value="">— any allowed trim —</option>${data.trims.map(t => `<option value="${esc(t.id)}" ${v.lockTrim === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></td>
+        <td><button class="del" data-delv="${i}">Remove</button></td></tr>`;
+    }).join('');
+    $('trims').innerHTML = data.trims.map((t, i) => `<tr><td><input class="id" data-t="${i}" data-f="id" value="${esc(t.id)}"></td>
+        <td><input class="nm" type="text" data-t="${i}" data-f="name" value="${esc(t.name)}"></td>
+        <td><input type="color" data-t="${i}" data-f="color" value="${t.color}"></td>
+        <td><input type="number" step="0.1" min="0" max="128.7" data-t="${i}" data-f="level" value="${t.level}"></td>
+        <td><div class="chips">${data.vests.map(v => `<label><input type="checkbox" data-only="${i}" value="${esc(v.id)}" ${t.onlyWith.includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join('')}</div></td>
+        <td><button class="del" data-delt="${i}">Remove</button></td></tr>`).join('');
+    document.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
+      const list = el.dataset.v !== undefined ? data.vests : data.trims, i = +(el.dataset.v ?? el.dataset.t), f = el.dataset.f;
+      let val = el.value;
+      if (f === 'level') val = Math.max(0, Math.min(128.7, +val || 0));
+      if (f === 'id') {
+        const old = list[i].id; val = slug(val);
+        if (list === data.vests) data.trims.forEach(t => t.onlyWith = t.onlyWith.map(x => x === old ? val : x));
+        else data.vests.forEach(v => { if (v.lockTrim === old) v.lockTrim = val; });
+      }
+      if (f === 'lockTrim') val = val || null;
+      list[i][f] = val; render();
+    });
+    document.querySelectorAll('[data-only]').forEach(el => el.onchange = () => {
+      const t = data.trims[+el.dataset.only];
+      t.onlyWith = el.checked ? [...new Set([...t.onlyWith, el.value])] : t.onlyWith.filter(x => x !== el.value); render();
+    });
+    document.querySelectorAll('[data-delv]').forEach(b => b.onclick = () => {
+      const v = data.vests.splice(+b.dataset.delv, 1)[0];
+      data.trims.forEach(t => t.onlyWith = t.onlyWith.filter(x => x !== v.id)); render();
+    });
+    document.querySelectorAll('[data-delt]').forEach(b => b.onclick = () => {
+      const t = data.trims.splice(+b.dataset.delt, 1)[0];
+      data.vests.forEach(v => { if (v.lockTrim === t.id) v.lockTrim = null; }); render();
+    });
+    const errs = validate();
+    if (errs.length) msg(errs.join('<br>'), 'err');
+    else if ($('msg').querySelector('.err')) msg('');
+    calc();
+  };
+  // overall-level calculator and what it unlocks
+  const lv = Array(12).fill(1);
+  $('calc').innerHTML = SK.map((n, i) => `<span>${n}</span><input type="number" min="1" max="99" value="1" data-c="${i}">`).join('');
+  document.querySelectorAll('[data-c]').forEach(el => el.oninput = () => { lv[+el.dataset.c] = Math.max(1, Math.min(99, +el.value || 1)); calc(); });
+  const calc = () => {
+    const o = lv.reduce((a, b) => a + b, 0) / lv.length * data.multiplier;
+    $('ovl').textContent = o.toFixed(1);
+    const vs = data.vests.filter(v => o >= v.level).map(v => v.name), ts = data.trims.filter(t => o >= t.level).map(t => t.name);
+    $('avail').innerHTML = `<b>Vests:</b> ${vs.map(esc).join(', ') || 'none'}<br><b>Trims:</b> ${ts.map(esc).join(', ') || 'none'}`;
+  };
+  $('mult').onchange = () => { data.multiplier = Math.max(0.1, +$('mult').value || 1.3); render(); };
+  $('addVest').onclick = () => { data.vests.push({ id: uniq(data.vests, 'new-vest'), name: 'New vest', color: '#ffffff', level: 10, lockTrim: null }); render(); };
+  $('addTrim').onclick = () => { data.trims.push({ id: uniq(data.trims, 'new-trim'), name: 'New trim', color: '#c8cbcf', level: 10, onlyWith: [] }); render(); };
+  $('save').onclick = () => {
+    const errs = validate(); if (errs.length) return msg('Not saved: ' + errs.join(' '), 'err');
+    localStorage.setItem('quarry.outfits', JSON.stringify(data)); msg('Saved. The game in this browser uses these schemes from its next load.', 'ok');
+  };
+  $('export').onclick = () => {
+    const errs = validate(); if (errs.length) return msg('Fix these first: ' + errs.join(' '), 'err');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = 'outfits.json'; a.click(); msg('Exported. Put the file at web/data/outfits.json on the server to apply it for everyone.', 'ok');
+  };
+  $('import').onclick = () => $('file').click();
+  $('file').onchange = async () => {
+    try { const d = JSON.parse(await $('file').files[0].text()); if (!d.vests || !d.trims) throw new Error('missing vests / trims'); data = norm(d); render(); msg('Imported. Press Save to keep it.', 'ok'); }
+    catch (e) { msg('Could not read that file: ' + e.message, 'err'); }
+  };
+  $('reset').onclick = () => { if (fileData && confirm('Discard the schemes saved in this browser and go back to web/data/outfits.json?')) { localStorage.removeItem('quarry.outfits'); data = norm(JSON.parse(JSON.stringify(fileData))); render(); msg('Reset to the server file.', 'ok'); } };
+  const norm = (d) => ({
+    version: 1, multiplier: +d.multiplier || 1.3,
+    vests: d.vests.map(v => ({ id: slug(String(v.id || v.name)), name: String(v.name || v.id), color: /^#[0-9a-f]{6}$/i.test(v.color) ? v.color.toLowerCase() : '#ffffff', level: Math.max(0, +v.level || 0), lockTrim: v.lockTrim || null })),
+    trims: d.trims.map(t => ({ id: slug(String(t.id || t.name)), name: String(t.name || t.id), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color.toLowerCase() : '#c8cbcf', level: Math.max(0, +t.level || 0), onlyWith: Array.isArray(t.onlyWith) ? t.onlyWith.map(String) : [] })),
+  });
+  (async () => {
+    try { fileData = await (await fetch('data/outfits.json', { cache: 'no-store' })).json(); } catch (e) { fileData = { vests: [], trims: [] }; }
+    let local = null; try { local = JSON.parse(localStorage.getItem('quarry.outfits')); } catch (e) {}
+    data = norm(local || fileData);
+    render();
+    if (local) msg('Editing the schemes saved in this browser (they override web/data/outfits.json here).');
+  })();
+})();
+</script>
+</body>
+</html>
