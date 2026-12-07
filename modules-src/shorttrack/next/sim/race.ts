@@ -218,12 +218,12 @@ export function raceControl(w: World, dt: number): void {
 /** Top speed added per position behind the leader on the next vehicle model (the classic model keeps `CFG.packBoost`). */
 export const NEXT_PACK_BOOST = 0.05
 
-/** Pack boost: +packBoost top speed per position behind the leader, tapering over 2 s after a pass. */
+/** Pack boost: +packBoost top speed per position behind the leader, tapering over 2 s after a pass. A Hard car held to its lap window (`lapHold`) gets none: it would lap far outside it. */
 export function updateBoosts(w: World, dt: number): void {
   const race = w.race, on = race.ph === 'green' || race.ph === 'checkered', per = w.model === 'next' ? NEXT_PACK_BOOST : w.cfg.packBoost
   standings(w).forEach((c, i) => {
     if (!c.local) return
-    const tgt = on && !c.fin ? 1 + per * i : 1
+    const tgt = on && !c.fin && !c.lapHold ? 1 + per * i : 1
     if (tgt >= c.boost) {
       c.boost = tgt
       c.boostRate = 0
@@ -267,22 +267,28 @@ export function tick(w: World, input: (c: SimCar) => Controls | null, raceHost: 
   updateBoosts(w, STEP)
 }
 
-export type GridEntry = { id: string; number: string; ai: boolean; sk?: number; dc?: number; pa?: number; gb?: number; pb?: number; lc?: number; ag?: number; tl?: number }
+export type GridEntry = { id: string; number: string; ai: boolean; sk?: number; dc?: number; pa?: number; gb?: number; pb?: number; lc?: number; ag?: number; tl?: number; hd?: 1 }
 
-/** The record laps Hard races between (s): the track's 10th fastest lap of all time (`fast`) and its 20th (`slow`). */
-export type LapBand = { fast: number; slow: number }
-export const HARD_BAND = { fast: 10, slow: 20 }
+/**
+ * Hard's lap window (s, from the owner): every Hard car laps within `HARD_WINDOW.lap` of the average of the track's top
+ * 20 Time Attack laps (`mid`), so `fast` and `slow` are that average less and plus it. Laps in traffic only ever come in
+ * late, so the field aims `HARD_WINDOW.aim` under the average (`aim`, where practice aims too) and each car's own target
+ * is drawn within `HARD_WINDOW.draw` of that: its laps in clear track and in traffic both stay inside the window.
+ */
+export type LapBand = { fast: number; mid: number; slow: number; aim: number }
+export const HARD_WINDOW = { lap: 0.2, draw: 0.1, aim: 0.1, top: 20 }
 
-/** The Hard band from a track's record laps (ms, quickest first), or null with fewer than 3; a shorter board uses its slowest laps. */
+/** The Hard window from a track's record laps (ms), or null with fewer than 3; a shorter board averages what it has. */
 export function hardBand(laps: number[]): LapBand | null {
-  const l = laps.filter((ms) => ms > 0).sort((a, b) => a - b).slice(0, HARD_BAND.slow)
+  const l = laps.filter((ms) => ms > 0).sort((a, b) => a - b).slice(0, HARD_WINDOW.top)
   if (l.length < 3) return null
-  return { fast: l[Math.min(HARD_BAND.fast, l.length) - 1] / 1000, slow: l[l.length - 1] / 1000 }
+  const mid = l.reduce((a, b) => a + b, 0) / l.length / 1000
+  return { fast: +(mid - HARD_WINDOW.lap).toFixed(3), mid: +mid.toFixed(3), slow: +(mid + HARD_WINDOW.lap).toFixed(3), aim: +(mid - HARD_WINDOW.aim).toFixed(3) }
 }
 
-/** A car's lap target from one draw `u` in [0, 1): Hard anywhere in the band, the other levels round the baseline. */
+/** A car's lap target from one draw `u` in [0, 1): Hard within `HARD_WINDOW.draw` of the window's aim, the other levels round the baseline. */
 function lapTarget(u: number, A: AiLevel, diff: Difficulty, baseline: number | null, band: LapBand | null): number {
-  if (diff === 'hard' && band) return +(band.fast + u * (band.slow - band.fast)).toFixed(3)
+  if (diff === 'hard' && band) return +(band.aim + (u * 2 - 1) * HARD_WINDOW.draw).toFixed(3)
   return baseline ? +(baseline * A.pace * (1 + (u * 2 - 1) * A.vary)).toFixed(3) : 0
 }
 
@@ -303,7 +309,7 @@ export function buildGrid(rand: () => number, humans: { id: string; number: stri
     const number = roster[i]
     used.add(number)
     const A = (settings.levels ?? AI_LEVELS)[settings.diff || 'medium']
-    ents.push({ id: 'ai' + i, number, ai: true, sk: +(A.sk[0] + r() * A.sk[1]).toFixed(3), dc: A.dc, pa: A.pass, gb: A.gb, pb: A.pb, lc: A.lc, ag: A.ag, tl: lapTarget(r(), A, settings.diff, baseline, band) })
+    ents.push({ id: 'ai' + i, number, ai: true, sk: +(A.sk[0] + r() * A.sk[1]).toFixed(3), dc: A.dc, pa: A.pass, gb: A.gb, pb: A.pb, lc: A.lc, ag: A.ag, tl: lapTarget(r(), A, settings.diff, baseline, band), ...(settings.diff === 'hard' && band ? { hd: 1 as const } : {}) })
   }
   for (let i = ents.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1))
@@ -338,6 +344,7 @@ export function beginRace<C extends SimCar>(w: World, grid: GridEntry[], o: { at
     c.gripB0 = c.gripB
     c.powB0 = c.powB
     c.lapTgt = +(e.tl ?? 0) || 0
+    c.lapHold = !!e.hd && c.lapTgt > 0
     c.paceK = 1
     c.paceCk = null
     c.sideId = null
