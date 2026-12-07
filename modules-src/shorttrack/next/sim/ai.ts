@@ -450,7 +450,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     const move = lane - base - c.relLane
     if (w.model !== 'next' || DIRT || c.evadeT > 0 || Math.abs(move) > NEXT_PASS.dead) c.relLane += clamp(move, -rate, rate)
     lane = clamp(base + c.relLane, LINE_LO, AI_LINE_MAX)
-    if (RAIL && c.evadeT <= 0 && !(ph === 'pace' || ph === 'caution' || c.fin)) {
+    if (RAIL && c.evadeT <= 0) {
       const over = c.tp.lat - clamp(aiLine(w, s) + c.relLane, LINE_LO, AI_LINE_MAX)
       if (c.aiTurn) c.lineK = clamp((c.lineK ?? 1) + (over > RAIL_HOLD.tol ? -RAIL_HOLD.down : RAIL_HOLD.up) * dt, RAIL_HOLD.min, 1)
       if (c.aiTurn && over > RAIL_HOLD.tol + 0.4) target = Math.min(target, v * (1 - Math.min(0.03, (over - RAIL_HOLD.tol - 0.4) * RAIL_HOLD.lift)))
