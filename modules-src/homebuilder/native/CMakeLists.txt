@@ -15,7 +15,11 @@ include(cmake/Shaders.cmake)
 add_executable(homebuilder
   src/core/Ring.cpp
   src/gpu/Device.cpp
-  src/render/TriangleRenderer.cpp
+  src/gpu/Gpu.cpp
+  src/render/Material.cpp
+  src/render/Mesh.cpp
+  src/render/Renderer.cpp
+  src/render/SkyIbl.cpp
   src/scene/Scene.cpp
   src/platform/web/App.cpp
   src/platform/web/exports.cpp

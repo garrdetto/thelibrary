@@ -564,8 +564,12 @@ Built by `vite.modules.ts` like the other modules; the wasm is committed in `mod
 - `native/CMakeLists.txt`, `native/CMakePresets.json`, `native/cmake/Dependencies.cmake`, `native/cmake/Shaders.cmake` — build, pins, WGSL embedding.
 - `native/src/core/Ring.*`, `native/src/core/Protocol.h` — command/event record buffers and their types.
 - `native/src/gpu/Device.*` — adapter, device, optional features, canvas surface and configuration.
-- `native/src/render/TriangleRenderer.*`, `native/shaders/triangle.wgsl` — Milestone 1 pipeline.
-- `native/src/scene/Scene.*` — EnTT registry and components.
+- `native/src/gpu/Gpu.*` — buffer, texture, view, sampler, bind group layout/group, pipeline helpers.
+- `native/src/render/Mesh.*`, `native/src/render/Material.*` — built-in meshes and upload; surface classes and the gloss rule.
+- `native/src/render/SkyIbl.*`, `native/shaders/ibl.wgsl`, `native/shaders/brdf_lut.wgsl`, `native/shaders/sky_model.wgsl` — GPU image-based lighting from the analytic sky.
+- `native/src/render/Renderer.*`, `native/shaders/common.wgsl`, `pbr.wgsl`, `shadow.wgsl`, `post.wgsl` — cascaded shadows, PBR forward pass, sky, ACES tone map, FXAA, quality tiers.
+- `native/src/scene/Scene.*` — EnTT registry, transforms, mesh renderers, orbit camera, sun, materials test scene.
+- `client/input/CameraInput.ts` — pointer, wheel and keyboard camera input.
 - `native/src/platform/web/App.*`, `native/src/platform/web/exports.cpp` — engine app and the exported `hb_*` functions.
 - `scripts/homebuilder-wasm.mjs` — build, stamp and `--check`.
 

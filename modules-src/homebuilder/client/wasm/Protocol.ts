@@ -1,6 +1,7 @@
 export const CommandType = {
-  SetBackground: 1,
-  SetSpin: 2,
+  SetQuality: 1,
+  SetExposure: 2,
+  SetSun: 3,
 } as const
 
 export const EventType = {
@@ -31,8 +32,16 @@ export const FeatureBits = {
 export type EngineEvent =
   | { type: 'ready'; features: number; maxTextureDimension2D: number }
   | { type: 'error'; code: number; message: string }
-  | { type: 'frame'; frame: number; width: number; height: number; cpuMs: number }
+  | { type: 'frame'; frame: number; width: number; height: number; cpuMs: number; draws: number; triangles: number }
   | { type: 'lost'; message: string }
+
+export type InputDeltas = {
+  orbitX: number
+  orbitY: number
+  panX: number
+  panY: number
+  zoom: number
+}
 
 const HEADER_BYTES = 16
 const RECORD_HEADER_BYTES = 4
@@ -82,8 +91,16 @@ export function drainEvents(heap: Uint8Array, base: number): EngineEvent[] {
       events.push({ type: 'ready', features: data.getUint32(0, true), maxTextureDimension2D: data.getUint32(4, true) })
     } else if (type === EventType.Error && size >= 4) {
       events.push({ type: 'error', code: data.getUint32(0, true), message: text(4) })
-    } else if (type === EventType.FrameStats && size >= 16) {
-      events.push({ type: 'frame', frame: data.getUint32(0, true), width: data.getUint32(4, true), height: data.getUint32(8, true), cpuMs: data.getFloat32(12, true) })
+    } else if (type === EventType.FrameStats && size >= 24) {
+      events.push({
+        type: 'frame',
+        frame: data.getUint32(0, true),
+        width: data.getUint32(4, true),
+        height: data.getUint32(8, true),
+        cpuMs: data.getFloat32(12, true),
+        draws: data.getUint32(16, true),
+        triangles: data.getUint32(20, true),
+      })
     } else if (type === EventType.DeviceLost) {
       events.push({ type: 'lost', message: text(0) })
     }
@@ -93,17 +110,30 @@ export function drainEvents(heap: Uint8Array, base: number): EngineEvent[] {
   return events
 }
 
-export function setBackground(r: number, g: number, b: number): ArrayBuffer {
-  const payload = new ArrayBuffer(12)
-  const view = new DataView(payload)
-  view.setFloat32(0, r, true)
-  view.setFloat32(4, g, true)
-  view.setFloat32(8, b, true)
+export function writeInput(heap: Uint8Array, base: number, input: InputDeltas) {
+  const view = new DataView(heap.buffer, heap.byteOffset + base, 20)
+  view.setFloat32(0, view.getFloat32(0, true) + input.orbitX, true)
+  view.setFloat32(4, view.getFloat32(4, true) + input.orbitY, true)
+  view.setFloat32(8, view.getFloat32(8, true) + input.panX, true)
+  view.setFloat32(12, view.getFloat32(12, true) + input.panY, true)
+  view.setFloat32(16, view.getFloat32(16, true) + input.zoom, true)
+}
+
+function u32Payload(value: number): ArrayBuffer {
+  const payload = new ArrayBuffer(4)
+  new DataView(payload).setUint32(0, value, true)
   return payload
 }
 
-export function setSpin(on: boolean): ArrayBuffer {
-  const payload = new ArrayBuffer(4)
-  new DataView(payload).setUint32(0, on ? 1 : 0, true)
+function f32Payload(...values: number[]): ArrayBuffer {
+  const payload = new ArrayBuffer(values.length * 4)
+  const view = new DataView(payload)
+  values.forEach((value, index) => view.setFloat32(index * 4, value, true))
   return payload
+}
+
+export const encode = {
+  quality: (level: number) => u32Payload(level),
+  exposure: (ev: number) => f32Payload(ev),
+  sun: (azimuthRadians: number, elevationRadians: number) => f32Payload(azimuthRadians, elevationRadians),
 }

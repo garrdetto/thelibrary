@@ -1,5 +1,6 @@
 #include "platform/web/App.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -33,12 +34,13 @@ uint32_t App::init(uint32_t width, uint32_t height) {
 
 void App::onReady() {
   device_.configure(pendingWidth_, pendingHeight_);
-  rendererReady_ = triangle_.create(device_);
+  rendererReady_ = renderer_.create(device_, scene_);
   if (!rendererReady_) {
     ErrorEvent event{static_cast<uint32_t>(ErrorCode::Internal)};
-    events_.pushWithText(static_cast<uint16_t>(EventType::Error), &event, sizeof(event), "Could not build the render pipeline.");
+    events_.pushWithText(static_cast<uint16_t>(EventType::Error), &event, sizeof(event), "Could not build the render pipelines.");
     return;
   }
+  renderer_.setQuality(device_, quality_);
   ReadyEvent ready{device_.features(), device_.maxTextureDimension2D()};
   events_.push(static_cast<uint16_t>(EventType::Ready), &ready, sizeof(ready));
 }
@@ -52,39 +54,56 @@ void App::resize(uint32_t width, uint32_t height) {
 void App::applyCommands() {
   commands_.drain([this](const RecordView& record) {
     switch (static_cast<CommandType>(record.type)) {
-      case CommandType::SetBackground: {
-        if (record.size < sizeof(SetBackgroundCommand)) return;
-        SetBackgroundCommand command;
+      case CommandType::SetQuality: {
+        if (record.size < sizeof(SetQualityCommand)) return;
+        SetQualityCommand command;
         std::memcpy(&command, record.payload, sizeof(command));
-        background_ = glm::clamp(glm::vec3(command.r, command.g, command.b), glm::vec3(0.0f), glm::vec3(1.0f));
+        quality_ = static_cast<Quality>(std::min<uint32_t>(command.quality, 2));
+        if (rendererReady_) renderer_.setQuality(device_, quality_);
         break;
       }
-      case CommandType::SetSpin: {
-        if (record.size < sizeof(SetSpinCommand)) return;
-        SetSpinCommand command;
+      case CommandType::SetExposure: {
+        if (record.size < sizeof(SetExposureCommand)) return;
+        SetExposureCommand command;
         std::memcpy(&command, record.payload, sizeof(command));
-        spinning_ = command.on != 0;
+        renderer_.setExposure(std::clamp(command.ev, -6.0f, 6.0f));
+        break;
+      }
+      case CommandType::SetSun: {
+        if (record.size < sizeof(SetSunCommand)) return;
+        SetSunCommand command;
+        std::memcpy(&command, record.payload, sizeof(command));
+        scene_.sun().azimuth = command.azimuthRadians;
+        scene_.sun().elevation = std::clamp(command.elevationRadians, -0.1f, 1.55f);
         break;
       }
     }
   });
 }
 
+void App::applyInput() {
+  InputBlock input;
+  std::memcpy(&input, input_, sizeof(input));
+  OrbitCamera& camera = scene_.camera();
+  if (input.orbitX != 0.0f || input.orbitY != 0.0f) camera.orbit(input.orbitX, input.orbitY);
+  if (input.panX != 0.0f || input.panY != 0.0f) camera.pan(input.panX, input.panY);
+  if (input.zoom != 0.0f) camera.zoom(input.zoom);
+  std::memset(input_, 0, sizeof(InputBlock));
+}
+
 void App::frame(double timeMs) {
   const double started = emscripten_get_now();
   applyCommands();
-  const float seconds = lastTimeMs_ < 0.0 ? 0.0f : static_cast<float>((timeMs - lastTimeMs_) / 1000.0);
-  lastTimeMs_ = timeMs;
-  scene_.update(seconds > 0.1f ? 0.1f : seconds, spinning_);
-
+  applyInput();
   if (!rendererReady_ || device_.state() != DeviceState::Ready) return;
   wgpu::TextureView target;
   if (!device_.acquire(target)) return;
-  triangle_.render(device_, scene_, target, background_);
+  const RenderStats stats = renderer_.render(device_, scene_, target);
   device_.present();
 
-  FrameStatsEvent stats{frameIndex_++, device_.width(), device_.height(), static_cast<float>(emscripten_get_now() - started)};
-  events_.push(static_cast<uint16_t>(EventType::FrameStats), &stats, sizeof(stats));
+  FrameStatsEvent event{frameIndex_++, device_.width(), device_.height(), static_cast<float>(emscripten_get_now() - started),
+    stats.draws, stats.triangles};
+  events_.push(static_cast<uint16_t>(EventType::FrameStats), &event, sizeof(event));
 }
 
 }
