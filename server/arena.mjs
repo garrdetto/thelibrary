@@ -12,7 +12,7 @@ import {
   ARENA_TICK_HZ,
   ArenaEvent,
 } from './arena/protocol.mjs'
-import { WEAPONS, roundsPerSecond } from './arena/weapons.mjs'
+import { GRENADE, WEAPONS, grenadeDamage, roundsPerSecond } from './arena/weapons.mjs'
 
 const NAME_PATTERN = /^[a-zA-Z0-9_-]{3,20}$/
 const BOUNDS = { x: 40, yMin: -40, yMax: 40, z: 64 }
@@ -22,6 +22,11 @@ const HIT_RADIUS = 1.5
 const RAY_TOLERANCE = 0.75
 const ORIGIN_TOLERANCE = 3
 const RATE_SLACK = 1.3
+const BODY_CENTER = 0.9
+const THROW_ORIGIN_TOLERANCE = 3
+const BLAST_MIN_MS = 400
+const BLAST_SLACK_MS = 3000
+const BLAST_REACH = 45
 
 const finite = (value, limit) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit
 const round = value => Math.round(value * 1000) / 1000
@@ -54,7 +59,36 @@ export function cleanShot(request) {
   if (length < 0.5 || length > 1.5) return null
   const unit = { x: direction.x / length, y: direction.y / length, z: direction.z / length }
   const hit = typeof request.hit === 'string' && request.hit.length <= 64 ? request.hit : null
-  return { weapon: request.weapon, origin, direction: unit, end, hit }
+  const color = cleanColor(request.color)
+  return { weapon: request.weapon, origin, direction: unit, end, hit, color }
+}
+
+export function cleanColor(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffffff ? value : null
+}
+
+export function cleanThrow(request) {
+  if (!request || typeof request !== 'object') return null
+  const { id } = request
+  if (!Number.isInteger(id) || id < 0 || id > 1e9) return null
+  const origin = cleanVector(request.origin)
+  const velocity = cleanVector(request.velocity, GRENADE.maxSpeed)
+  if (!origin || !velocity) return null
+  if (Math.hypot(velocity.x, velocity.y, velocity.z) > GRENADE.maxSpeed) return null
+  return { id, origin, velocity }
+}
+
+export function cleanBlast(request) {
+  if (!request || typeof request !== 'object') return null
+  const { id } = request
+  if (!Number.isInteger(id) || id < 0 || id > 1e9) return null
+  const position = cleanVector(request.position)
+  return position ? { id, position } : null
+}
+
+export function blastDamage(position, target) {
+  const distance = Math.hypot(position.x - target.x, position.y - (target.y + BODY_CENTER), position.z - target.z)
+  return grenadeDamage(distance)
 }
 
 export function cleanJoin(payload) {
@@ -178,7 +212,7 @@ export function attachArena(io, origins = [], options = {}) {
 
   const respawn = player => {
     const spawn = spawnFor(player.room, player.team)
-    Object.assign(player, { x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawn.yaw, pitch: 0, health: ARENA_MAX_HEALTH, alive: true, action: 'idle', spawnedAt: Date.now() })
+    Object.assign(player, { x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawn.yaw, pitch: 0, health: ARENA_MAX_HEALTH, alive: true, action: 'idle', spawnedAt: Date.now(), thrownThisLife: 0 })
     cancel(player.respawnTimer)
     player.respawnTimer = null
     ns.to(player.room.id).emit(ArenaEvent.respawn, { id: player.id, ...spawn, health: player.health })
@@ -238,6 +272,24 @@ export function attachArena(io, origins = [], options = {}) {
     return true
   }
 
+  const hurt = (attacker, target, amount, weapon, headshot) => {
+    const room = target.room
+    target.health = Math.max(0, target.health - amount)
+    ns.to(room.id).emit(ArenaEvent.damage, { target: target.id, attacker: attacker.id, weapon, amount, health: target.health, headshot })
+    if (target.health > 0) return
+    target.alive = false
+    target.action = 'idle'
+    target.deaths++
+    const self = attacker === target
+    if (!self) attacker.kills++
+    ns.to(room.id).emit(ArenaEvent.death, { id: target.id, by: attacker.id, weapon })
+    target.respawnTimer = later(() => { if (players.get(target.socketId) === target) respawn(target) }, respawnMs)
+    if (self || room.phase !== 'live' || !room.spec.scoreLimit) return
+    room.scores[attacker.team]++
+    announce(room)
+    if (room.scores[attacker.team] >= room.spec.scoreLimit) finishMatch(room, 'score')
+  }
+
   const leave = socket => {
     const player = players.get(socket.id)
     if (!player) return
@@ -291,6 +343,8 @@ export function attachArena(io, origins = [], options = {}) {
         kills: 0,
         deaths: 0,
         shots: [],
+        throws: new Map(),
+        thrownThisLife: 0,
         spawnedAt: Date.now(),
         respawnTimer: null,
       }
@@ -323,25 +377,46 @@ export function attachArena(io, origins = [], options = {}) {
       if (!shooter || !shot || !shooter.alive || !allowShot(shooter, shot.weapon)) return
       const room = shooter.room
       shooter.weapon = shot.weapon
-      socket.to(room.id).emit(ArenaEvent.shot, { shooter: shooter.id, weapon: shot.weapon, origin: shot.origin, end: shot.end })
+      socket.to(room.id).emit(ArenaEvent.shot, { shooter: shooter.id, weapon: shot.weapon, origin: shot.origin, end: shot.end, color: shot.color, hit: Boolean(shot.hit) })
       if (!shot.hit || room.phase === 'countdown' || room.phase === 'over') return
       const target = roomPlayers(room).find(player => player.id === shot.hit)
       if (!target || target === shooter || !target.alive || target.team === shooter.team) return
       const verdict = judgeHit(shooter, target, shot)
       if (!verdict) return
-      target.health = Math.max(0, target.health - verdict.amount)
-      ns.to(room.id).emit(ArenaEvent.damage, { target: target.id, attacker: shooter.id, weapon: shot.weapon, amount: verdict.amount, health: target.health, headshot: verdict.headshot })
-      if (target.health > 0) return
-      target.alive = false
-      target.action = 'idle'
-      target.deaths++
-      shooter.kills++
-      ns.to(room.id).emit(ArenaEvent.death, { id: target.id, by: shooter.id, weapon: shot.weapon })
-      target.respawnTimer = later(() => { if (players.get(target.socketId) === target) respawn(target) }, respawnMs)
-      if (room.phase !== 'live' || !room.spec.scoreLimit) return
-      room.scores[shooter.team]++
-      announce(room)
-      if (room.scores[shooter.team] >= room.spec.scoreLimit) finishMatch(room, 'score')
+      hurt(shooter, target, verdict.amount, shot.weapon, verdict.headshot)
+    })
+
+    socket.on(ArenaEvent.throw, request => {
+      const thrower = players.get(socket.id)
+      const toss = cleanThrow(request)
+      if (!thrower || !toss || !thrower.alive || thrower.thrownThisLife >= GRENADE.perLife || thrower.throws.has(toss.id)) return
+      const eye = { x: thrower.x, y: thrower.y + EYE_HEIGHT, z: thrower.z }
+      if (Math.hypot(toss.origin.x - eye.x, toss.origin.y - eye.y, toss.origin.z - eye.z) > THROW_ORIGIN_TOLERANCE) return
+      const now = Date.now()
+      for (const [key, old] of thrower.throws) if (now - old.at > (GRENADE.fuse * 1000 + BLAST_SLACK_MS) * 2) thrower.throws.delete(key)
+      thrower.thrownThisLife++
+      thrower.throws.set(toss.id, { ...toss, at: now, used: false })
+      socket.to(thrower.room.id).emit(ArenaEvent.thrown, { thrower: thrower.id, ...toss, fuse: GRENADE.fuse })
+    })
+
+    socket.on(ArenaEvent.blast, request => {
+      const thrower = players.get(socket.id)
+      const blast = cleanBlast(request)
+      if (!thrower || !blast) return
+      const toss = thrower.throws.get(blast.id)
+      if (!toss || toss.used) return
+      const age = Date.now() - toss.at
+      if (age < BLAST_MIN_MS || age > GRENADE.fuse * 1000 + BLAST_SLACK_MS) return
+      if (Math.hypot(blast.position.x - toss.origin.x, blast.position.y - toss.origin.y, blast.position.z - toss.origin.z) > BLAST_REACH) return
+      toss.used = true
+      const room = thrower.room
+      socket.to(room.id).emit(ArenaEvent.blasted, { thrower: thrower.id, ...blast })
+      if (room.phase === 'countdown' || room.phase === 'over') return
+      for (const target of roomPlayers(room)) {
+        if (!target.alive || (target !== thrower && target.team === thrower.team)) continue
+        const amount = blastDamage(blast.position, target)
+        if (amount > 0) hurt(thrower, target, amount, 'grenade', false)
+      }
     })
 
     socket.on('disconnect', () => leave(socket))

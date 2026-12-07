@@ -9,6 +9,8 @@ export declare const HORDE: Readonly<{
   maxAlive: number
   minSpawnDistance: number
   breakSeconds: number
+  grenades: number
+  grenadeKills: number
 }>
 export declare const SPRINT_SPEED: number
 export declare function spawnRate(seconds: number): number

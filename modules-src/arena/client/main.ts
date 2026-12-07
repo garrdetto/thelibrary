@@ -1,30 +1,23 @@
-import { Engine } from '@babylonjs/core/Engines/engine'
-import { Scene } from '@babylonjs/core/scene'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { createEnvironment } from './scene/Environment'
-import { createMaterials } from './scene/Materials'
-import { ARENA_HALF_LENGTH, ARENA_HALF_WIDTH, buildArena } from './scene/Arena'
-import { createTerrain } from './scene/Terrain'
-import { createPostProcess } from './scene/PostProcess'
-import { createFirstPerson } from './player/FirstPerson'
-import { WeaponSystem } from './weapons/WeaponSystem'
+import { ArenaEngine, EventType } from './wasm/Arena'
+import { Input } from './wasm/Input'
+import { Sfx } from './audio/Sfx'
 import { Hud } from './ui/Hud'
 import { Tracker } from './ui/Tracker'
 import { Banner } from './ui/Banner'
 import { Results } from './ui/Results'
 import { Menu, cleanCode, newRoomCode } from './ui/Menu'
+import { loadGraphics, loadTracers } from './ui/Settings'
 import { OnlineMode } from './modes/OnlineMode'
 import { RangeMode } from './modes/RangeMode'
 import { HordeMode } from './modes/HordeMode'
 import { PracticeMode } from './modes/PracticeMode'
 import type { ActiveMode, ModeContext, ModeRequest, PlayModeId } from './modes/types'
-import { loadGraphics } from './ui/Settings'
 import { HubBridge } from '../../../engine/net/HubBridge'
 import { Scores } from '../../../engine/net/Scores'
 import { ARENA_MAX_HEALTH } from '../../../server/arena/protocol.mjs'
 
-const GRAVITY = -20
 const MODES: readonly PlayModeId[] = ['open', 'duel', 'squads', 'range', 'horde', 'practice']
+const MAX_STEP = 0.05
 
 async function libraryName(): Promise<string> {
   const given = new URLSearchParams(location.search).get('name')
@@ -56,23 +49,11 @@ export async function startArena(stage: HTMLElement): Promise<void> {
   canvas.setAttribute('aria-label', 'Vector Arena 3D view')
   stage.prepend(canvas)
 
-  const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, true)
-  const graphics = loadGraphics()
-  engine.setHardwareScalingLevel(graphics === 'high' ? 1 / Math.min(window.devicePixelRatio || 1, 2) : 1)
-
-  const scene = new Scene(engine)
-  scene.collisionsEnabled = true
-  scene.gravity = new Vector3(0, GRAVITY, 0)
-  scene.skipPointerMovePicking = true
-
-  const environment = createEnvironment(scene, graphics === 'high')
-  const materials = createMaterials(scene)
-  const arena = buildArena(scene, materials, environment.shadows)
-  createTerrain(scene, ARENA_HALF_WIDTH, ARENA_HALF_LENGTH)
-
-  const player = createFirstPerson(scene, canvas, arena.spawn(0))
-  scene.activeCamera = player.camera
-  createPostProcess(scene, player.camera)
+  const arena = await ArenaEngine.create(canvas, loadGraphics())
+  const loading = arena.loadModels()
+  const input = new Input(arena, canvas)
+  const sfx = new Sfx()
+  arena.setTracers(loadTracers())
 
   const status = document.getElementById('status')
   const hud = new Hud()
@@ -82,26 +63,12 @@ export async function startArena(stage: HTMLElement): Promise<void> {
   hud.setHealth(ARENA_MAX_HEALTH)
   Scores.installGlobal()
 
-  const weapons = new WeaponSystem(scene, player.camera, player, canvas, {
-    shoot: () => {},
-    team: () => null,
-    hit: (_target, headshot) => hud.hit(headshot),
-  })
-  void weapons.load()
-
   const playerName = await libraryName()
   let current: ActiveMode | null = null
   let lastRequest: ModeRequest = { mode: 'practice' }
 
   const ctx: ModeContext = {
-    engine,
-    scene,
-    canvas,
-    materials,
-    shadows: environment.shadows,
     arena,
-    player,
-    weapons,
     hud,
     banner,
     results,
@@ -114,7 +81,7 @@ export async function startArena(stage: HTMLElement): Promise<void> {
   const start = (request: ModeRequest) => {
     results.hide()
     current?.dispose()
-    weapons.marks.clear()
+    arena.exports.marks_clear()
     current = null
     lastRequest = request
     document.body.dataset.mode = request.mode
@@ -137,29 +104,25 @@ export async function startArena(stage: HTMLElement): Promise<void> {
     canvas.focus()
   }
 
-  const relock = () => {
-    if (document.pointerLockElement === canvas) return
-    try {
-      Promise.resolve(canvas.requestPointerLock?.()).catch(() => {})
-    } catch {
-      canvas.focus()
-    }
-  }
-  const menu = new Menu(request => start(request), scale => weapons.setSensitivity(scale), relock)
+  const relock = () => input.lock()
+  const menu = new Menu(request => start(request), scale => arena.exports.set_sensitivity(scale), relock, colors => arena.setTracers(colors))
 
+  const overlays = () => menu.open || results.open
   let wasLocked = false
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas
     const released = wasLocked && !locked
     wasLocked = locked
-    if (!released || menu.open || results.open || document.body.classList.contains('loading')) return
+    if (!released || overlays() || document.body.classList.contains('loading')) return
     menu.show(current !== null)
   })
+  canvas.addEventListener('pointerdown', () => sfx.unlock())
+  window.addEventListener('keydown', () => sfx.unlock(), { once: true })
 
   window.addEventListener('keydown', event => {
     if (event.code !== 'KeyM' || event.repeat) return
     const target = event.target as HTMLElement | null
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return
     if (menu.open) return
     menu.show(current !== null)
   })
@@ -186,29 +149,40 @@ export async function startArena(stage: HTMLElement): Promise<void> {
     menu.show(false)
   }
 
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  let clock = 0
-  scene.onBeforeRenderObservable.add(() => {
-    const dt = Math.min(engine.getDeltaTime() / 1000, 0.05)
-    clock += dt
-    player.update(dt)
-    weapons.update(dt)
-    current?.update(dt)
-    const pose = player.pose()
-    tracker.update(dt, current?.contacts() ?? [], pose.x, pose.z, pose.yaw, current?.team() ?? null)
-    hud.weapon(weapons.readout())
-    if (reduceMotion) return
-    arena.rings.forEach((ring, index) => {
-      ring.position.y = 4 + index * 1.8 + Math.sin(clock * 1.6 + index) * 0.25
-      ring.rotation.x = Math.sin(clock * 0.7 + index) * 0.3
-      ring.rotation.z = Math.cos(clock * 0.9 + index) * 0.3
-    })
-    materials.energyWhite.emissiveIntensity = 1.3 + Math.sin(clock * 2.2) * 0.2
-  })
-
-  window.addEventListener('resize', () => engine.resize())
+  const resize = () => arena.resize()
+  new ResizeObserver(resize).observe(canvas)
+  window.addEventListener('resize', resize)
   window.addEventListener('pagehide', () => current?.dispose())
-  ;(window as unknown as { __arena?: unknown }).__arena = { engine, scene, player, arena, weapons, get mode() { return current }, start, menu }
-  scene.executeWhenReady(() => document.body.classList.remove('loading'))
-  engine.runRenderLoop(() => scene.render())
+
+  let last = performance.now()
+  let reported = 0
+  const loop = (now: number) => {
+    requestAnimationFrame(loop)
+    const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_STEP)
+    last = now
+    input.setEnabled(!overlays())
+    const events = arena.frame(now / 1000, dt)
+    for (const event of events) {
+      if (event.type === EventType.Sound) sfx.play(event.a, event.b, event.f[0], event.f[1], event.f[2], event.f[3])
+      else current?.event(event)
+    }
+    current?.update(dt)
+    const pose = arena.pose()
+    const eye = arena.eye()
+    sfx.setListener({ x: eye.x, y: eye.y, z: eye.z, yaw: pose.yaw })
+    hud.weapon(arena.readout())
+    tracker.update(dt, arena.contacts(), pose.x, pose.z, pose.yaw, current?.team() ?? null)
+    if (arena.errors.length > reported) {
+      for (const error of arena.errors.slice(reported)) console.error(error)
+      reported = arena.errors.length
+    }
+  }
+
+  ;(window as unknown as { __arena?: unknown }).__arena = { arena, get mode() { return current }, start, menu }
+  await loading
+  document.body.classList.remove('loading')
+  requestAnimationFrame(now => {
+    last = now
+    loop(now)
+  })
 }

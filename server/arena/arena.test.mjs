@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import { io as connect } from 'socket.io-client'
-import { attachArena, cleanPose, cleanShot, judgeHit } from '../arena.mjs'
+import { attachArena, blastDamage, cleanBlast, cleanPose, cleanShot, cleanThrow, judgeHit } from '../arena.mjs'
 import { ARENA_MAX_HEALTH, ARENA_NAMESPACE, ArenaEvent } from './protocol.mjs'
-import { WEAPONS } from './weapons.mjs'
+import { GRENADE, WEAPONS, WEAPON_IDS, grenadeDamage } from './weapons.mjs'
 
 const once = (socket, event) => new Promise(resolve => socket.once(event, resolve))
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -202,10 +202,105 @@ test('Rolling Siege: two body bursts or one head burst, and nobody outlasts two 
   assert.ok(twoHeadsOneBody < HORDE.raiderHealth, 'a head burst only kills when all three rounds land on the head')
   const perfect = bestKillRate() * HORDE.breakSeconds
   const arrived = spawnedBy(HORDE.breakSeconds)
-  assert.ok(arrived > perfect, `by 2:00 ${arrived.toFixed(0)} raiders arrive against at most ${perfect.toFixed(0)} perfect kills`)
+  assert.ok(arrived > perfect + HORDE.grenades * HORDE.grenadeKills, `by 2:00 ${arrived.toFixed(0)} raiders arrive against at most ${perfect.toFixed(0)} perfect kills`)
   assert.ok(spawnRate(HORDE.breakSeconds) > bestKillRate() * 2.5, 'at 2:00 they arrive far faster than anyone can melt them')
   assert.ok(spawnRate(60) < bestKillRate(), 'at one minute a sharp shooter can still keep up')
   assert.ok(raiderSpeed(HORDE.breakSeconds + 10) > SPRINT_SPEED, 'soon after 2:00 they outrun a sprint')
   assert.ok(raiderSpeed(10) < 6, 'the first raiders are slower than a walk')
   assert.ok(HORDE.ammo > perfect * rifle.burst, 'the 2,000 rounds outlast a perfect run')
+})
+
+test('Sidearm and Sniper Rifle: ranges, head multipliers and the sniper\'s two zoom levels', () => {
+  assert.deepEqual([...WEAPON_IDS], ['assault', 'battle', 'pistol', 'sniper'])
+  const shooter = { x: 0, y: 0, z: 0 }
+  const far = { x: 0, y: 0, z: 300 }
+  const sniperHead = cleanShot({ weapon: 'sniper', origin: { x: 0, y: 1.7, z: 0 }, direction: { x: 0, y: 0, z: 1 }, end: { x: 0, y: 1.7, z: 299.6 }, hit: 'x' })
+  assert.deepEqual(judgeHit(shooter, far, sniperHead), { headshot: true, amount: ARENA_MAX_HEALTH + 10 })
+  const sniperBody = cleanShot({ ...sniperHead, end: { x: 0, y: 1, z: 299.6 }, direction: { x: 0, y: -0.7 / 299.6, z: 1 } })
+  assert.equal(judgeHit(shooter, far, sniperBody).amount, WEAPONS.sniper.damage)
+  assert.equal(Math.ceil(ARENA_MAX_HEALTH / WEAPONS.sniper.damage), 2, 'two body shots or one head shot')
+  const pistolFar = cleanShot({ weapon: 'pistol', origin: { x: 0, y: 1.7, z: 0 }, direction: { x: 0, y: 0, z: 1 }, end: { x: 0, y: 1.7, z: 120 }, hit: 'x' })
+  assert.equal(judgeHit(shooter, { x: 0, y: 0, z: 120 }, pistolFar), null, 'the sidearm cannot reach past its range')
+  assert.ok(WEAPONS.sniper.zoom2 > WEAPONS.sniper.zoom && WEAPONS.sniper.zoom >= 4)
+  assert.equal(WEAPONS.pistol.mode, 'semi')
+  assert.equal(WEAPONS.sniper.mode, 'semi')
+})
+
+test('tracer colours are relayed only when they are 24-bit colours', () => {
+  const base = { weapon: 'assault', origin: { x: 0, y: 1.7, z: 0 }, direction: { x: 0, y: 0, z: 1 }, end: { x: 0, y: 1.7, z: 10 } }
+  assert.equal(cleanShot({ ...base, color: 0x39ff14 }).color, 0x39ff14)
+  assert.equal(cleanShot({ ...base, color: -1 }).color, null)
+  assert.equal(cleanShot({ ...base, color: 0x1000000 }).color, null)
+  assert.equal(cleanShot({ ...base, color: '#ff00ff' }).color, null)
+})
+
+test('grenades: throws are bounded and blast damage falls off with distance', () => {
+  assert.equal(cleanThrow({ id: 1, origin: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 3, z: 30 } }), null)
+  assert.ok(cleanThrow({ id: 1, origin: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 3.5, z: 17 } }))
+  assert.equal(cleanThrow({ id: -2, origin: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 0, z: 1 } }), null)
+  assert.equal(cleanBlast({ id: 1, position: { x: 'a', y: 0, z: 0 } }), null)
+  assert.equal(grenadeDamage(0), GRENADE.damage)
+  assert.equal(grenadeDamage(GRENADE.innerRadius), GRENADE.damage)
+  assert.equal(grenadeDamage(GRENADE.radius), 0)
+  assert.ok(grenadeDamage(4) > 0 && grenadeDamage(4) < GRENADE.damage)
+  assert.equal(blastDamage({ x: 0, y: 0.9, z: 0 }, { x: 0, y: 0, z: 0 }), GRENADE.damage)
+  assert.ok(GRENADE.damage >= ARENA_MAX_HEALTH, 'a grenade at your feet eliminates')
+})
+
+test('/arena grenades: a throw is relayed, its blast hurts enemies and the thrower, never teammates', async () => {
+  const server = await startServer({ respawnMs: 5000 })
+  const url = `http://localhost:${server.port}${ARENA_NAMESPACE}`
+  const blue = connect(url, { transports: ['websocket'] })
+  const red = connect(url, { transports: ['websocket'] })
+  try {
+    blue.emit(ArenaEvent.join, { name: 'bluey' })
+    const blueWelcome = await once(blue, ArenaEvent.welcome)
+    red.emit(ArenaEvent.join, { name: 'reddy' })
+    const redWelcome = await once(red, ArenaEvent.welcome)
+    blue.emit(ArenaEvent.move, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, action: 'idle', weapon: 'battle' })
+    red.emit(ArenaEvent.move, { x: 0, y: 0, z: 6, yaw: Math.PI, pitch: 0, action: 'idle', weapon: 'battle' })
+    await wait(60)
+
+    const thrown = once(red, ArenaEvent.thrown)
+    blue.emit(ArenaEvent.throw, { id: 7, origin: { x: 0, y: 1.6, z: 0.4 }, velocity: { x: 0, y: 3.5, z: 17 } })
+    const relayed = await thrown
+    assert.equal(relayed.thrower, blueWelcome.id)
+    assert.equal(relayed.id, 7)
+    assert.equal(relayed.fuse, GRENADE.fuse)
+
+    let early = 0
+    red.on(ArenaEvent.damage, () => early++)
+    blue.emit(ArenaEvent.blast, { id: 7, position: { x: 0, y: 0.1, z: 6 } })
+    await wait(80)
+    assert.equal(early, 0, 'a blast before the grenade could have landed is ignored')
+    red.removeAllListeners(ArenaEvent.damage)
+
+    await wait(400)
+    const blasted = once(red, ArenaEvent.blasted)
+    const hurt = new Promise(resolve => red.on(ArenaEvent.damage, damage => { if (damage.target === redWelcome.id) resolve(damage) }))
+    const selfHurt = new Promise(resolve => red.on(ArenaEvent.damage, damage => { if (damage.target === blueWelcome.id) resolve(damage) }))
+    blue.emit(ArenaEvent.blast, { id: 7, position: { x: 0, y: 0.1, z: 5.5 } })
+    assert.equal((await blasted).id, 7)
+    const damage = await hurt
+    assert.equal(damage.weapon, 'grenade')
+    assert.equal(damage.attacker, blueWelcome.id)
+    assert.equal(damage.amount, blastDamage({ x: 0, y: 0.1, z: 5.5 }, { x: 0, y: 0, z: 6 }))
+    const self = await selfHurt
+    assert.equal(self.amount, blastDamage({ x: 0, y: 0.1, z: 5.5 }, { x: 0, y: 0, z: 0 }), 'the thrower is caught by their own blast')
+
+    let repeats = 0
+    red.on(ArenaEvent.blasted, () => repeats++)
+    blue.emit(ArenaEvent.blast, { id: 7, position: { x: 0, y: 0.1, z: 5.5 } })
+    blue.emit(ArenaEvent.throw, { id: 8, origin: { x: 0, y: 1.6, z: 0.4 }, velocity: { x: 0, y: 3.5, z: 17 } })
+    let thirdThrow = 0
+    red.on(ArenaEvent.thrown, toss => { if (toss.id === 9) thirdThrow++ })
+    blue.emit(ArenaEvent.throw, { id: 9, origin: { x: 0, y: 1.6, z: 0.4 }, velocity: { x: 0, y: 3.5, z: 17 } })
+    await wait(120)
+    assert.equal(repeats, 0, 'a grenade blasts once')
+    assert.equal(thirdThrow, 0, `only ${GRENADE.perLife} grenades a life`)
+  } finally {
+    blue.close()
+    red.close()
+    await server.close()
+  }
 })

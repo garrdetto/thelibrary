@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "settings": {
+    "prompt": "futuristic sci-fi heavy sidearm pistol, chunky angular slide with small integrated reflex sight, matte steel grey and black polymer grip with textured panels, short barrel shroud, side magazine well, hard-surface game asset, side view",
+    "target": "furniture",
+    "negative": "floor, background, text, logos",
+    "aiModel": "latest",
+    "polycount": 12000,
+    "texturePrompt": "",
+    "rig": false,
+    "height": null
+  },
+  "tasks": {
+    "preview": {
+      "id": "01a24e8c-df08-720f-a83c-13935f8acbd4",
+      "status": "SUCCEEDED",
+      "startedAt": "2026-12-07T03:29:47.432Z",
+      "credits": 20
+    },
+    "refine": {
+      "id": "01a24e8d-b691-7431-9d9e-86ebf7c95101",
+      "status": "SUCCEEDED",
+      "startedAt": "2026-12-07T03:30:39.964Z",
+      "credits": 10
+    }
+  },
+  "credits": 30,
+  "files": [
+    "assets-src/models/arena/weapons/pistol.glb"
+  ],
+  "createdAt": "2026-12-07T03:29:44.104Z",
+  "clips": [],
+  "cleanup": "generic (Blender 5.3.0)",
+  "updatedAt": "2026-12-07T03:31:14.506Z"
+}

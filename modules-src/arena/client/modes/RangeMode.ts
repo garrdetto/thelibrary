@@ -1,148 +1,28 @@
-import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { Ray } from '@babylonjs/core/Culling/ray'
-import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
-import { ARENA_MAX_HEALTH } from '../../../../server/arena/protocol.mjs'
-import type { WeaponId } from '../../../../server/arena/weapons.mjs'
 import { Scores } from '../../../../engine/net/Scores'
-import type { TrackerContact } from '../net/RemotePlayers'
-import type { HitPart, LocalTarget } from '../weapons/WeaponSystem'
+import { EventType, type ArenaEventRecord } from '../wasm/Arena'
 import { clock } from '../ui/Banner'
 import { loadBest, personalBest, saveBest } from './bests'
+import { readShot, startSolo } from './shared'
 import type { ActiveMode, ModeContext } from './types'
 
 const BOARD = 'arena-range'
 const RUN_SECONDS = 60
-const TARGET_HEALTH = 21
 const MAX_UP = 3
-const RISE = 0.22
+const TARGETS = 8
 
-const SPOTS: Vector3[] = []
-for (const x of [-26, -18, -10, -4, 4, 10, 18, 26]) for (const z of [-24, -10, 6, 20, 30]) SPOTS.push(new Vector3(x, 0, z))
-for (const x of [-8, 0, 8]) SPOTS.push(new Vector3(x, 4, 45))
-for (const x of [-30.5, 30.5]) for (const z of [20, 32, 44]) SPOTS.push(new Vector3(x, 4, z))
-for (const x of [-10, 10]) SPOTS.push(new Vector3(x, 2, 18), new Vector3(x, 2, -18))
-SPOTS.push(new Vector3(0, 2, 3), new Vector3(-22, 4.4, 8), new Vector3(22, 4.4, 8))
+interface Spot { x: number; y: number; z: number }
 
-type TargetState = 'idle' | 'rising' | 'up' | 'falling'
-
-class PopTarget implements LocalTarget {
-  readonly root: TransformNode
-  readonly hinge: TransformNode
-  readonly meshes: Mesh[]
-  state: TargetState = 'idle'
-  health = TARGET_HEALTH
-  age = 0
-  life = 3
-  slide = 0
-  origin = new Vector3()
-  headshot = false
-  spawnedAt = 0
-
-  constructor(private readonly range: RangeMode, index: number, scene: ModeContext['scene'], body: PBRMaterial, ring: PBRMaterial, post: PBRMaterial) {
-    this.root = new TransformNode(`range-target-${index}`, scene)
-    this.hinge = new TransformNode(`range-target-${index}-hinge`, scene)
-    this.hinge.parent = this.root
-    const stand = MeshBuilder.CreateBox(`range-target-${index}-base`, { width: 0.7, height: 0.08, depth: 0.4 }, scene)
-    stand.parent = this.root
-    stand.position.y = 0.04
-    stand.material = post
-    stand.isPickable = false
-    const pole = MeshBuilder.CreateCylinder(`range-target-${index}-pole`, { diameter: 0.06, height: 0.75 }, scene)
-    pole.parent = this.hinge
-    pole.position.y = 0.42
-    pole.material = post
-    const torso = MeshBuilder.CreateBox(`range-target-${index}-torso`, { width: 0.56, height: 0.78, depth: 0.05 }, scene)
-    torso.parent = this.hinge
-    torso.position.y = 1.15
-    torso.material = body
-    const head = MeshBuilder.CreateCylinder(`range-target-${index}-head`, { diameter: 0.3, height: 0.05, tessellation: 24 }, scene)
-    head.parent = this.hinge
-    head.rotation.x = Math.PI / 2
-    head.position.y = 1.72
-    head.material = ring
-    pole.isPickable = false
-    for (const [mesh, part] of [[torso, 'body'], [head, 'head']] as const) {
-      mesh.isPickable = true
-      mesh.metadata = { localTarget: this, part }
-    }
-    this.meshes = [stand, pole, torso, head]
-    this.root.setEnabled(false)
-  }
-
-  get alive(): boolean {
-    return this.state === 'rising' || this.state === 'up'
-  }
-
-  raise(at: Vector3, facing: Vector3, life: number, slide: number, now: number): void {
-    this.origin.copyFrom(at)
-    this.root.position.copyFrom(at)
-    this.root.rotation.y = Math.atan2(facing.x - at.x, facing.z - at.z)
-    this.hinge.rotation.x = -Math.PI / 2
-    this.health = TARGET_HEALTH
-    this.age = 0
-    this.life = life
-    this.slide = slide
-    this.state = 'rising'
-    this.headshot = false
-    this.spawnedAt = now
-    this.root.setEnabled(true)
-  }
-
-  shot(part: HitPart, damage: number, _point: Vector3, _weapon: WeaponId): { killed: boolean } {
-    if (!this.alive) return { killed: false }
-    this.health -= damage
-    if (part === 'head') this.headshot = true
-    this.range.hitTarget(part)
-    if (this.health > 0) return { killed: false }
-    this.state = 'falling'
-    this.age = 0
-    this.range.dropped(this)
-    return { killed: true }
-  }
-
-  update(dt: number): boolean {
-    if (this.state === 'idle') return false
-    this.age += dt
-    if (this.state === 'rising') {
-      this.hinge.rotation.x = -Math.PI / 2 * (1 - Math.min(1, this.age / RISE))
-      if (this.age >= RISE) this.state = 'up'
-    } else if (this.state === 'up') {
-      if (this.slide) {
-        const right = new Vector3(Math.cos(this.root.rotation.y), 0, -Math.sin(this.root.rotation.y))
-        this.root.position.copyFrom(this.origin.add(right.scale(Math.sin(this.age * 1.7) * this.slide)))
-      }
-      if (this.age >= this.life) {
-        this.state = 'falling'
-        this.age = 0
-        return true
-      }
-    } else if (this.state === 'falling') {
-      this.hinge.rotation.x = -Math.PI / 2 * Math.min(1, this.age / RISE)
-      if (this.age >= RISE + 0.25) {
-        this.state = 'idle'
-        this.root.setEnabled(false)
-      }
-    }
-    return false
-  }
-
-  dispose(): void {
-    this.root.dispose(false, true)
-  }
-}
+const SPOTS: Spot[] = []
+for (const x of [-26, -18, -10, -4, 4, 10, 18, 26]) for (const z of [-24, -10, 6, 20, 30]) SPOTS.push({ x, y: 0, z })
+for (const x of [-8, 0, 8]) SPOTS.push({ x, y: 4, z: 45 })
+for (const x of [-30.5, 30.5]) for (const z of [20, 32, 44]) SPOTS.push({ x, y: 4, z })
+for (const x of [-10, 10]) SPOTS.push({ x, y: 2, z: 18 }, { x, y: 2, z: -18 })
+SPOTS.push({ x: 0, y: 2, z: 3 }, { x: -22, y: 4.4, z: 8 }, { x: 22, y: 4.4, z: 8 })
 
 type Stage = 'countdown' | 'live' | 'over'
 
 export class RangeMode implements ActiveMode {
   readonly id = 'range' as const
-  private readonly targets: PopTarget[] = []
-  private readonly materials: PBRMaterial[] = []
-  private readonly ray = new Ray(Vector3.Zero(), Vector3.Forward(), 1)
   private stage: Stage = 'countdown'
   private countdown = 3
   private left = RUN_SECONDS
@@ -156,31 +36,18 @@ export class RangeMode implements ActiveMode {
   private hits = 0
   private nextPop = 0
   private lastProgress = 0
+  private readonly origins: (Spot | null)[] = Array.from({ length: TARGETS }, () => null)
 
   constructor(private readonly ctx: ModeContext) {
-    const paint = (name: string, color: Color3, glow: number) => {
-      const material = new PBRMaterial(name, ctx.scene)
-      material.albedoColor = color
-      material.emissiveColor = color.scale(glow)
-      material.metallic = 0.1
-      material.roughness = 0.55
-      this.materials.push(material)
-      return material
-    }
-    const body = paint('range-body', new Color3(0.95, 0.42, 0.08), 0.35)
-    const ring = paint('range-head', new Color3(0.98, 0.86, 0.2), 0.5)
-    const post = paint('range-post', new Color3(0.18, 0.2, 0.22), 0)
-    for (let index = 0; index < 8; index++) this.targets.push(new PopTarget(this, index, ctx.scene, body, ring, post))
+    ctx.arena.exports.targets_setup(TARGETS)
     loadBest(BOARD)
     this.reset()
   }
 
   private reset(): void {
     const { ctx } = this
-    for (const target of this.targets) {
-      target.state = 'idle'
-      target.root.setEnabled(false)
-    }
+    ctx.arena.exports.targets_setup(TARGETS)
+    this.origins.fill(null)
     this.stage = 'countdown'
     this.countdown = 3
     this.left = RUN_SECONDS
@@ -194,71 +61,64 @@ export class RangeMode implements ActiveMode {
     this.hits = 0
     this.nextPop = 0
     this.lastProgress = 0
-    ctx.weapons.setReserve(null)
-    ctx.weapons.refill()
-    ctx.weapons.select('battle')
-    ctx.weapons.setHooks({
-      shoot: () => {},
-      team: () => null,
-      hit: () => {},
-      marker: (headshot, kill) => ctx.hud.hit(headshot, kill),
-      fired: () => { this.fired++ },
-    })
-    const spawn = ctx.arena.spawn(0)
-    ctx.player.respawn(spawn.position, spawn.yaw)
-    ctx.player.alive = true
-    ctx.weapons.setEnabled(true)
-    ctx.hud.setHealth(ARENA_MAX_HEALTH)
-    ctx.hud.setDead(false)
+    ctx.arena.setReserve(null)
+    startSolo(ctx, ctx.arena.spawn(0), 0, 0)
+    ctx.arena.select('battle', true)
   }
 
-  hitTarget(_part: HitPart): void {
-    this.hits++
+  event(event: ArenaEventRecord): void {
+    const shot = readShot(event)
+    if (shot) {
+      this.fired++
+      if (shot.actor >= 0) this.ctx.hud.hit(shot.headshot, shot.killed)
+      return
+    }
+    if (event.type === EventType.LocalHit) this.hits++
+    else if (event.type === EventType.TargetDropped) this.dropped(event)
+    else if (event.type === EventType.TargetMissed && this.stage === 'live') {
+      this.missed++
+      this.streak = 0
+    }
   }
 
-  dropped(target: PopTarget): void {
+  private dropped(event: ArenaEventRecord): void {
     if (this.stage !== 'live') return
-    const feet = this.ctx.player.body.position
-    const distance = Math.hypot(target.root.position.x - feet.x, target.root.position.z - feet.z)
-    const quick = Math.max(0, 1 - target.age / target.life)
+    const [age, life, slide, x, z] = event.f
+    const headshot = event.b === 1
+    const feet = this.ctx.arena.pose()
+    const distance = Math.hypot(x - feet.x, z - feet.z)
+    const quick = Math.max(0, 1 - age / Math.max(life, 0.01))
     this.streak++
     this.bestStreak = Math.max(this.bestStreak, this.streak)
     const multiplier = 1 + Math.min(this.streak - 1, 10) * 0.1
-    const points = Math.round((100 + (target.headshot ? 50 : 0) + distance * 2 + quick * 60 + (target.slide ? 40 : 0)) * multiplier)
+    const points = Math.round((100 + (headshot ? 50 : 0) + distance * 2 + quick * 60 + (slide ? 40 : 0)) * multiplier)
     this.score += points
     this.kills++
-    if (target.headshot) this.heads++
-    this.ctx.hud.announce(`+${points}${target.headshot ? ' · head' : ''}${multiplier > 1 ? ` · ×${multiplier.toFixed(1)}` : ''}`)
-  }
-
-  private visible(spot: Vector3, eye: Vector3): boolean {
-    const aim = spot.add(new Vector3(0, 1.3, 0))
-    const direction = aim.subtract(eye)
-    const length = direction.length()
-    this.ray.origin.copyFrom(eye)
-    this.ray.direction.copyFrom(direction.scaleInPlace(1 / length))
-    this.ray.length = length - 0.4
-    const pick = this.ctx.scene.pickWithRay(this.ray, (mesh: AbstractMesh) => Boolean((mesh.metadata as { arenaSolid?: boolean } | null)?.arenaSolid) && mesh.isEnabled(), true)
-    return !pick?.hit
+    if (headshot) this.heads++
+    this.ctx.hud.announce(`+${points}${headshot ? ' · head' : ''}${multiplier > 1 ? ` · ×${multiplier.toFixed(1)}` : ''}`)
   }
 
   private pop(): void {
-    const idle = this.targets.find(target => target.state === 'idle')
-    if (!idle) return
-    const eye = this.ctx.player.camera.globalPosition
-    const used = this.targets.filter(target => target.state !== 'idle').map(target => target.origin)
+    const exports = this.ctx.arena.exports
+    let slot = -1
+    for (let i = 0; i < TARGETS; i++) if (exports.target_state(i) === 0) { slot = i; break }
+    if (slot < 0) return
+    const eye = this.ctx.arena.eye()
+    const used = this.origins.filter((origin, index): origin is Spot => origin !== null && exports.target_state(index) !== 0)
     const progress = 1 - this.left / RUN_SECONDS
     const options = SPOTS.filter(spot => {
       const distance = Math.hypot(spot.x - eye.x, spot.z - eye.z)
-      return distance > 14 && distance < 105 && !used.some(other => Vector3.Distance(other, spot) < 4)
+      return distance > 14 && distance < 105 && !used.some(other => Math.hypot(other.x - spot.x, other.y - spot.y, other.z - spot.z) < 4)
     })
     for (let attempt = 0; attempt < 12 && options.length; attempt++) {
-      const index = Math.floor(Math.random() * options.length)
-      const spot = options.splice(index, 1)[0]
-      if (!this.visible(spot, eye)) continue
+      const spot = options.splice(Math.floor(Math.random() * options.length), 1)[0]
+      if (!this.ctx.arena.lineOfSight(eye, { x: spot.x, y: spot.y + 1.3, z: spot.z })) continue
       const life = 3.2 - progress * 1.4
       const slide = spot.y === 0 && Math.random() < 0.25 + progress * 0.35 ? 1.5 + Math.random() * 1.5 : 0
-      idle.raise(spot, this.ctx.player.body.position, life, slide, RUN_SECONDS - this.left)
+      const feet = this.ctx.arena.pose()
+      const yaw = Math.atan2(feet.x - spot.x, feet.z - spot.z)
+      exports.target_raise(slot, spot.x, spot.y, spot.z, yaw, life, slide)
+      this.origins[slot] = spot
       return
     }
   }
@@ -266,7 +126,7 @@ export class RangeMode implements ActiveMode {
   private finish(): void {
     const { ctx } = this
     this.stage = 'over'
-    ctx.weapons.setEnabled(false)
+    ctx.arena.setWeaponsEnabled(false)
     const previous = personalBest(BOARD)
     const best = saveBest(BOARD, this.score)
     if (this.score > 0) void Scores.submit(BOARD, this.score)
@@ -297,16 +157,14 @@ export class RangeMode implements ActiveMode {
       if (this.countdown <= 0) this.stage = 'live'
       return
     }
-    for (const target of this.targets) {
-      if (target.update(dt) && this.stage === 'live') {
-        this.missed++
-        this.streak = 0
-      }
-    }
     if (this.stage !== 'live') return
     this.left -= dt
     this.nextPop -= dt
-    const up = this.targets.filter(target => target.alive).length
+    let up = 0
+    for (let i = 0; i < TARGETS; i++) {
+      const state = ctx.arena.exports.target_state(i)
+      if (state === 1 || state === 2) up++
+    }
     const progress = 1 - this.left / RUN_SECONDS
     if (this.nextPop <= 0 && up < MAX_UP) {
       this.pop()
@@ -320,17 +178,12 @@ export class RangeMode implements ActiveMode {
     if (this.left <= 0) this.finish()
   }
 
-  contacts(): TrackerContact[] {
-    return this.targets.filter(target => target.alive).map(target => ({ x: target.root.position.x, z: target.root.position.z, team: 1, noisy: true }))
-  }
-
   team(): 0 | 1 | null {
     return 0
   }
 
   dispose(): void {
-    for (const target of this.targets) target.dispose()
-    for (const material of this.materials) material.dispose()
+    this.ctx.arena.exports.targets_clear()
     this.ctx.banner.hide()
   }
 }

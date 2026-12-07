@@ -1,4 +1,9 @@
-import type { TrackerContact } from '../net/RemotePlayers'
+export interface TrackerContact {
+  x: number
+  z: number
+  team: 0 | 1
+  noisy: boolean
+}
 
 const RANGE = 25
 const INTERVAL = 1 / 15
@@ -21,7 +26,7 @@ export class Tracker {
     this.canvas.width = this.canvas.height = size
   }
 
-  update(dt: number, contacts: TrackerContact[], x: number, z: number, yaw: number, team: 0 | 1 | null): void {
+  update(dt: number, contacts: readonly TrackerContact[], x: number, z: number, yaw: number, team: 0 | 1 | null): void {
     this.elapsed += dt
     if (!this.context || this.elapsed < INTERVAL) return
     this.elapsed = 0
@@ -53,7 +58,7 @@ export class Tracker {
     context.stroke()
 
     const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw)
-    const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw)
+    const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw)
     const scale = radius / RANGE
     for (const contact of contacts) {
       const ally = team !== null && contact.team === team

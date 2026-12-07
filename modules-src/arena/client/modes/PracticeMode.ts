@@ -1,34 +1,26 @@
-import { ARENA_MAX_HEALTH } from '../../../../server/arena/protocol.mjs'
-import type { TrackerContact } from '../net/RemotePlayers'
+import type { ArenaEventRecord } from '../wasm/Arena'
+import { readShot, startSolo } from './shared'
 import type { ActiveMode, ModeContext } from './types'
+
+const PRACTICE_GRENADES = 4
+const PRACTICE_REGEN = 6
 
 export class PracticeMode implements ActiveMode {
   readonly id = 'practice' as const
 
   constructor(private readonly ctx: ModeContext) {
-    ctx.weapons.setReserve(null)
-    ctx.weapons.refill()
-    ctx.weapons.setHooks({
-      shoot: () => {},
-      team: () => null,
-      hit: () => {},
-      marker: (headshot, kill) => ctx.hud.hit(headshot, kill),
-    })
-    const spawn = ctx.arena.spawn(0)
-    ctx.player.respawn(spawn.position, spawn.yaw)
-    ctx.player.alive = true
-    ctx.weapons.setEnabled(true)
-    ctx.hud.setHealth(ARENA_MAX_HEALTH)
-    ctx.hud.setDead(false)
+    ctx.arena.setReserve(null)
+    startSolo(ctx, ctx.arena.spawn(0), PRACTICE_GRENADES, PRACTICE_REGEN)
     ctx.setStatus('Free practice · solo')
   }
 
   update(): void {
-    this.ctx.banner.show('Free Practice', 'Roam the arena · M opens the modes')
+    this.ctx.banner.show('Free Practice', 'Roam the arena · G throws a grenade · M opens the modes')
   }
 
-  contacts(): TrackerContact[] {
-    return []
+  event(event: ArenaEventRecord): void {
+    const shot = readShot(event)
+    if (shot && shot.actor >= 0) this.ctx.hud.hit(shot.headshot, shot.killed)
   }
 
   team(): 0 | 1 | null {
