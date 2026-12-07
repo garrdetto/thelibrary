@@ -2,6 +2,8 @@
 
 A custom C++20 engine compiled to WebAssembly, rendering with WebGPU, for a 3D home builder and property walkthrough with a working lawn mower and real mowing stripes. It ships as a learning module of "the library" (module id `homebuilder`, title **Home Builder**).
 
+The goal is the most capable and most realistic home modeler that runs in a browser: modern houses and barndominiums on real, hilly land, with driveways, porches, decks, landscaping and flowers outside, and finished, furnished interiors (HD furniture, carpets, cabinetry, trim, lighting) inside. Sections 1–7 are the engine core and its first seven milestones; sections 8–11 are the full feature scope, the rendering and modeling upgrades it needs, and the expansion milestones 8–14 that deliver it.
+
 Status: planning only. No engine source exists yet. This file is the plan to approve before Milestone 1.
 
 ---
@@ -21,6 +23,8 @@ Status: planning only. No engine source exists yet. This file is the plan to app
 | Lawn stripes | Matte, view-dependent "lean sheen" from a 2048² lawn-state texture, not a shiny specular highlight | Real mowing stripes come from blade lean and self-shadowing, not shine, and the gloss rule forbids shine on grass. The result is the real-life effect. |
 | Meshy | Our own Meshy generations (text/image to 3D, rig, animate) through the existing `scripts/meshy-generate.mjs`; community "free" models are downloaded by hand into a drop folder; CC0 libraries (Poly Haven, ambientCG, Kenney) are the automatic fallback | Meshy's public API generates and lists your own tasks; it has no endpoint to search or download community models. |
 | Assets | `.glb` (meshopt) + `.ktx2` (Basis Universal: UASTC for normals/ORM, ETC1S for colour), transcoded in wasm to BC7/ASTC/ETC2 by what the GPU supports. 1K/2K tier committed; 4K tier in KV | Workers static assets cap each file at 25 MiB and the repo is already ~580 MB; 4K texture sets would bloat git. |
+| Scope beyond the core | Everything (hills, driveways, porches, decks, flowers, barndominiums, modern styles, kitchens, baths, HD furniture, carpets, trim) is built from **parametric families** in C++: one generator per kind of thing, with every dimension and finish editable, rather than thousands of fixed models | Parametric parts fit any plan exactly, stay small to download, and can be edited after placing. Meshy/CC0 models fill in what is not parametric (sofas, beds, decor, appliances, plants' close-up hero meshes). |
+| Realism indoors | Baked GI from an in-browser WebGPU path tracer (light probes + lightmaps for the house shell), refreshed after edits; area lights (LTC) for windows and fixtures; a progressive path-traced **Photo mode** for 4K stills | Rooms lit only by IBL and shadow maps look flat; bounced light is what makes interiors look real. WebGPU has no hardware ray tracing, so we trace in compute against our own BVH. |
 | Saves | D1 `homebuilder_projects` rows (metadata + JSON scene) + KV blobs (terrain, lawn state, thumbnails) | Platform rule: D1 for records, KV for binary, nothing persistent in browser storage. |
 
 ---
@@ -65,10 +69,13 @@ modules-src/homebuilder/
       platform/web/          Emscripten main loop, canvas, input block, exports.cpp (the C API)
       gpu/                   device, swap chain, buffers, textures, bind groups, pipeline cache, upload ring
       render/                frame graph, passes (depth, shadows, SSAO, lighting, sky, grass, TAA, tonemap, UI)
+      render/trace/          BVH builder, compute path tracer, denoiser, GI bakes, Photo mode (section 9)
       material/              PBR materials, finish library, gloss rule, texture streaming
       asset/                 glTF (fastgltf), KTX2 (Basis transcoder), mesh/texture residency, LRU
       scene/                 EnTT registry, components, transforms, spatial index, picking
-      arch/                  plan graph, walls, openings, roofs, floors, stairs, foundations, terrain, paving
+      arch/                  plan graph, walls, openings, roofs, floors, stairs, foundations, terrain, grading, paving, postframe/
+      family/                parametric families: porches, decks, railings, fences, cabinets, counters, trim, doors, windows, pools (section 8)
+      plants/                species descriptions, plant builder, instancing, seasons (section 8.4)
       place/                 placement, snapping, collision checks, lights
       physics/               Jolt world, layers, character, doors, mower vehicle
       anim/                  skeletons, clips, blending (ozz-animation)
@@ -183,6 +190,7 @@ All fetched by `FetchContent_Declare(... GIT_TAG <exact tag> GIT_SHALLOW TRUE)` 
 | Polygon triangulation | earcut.hpp | v2.2.4 | ISC | Wall faces with rectangular holes, floors, patios |
 | Animation | ozz-animation | 0.16.x | MIT | Runtime sampling, blending, two-bone IK for feet on stairs |
 | JSON | yyjson | 0.11.x | MIT | Fast save/load; simdjson stays read-only inside fastgltf |
+| Lightmap UVs | xatlas | pinned commit (no release tags) | MIT | Second UV set for GI lightmaps on the house shell (section 9.1) |
 | Debug UI | Dear ImGui (docking branch) + its WebGPU backend | v1.92.x | MIT | Debug builds and `?debug=1` only |
 | Tests | doctest | 2.4.x | MIT | Native preset only |
 
@@ -590,3 +598,208 @@ Each milestone ends with a pull request that passes `modules` (assets check, bui
 | Robust booleans | Walls never need them (2D holes); Manifold only for true 3D cases. |
 | Grass cost at 4K | Distance bands, tile culling, far-field plane, `timestamp-query` budgets per tier. |
 | CI can't compile C++ | Committed wasm + stamp check (Vector Arena's proven model); optional manual emsdk workflow. |
+| Scope far larger than the core | Expansion milestones 8–14 each ship on their own; nothing in them blocks the core release at Milestone 7. |
+| HD everything exceeding memory | Per-room residency (only rooms in or next to the view keep 4K maps and LOD0), virtual-texture-style mip streaming, hard GPU budgets per tier, and parametric parts that need no textures of their own beyond shared finishes. |
+| Path tracer speed in compute | Bakes run progressively in idle frames and can be stopped; Photo mode is offline-quality by design (seconds to a minute per 4K still). |
+
+---
+
+## 8. Full feature scope
+
+Every feature below is a **parametric family**: a C++ generator in `native/src/arch/` or `native/src/family/` that turns a small, editable parameter set (saved in the project JSON) into meshes, collision, finishes and snap points. The overlay shows each family's parameters in the inspector; changing one rebuilds only that piece. Families that need sculpted detail (a sofa, a bed, a lamp) are catalog models from the asset pipeline instead, with parametric options where it makes sense (sizes, fabrics, leg finishes).
+
+### 8.1 Land: hills, slopes and grading
+
+- **Lot size:** up to 256 × 256 m (about 16 acres) at 0.25 m resolution (1 M height samples, 2 MB as f16), with a coarser 1 m ring out to 1 km for the horizon so hills continue past the property line.
+- **Start from real land (optional):** type an address or drop a pin; the server reads USGS 3DEP elevation for that spot (the same source the Montello bake uses, `modules-src/tello/tools/bake_map.py`) and fills the heightfield. Or start flat, or from presets (gentle slope, hilltop, valley, walkout lot, lakefront).
+- **Sculpt brushes:** raise, lower, smooth, flatten to a height, ramp between two points, noise/roughen, terrace. Radius, strength, falloff.
+- **Grading tools that think like a builder:**
+  - *Building pad:* flatten under a footprint with a set margin and a set cut/fill slope (default 3:1) blending to the existing land.
+  - *Max-slope solver:* any slope steeper than the soil's angle (configurable, default 2:1) is flagged red and can be fixed with one click by adding a **retaining wall** (block, poured concrete, timber, boulder) or a terraced bed.
+  - *Walkout basement:* if the land falls away under a footprint, the basement wall on the low side becomes a walkout with its own doors and windows automatically.
+  - *Inclines and ramps:* driveway/walk grade checks (warn over 12 %, block over 20 %), accessible ramps (1:12 with landings and rails), exterior steps that fit the grade (rise and run solved from the height difference).
+  - *Drainage view:* arrows show where water runs; swales and dry creek beds can be drawn; downspouts connect to them.
+  - *Cut/fill report:* cubic yards moved, for the cost estimate (8.10).
+- **Ground materials painted on the land:** lawn (feeds the grass system), meadow/tall grass, mulch, river rock, gravel, dirt, sand, forest floor, snow layer; blended by a splat map (4 layers per 32 m chunk, height-based blending so rocks poke through soil).
+
+### 8.2 Driveways, walks and hardscape
+
+- Spline-drawn **driveways** (single, double, circular, side-load turnaround, with parking pads and a garage apron that meets the slab exactly), **walks and paths** (straight, curved, stepping stones), **patios** of any outline.
+- Materials: broom-finish and stamped concrete, exposed aggregate, asphalt, gravel with edging, brick and paver patterns (running bond, herringbone 45/90, basket weave, ashlar), flagstone, permeable pavers. Paver patterns are generated as real geometry near the camera (bevelled stones, sand joints) and as a texture farther away.
+- Edging, curbs, borders, expansion joints placed automatically on concrete every 3 m.
+- Everything conforms to the terrain and is graded to drain (2 % cross slope by default).
+
+### 8.3 Porches, decks and outdoor structures
+
+- **Porches:** front, wraparound, side, back; covered (shed, gable or hip porch roof tied into the main roof) or open; screened porches with screen panels and a screen door; porch floor in concrete, wood or composite; steps that fit the grade.
+- **Posts and columns:** square, tapered Craftsman, round Tuscan, steel, cedar 6×6/8×8 timber with knee braces; stone or brick bases.
+- **Railings:** wood balusters, cable rail, glass panels, horizontal metal, black steel; code checks (guard required above 30 in / 0.76 m, max 4 in / 10 cm gaps).
+- **Decks:** multi-level, any outline, board direction and pattern (straight, diagonal, picture-frame border), joists and beams visible from below, stairs and landings, built-in benches and planters.
+- **Pergolas, gazebos, carports, sheds, detached garages, shop buildings.**
+- **Outdoor living:** outdoor kitchen (counters, grill, fridge, sink), fire pit, fireplace, hot tub, in-ground pool (shape drawn freely, depth profile, coping, decking, water rendering per the gloss rule's water exception), pond.
+- **Fences and gates:** privacy, picket, split rail, horse fence, black aluminium, chain link, farm gate; they follow the terrain (stepped or racked).
+- **Lighting outside:** path lights, wall sconces, soffit lights, string lights, landscape up-lights, post lanterns.
+
+### 8.4 Landscaping, plants and flowers
+
+- **Plant system** (`native/src/plants/`): each species is a parametric description (stem/branch rules, leaf and petal shapes, sizes, colours by season, bloom months), built at load into instanced meshes with 3 LODs and a billboard impostor; close-ups use Meshy/CC0 hero meshes where they look better.
+- **Species library (launch target 80+):** flowers (tulip, daffodil, hydrangea, rose, coneflower, black-eyed Susan, peony, lavender, daylily, hosta, salvia, petunia, marigold, zinnia, sunflower, mums …), ornamental grasses, shrubs (boxwood, arborvitae, juniper, spirea, lilac), hedges (trimmed box shapes from a spline), trees (maple, oak, birch, pine, spruce, red bud, dogwood, fruit trees, palm) with wind sway by branch level.
+- **Tools:** planting brush (density, species mix, random scale/rotation), single-plant placement, garden bed tool (outline → edging + mulch + soil mound + mixed planting by height: tall at the back, short at the front), tree rings, planters and window boxes that snap to porch rails and windows.
+- **Seasons and time:** month slider changes bloom state, leaf colour and lawn colour; a "grow" slider shows plants at planting and after 1, 5, 10 years.
+- **Rendering:** two-sided leaves with transmission (light through petals and leaves), wind from one shared wind field (the same one the grass uses), matte per the gloss rule (no specular on leaves or petals).
+
+### 8.5 Barndominiums and post-frame buildings
+
+- **Structural system** (`native/src/arch/postframe/`): post-frame (wood posts on a grid, girts, purlins, trusses) or steel frame (rigid frames, purlins, girts). Bay spacing, eave height (10–20 ft / 3–6 m), clear span, truss type, roof pitch (single slope, gable 1:12–6:12), overhangs and gable extensions, all parametric; the frame is real geometry that shows in unfinished spaces and in the "show structure" view.
+- **Envelope:** exposed-fastener or standing-seam metal panels (wall and roof, with the panel rib profile as geometry near the camera), wainscot (stone, brick, metal in a contrast colour), board-and-batten, mixed cladding per wall; trims (eave, rake, corner, base) in matching or contrast colours; colour charts as finishes. Metal panels are `glossy` under the gloss rule (15 % of normal gloss).
+- **Openings:** roll-up and sectional overhead doors, sliding barn doors on track, man doors, large windows, gable-end glass walls.
+- **Barndominium layouts:** shop bays + living quarters under one roof, lean-tos (enclosed or open) on any side, wrap porches with timber or steel posts, mezzanine/loft with railing over the great room, high ceilings with exposed trusses, interior walls stopping at the ceiling or running to the roof.
+- **Templates:** 30×40, 40×60 with shop, 50×80 with lean-to, two-storey with loft, all fully editable after starting.
+
+### 8.6 Modern houses and other styles
+
+- **Roofs:** flat with parapets and scuppers, low-slope shed, butterfly, gable, hip, Dutch gable, gambrel, mansard, clerestory shed pairs, dormers (shed, gable, eyebrow), cricket, skylights, solar panels.
+- **Modern elements:** floor-to-ceiling glazing and window walls, corner windows with no post, multi-slide and pocket doors, cantilevered volumes and overhangs, flat-roof canopies, mixed cladding (board-and-batten, fibre cement panels, horizontal wood, stucco, stone veneer, brick, metal), black window frames, horizontal slat fences and screens, linear fireplaces.
+- **Style presets** that set defaults (roof pitch, trims, cladding, window grids, colours): modern farmhouse, contemporary, mid-century, Craftsman, ranch, colonial, Cape Cod, A-frame, cabin, barndominium, Mediterranean. They change defaults only; every piece stays editable.
+- **Garages:** attached/detached, 1–4 bays, carriage-style or modern doors, bonus room above.
+
+### 8.7 Interiors: finishes, trim and built-ins
+
+- **Walls:** paint by named colour (with sheen choice that maps onto the gloss rule: flat/eggshell are `matte`; semi-gloss trim paint is `glossy` at 15 %), wallpaper, shiplap, board-and-batten, wainscot, stone or brick feature walls, tile walls.
+- **Floors:** hardwood and LVP generated as real planks (plank width, length mix, stagger, pattern: straight, herringbone, chevron, parquet), each plank picking a different region of a large wood atlas so no two repeat; tile with real grout lines (size, layout: grid, offset, 1/3 offset, herringbone, hex, penny; grout colour and width); polished concrete; stone.
+- **Carpet:** wall-to-wall and area rugs (see 9.4 for rendering): pile type (cut, loop, Berber, shag, frieze), pile height, colour, pattern; rugs sized to the room and snapped under furniture groups.
+- **Ceilings:** flat, tray, coffered, vaulted, cathedral, exposed beams (box or solid), tongue-and-groove wood, beadboard.
+- **Trim package:** baseboard, shoe, door and window casing, crown, chair rail, window stools and aprons; profiles from a library (modern square, Craftsman, colonial ogee); applied automatically to every wall and opening, with mitres solved at corners.
+- **Doors:** panel styles (flat slab, shaker, 2/5/6-panel, glass, barn, pocket, bifold, French), hardware finishes, swing direction.
+- **Stairs:** straight, L, U, winder, spiral, floating treads with stringer or wall mount, open risers; railings to match (8.3).
+- **Fireplaces:** linear gas, traditional masonry, stone surround to ceiling, mantel styles, wood stove.
+
+### 8.8 Kitchens, bathrooms and laundry
+
+- **Cabinet system** (`native/src/family/cabinets/`): base, wall, tall, corner, island, peninsula; widths in 3 in / 7.5 cm steps; door styles (shaker, slab, raised panel, glass), finishes, hardware; filler strips and end panels solved automatically; toe kick, crown and light rail.
+- **Countertops** generated from the cabinet run with overhangs, waterfall ends, cut-outs for sinks and cooktops, edge profiles; quartz, granite, marble, butcher block, concrete (glossy stones at 15 % gloss).
+- **Backsplash** tile to the wall cabinets or to the ceiling; open shelving; range hoods (wall, island, custom plaster).
+- **Appliances** (catalog models with parametric widths): range, cooktop, wall ovens, fridge (French door, side-by-side, panel-ready), dishwasher, microwave drawer, wine fridge, washer/dryer. Generic, no brand marks.
+- **Bathrooms:** vanities (single/double, floating), mirrors, toilets, tubs (alcove, freestanding, drop-in), showers with curbless pans, glass enclosures, tile niches and benches, fixtures in chosen finish.
+- **Smart layout helpers:** the work-triangle check, clearance checks (36–42 in / 0.9–1.07 m walkways), toilet and shower clearances.
+
+### 8.9 Furniture, decor and lighting (HD)
+
+- **Catalog target at full scope:** 600+ items across living, dining, bedroom, office, kids, outdoor, decor (art, mirrors, books, vases, plants in pots, throws, pillows), window treatments and lighting.
+- **HD tier:** hero furniture gets LOD0 up to 60 k triangles and 4K BaseColor/Normal/ORM, loaded only when the item is close and in a resident room (9.6).
+- **Configurable items:** sectional sofas from modules (arm, armless, corner, chaise, ottoman), bed sizes (twin → California king) with bedding variations, dining tables with chair count, shelving with book fill, rugs by size, curtains by window size.
+- **Fabrics and materials:** one fabric library (linen, velvet, boucle, leather, wool, cotton) applies to any upholstered item; wood finishes; metals.
+- **Window treatments:** curtains (pleat style, length, open amount; cloth draped by a precomputed simulation per width and fullness), roman shades, roller shades, blinds (tilt angle lets real light through in the path tracer).
+- **Lighting fixtures:** recessed cans, pendants, chandeliers, sconces, ceiling fans with lights, under-cabinet strips, floor and table lamps, LED cove strips; each with real lumens, colour temperature and an IES profile where it matters; lamps can be switched on/off in Walkthrough.
+- **Smart placement:** furniture groups (sofa + coffee table + rug + chairs as one group), "arrange room" suggestions by room type and size, wall-hugging for beds and dressers, centre-on-wall for art, auto-height for wall items (art at 57 in / 1.45 m centre).
+
+### 8.10 Design and planning tools
+
+- **Measurements:** live dimensions on walls and openings, tape-measure tool, room areas, total heated square footage per level, ceiling heights.
+- **Views:** 2D floor plans per level (exportable as SVG/PDF), elevations (front, rear, sides), sections, site plan with property lines and setbacks, 3D dollhouse cut-away, walkthrough.
+- **Sun and shadow study:** real sun position from the lot's latitude, date and time; shadow animation across a day.
+- **Material take-off and rough cost estimate:** concrete yards, framing linear feet, siding and roofing squares, drywall sheets, flooring area by type, paint gallons, cut/fill, with editable unit prices; exported as CSV.
+- **Versions and options:** save design options (Option A/B), compare side by side, revert.
+- **Presentation:** Photo mode (9.3), guided camera tours rendered in the browser, shareable read-only link for a project.
+
+---
+
+## 9. Rendering beyond the baseline
+
+The Milestone 2 renderer (section 4.2) is the realtime core. These additions make interiors and close-ups look real.
+
+### 9.1 Global illumination
+
+- **In-browser path tracer** (`native/src/render/trace/`): a compute-shader path tracer over a two-level BVH (per-mesh BLAS built in C++ with SAH, TLAS over instances, both in storage buffers), with the same materials as the raster renderer (including the gloss rule), next-event estimation for the sun, sky and area lights, Russian roulette, and an edge-aware denoiser (à-trous with albedo/normal guides).
+- **What it bakes:**
+  - *Irradiance probe grid* (every 0.5 m inside rooms, 2 m outside, L2 spherical harmonics + visibility for leak prevention) that lights furniture, characters and anything movable.
+  - *Lightmaps* (second UV set generated by xatlas for the house shell: walls, floors, ceilings, built-ins) for sharp contact bounce and colour bleed.
+  - *Reflection probes* per room (parallax-corrected boxes) for glossy floors, counters and glass.
+- **When it bakes:** progressively during idle frames after an edit, room by room starting where the camera is; the realtime view uses the last result and blends in the new one. A small "lighting updating" indicator shows progress. Bakes are saved in the project's KV blobs so reloads are instant.
+- **Library additions:** xatlas (MIT) for lightmap UVs.
+
+### 9.2 Lights and shadows
+
+- **Area lights** with linearly transformed cosines (LTC) for windows (sky light pouring in), LED strips, and large fixtures; **IES profiles** on spots and cans.
+- **Contact shadows** (screen-space) for small objects on counters and floors; **ray-traced soft sun shadows** in Photo mode.
+- **Volumetric light** (froxel fog, low density) for sunbeams through windows and a soft haze outdoors.
+- **Screen-space reflections** combined with reflection probes for the `glossy` and `clear` classes; matte surfaces get none.
+
+### 9.3 Photo mode
+
+- Switches the view to the path tracer at full resolution (up to 3840×2160, or 7680×4320 tiled for print), 256–2048 samples, depth of field, physical camera (focal length, aperture, shutter, ISO, white balance), two-point perspective correction for architecture shots.
+- Saves through the site's canvas re-encode as PNG/WebP, and optionally to the project.
+
+### 9.4 Materials that need special shading
+
+- **Carpet:** a height-field fibre layer (parallax occlusion near the camera, shell layers within 2 m for the pile silhouette on rug edges), per-fibre colour variation, and pile direction that you can see when walked on (footprints relax over time, like the lawn map but per room at lower resolution). Matte: no specular lobe; brightness varies with view angle the same way mown grass does (section 5.4), which is the real effect on cut pile.
+- **Fabric:** matte diffuse with a woven micro-normal; velvet and chenille get a soft view-angle brightening at their edges with no highlight (flagged for the owner to review against the gloss rule).
+- **Wood:** per-plank variation from a 16K virtual wood atlas, matte unless "varnished" (then 15 % gloss).
+- **Stone, tile, quartz:** clear-coat layer for polished stone at 15 % gloss; grout as real geometry near the camera.
+- **Glass:** thin-surface transmission with Fresnel reflection for windows (full reflection, clear-class exception), rough glass for frosted panels, refraction only in Photo mode.
+- **Water:** pools and ponds with screen-space refraction, caustics in Photo mode, normal-mapped waves (water exception).
+- **Skin and hair** of the walkthrough character: matte per the gloss rule.
+
+### 9.5 Detail where the camera is
+
+- **Geometry detail on demand:** bricks, siding laps, metal panel ribs, shingles, pavers and grout are real geometry within a few metres of the camera (generated per wall chunk and cached), parallax-mapped textures farther away, flat textures beyond.
+- **Decals:** wear, dirt at the base of walls, water stains on concrete, tyre marks on the driveway (optional "lived-in" slider; off by default).
+
+### 9.6 Memory at full scope
+
+| Pool | Ultra | High | Low |
+| --- | --- | --- | --- |
+| GPU textures | 2.0 GB | 900 MB | 350 MB |
+| GPU meshes | 600 MB | 350 MB | 150 MB |
+| Probes, lightmaps, lawn, BVH | 400 MB | 250 MB | 120 MB |
+| wasm heap | ≤ 1.2 GB | ≤ 900 MB | ≤ 600 MB |
+
+- **Room residency:** the plan graph knows which room the camera is in and which rooms are visible through doors and windows; only those keep LOD0 and 4K maps; others drop to LOD1/1K.
+- **Shared finishes:** parametric architecture uses a shared finish library instead of unique textures, so a whole house adds almost no texture memory.
+
+---
+
+## 10. Modeling tools and editor UX
+
+- **Draw modes:** draw walls by clicking points (with angle snapping, length typed as you go: `12'6"` or `3.81 m`), draw rooms as rectangles or polygons, trace a footprint over an imported floor plan image or site plan.
+- **Selection and editing:** click, box and lasso select; move, rotate, scale with gizmos; align and distribute; copy/paste with offset; arrays (posts, fence sections, cabinets); mirror; group/ungroup; lock; hide/isolate; per-level visibility.
+- **Snapping:** grid, endpoints, midpoints, wall faces and centrelines, other items' edges, alignment guides with live distances, perpendicular/parallel.
+- **Smart constraints:** windows keep their distance from corners when a wall moves, roofs follow footprints, stairs re-solve when the floor height changes, cabinets reflow when a run's length changes.
+- **Custom shapes:** a small solid-modeling tool (extrude a 2D outline, boolean add/subtract with Manifold, bevel) for built-ins and one-off pieces, plus import of the owner's own `.glb` through the asset pipeline.
+- **History:** unlimited undo/redo in the session, named checkpoints saved with the project.
+- **Input:** mouse + keyboard (shortcuts for every tool, listed in a help panel), touch (two-finger orbit/pan/zoom, long-press for context), and gamepad in Walkthrough.
+- **Accessibility:** every tool is reachable by keyboard; inspector fields are real inputs with labels; reduced motion turns off camera easing and plant sway.
+
+---
+
+## 11. Expansion roadmap (Milestones 8–14)
+
+The core release (Milestone 7) ships first. Each expansion milestone is its own pull request series, merged and deployed when done, with tests for its parametric generators (native doctest: mesh validity, no holes, expected areas/volumes, save round-trip).
+
+### Milestone 8: land, driveways and hardscape
+Large lots, real elevation import, grading tools (pads, max-slope solver, retaining walls, walkouts, ramps, steps), drainage view, ground splat painting, driveways/walks/patios with paver patterns as geometry, edging and joints.
+**Done when:** a sloped 2-acre lot can be graded for a walkout house with a curved driveway under 12 % grade, retaining walls where needed and a paver patio, all saved and reloaded identically.
+
+### Milestone 9: porches, decks, outdoor living and fences
+Porch and deck families, posts, railings with code checks, pergolas, sheds and detached garages, outdoor kitchen, fire pit, pool and hot tub, fences and gates, exterior lighting.
+**Done when:** a wraparound porch with tied-in roof, a two-level deck with stairs to the patio, a pool and a stepped fence on a slope all build without gaps or floating pieces (automated geometry checks).
+
+### Milestone 10: landscaping and flowers
+Plant system, 80+ species, planting brush, garden beds, hedges, trees with wind, seasons and growth sliders.
+**Done when:** a front bed with 200 mixed flowers and shrubs and 30 trees on the lot renders at 60 fps on High, and the month slider shows bloom and leaf changes.
+
+### Milestone 11: barndominiums, modern houses and styles
+Post-frame and steel-frame systems, metal envelope with panel profiles, overhead and barn doors, lean-tos, mezzanines, exposed trusses; modern roof types, parapets, window walls, cantilevers; style presets and templates.
+**Done when:** each template (30×40, 40×60 shop, 50×80 lean-to, modern flat-roof two-storey, modern farmhouse) builds from one click and every parameter can be changed afterwards.
+
+### Milestone 12: interiors, kitchens and baths
+Wall finishes, plank and tile floors as geometry, carpet rendering, ceiling types, trim package with mitres, door styles, stair types, fireplaces, cabinet system, countertops, backsplash, appliances, bathroom families, clearance helpers.
+**Done when:** a full kitchen (L with island, waterfall counter, tiled backsplash, hood) and a primary bath (double vanity, curbless shower, freestanding tub) can be built in under 15 minutes by keyboard and mouse, with trim and filler strips solved automatically.
+
+### Milestone 13: HD furniture, decor and lighting
+Catalog growth to 600+ items through the asset pipeline (Meshy batch runs with a credit report per batch, CC0 sources, owner drops), HD tier and room residency, configurable items, fabric library, window treatments, lighting fixtures with IES, furniture groups and "arrange room".
+**Done when:** a fully furnished 2,500 ft² house stays inside the High memory budget and every room's close-up shows 4K detail within 2 seconds of entering it.
+
+### Milestone 14: realism and presentation
+Path tracer, GI bakes (probes, lightmaps, reflection probes), area lights, contact shadows, volumetrics, SSR, Photo mode, geometry detail on demand, decals, design tools (plans, elevations, sun study, take-off and cost estimate, design options, tours, read-only share links).
+**Done when:** a Photo mode still of a furnished living room at 4K, 1024 samples, finishes in under a minute on the owner's PC; the realtime view with baked GI is visibly closer to it than the Milestone 7 view (side-by-side comparison committed with the PR); plan and elevation exports open correctly in a PDF viewer.
