@@ -17,6 +17,15 @@ Needs Emscripten (emsdk) and the libraries the build file expects under `modules
 
 Full-quality assets (owner's rule: nothing is cut down). Files over 20 MiB (the 4K terrain textures, the sky) are split byte-exact into `<name>.p0`, `.p1`… because Workers static assets allow 25 MiB per file and git 100 MB. `data/parts.json` lists each split file's size, part count and SHA-256; `Module.qGet` in `boot.js` fetches the parts in parallel, stitches them and checks the size and hash. Every engine fetch goes through it (`qjs_fetch`, `qjs_load_qtx`).
 
+`data/` (about 1 GiB) is too large for the Workers static-asset upload, so it is served from KV instead:
+- `public/.assetsignore` leaves `modules/quarry/data/` out of the upload.
+- `src/server/quarry-data.ts` answers `/modules/quarry/data/*` from `FILES` KV. Each value is keyed `quarry-data/<sha256>` and looked up in the committed `src/server/quarry-data-manifest.json` (path → sha, size).
+- Responses carry an `ETag` and a one-day cache, with the Cache API in front of KV.
+- `scripts/quarry-data.mjs`:
+  - `--upload` sends the changed files to KV and rewrites the manifest. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Run it before committing new data.
+  - `--check` (run by `pnpm test`) fails when the manifest and `data/` disagree.
+  - `--local` seeds the local KV so `pnpm preview` serves the module.
+
 ## People and animation
 
 - The three bodies (`worker` for players, `worker_orange` and `worker_orange_f` for the crew) are rigged by Meshy (24-joint biped) and drawn with GPU linear-blend skinning: `<body>.qmesh` version 2 adds four joints and weights per vertex, the renderer takes each person's bone palette (`Renderer::bones`, `vsSkin` / `vsShadowSkin` in `mesh.wgsl`) plus last frame's palette for motion vectors.
