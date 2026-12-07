@@ -56,7 +56,7 @@ The index of every file the learning modules depend on. Read `AGENTS.md`, then t
 
 ## Worker API
 
-- `src/server.ts` — Worker entry: `/api/*` → `handleApi`, else TanStack Start; exports Durable Objects `MapleStreetWorld`, `AnglerLake`, `DartsRoom`, `HoodLot` and `QuarryWorld` — Cloudflare (`wrangler.jsonc`).
+- `src/server.ts` — Worker entry: `/api/*` → `handleApi`, `/modules/quarry/data/*` → `serveQuarryData` (KV, `src/server/quarry-data.ts`), else TanStack Start; exports Durable Objects `MapleStreetWorld`, `AnglerLake`, `DartsRoom`, `HoodLot` and `QuarryWorld` — Cloudflare (`wrangler.jsonc`).
 - `src/server/api.ts` — `/api/*` route table and error handling — `server.ts`.
 - `src/server/env.ts` — `Env` bindings type (DB, FILES, MAPLE_WORLD, HOOD_LOT, DARTS_ROOM, secrets) — every server file.
 - `src/server/http.ts` — JSON responses, same-origin checks, body parsing — every route.
