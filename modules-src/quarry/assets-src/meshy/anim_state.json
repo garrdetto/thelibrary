@@ -1,0 +1,44 @@
+{
+ "worker": {
+  "rig": "01a24ce1-1646-7404-9ed6-47e957d7b881",
+  "a_idle": "01a24ec1-6fa0-755a-9bef-f625d3901143",
+  "a_idle_b": "01a24ec1-712d-70af-add8-7c38ccdfaa2f",
+  "a_look_around": "01a24ec1-7287-7093-85f0-ff88671f305d",
+  "a_chat": "01a24ec1-73e7-7708-9c89-c280128ccf39",
+  "a_drink": "01a24ec1-7528-772a-a681-7545529758f7",
+  "a_wave": "01a24ec1-7673-7096-a916-762d53e4e2d1",
+  "a_pick_swing": "01a24ec1-7845-71a5-bdfb-a985e9638340",
+  "a_shovel_toss": "01a24ec1-799d-76ef-84db-502c0ddf609b",
+  "a_gather": "01a24ec1-7b06-720e-b39f-f203e7f4c749",
+  "a_inspect": "01a24ec1-7c5f-7214-8443-67c30258ee9a",
+  "a_sit": "01a24ec1-7e03-7157-948e-8ce7d4d143e2"
+ },
+ "worker_orange": {
+  "rig": "01a24ec0-be73-719f-aae1-04c62409a049",
+  "a_idle": "01a24ec1-7f68-7269-8178-4af8541884a3",
+  "a_idle_b": "01a24ec1-810c-70d1-bb8e-d434ce18a12e",
+  "a_look_around": "01a24ec1-828a-7252-a6d0-142258b0c056",
+  "a_chat": "01a24ec1-8539-77ef-afc5-bb23c099be51",
+  "a_drink": "01a24ec1-868e-77c6-97fb-70f711401f05",
+  "a_wave": "01a24ec1-87e5-77f6-8a0d-5d4ef3f9097f",
+  "a_pick_swing": "01a24ec1-897b-75f1-aaab-53eaf7fe7866",
+  "a_shovel_toss": "01a24ec1-8add-704b-b0f6-80771f1f8de6",
+  "a_gather": "01a24ec1-8c5d-7237-8559-3740234e4539",
+  "a_inspect": "01a24ec1-8da4-7170-a999-3a0684ffbd65",
+  "a_sit": "01a24ec1-8ee6-7735-a747-6dbf90e20eae"
+ },
+ "worker_orange_f": {
+  "rig": "01a24ec1-1773-772d-a529-ecee724de5f7",
+  "a_idle": "01a24ec1-906a-74b9-96ba-a9796dbd63b2",
+  "a_idle_b": "01a24ec1-91f8-7017-9dd8-97e3ac79180d",
+  "a_look_around": "01a24ec1-934d-71e4-908e-34ae0ec3262f",
+  "a_chat": "01a24ec1-94ae-7056-8611-984e8404e0d4",
+  "a_drink": "01a24ec1-95fe-706e-b2c7-542d29f6ab26",
+  "a_wave": "01a24ec1-975f-73e9-9be8-3349026bb932",
+  "a_pick_swing": "01a24ec1-98ca-76b3-866f-7859c8bbb863",
+  "a_shovel_toss": "01a24ec1-9a07-7798-a0a5-7d0defca6b13",
+  "a_gather": "01a24ec1-9b87-72a1-94cb-473d0573282d",
+  "a_inspect": "01a24ec1-9ce2-75b3-a79e-1626539ec93f",
+  "a_sit": "01a24ec1-9e56-771d-be39-e74036e08380"
+ }
+}
