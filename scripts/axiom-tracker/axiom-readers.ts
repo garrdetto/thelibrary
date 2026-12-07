@@ -4,6 +4,7 @@ import type { PageStats } from './page-stats.js'
 import { isSolanaAddress } from './runtime.js'
 import { isWalletAddress } from './solana-rpc.js'
 import { trackerState } from './state.js'
+import { noteMomentumTrades } from './momentum/engine.js'
 
 /**
  * Turns the Axiom answers the bridge captures into the tracker's own records: every swap in a coin's trades feed, sniper list
@@ -220,6 +221,7 @@ export function readAxiomAnswer(database: TrackerDatabase, path: string, pair: s
   let traderRows = 0
   const found = tradesFrom(path, body)
   if (found.length) trades = recordTrades(database, found)
+  if (path === '/transactions-feed') noteMomentumTrades(body, now)
   const mint = pair ? mintForPair(database, pair) : null
   if (path === '/token-info-v2' && mint) {
     const stats = holderStatsFrom(body, now)

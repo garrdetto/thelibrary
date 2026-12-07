@@ -179,6 +179,8 @@ export type RadarToken = {
   runnerScore?: number
   /** The Axiom Score's parts: each measure, its 0-100 rank among recent coins and its weight. */
   axiomScore?: RadarAxiomScore | null
+  /** The momentum engine's reading: buyer velocity, volume absorption, smart money, order flow and socials minus rug-risk penalties. */
+  momentum?: RadarMomentum | null
   scoreParts?: RadarScorePart[]
   botClimb?: boolean
   researchScore?: number | null
@@ -317,12 +319,49 @@ export type RadarPayload = {
 
 export type RadarAxiomScore = { score: number; parts: Array<{ measure: string; value: number; scaled: number; weight: number }>; reference: number }
 
-export type RadarLiveFigures = Pick<RadarToken, 'viewers' | 'viewersPerMin' | 'viewerSurge' | 'priceUsd' | 'marketCap' | 'priceChange' | 'priceChangeSources' | 'gains' | 'holdersPerMin' | 'advice' | 'holderTraits' | 'holderRisk' | 'score' | 'rawScore' | 'scoreCuts' | 'scoreParts' | 'botClimb' | 'alerts' | 'safetyPlan' | 'runnerThesis' | 'learnedEdge' | 'scoreLedger' | 'scoreTrail' | 'dex'>
+export type RadarLiveFigures = Pick<RadarToken, 'viewers' | 'viewersPerMin' | 'viewerSurge' | 'priceUsd' | 'marketCap' | 'priceChange' | 'priceChangeSources' | 'gains' | 'holdersPerMin' | 'advice' | 'holderTraits' | 'holderRisk' | 'score' | 'rawScore' | 'scoreCuts' | 'scoreParts' | 'botClimb' | 'alerts' | 'safetyPlan' | 'runnerThesis' | 'learnedEdge' | 'scoreLedger' | 'scoreTrail' | 'dex' | 'momentum'>
+
+export type RadarMomentumRegime = 'EARLY_TRENCHES' | 'BONDED_RUNNERS'
+
+export type RadarMomentumPoints = { key: string; label: string; points: number; max: number; note: string }
+
+export type RadarMomentum = {
+  at: number
+  score: number
+  grade: 'S' | 'A' | 'B' | null
+  regime: RadarMomentumRegime | null
+  disqualified: { code: string; reason: string } | null
+  positives: RadarMomentumPoints[]
+  penalties: RadarMomentumPoints[]
+  positiveTotal: number
+  penaltyTotal: number
+  rugRisk: string
+  buyerVelocity: number | null
+  buyerBaseline: number | null
+  buyerAcceleration: number | null
+  newBuyersPerMin: number | null
+  uniqueBuyers5m: number | null
+  volumeRatio: number | null
+  vwap: number | null
+  aboveVwap: boolean | null
+  orderFlow: number | null
+  bundlers: number | null
+  top10: number | null
+  cycles: number
+  persistent: boolean
+  hot: boolean
+  trades5m: number
+}
+
+export type RadarMomentumPoint = { t: number; marketCap: number; volume: number }
+
+/** The fast lane's message for the top coins: their momentum and the chart points since the last message. */
+export type RadarHotPatch = { at: number; coins: Array<{ mint: string; momentum: RadarMomentum | null; points: RadarMomentumPoint[] }> }
 
 export type RadarLivePatch = { at: number; tokens: Record<string, RadarLiveFigures> }
 
 export function liveFiguresOf(token: RadarToken): RadarLiveFigures {
-  return { viewers: token.viewers, viewersPerMin: token.viewersPerMin, viewerSurge: token.viewerSurge, priceUsd: token.priceUsd, marketCap: token.marketCap, priceChange: token.priceChange, priceChangeSources: token.priceChangeSources, gains: token.gains, holdersPerMin: token.holdersPerMin, advice: token.advice, holderTraits: token.holderTraits, holderRisk: token.holderRisk, score: token.score, rawScore: token.rawScore, scoreCuts: token.scoreCuts, scoreParts: token.scoreParts, botClimb: token.botClimb, alerts: token.alerts, safetyPlan: token.safetyPlan, runnerThesis: token.runnerThesis, learnedEdge: token.learnedEdge, scoreLedger: token.scoreLedger, scoreTrail: token.scoreTrail, dex: token.dex }
+  return { viewers: token.viewers, viewersPerMin: token.viewersPerMin, viewerSurge: token.viewerSurge, priceUsd: token.priceUsd, marketCap: token.marketCap, priceChange: token.priceChange, priceChangeSources: token.priceChangeSources, gains: token.gains, holdersPerMin: token.holdersPerMin, advice: token.advice, holderTraits: token.holderTraits, holderRisk: token.holderRisk, score: token.score, rawScore: token.rawScore, scoreCuts: token.scoreCuts, scoreParts: token.scoreParts, botClimb: token.botClimb, alerts: token.alerts, safetyPlan: token.safetyPlan, runnerThesis: token.runnerThesis, learnedEdge: token.learnedEdge, scoreLedger: token.scoreLedger, scoreTrail: token.scoreTrail, dex: token.dex, momentum: token.momentum }
 }
 
 export function applyLivePatch(payload: RadarPayload, patch: RadarLivePatch): RadarPayload {
@@ -338,6 +377,8 @@ export type RadarTokenDetail = {
   token: RadarToken
   history: RadarHistoryPoint[]
   live: RadarLivePoint[]
+  /** Axiom's own market cap and per-step volume for the drawer's live chart, from the momentum engine's rolling window. */
+  axiomChart?: RadarMomentumPoint[]
   entries: RadarWalletEntry[]
 }
 

@@ -52,7 +52,7 @@ async function postReport(report) {
 }
 
 const pinnedTabs = new Set()
-let pollList = { at: 0, mints: [] }
+let pollList = { at: 0, mints: [], hot: [] }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== 'axiom-radar-poll-list' || !sender.tab?.url?.startsWith('https://axiom.trade/')) return
@@ -60,15 +60,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (Date.now() - pollList.at > 5000) {
       try {
         const response = await trackerFetch('/extension/status')
-        const { tracked = [] } = await response.json()
-        pollList = { at: Date.now(), mints: tracked.map(item => item.mint).filter(Boolean).slice(0, 60) }
+        const { tracked = [], hot = [] } = await response.json()
+        pollList = { at: Date.now(), mints: tracked.map(item => item.mint).filter(Boolean).slice(0, 60), hot: Array.isArray(hot) ? hot.filter(mint => typeof mint === 'string').slice(0, 10) : [] }
       } catch {
-        pollList = { at: Date.now(), mints: pollList.mints }
+        pollList = { at: Date.now(), mints: pollList.mints, hot: pollList.hot }
       }
     }
-    sendResponse({ mints: pollList.mints })
+    sendResponse({ mints: pollList.mints, hot: pollList.hot })
   })()
   return true
+})
+
+/** The fast lane: Pulse rows for the top momentum coins, posted the moment Axiom changes them (a few times a second at most). */
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type !== 'axiom-radar-hot' || !sender.tab?.url?.startsWith('https://axiom.trade/') || !Array.isArray(message.rows)) return
+  void (async () => {
+    try {
+      const response = await trackerFetch('/extension/hot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usdPerSol: message.usdPerSol, rows: message.rows.slice(0, 10) }) })
+      const result = await response.json().catch(() => ({}))
+      if (response.ok && Array.isArray(result.hot)) pollList = { ...pollList, hot: result.hot.filter(mint => typeof mint === 'string').slice(0, 10) }
+    } catch { }
+  })()
 })
 
 chrome.runtime.onInstalled.addListener(async () => {

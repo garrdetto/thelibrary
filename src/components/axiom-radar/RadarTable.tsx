@@ -1,3 +1,4 @@
+import { MomentumGradeBadge } from './MomentumBadge'
 import { AxiomLink, CoinName } from './AxiomLink'
 import { memo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, ExternalLink, Globe, Send, Star, TriangleAlert, Twitter } from 'lucide-react'
@@ -11,13 +12,13 @@ import { EarlyTag } from './EarlyStart'
 
 const axiomListLabels = { trending: 'Trending', surge: 'Surge' } as const
 
-export type RadarSortKey = 'score' | 'quality' | 'viewers' | 'viewersPerMin' | 'holders' | 's5' | 's30' | 'm1' | 'm5' | 'm10' | 'marketCap' | 'volume5m' | 'ageMinutes'
+export type RadarSortKey = 'score' | 'momentum' | 'quality' | 'viewers' | 'viewersPerMin' | 'holders' | 's5' | 's30' | 'm1' | 'm5' | 'm10' | 'marketCap' | 'volume5m' | 'ageMinutes'
 export type RadarSort = { key: RadarSortKey; direction: 'asc' | 'desc' }
 
 const safetyLabels: Record<RadarSafetyLevel, string> = { safe: 'Safe', caution: 'Caution', risky: 'Risky', unknown: 'Unchecked' }
 
 export function sortValue(token: RadarToken, key: RadarSortKey, scoreOf: (token: RadarToken) => number = item => item.score) {
-  const value = key === 'score' ? scoreOf(token) : key === 's5' || key === 's30' || key === 'm1' || key === 'm5' || key === 'm10' ? token.priceChange[key] : key === 'holders' ? holderCount(token) : key === 'quality' ? token.quality.score : token[key]
+  const value = key === 'score' ? scoreOf(token) : key === 'momentum' ? token.momentum?.score ?? null : key === 's5' || key === 's30' || key === 'm1' || key === 'm5' || key === 'm10' ? token.priceChange[key] : key === 'holders' ? holderCount(token) : key === 'quality' ? token.quality.score : token[key]
   return typeof value === 'number' ? value : Number.NEGATIVE_INFINITY
 }
 
@@ -219,6 +220,7 @@ export function RadarTable({ tokens, chartWindow, sort, onSort, onOpen, onToggle
           <SortHeader label="Token" sortKey="ageMinutes" sort={sort} onSort={onSort} className="radar-col-token"/>
           <th scope="col">Signal</th>
           <SortHeader label={scoreHeader} sortKey="score" sort={sort} onSort={onSort}/>
+          <SortHeader label="Momentum" sortKey="momentum" sort={sort} onSort={onSort}/>
           <SortHeader label="Quality" sortKey="quality" sort={sort} onSort={onSort}/>
           <SortHeader label="Viewers" sortKey="viewers" sort={sort} onSort={onSort}/>
           <SortHeader label="Viewers / min" sortKey="viewersPerMin" sort={sort} onSort={onSort}/>
@@ -254,6 +256,7 @@ export function RadarTable({ tokens, chartWindow, sort, onSort, onOpen, onToggle
           </td>
           <td><SignalBadge token={token}/></td>
           <td><div className="radar-score-cell"><ScoreBadge token={token}/><ScoreMove token={token}/></div></td>
+          <td><MomentumGradeBadge momentum={token.momentum ?? null}/></td>
           <td><QualityBadge token={token}/></td>
           <td><div className="radar-viewers">{token.viewerRank && <span className="radar-rank-chip tabular">#{token.viewerRank}</span>}<span className="tabular">{formatCount(token.viewers)}</span>{token.viewerSurge && <span className="radar-surge" title="Gaining viewers quickly" role="img" aria-label="Gaining viewers quickly">🔥</span>}<ViewerSparkline history={token.history}/></div></td>
           <td><div className="radar-stack tabular"><strong className={`radar-delta ${changeClass(token.viewersPerMin)}`}>{formatSigned(token.viewersPerMin)}</strong><small>{formatSigned(token.viewersDelta5m)} in 5m</small></div></td>

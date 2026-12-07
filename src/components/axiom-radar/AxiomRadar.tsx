@@ -16,6 +16,7 @@ import { applyRadarTheme } from './theme'
 import { RadarTable, TokenIcon, formatChange, sortValue, type RadarSort, type RadarSortKey } from './RadarTable'
 import { SettingsView } from './SettingsView'
 import { TokenDrawer } from './TokenDrawer'
+import { MomentumTopStrip } from './MomentumPanel'
 import { saveRadarSettings, useRadarFeed } from './useRadarFeed'
 import { WalletsView } from './WalletsView'
 import { useRadarAccess } from './access'
@@ -340,6 +341,8 @@ function AxiomRadarBody() {
       </div>
       <ChartWindowPicker value={chartWindow} onChange={setChartWindow} label="Chart previews"/>
       </div>
+
+      <MomentumTopStrip tokens={tokens} onOpen={token => onOpen(token.mint)}/>
 
       <div id="radar-panel" role="tabpanel" aria-labelledby={`radar-tab-${tab}`}>
         {tab === 'picks' && <div className="radar-picks"><EarlyRunners payload={payload} tokens={tokens} onOpen={onOpen}/><PicksView tokens={tokens} chartWindow={chartWindow} onOpen={onOpen} onTogglePin={onTogglePin}/></div>}
