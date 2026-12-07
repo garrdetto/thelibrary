@@ -44,6 +44,22 @@ export type SimCar = {
   dyn?: Dyn
   /** What an AI driver has learned and is trying (`aiLearn.ts`); without it the car drives its level's plan to a lap target. */
   learn?: AiLearn
+  /** Hard with record laps: held to its lap target all race (`aiPace`), within `HARD_WINDOW` of the record average, and no pack boost. */
+  lapHold?: boolean
+  /**
+   * The held car's lap governor (`holdLap` in `ai.ts`): its own lap as shares of the lap time every `HOLD_SPLIT` m, the
+   * times of the lap it is on, when that lap started on the simulated clock, and how far ahead (s) of its target it is.
+   */
+  lapProf?: Float32Array | null
+  lapCur?: Float32Array | null
+  holdT0?: number | null
+  lapAhead?: number
+  /** Seconds this half lap spent close behind another car; a held car's pace trim doesn't learn from a lap spent in traffic. */
+  heldLap?: number
+  /** Asphalt: the share of the room off the line (toward the wall if positive, the apron if negative) the car's pass lane takes. */
+  passFrac?: number
+  /** Asphalt racing line: the share of the line's grip-limit speed this car has found it can hold the apron at (`RAIL_HOLD`). */
+  lineK?: number
   /** The Setup Lab's car on the track test (`railDynamics.ts`): when set, it replaces both vehicle models. */
   rail?: RailState
 }

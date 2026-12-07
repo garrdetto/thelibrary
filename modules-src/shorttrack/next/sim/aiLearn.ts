@@ -112,8 +112,13 @@ export type AiLearn = {
   chase: number
   own: number
   seen: number
-  /** The quickest lap it ever goes after (s; 0: no limit). Hard stops at the track's 10th fastest lap of all time. */
+  /** The quickest lap it ever goes after (s; 0: no limit). Hard stops at the quick end of its window (`HARD_WINDOW`). */
   floor: number
+  /**
+   * Hard: the car is held to its own lap target all race by `aiPace` (the window is 0.2 s either side of the record
+   * average), and stepping up after a quicker driver moves that target instead of its marks.
+   */
+  hold: boolean
 }
 
 export function newAiLearn(marks: AiMarks = MARK_START): AiLearn {
@@ -121,7 +126,7 @@ export function newAiLearn(marks: AiMarks = MARK_START): AiLearn {
   return {
     m: { ...marks }, best: Infinity, trial: null, step: { ...MARK_STEP }, dir: { ...PUSH }, miss: zero(), rest: zero(),
     next: 0, timing: true, dirty: true, wide: 0, slide: 0, line: -1, clock: 0, skip: GREEN_SKIP, t0: null, dmg: 0, laps: 0, gains: 0, band: false, frozen: false,
-    found: null, share: 0, span: 1, chase: 0, own: Infinity, seen: 0, floor: 0,
+    found: null, share: 0, span: 1, chase: 0, own: Infinity, seen: 0, floor: 0, hold: false,
   }
 }
 
@@ -133,10 +138,13 @@ export function marksShare(m: AiMarks, share: number): AiMarks {
 }
 
 /** A race car's learner: it drives `share` of what practice found and steps up when a driver is quicker. */
-export function raceLearner(found: AiMarks, share: number, span: number, chase: number, floor = 0): AiLearn {
+export function raceLearner(found: AiMarks, share: number, span: number, chase: number, floor = 0, hold = false): AiLearn {
   const s = clamp(share, 0, 1)
-  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), chase, floor: Math.max(0, floor) }
+  return { ...newAiLearn(marksShare(found, s)), frozen: true, timing: false, found: { ...found }, share: s, span: Math.max(0.05, span), chase, floor: Math.max(0, floor), hold }
 }
+
+/** How far (s) a held car moves its lap target a lap when it goes after a quicker driver. */
+export const HOLD_STEP = 0.05
 
 /** Starts the next trial: the next mark that isn't resting and has room to move. */
 function tryNext(L: AiLearn): void {
@@ -209,6 +217,14 @@ export function aiChaseLap(L: AiLearn, c: SimCar, lap: number | null, quickest: 
   }
   if (!L.found || !(L.chase > 0) || !Number.isFinite(quickest) || L.seen < CHASE_LAPS) return false
   const want = Math.max(quickest * L.chase, L.floor || 0)
+  if (L.hold) {
+    if (!c.lapTgt || c.lapTgt <= want + 1e-3) return false
+    c.lapTgt = +Math.max(want, c.lapTgt - HOLD_STEP).toFixed(3)
+    L.own = Infinity
+    L.seen = 0
+    L.gains++
+    return true
+  }
   if (L.own <= want * CHASE_NEAR) return false
   if (L.share < 1) {
     L.share = Math.min(1, L.share + clamp((L.own - want) / L.span, CHASE_SHARE[0], CHASE_SHARE[1]))
