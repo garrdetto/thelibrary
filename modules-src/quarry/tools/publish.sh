@@ -8,7 +8,8 @@ site="$(cd "$here/../.." && pwd)/public/modules/quarry"
 built="${1:?built web directory}"
 rm -rf "$site"
 mkdir -p "$site"
-cp "$here"/web/index.html "$here"/web/boot.js "$here"/web/ui.js "$here"/web/net.js "$here"/web/loading.js "$site"/
+cp "$here"/web/index.html "$here"/web/boot.js "$here"/web/ui.js "$here"/web/net.js "$here"/web/loading.js "$here"/web/icons.js "$site"/
+cp -r "$here"/web/fonts "$site"/fonts
 cp "$built"/quarry.js "$built"/quarry.wasm "$site"/
 python3 "$here/tools/split_assets.py" "$built/data" "$site/data" --max-mib 20
 echo "published to $site"

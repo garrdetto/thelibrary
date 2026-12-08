@@ -3,7 +3,12 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety'];
-  const ICON = ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺'];
+  // detailed vector skill icons (icons.js); emoji only if that file failed to load
+  const ICON = window.QIcons?.skill || ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺'];
+  const iconSpan = (i) => `<span class="ski">${ICON[i]}</span>`;
+  if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat']]) {
+    const pi = document.querySelector(`#${pane} .ph .pi`); if (pi) pi.innerHTML = QIcons.ui[key];
+  }
   // skills panel groups (indices into SK)
   const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11]]];
   // same formula as engine/src/progression.cpp buildTable()
@@ -173,11 +178,11 @@
     for (const [x, wz, who] of C.p || []) {
       const [sx, sy] = scr(x, wz);
       ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fillStyle = '#35e05a'; ctx.fill(); ctx.strokeStyle = '#000d'; ctx.lineWidth = 1.4; ctx.stroke();
-      ctx.font = '700 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)';
+      ctx.font = '700 10px "Saira Semi Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)';
       ctx.strokeText(who, sx, sy - 8); ctx.fillStyle = '#ffffff'; ctx.fillText(who, sx, sy - 8);
     }
     // labels (always upright)
-    ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 10px "Saira Semi Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const label = (x, wz, txt, col) => {
       const [sx, sy] = scr(x, wz); if (sx < -40 || sy < -10 || sx > size + 40 || sy > size + 10) return;
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(txt, sx, sy); ctx.fillStyle = col; ctx.fillText(txt, sx, sy);
@@ -191,9 +196,9 @@
       label(p.p[0], p.p[1], ICON[p.k] || '•', '#bfe3ff');
       if (z >= 1.5) {   // name under the icon when zoomed in
         const [sx, sy] = scr(p.p[0], p.p[1]);
-        ctx.font = '500 9px "Segoe UI", system-ui, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+        ctx.font = '500 9px "Saira Semi Condensed", sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
         ctx.strokeText(p.n, sx, sy + 10); ctx.fillStyle = '#d8ecff'; ctx.fillText(p.n, sx, sy + 10);
-        ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+        ctx.font = '600 10px "Saira Semi Condensed", sans-serif';
       }
     }
     // player arrow
@@ -206,11 +211,11 @@
     const north = scr(me[0], me[1] - 1000); const ang = Math.atan2(north[1] - cy, north[0] - cx);
     const r = size / 2 - 13, nx = cx + Math.cos(ang) * r, ny = cy + Math.sin(ang) * r;
     ctx.beginPath(); ctx.arc(nx, ny, 9, 0, 2 * Math.PI); ctx.fillStyle = 'rgba(12,14,18,.8)'; ctx.fill();
-    ctx.fillStyle = '#ff6a4a'; ctx.font = '700 11px "Segoe UI", system-ui'; ctx.fillText('N', nx, ny + 0.5);
+    ctx.fillStyle = '#ff6a4a'; ctx.font = '700 11px "Saira Semi Condensed", sans-serif'; ctx.fillText('N', nx, ny + 0.5);
     let len = 10; for (const c of [10, 20, 25, 50, 100]) if (c * z <= size * 0.32) len = c;
     ctx.fillStyle = 'rgba(12,14,18,.72)'; ctx.fillRect(10, size - 24, len * z + 34, 16);
     ctx.fillStyle = '#fff'; ctx.fillRect(14, size - 14, len * z, 2); ctx.fillRect(14, size - 18, 1.5, 6); ctx.fillRect(14 + len * z - 1.5, size - 18, 1.5, 6);
-    ctx.textAlign = 'left'; ctx.font = '600 10px ui-monospace, monospace'; ctx.fillText(`${len} m`, 18 + len * z, size - 15);
+    ctx.textAlign = 'left'; ctx.font = '600 10px "Saira Semi Condensed", sans-serif'; ctx.fillText(`${len} m`, 18 + len * z, size - 15);
   };
   requestAnimationFrame(drawMap);
 
@@ -358,7 +363,7 @@
     if (tab === 'Skills') {
       B.innerHTML = `<h2>Skills <small>total level ${d.total}</small></h2><div class="grid2">` + d.skills.map((k, i) => {
         const f = k.l >= 99 ? 1 : (k.xp - k.cur) / Math.max(1, k.next - k.cur);
-        return `<div class="sk ${k.live ? '' : 'off'}" data-g="${i}"><div><span class="ski">${ICON[i]}</span> <b>${k.n}</b> ${k.live ? '' : '<small class="dim">(coming online)</small>'}<br><small class="dim">${k.d}</small></div><div class="lv">${k.l}</div>
+        return `<div class="sk ${k.live ? '' : 'off'}" data-g="${i}"><div>${iconSpan(i)}<b>${k.n}</b> ${k.live ? '' : '<small class="dim">(coming online)</small>'}<br><small class="dim">${k.d}</small></div><div class="lv">${k.l}</div>
           <div><div class="pb"><i style="width:${(f * 100).toFixed(1)}%"></i></div><small class="dim">${fmt(k.xp)} XP${k.l < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (k.l + 1) : ' · MAX'}</small></div></div>`;
       }).join('') + `</div><p class="sub">Click a skill for its guide. Manual work earns ×5 XP; machines on autopilot earn ×1. Leaderboards rank players only (the crew earns 3× XP and never appears on highscores).</p>`;
       B.querySelectorAll('[data-g]').forEach(el => el.onclick = () => { guideSkill = +el.dataset.g; tab = 'Skill guides'; renderMenu(); });
@@ -370,8 +375,8 @@
         ...d.cos.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `${x.type ? 'Outfit' : 'Vehicle skin'}: ${x.n}`, ok: x.ok })),
         ...(g.s === 1 ? [{ l: 25, t: 'Rip solid limestone with the bucket', ok: k.l >= 25 }] : []),
       ].sort((a, b) => a.l - b.l);
-      B.innerHTML = `<div class="guide"><div class="glist">${GUIDES.map(x => `<button class="${x.s === g.s ? 'sel' : ''} ${d.skills[x.s].live ? '' : 'off'}" data-s="${x.s}">${ICON[x.s]} ${SK[x.s]}<span>${d.skills[x.s].l}</span></button>`).join('')}</div>
-        <div class="gbody"><h2>${ICON[g.s]} ${SK[g.s]} <small>level ${k.l} · ${fmt(k.xp)} XP</small></h2>
+      B.innerHTML = `<div class="guide"><div class="glist">${GUIDES.map(x => `<button class="${x.s === g.s ? 'sel' : ''} ${d.skills[x.s].live ? '' : 'off'}" data-s="${x.s}"><em class="gn">${iconSpan(x.s)}${SK[x.s]}</em><span>${d.skills[x.s].l}</span></button>`).join('')}</div>
+        <div class="gbody"><h2>${iconSpan(g.s)}${SK[g.s]} <small>level ${k.l} · ${fmt(k.xp)} XP</small></h2>
         <h3>How to train</h3><p>${g.how}</p>${g.xp ? `<h3>Experience</h3><p>${g.xp}</p>` : ''}${g.speed ? `<p class="dim">${g.speed}</p>` : ''}
         ${g.notes.length ? `<h3>Tips</h3><ul>${g.notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
         ${unl.length ? `<h3>Unlocks</h3><table class="ut">${unl.map(u => `<tr class="${u.ok ? 'ok' : ''}"><td>${u.ok ? '✔' : u.l}</td><td>${u.t}</td></tr>`).join('')}</table>` : ''}
@@ -574,7 +579,7 @@
       if (!el) { el = document.createElement('div'); el.textContent = name; root.appendChild(el); tagEls.set(name, el); }
       const x = (nx * 0.5 + 0.5) * innerWidth, y = (0.5 - ny * 0.5) * innerHeight;
       el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px';
-      el.style.fontSize = Math.max(11, Math.min(17, 18 - dist / 14)).toFixed(1) + 'px';
+      el.style.fontSize = Math.max(13, Math.min(21, 22 - dist / 14)).toFixed(1) + 'px';
       el.style.opacity = dist > 250 ? Math.max(0.35, 1 - (dist - 250) / 150).toFixed(2) : '1';
     }
     for (const [name, el] of tagEls) if (!seen.has(name)) { el.remove(); tagEls.delete(name); }
