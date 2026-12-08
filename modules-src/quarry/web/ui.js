@@ -28,34 +28,37 @@
   // Each entry: [keys, label]. Keys are KeyboardEvent.code names, or labels for mouse / ranges.
   const K = (code, cap) => ({ code, cap: cap || code.replace(/^Key|^Digit/, '') });
   const W = K('KeyW'), A = K('KeyA'), S = K('KeyS'), D = K('KeyD'), SPACE = K('Space', 'Space'), E = K('KeyE'), Z = K('KeyZ');
-  const MOUSE = { code: 'Mouse', cap: '🖱' };
+  const MOUSE = { code: 'Mouse0', cap: 'Click' }, RMB = { code: 'Mouse2', cap: 'Right-click' };
+  const ARROWS = { kb: [[null, K('ArrowUp', '↑'), null], [K('ArrowLeft', '←'), K('ArrowDown', '↓'), K('ArrowRight', '→')]], off: [0, 0],
+    legend: [['← →', 'Turn camera'], ['↑ ↓', 'Tilt camera']] };
   // A control entry is either [keys, label] for single keys, or a keyboard cluster { kb: rows, off: per-row stagger
   // (in key widths), legend: [[caps, label]...] } that draws a group of related keys where they sit on the keyboard.
   const WASD = (legend) => ({ kb: [[null, W, null], [A, S, D]], off: [0, 0], legend });
   const CONTROLS = {
     foot: (s) => [
+      [[MOUSE], 'Walk to the spot'], [[RMB], 'Actions at the spot'], ARROWS,
       WASD([['W A S D', 'Walk']]), [[K('ShiftLeft', 'Shift')], 'Run'], [[SPACE], 'Jump'], [[E], 'Use / operate'],
-      [[K('KeyF'), { code: 'Mouse0', cap: 'LMB' }], s.digging ? 'Stop digging' : 'Dig a plot here'],
+      [[K('KeyF')], s.digging ? 'Stop digging' : 'Dig right in front'],
       ...(s.blastOk ? [[[K('KeyB')], 'Charge blast hole'], [[K('KeyX')], 'Fire shot (40 m clear)']] : []),
-      [[K('Digit1'), { code: 'Digit5', cap: '5' }], 'Hand tools'], [[MOUSE], 'Look'],
+      [[K('Digit1'), { code: 'Digit5', cap: '5' }], 'Hand tools'],
     ],
-    kiosk: () => [[[E], 'Bring out machine'], [[K('KeyQ')], 'Next machine'], [[K('KeyR')], 'Return idle machines'], WASD([['W A S D', 'Walk']])],
-    truck: () => [WASD([['W', 'Throttle'], ['S', 'Brake / reverse'], ['A D', 'Steer']]), [[SPACE], 'Brake'],
+    kiosk: () => [ARROWS, [[E], 'Bring out machine'], [[K('KeyQ')], 'Next machine'], [[K('KeyR')], 'Return idle machines'], WASD([['W A S D', 'Walk']])],
+    truck: () => [ARROWS, WASD([['W', 'Throttle'], ['S', 'Brake / reverse'], ['A D', 'Steer']]), [[SPACE], 'Brake'],
       [[K('KeyG')], 'Tip load (stopped)'], [[K('KeyP')], 'Autopilot'], [[Z], 'Recover'], [[E], 'Exit cab']],
-    exc: () => [
+    exc: () => [ARROWS, 
       WASD([['W S', 'Tracks fwd / back'], ['A D', 'Pivot']]),
       { kb: [[K('KeyY'), K('KeyU'), K('KeyI'), K('KeyO')], [K('KeyH'), K('KeyJ'), K('KeyK'), K('KeyL')]], off: [0, 0.3],
         legend: [['I K', 'Boom raise / lower'], ['U O', 'Stick'], ['J L', 'Swing'], ['Y H', 'Bucket curl / dump']] },
       [[SPACE], 'Brake'], [[Z], 'Recover'], [[E], 'Exit cab'],
     ],
-    dozer: (s) => [WASD([['W S', 'Forward / reverse'], ['A D', 'Steer']]),
+    dozer: (s) => [ARROWS, WASD([['W S', 'Forward / reverse'], ['A D', 'Steer']]),
       { kb: [s.laser ? [K('KeyR'), K('KeyT')] : [K('KeyR')], [K('KeyF')]], off: [0, 0.3],
         legend: [['R F', 'Blade raise / lower'], ...(s.laser ? [['T', 'Set laser grade']] : [])] },
       [[SPACE], 'Brake'], [[Z], 'Recover'], [[E], 'Exit cab']],
-    loader: () => [WASD([['W', 'Throttle'], ['S', 'Brake / reverse'], ['A D', 'Steer']]),
+    loader: () => [ARROWS, WASD([['W', 'Throttle'], ['S', 'Brake / reverse'], ['A D', 'Steer']]),
       { kb: [[K('KeyR')], [K('KeyF'), K('KeyG')]], off: [0, 0.3], legend: [['R F', 'Bucket raise / lower'], ['G', 'Dump / load truck']] },
       [[SPACE], 'Brake'], [[Z], 'Recover'], [[E], 'Exit cab']],
-    drill: (s) => [WASD([['W S', 'Tram fwd / back'], ['A D', 'Pivot']]), [[K('KeyF')], s.drilling ? 'Drilling…' : 'Drill 6 m hole'],
+    drill: (s) => [ARROWS, WASD([['W S', 'Tram fwd / back'], ['A D', 'Pivot']]), [[K('KeyF')], s.drilling ? 'Drilling…' : 'Drill 6 m hole'],
       [[SPACE], 'Brake'], [[Z], 'Recover'], [[E], 'Exit cab']],
   };
   const cap = (k, live) => `<kbd ${live ? `data-code="${k.code}"` : ''} class="${k.cap.length > 2 ? 'wide' : ''}${live && held.has(k.code) ? ' on' : ''}">${k.cap}</kbd>`;
@@ -234,7 +237,7 @@
       $('edDone').onclick = () => {
         look = l; window.QSite?.store.set('look', l);
         ed.style.display = 'none'; quarryCmd('editlook 0');
-        if (first) { quarryCmd('pause 0'); $('canvas').requestPointerLock?.(); } else openMenu('Appearance');
+        if (first) quarryCmd('pause 0'); else openMenu('Appearance');
       };
     };
     render();
@@ -320,7 +323,6 @@
   };
   const closeMenu = () => {
     menuOpen = false; $('menu').style.display = 'none'; quarryCmd('pause 0');
-    $('canvas').requestPointerLock?.();
   };
   const reloadNeeded = () => gfx.shadow !== gfxBoot().shadow || gfx.tex !== gfxBoot().tex;
   const renderMenu = () => {
@@ -426,6 +428,38 @@
     if (!menuOpen && $('editor').style.display !== 'block' && last && last.kind) openMenu();
   });
 
+  // ------------------------------------------------------------------ mouse: click to walk, right-click for actions
+  const cv = $('canvas');
+  const ctxEl = document.createElement('div');
+  ctxEl.id = 'ctx'; document.body.appendChild(ctxEl);
+  const hideCtx = () => { ctxEl.style.display = 'none'; };
+  let ctxAt = [0, 0];
+  const blocked = () => menuOpen || $('editor').style.display === 'block';
+  const ndc = (e) => {
+    const r = cv.getBoundingClientRect();
+    return `${(((e.clientX - r.left) / r.width) * 2 - 1).toFixed(4)} ${(1 - ((e.clientY - r.top) / r.height) * 2).toFixed(4)} ${(r.width / r.height).toFixed(4)}`;
+  };
+  cv.addEventListener('mousedown', (e) => {
+    hideCtx();
+    if (e.button === 0 && !blocked()) quarryCmd(`goto ${ndc(e)}`);
+  });
+  cv.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (blocked()) return;
+    ctxAt = [e.clientX, e.clientY];
+    quarryCmd(`ctx ${ndc(e)}`);
+  });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && ctxEl.style.display === 'block') { hideCtx(); e.stopImmediatePropagation(); } }, true);
+  const showCtx = (d) => {
+    if (!d.o || !d.o.length) { hideCtx(); return; }
+    ctxEl.innerHTML = d.o.map(o => o.id === '!' ? `<div class="off">${esc(o.t)}</div>` : `<button data-id="${esc(o.id)}">${esc(o.t)}</button>`).join('');
+    ctxEl.style.display = 'block';
+    const w = ctxEl.offsetWidth, h = ctxEl.offsetHeight;
+    ctxEl.style.left = Math.min(ctxAt[0], innerWidth - w - 8) + 'px';
+    ctxEl.style.top = Math.min(ctxAt[1], innerHeight - h - 8) + 'px';
+    ctxEl.querySelectorAll('button').forEach(b => b.onclick = () => { hideCtx(); quarryCmd(`act ${b.dataset.id} ${d.p.join(' ')}`); });
+  };
+
   // ------------------------------------------------------------------ hud hook
   let started = false, netLine = '';
   window.ui = {
@@ -486,6 +520,7 @@
     },
     mapInfo(json) { map.info = JSON.parse(json); },
     openMenu, closeMenu, openEditor,
+    context(json) { showCtx(JSON.parse(json)); },
   };
   addEventListener('keydown', (e) => {
     if ($('editor').style.display === 'block') return;

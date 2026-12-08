@@ -58,7 +58,6 @@ EM_BOOL onMouseMove(int, const EmscriptenMouseEvent* e, void*) {
     return true;
 }
 EM_BOOL onMouseDown(int, const EmscriptenMouseEvent* e, void*) {
-    if (!g_locked) { emscripten_request_pointerlock("#canvas", 1); return true; }
     if (e->button < 3) g_mouse[e->button] = true;
     return true;
 }
