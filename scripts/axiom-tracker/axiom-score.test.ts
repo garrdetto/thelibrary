@@ -113,3 +113,31 @@ test('a falling price costs points, the last 5 seconds most', () => {
   for (let second = 0; second <= 60; second += 1) noteAxiomRow(flat, row({ marketCap: 1_000 + second }), 100, second * 1_000)
   assert.equal(dropPenalty(flat, 60_000).points, 0)
 })
+
+test('a 50% fall in 5 seconds with no rebound halves the score until viewers and holders keep rising for 30 s', () => {
+  resetAxiomScoreForTests()
+  const mint = 'MintCRASH999999999999999999999999999999999999'
+  const feed = (second: number, marketCap: number, viewers: number, holders: number) => noteAxiomRow(mint, row({ marketCap, userCount: viewers, numHolders: holders }), 100, second * 1_000)
+  for (let second = 0; second <= 30; second += 1) feed(second, 1_000, 300, 500)
+  for (let second = 31; second <= 33; second += 1) feed(second, 1_000 - (second - 30) * 200, 300, 500)
+  const before = axiomScore(mint, 33_000)!
+  assert.ok(!before.caps!.some(reason => reason.startsWith('Crashed')), 'not confirmed until 5 s pass without a rebound')
+  for (let second = 34; second <= 40; second += 1) feed(second, 420, 300, 500)
+  const crashed = axiomScore(mint, 40_000)!
+  assert.match(crashed.caps![0], /^Crashed 6\d% in 5 seconds/)
+  for (let second = 41; second <= 60; second += 1) feed(second, 430, 300, 500)
+  assert.match(axiomScore(mint, 60_000)!.caps![0], /^Crashed/)
+  for (let second = 61; second <= 100; second += 1) feed(second, 450, 300 + (second - 60) * 2, 500 + (second - 60) * 3)
+  assert.ok(!axiomScore(mint, 100_000)!.caps!.some(reason => reason.startsWith('Crashed')), 'lifted after 30 s of rising viewers and holders')
+})
+
+test('a fall that wins back half of the drop within 5 seconds is not a crash', () => {
+  resetAxiomScoreForTests()
+  const mint = 'MintBOUNCE99999999999999999999999999999999999'
+  const feed = (second: number, marketCap: number) => noteAxiomRow(mint, row({ marketCap }), 100, second * 1_000)
+  for (let second = 0; second <= 10; second += 1) feed(second, 1_000)
+  feed(12, 450)
+  feed(14, 800)
+  for (let second = 15; second <= 25; second += 1) feed(second, 820)
+  assert.ok(!axiomScore(mint, 25_000)!.caps!.some(reason => reason.startsWith('Crashed')))
+})
