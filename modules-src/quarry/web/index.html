@@ -54,6 +54,12 @@
   kbd.on { background: linear-gradient(180deg, #ffc65aaa, #e8a63a77); border-color: #ffd27a; border-bottom-width: 1px; transform: translateY(2px); color: #1a1408; text-shadow: none; }
   .kl { opacity: .92; }
   /* minimap, bottom right */
+  #ctx { position: fixed; display: none; z-index: 30; min-width: 190px; padding: 5px; border-radius: 10px; background: #15191eee;
+         border: 1px solid #ffffff26; box-shadow: 0 8px 24px #0008; font: 13px "Segoe UI", system-ui, sans-serif; }
+  #ctx button { display: block; width: 100%; text-align: left; background: none; border: none; color: #ece5d6; padding: 7px 10px;
+                border-radius: 6px; cursor: pointer; font: inherit; }
+  #ctx button:hover, #ctx button:focus-visible { background: #e8a63a; color: #1a1408; outline: none; }
+  #ctx .off { color: #9a948a; padding: 7px 10px; }
   #minimap { position: fixed; right: 18px; bottom: 18px; width: 260px; height: 260px; border-radius: 14px; pointer-events: none;
              box-shadow: 0 6px 24px #0008; }
   #gauges { bottom: 292px !important; }

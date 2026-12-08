@@ -125,6 +125,9 @@ float cellMaxDepth(int i, int j) {
     return border ? 3 * LIFT : PLOT_LIFTS * LIFT;
 }
 
+// the next cell a digger works at the current lift (snake order), without digging it
+bool plotFind(const struct Plot& pl, int& ci, int& cj);
+
 struct Hole { glm::vec3 pos; float depth = 6.f; bool charged = false; int owner = 0; };
 std::vector<Hole> g_holes;
 struct Spill { glm::vec3 pos; float vol; uint8_t mat = M_RUBBLE; };
@@ -197,6 +200,13 @@ int g_follow = -1;
 bool g_noAi = false;
 int g_traceVeh = -1, g_traceFrames = 0;   // debug: per-frame vehicle trace   // test: AI trucks hold still   // debug: orbit camera follows this machine
 float g_camYaw = 0.4f, g_camPitch = -0.25f, g_camDist = 6.f;
+Camera g_lastCam;
+// click-to-move: walk to a spot, then do what the right-click menu asked for there
+enum GoalAct { A_NONE, A_WALK, A_DIG, A_OPERATE, A_KIOSK_OUT, A_KIOSK_RETURN };
+struct Goal { int act = A_NONE; glm::vec3 pos{0}, target{0}, face{0, 0, 1}; int arg = -1; float stuckT = 0; glm::vec3 lastFeet{0}; };
+Goal g_goal;
+char g_kioskVirt = 0;
+int g_operateReq = -1;
 std::string g_prompt;
 std::vector<std::string> g_events;
 int g_playersOnline = 1;
@@ -622,6 +632,26 @@ float plotStep(Plot& pl, int who) {
     }
 }
 float plotDepth(const Plot& pl) { return LIFT * pl.lift; }
+bool plotFind(const Plot& pl, int& ci, int& cj) {
+    if (pl.done) return false;
+    float target = pl.top - LIFT * (pl.lift + 1);
+    for (int j = 0; j < PLOT_N; ++j)
+        for (int ii = 0; ii < PLOT_N; ++ii) {
+            int i = (j & 1) ? PLOT_N - 1 - ii : ii;
+            float cellTarget = std::max(target, pl.top - cellMaxDepth(i, j));
+            glm::vec3 c = plotCell(pl, i, j);
+            if (T->groundHeight(c.x, c.z, pl.top + 6.f) <= cellTarget + 0.12f) continue;
+            ci = i; cj = j;
+            return true;
+        }
+    return false;
+}
+// a new plot laid out so its first cell is `first`, running away from the digger along `yaw`
+int createPlotAt(glm::vec3 first, float yaw) {
+    Plot tmp; tmp.org = {0, 0}; tmp.yaw = yaw;
+    glm::vec3 c0 = plotCell(tmp, 0, 0);
+    return createPlot(glm::vec3(first.x - c0.x, first.y, first.z - c0.z), yaw);
+}
 
 // ------------------------------------------------------------------ blasting
 void fireShot(int owner) {
@@ -1090,7 +1120,7 @@ bool kioskInteract(glm::vec3 feet) {
     g_prompt = "Dispatch station — " + (parked.empty() ? std::string("none of your machines are parked") : "[E] Bring out " + next) +
                (parked.size() > 1 ? "  [Q] Next" : "") + (out.empty() ? "" : "  [R] Return " + std::to_string(out.size()) + " idle machine(s) to the lot");
     if (input::pressed('Q') && !parked.empty()) ++g_dispatchNext;
-    if (input::pressed('E') && !parked.empty()) {
+    if ((input::pressed('E') || g_kioskVirt == 'E') && !parked.empty()) {
         int pi = parked[g_dispatchNext % parked.size()];
         Machine& m = g_m[pi];
         if (stallBlocked(g_pickup, &m)) g_prog.toast("The pickup bay is occupied — move that machine first", "warn");
@@ -1101,7 +1131,7 @@ bool kioskInteract(glm::vec3 feet) {
             g_prog.toast(m.name + " is waiting for you at the pickup bay", "info");
         }
     }
-    if (input::pressed('R'))
+    if (input::pressed('R') || g_kioskVirt == 'R')
         for (int i : out)
             if (!stallBlocked(g_stalls[g_m[i].stall].pos, &g_m[i])) {
                 parkInStall(g_m[i]);
@@ -1481,6 +1511,21 @@ void exitMachine() {
 
 #include "game_net.inl"
 
+void startDig(glm::vec3 spot, float yaw) {
+    int ex = plotAt(spot);
+    if (ex >= 0 && (g_plots[ex].done || (g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER))) {
+        g_prog.toast(g_plots[ex].done ? "That plot is finished" : "Someone is already digging there", "info");
+        return;
+    }
+    g_player.plot = ex >= 0 ? ex : createPlotAt(spot, yaw);
+    g_plots[g_player.plot].worker = PLAYER;
+    g_player.taskT = 0;
+}
+void stopDig() {
+    if (g_player.plot >= 0) g_plots[g_player.plot].worker = -1;
+    g_player.plot = -1;
+}
+
 void playerOnFoot(float dt, Camera* camForAim) {
     (void)camForAim;
     glm::vec3 f(-std::sin(g_camYaw), 0, -std::cos(g_camYaw)), r(std::cos(g_camYaw), 0, -std::sin(g_camYaw));
@@ -1489,22 +1534,59 @@ void playerOnFoot(float dt, Camera* camForAim) {
     if (input::down('S')) mv -= f;
     if (input::down('D')) mv += r;
     if (input::down('A')) mv -= r;
-    bool moving = glm::length(mv) > 0;
-    float speed = input::down(input::SHIFT) ? 5.5f : 2.2f;
-    if (moving) { mv = glm::normalize(mv); g_player.yaw = std::atan2(mv.x, mv.z); }
-    phys::moveCharacter(g_player.ch, mv * speed, input::pressed(input::SPACE), dt);
+    bool keyMove = glm::length(mv) > 0;
     glm::vec3 feet = phys::characterFeet(g_player.ch);
+    float speed = input::down(input::SHIFT) ? 5.5f : 2.2f;
+    bool atDig = false;
+    glm::vec3 digCell(0);
+    if (keyMove) {
+        mv = glm::normalize(mv); g_player.yaw = std::atan2(mv.x, mv.z);
+        g_goal.act = A_NONE;
+        if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
+    } else if (g_goal.act != A_NONE) {
+        float reach = g_goal.act == A_OPERATE ? 3.4f : (g_goal.act == A_KIOSK_OUT || g_goal.act == A_KIOSK_RETURN) ? 3.f : 0.3f;
+        glm::vec3 d(g_goal.pos.x - feet.x, 0, g_goal.pos.z - feet.z);
+        float L = glm::length(d);
+        if (L > reach) {
+            d /= L; mv = d; g_player.yaw = std::atan2(d.x, d.z);
+            if (L > 14.f) speed = 4.5f;
+            speed = std::min(speed, L * 2.5f + 0.5f);
+            g_goal.stuckT += dt;
+            if (g_goal.stuckT > 1.5f) {
+                if (hdist(feet, g_goal.lastFeet) < 0.25f) { g_prog.toast("Can't get any closer from here", "warn"); g_goal.act = A_NONE; mv = glm::vec3(0); }
+                g_goal.stuckT = 0; g_goal.lastFeet = feet;
+            }
+        } else {
+            int act = g_goal.act;
+            g_goal.act = A_NONE;
+            if (act == A_DIG) { g_player.yaw = std::atan2(g_goal.face.x, g_goal.face.z); startDig(g_goal.target, g_player.yaw); }
+            else if (act == A_OPERATE) g_operateReq = g_goal.arg;
+            else if (act == A_KIOSK_OUT) g_kioskVirt = 'E';
+            else if (act == A_KIOSK_RETURN) g_kioskVirt = 'R';
+        }
+    } else if (g_player.plot >= 0) {
+        // stand right behind the cell being dug, facing it, so the shovel works exactly in front of the worker
+        Plot& pl = g_plots[g_player.plot];
+        int ci = PLOT_N / 2, cj = 0;
+        plotFind(pl, ci, cj);
+        glm::vec3 fwP(std::sin(pl.yaw), 0, std::cos(pl.yaw));
+        digCell = plotCell(pl, ci, cj);
+        glm::vec3 stand = digCell - fwP * 1.05f;
+        glm::vec3 d(stand.x - feet.x, 0, stand.z - feet.z);
+        float L = glm::length(d);
+        if (L > 0.3f) { d /= L; mv = d; speed = std::min(2.2f, L * 2.5f + 0.4f); g_player.yaw = std::atan2(d.x, d.z); }
+        else { atDig = true; glm::vec3 toCell(digCell.x - feet.x, 0, digCell.z - feet.z); if (glm::length(toCell) > 0.05f) g_player.yaw = std::atan2(toCell.x, toCell.z); }
+    }
+    bool moving = glm::length(mv) > 0;
+    phys::moveCharacter(g_player.ch, mv * speed, input::pressed(input::SPACE), dt);
     g_player.anim += glm::length(glm::vec2(phys::characterVelocity(g_player.ch).x, phys::characterVelocity(g_player.ch).z)) * dt;
-
-    // aim point: camera ray
-    glm::vec3 camF(-std::sin(g_camYaw) * std::cos(g_camPitch), std::sin(g_camPitch), -std::cos(g_camYaw) * std::cos(g_camPitch));
-    glm::vec3 eye = feet + glm::vec3(0, 1.7f, 0) - camF * g_camDist;
-    glm::vec3 aim;
-    bool haveAim = T->raycast(eye, camF, g_camDist + 9.f, aim) && hdist(aim, feet) < 7.f;
 
     int mi = nearestMachine(feet, 6.5f);
     g_prompt.clear();
-    if (mi < 0 && kioskInteract(feet)) return;
+    if (mi < 0 && kioskInteract(feet)) { g_kioskVirt = 0; return; }
+    g_kioskVirt = 0;
+    int req = g_operateReq; g_operateReq = -1;
+    if (req >= 0 && req < (int)g_m.size() && hdist(g_m[req].pos(), feet) < 6.5f) mi = req;
     if (mi >= 0) {
         Machine& m = g_m[mi];
         std::string why;
@@ -1514,31 +1596,24 @@ void playerOnFoot(float dt, Camera* camForAim) {
         else if (!g_prog.gate(gateName(m.kind), &why)) g_prompt = m.name + " locked: " + why;
         else {
             g_prompt = "[E] Operate " + m.name;
-            if (input::pressed('E')) {
-                g_player.vehicle = mi; m.driver = PLAYER; m.autopilot = false; g_player.plot = -1;
+            if (input::pressed('E') || req == mi) {
+                stopDig();
+                g_player.vehicle = mi; m.driver = PLAYER; m.autopilot = false;
                 if (m.acct == -1) { m.acct = 0; netEvent("claim", mi); }
                 g_camDist = m.kind == VK::Truck ? 15.f : 12.f;
                 return;
             }
         }
+        if (req == mi) g_prog.toast(g_prompt, "warn");
     }
-    // hand digging: click-to-repeat while the character stays at the plot
+    if (input::pressed('F')) {
+        if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
+        else { g_goal.act = A_NONE; glm::vec3 fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw)); startDig(feet + fw * 1.05f, g_player.yaw); }
+    }
     int pi = g_player.plot;
-    if (input::pressed('F') || input::mousePressed(0)) {
-        if (pi >= 0) { g_player.plot = -1; g_prog.toast("Stopped digging", "info"); }
-        else if (haveAim) {
-            int ex = plotAt(aim);
-            if (ex >= 0 && !g_plots[ex].done && (g_plots[ex].worker < 0 || g_plots[ex].worker == PLAYER)) g_player.plot = ex;
-            else if (ex < 0) g_player.plot = createPlot(aim, g_camYaw);
-            if (g_player.plot >= 0) { g_plots[g_player.plot].worker = PLAYER; g_player.taskT = 0; }
-        }
-    }
-    pi = g_player.plot;
     if (pi >= 0) {
         Plot& pl = g_plots[pi];
-        glm::vec3 c = plotCell(pl, PLOT_N / 2, PLOT_N / 2);
-        if (moving && g_player.taskT > 0.5f && hdist(feet, c) > 6.f) { g_player.plot = -1; pl.worker = -1; }
-        else if (hdist(feet, c) < 6.5f) {
+        if (atDig) {
             float cellTime = 5.f / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_HAND_DIG));
             g_player.taskT += dt;
             g_prog.count(C_IDLE_SECONDS, dt);
@@ -1547,16 +1622,13 @@ void playerOnFoot(float dt, Camera* camForAim) {
                 g_player.taskT = 0;
                 float v = plotStep(pl, PLAYER);
                 if (v > 0) { g_prog.award(S_HAND_DIG, v * 3.f, Src::Manual); g_prog.count(C_HAND_M3, v); }
-                else { pl.worker = -1; g_player.plot = -1; if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
+                else { stopDig(); if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
             }
             char b[160];
             std::snprintf(b, sizeof b, "Hand digging — lift %d/%d (%.1f m deep)  [F] stop", std::min(pl.lift + 1, PLOT_LIFTS), PLOT_LIFTS, plotDepth(pl));
             g_prompt = b;
-        } else g_prompt = "Walk back to your plot to keep digging";
-    } else if (g_prompt.empty() && haveAim) {
-        int ex = plotAt(aim);
-        g_prompt = ex >= 0 ? (g_plots[ex].done ? "Completed plot" : "[F] Resume digging this plot") : "[F / Click] Start a hand-dig plot here";
-    }
+        } else g_prompt = "Stepping up to the dig";
+    } else if (g_prompt.empty() && !moving) g_prompt = "[F] Dig in front · Click to walk · Right-click for actions";
     // blasting
     for (auto& h : g_holes) {
         if (h.owner != PLAYER || h.charged || hdist(h.pos, feet) > 3.f) continue;
@@ -1720,6 +1792,7 @@ std::string escj(const std::string& s) {
     for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += c; }
     return o;
 }
+std::string jsonStr(const std::string& s) { return "\"" + escj(s) + "\""; }
 }  // namespace
 
 // ================================================================== public
@@ -1988,9 +2061,11 @@ void draw(float time) {
 
 void camera(Camera& cam, float dt) {
     if (g_freeCam) return;
-    glm::vec2 md = input::mouseDelta();
-    g_camYaw -= md.x * 0.0022f;
-    g_camPitch = std::clamp(g_camPitch - md.y * 0.0022f, -1.2f, 0.6f);
+    // arrow keys orbit the camera: Left swings the view right, Right swings it left, Up tilts it down over the worker
+    float turn = (input::down(input::RIGHT) ? 1.f : 0.f) - (input::down(input::LEFT) ? 1.f : 0.f);
+    float tilt = (input::down(input::UP) ? 1.f : 0.f) - (input::down(input::DOWN) ? 1.f : 0.f);
+    g_camYaw += turn * 1.8f * dt;
+    g_camPitch = std::clamp(g_camPitch - tilt * 1.1f * dt, -1.35f, 0.3f);
     g_camDist = std::clamp(g_camDist * std::pow(1.1f, input::wheel() * 0.01f), 2.5f, 40.f);
     glm::vec3 pivot;
     if (g_follow >= 0 && g_follow < (int)g_m.size()) {
@@ -2004,6 +2079,7 @@ void camera(Camera& cam, float dt) {
         pivot = phys::characterFeet(g_player.ch) + glm::vec3(0, 1.3f, 0) - glm::vec3(std::cos(g_camYaw), 0, -std::sin(g_camYaw)) * 0.55f;
         glm::vec3 f(-std::sin(g_camYaw) * std::cos(g_camPitch), std::sin(g_camPitch), -std::cos(g_camYaw) * std::cos(g_camPitch));
         cam.pos = pivot - f * g_camDist; cam.yaw = g_camYaw; cam.pitch = g_camPitch;
+        g_lastCam = cam;
         return;
     }
     else if (g_player.vehicle >= 0) pivot = g_m[g_player.vehicle].pos() + glm::vec3(0, 3.f, 0);
@@ -2015,13 +2091,96 @@ void camera(Camera& cam, float dt) {
     cam.pos = pivot - f * dist;
     if (g_shake > 0) cam.pos += glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) * g_shake * 0.25f;
     cam.yaw = g_camYaw; cam.pitch = g_camPitch;
-    (void)dt;
+    g_lastCam = cam;
 }
 
 bool freeCam() { return g_freeCam; }
 
+// the ground point under the cursor (nx, ny in -1..1, y up) and the machine the ray passes closest to
+bool cursorHit(float nx, float ny, float aspect, glm::vec3& hit, int* machine = nullptr) {
+    const Camera& c = g_lastCam;
+    glm::vec3 f = c.forward(), rt = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), up = glm::cross(rt, f);
+    float ty = std::tan(c.fovY * 0.5f);
+    glm::vec3 d = glm::normalize(f + rt * (nx * ty * aspect) + up * (ny * ty));
+    bool ok = T->raycast(c.pos, d, 600.f, hit);
+    if (machine) {
+        *machine = -1;
+        float best = 3.2f, far = ok ? glm::length(hit - c.pos) + 4.f : 600.f;
+        for (size_t i = 0; i < g_m.size(); ++i) {
+            glm::vec3 p = g_m[i].pos() + glm::vec3(0, 1.5f, 0);
+            float t = glm::dot(p - c.pos, d);
+            if (t < 0 || t > far) continue;
+            float dist = glm::length(p - (c.pos + d * t));
+            if (dist < best) { best = dist; *machine = (int)i; }
+        }
+        if (*machine >= 0 && !ok) { hit = g_m[*machine].pos(); ok = true; }
+    }
+    return ok;
+}
+void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg = -1) {
+    glm::vec3 feet = phys::characterFeet(g_player.ch);
+    stopDig();
+    g_goal = Goal{};
+    g_goal.act = act; g_goal.pos = pos; g_goal.target = target; g_goal.arg = arg; g_goal.lastFeet = feet;
+    glm::vec3 d(target.x - feet.x, 0, target.z - feet.z);
+    g_goal.face = glm::length(d) > 0.05f ? glm::normalize(d) : glm::vec3(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
+}
 void command(const char* cmd) {
     int a;
+    float cx, cy, ca, px, py, pz;
+    char id[48];
+    if (std::sscanf(cmd, "goto %f %f %f", &cx, &cy, &ca) == 3) {
+        glm::vec3 h;
+        if (g_player.vehicle < 0 && !g_editLook && cursorHit(cx, cy, ca, h)) goalTo(A_WALK, h, h);
+        return;
+    }
+    if (std::sscanf(cmd, "ctx %f %f %f", &cx, &cy, &ca) == 3) {
+        glm::vec3 h; int mi = -1;
+        std::ostringstream o;
+        o << "{\"o\":[";
+        if (g_player.vehicle < 0 && !g_editLook && cursorHit(cx, cy, ca, h, &mi)) {
+            std::vector<std::pair<std::string, std::string>> opts;   // id, label ("!" prefix = unavailable, label is the reason)
+            if (mi >= 0) {
+                Machine& m = g_m[mi];
+                std::string why;
+                if (m.netDriver >= 0 || m.acct > 0) opts.push_back({"!", m.name + " belongs to another player"});
+                else if (m.driver > 0) opts.push_back({"!", m.name + " is operated by " + g_npc[m.driver - 1].name});
+                else if (!g_prog.gate(gateName(m.kind), &why)) opts.push_back({"!", m.name + " — " + why});
+                else opts.push_back({"op:" + std::to_string(mi), "Operate " + m.name});
+            }
+            if (hdist(h, g_kiosk) < 6.f) {
+                opts.push_back({"kout", "Dispatch: bring out a machine"});
+                opts.push_back({"kret", "Dispatch: return idle machines"});
+            }
+            if (mi < 0) {
+                int ex = plotAt(h);
+                if (ex >= 0 && g_plots[ex].done) opts.push_back({"!", "This plot is finished"});
+                else if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) opts.push_back({"!", "Someone is digging this plot"});
+                else opts.push_back({"dig", ex >= 0 ? "Keep digging this plot" : "Dig here (" + std::string(g_prog.currentTool().name) + ")"});
+                opts.push_back({"walk", "Walk here"});
+            }
+            for (size_t i = 0; i < opts.size(); ++i)
+                o << (i ? "," : "") << "{\"id\":" << jsonStr(opts[i].first) << ",\"t\":" << jsonStr(opts[i].second) << "}";
+            char b[96]; std::snprintf(b, sizeof b, "],\"p\":[%.2f,%.2f,%.2f]}", h.x, h.y, h.z);
+            o << b;
+        } else o << "]}";
+        std::string j = o.str();
+        EM_ASM({ window.ui && window.ui.context && window.ui.context(UTF8ToString($0)); }, j.c_str());
+        return;
+    }
+    if (std::sscanf(cmd, "act %47s %f %f %f", id, &px, &py, &pz) == 4) {
+        if (g_player.vehicle >= 0) return;
+        glm::vec3 p(px, py, pz), feet = phys::characterFeet(g_player.ch);
+        if (!std::strcmp(id, "walk")) goalTo(A_WALK, p, p);
+        else if (!std::strcmp(id, "dig")) {
+            glm::vec3 d(p.x - feet.x, 0, p.z - feet.z);
+            glm::vec3 dir = glm::length(d) > 0.05f ? glm::normalize(d) : glm::vec3(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
+            goalTo(A_DIG, p - dir * 1.05f, p);
+        } else if (!std::strncmp(id, "op:", 3)) { int m = std::atoi(id + 3); if (m >= 0 && m < (int)g_m.size()) goalTo(A_OPERATE, g_m[m].pos(), g_m[m].pos(), m); }
+        else if (!std::strcmp(id, "kout")) goalTo(A_KIOSK_OUT, g_kiosk, g_kiosk);
+        else if (!std::strcmp(id, "kret")) goalTo(A_KIOSK_RETURN, g_kiosk, g_kiosk);
+        return;
+    }
     if (!std::strcmp(cmd, "freecam")) g_freeCam = !g_freeCam;
     else if (!std::strncmp(cmd, "appearance ", 11)) {
         Look l; if (std::sscanf(cmd + 11, "%d %d %d", &l.skin, &l.hair, &l.hairCol) == 3) {
