@@ -181,6 +181,8 @@ export type RadarToken = {
   axiomScore?: RadarAxiomScore | null
   /** The momentum engine's reading: buyer velocity, volume absorption, smart money, order flow and socials minus rug-risk penalties. */
   momentum?: RadarMomentum | null
+  /** Wallets that bought two or more past action coins (400+ holders, 300+ viewers) early, buying this coin in the last 10 minutes. */
+  actionBuyers?: { count: number; wallets: string[] } | null
   scoreParts?: RadarScorePart[]
   botClimb?: boolean
   researchScore?: number | null
@@ -317,9 +319,9 @@ export type RadarPayload = {
   early?: RadarEarlySummary | null
 }
 
-export type RadarAxiomScore = { score: number; parts: Array<{ measure: string; value: number; scaled: number; weight: number }>; reference: number }
+export type RadarAxiomScore = { score: number; parts: Array<{ measure: string; value: number; scaled: number; weight: number }>; reference: number; raw?: number; caps?: string[] }
 
-export type RadarLiveFigures = Pick<RadarToken, 'viewers' | 'viewersPerMin' | 'viewerSurge' | 'priceUsd' | 'marketCap' | 'priceChange' | 'priceChangeSources' | 'gains' | 'holdersPerMin' | 'advice' | 'holderTraits' | 'holderRisk' | 'score' | 'rawScore' | 'scoreCuts' | 'scoreParts' | 'botClimb' | 'alerts' | 'safetyPlan' | 'runnerThesis' | 'learnedEdge' | 'scoreLedger' | 'scoreTrail' | 'dex' | 'momentum'>
+export type RadarLiveFigures = Pick<RadarToken, 'viewers' | 'viewersPerMin' | 'viewerSurge' | 'priceUsd' | 'marketCap' | 'priceChange' | 'priceChangeSources' | 'gains' | 'holdersPerMin' | 'advice' | 'holderTraits' | 'holderRisk' | 'score' | 'rawScore' | 'scoreCuts' | 'scoreParts' | 'botClimb' | 'alerts' | 'safetyPlan' | 'runnerThesis' | 'learnedEdge' | 'scoreLedger' | 'scoreTrail' | 'dex' | 'momentum' | 'axiomScore'>
 
 export type RadarMomentumRegime = 'EARLY_TRENCHES' | 'BONDED_RUNNERS'
 
@@ -361,7 +363,7 @@ export type RadarHotPatch = { at: number; coins: Array<{ mint: string; momentum:
 export type RadarLivePatch = { at: number; tokens: Record<string, RadarLiveFigures> }
 
 export function liveFiguresOf(token: RadarToken): RadarLiveFigures {
-  return { viewers: token.viewers, viewersPerMin: token.viewersPerMin, viewerSurge: token.viewerSurge, priceUsd: token.priceUsd, marketCap: token.marketCap, priceChange: token.priceChange, priceChangeSources: token.priceChangeSources, gains: token.gains, holdersPerMin: token.holdersPerMin, advice: token.advice, holderTraits: token.holderTraits, holderRisk: token.holderRisk, score: token.score, rawScore: token.rawScore, scoreCuts: token.scoreCuts, scoreParts: token.scoreParts, botClimb: token.botClimb, alerts: token.alerts, safetyPlan: token.safetyPlan, runnerThesis: token.runnerThesis, learnedEdge: token.learnedEdge, scoreLedger: token.scoreLedger, scoreTrail: token.scoreTrail, dex: token.dex, momentum: token.momentum }
+  return { viewers: token.viewers, viewersPerMin: token.viewersPerMin, viewerSurge: token.viewerSurge, priceUsd: token.priceUsd, marketCap: token.marketCap, priceChange: token.priceChange, priceChangeSources: token.priceChangeSources, gains: token.gains, holdersPerMin: token.holdersPerMin, advice: token.advice, holderTraits: token.holderTraits, holderRisk: token.holderRisk, score: token.score, rawScore: token.rawScore, scoreCuts: token.scoreCuts, scoreParts: token.scoreParts, botClimb: token.botClimb, alerts: token.alerts, safetyPlan: token.safetyPlan, runnerThesis: token.runnerThesis, learnedEdge: token.learnedEdge, scoreLedger: token.scoreLedger, scoreTrail: token.scoreTrail, dex: token.dex, momentum: token.momentum, axiomScore: token.axiomScore }
 }
 
 export function applyLivePatch(payload: RadarPayload, patch: RadarLivePatch): RadarPayload {

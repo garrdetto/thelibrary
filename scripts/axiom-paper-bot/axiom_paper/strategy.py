@@ -12,8 +12,8 @@ Settings = Mapping[str, Any]
 
 SAFETY_ALLOWED = {"safe": {"safe"}, "caution": {"safe", "caution"}}
 PHASES_SKIPPED = {"overdue": {"overdue"}, "late": {"late", "overdue"}}
-MODES = ("score", "quality", "dex", "blend")
-MODE_LABELS = {"score": "score", "quality": "quality score", "dex": "DexScreener score", "blend": "blended score"}
+MODES = ("score", "dex", "blend")
+MODE_LABELS = {"score": "score", "dex": "DexScreener score", "blend": "blended score"}
 QUICK_EXITS = ("stop_loss_pct", "take_profit_pct", "take_profit_sell_pct", "trailing_stop_pct", "trailing_start_pct", "max_hold_minutes")
 
 
@@ -88,8 +88,6 @@ def mode_of(settings: Settings, position: Position | None = None) -> str:
 
 
 def mode_value(coin: Coin, mode: str) -> float | None:
-    if mode == "quality":
-        return coin.quality
     if mode == "dex":
         return coin.dex_score
     if mode == "blend":
@@ -159,8 +157,6 @@ def entry_block(coin: Coin, settings: Settings, data_age_seconds: float, trend: 
     allowed = SAFETY_ALLOWED.get(s["entry.safety"])
     if allowed is not None and coin.safety not in allowed:
         return f"safety is {coin.safety}"
-    if coin.failed_checks > s["entry.max_failed_checks"]:
-        return f"{coin.failed_checks} failed quality checks"
     if s["entry.max_gain_5m_pct"] > 0 and coin.gain_5m is not None and coin.gain_5m > s["entry.max_gain_5m_pct"]:
         return f"already up {coin.gain_5m:.0f}% in 5m"
     if s["entry.max_market_cap_usd"] > 0 and coin.market_cap is not None and coin.market_cap > s["entry.max_market_cap_usd"]:
@@ -262,7 +258,7 @@ def verify_block(coin: Coin, quote: Quote | None, settings: Settings, now: int, 
 
 
 def conviction(coin: Coin, settings: Settings) -> float:
-    """0 at the mode's buy level, 1 at a perfect score or quality; a learned chance can lift it."""
+    """0 at the mode's buy level, 1 at a perfect score; a learned chance can lift it."""
     mode = settings["mode.pick_by"]
     floor = settings[f"mode.{mode}_buy_at"]
     value = mode_value(coin, mode) or 0.0
@@ -389,12 +385,4 @@ def _mode_exit(position: Position, coin: Coin, settings: Settings) -> Exit | Non
         drop = settings[f"mode.{mode}_drop_points"]
         if drop > 0 and position.peak_mode is not None and value <= position.peak_mode - drop:
             return Exit(f"{label} fell {position.peak_mode - value:.0f} points from its best of {position.peak_mode:.0f}", 1.0)
-    if mode == "quality" and settings["mode.quality_sell_on_new_fail"]:
-        before = position.entry.get("failedLabels")
-        if isinstance(before, list):
-            new = [check for check in coin.failed_labels if check not in before]
-        else:
-            new = list(coin.failed_labels) if coin.failed_checks > int(position.entry.get("failedChecks") or 0) else []
-        if new:
-            return Exit(f"Quality check failed: {new[0]}", 1.0)
     return None

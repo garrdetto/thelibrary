@@ -25,6 +25,7 @@ import { earlyState } from './early-state.js'
 import { axiomListsOf } from './axiom-lists.js'
 import { axiomScore } from './axiom-score.js'
 import { momentumChart, momentumFor, noteMomentumAuthorities } from './momentum/engine.js'
+import { actionBuyersFor } from './action-buyers.js'
 import { pulseFeedSeen } from './pulse-feed.js'
 
 const detailWindowMs = 6 * 60 * 60 * 1000
@@ -529,6 +530,7 @@ function buildToken(database: TrackerDatabase, token: TokenRow, snapshots: Snaps
     runnerScore: runner.score,
     axiomScore: axiom,
     momentum: momentumFor(token.mint),
+    actionBuyers: actionBuyersFor(token.mint),
     scoreCuts: runner.cuts,
     scoreParts: runner.parts,
     botClimb,

@@ -14,6 +14,7 @@ import { useScoreMode } from './score-mode'
 import { fetchTokenDetail } from './useRadarFeed'
 import { AxiomLiveChart } from './MomentumChart'
 import { MomentumPanel } from './MomentumPanel'
+import { AxiomScoreWhy } from './AxiomScoreWhy'
 
 const tooltipStyle = { background: 'var(--tone-82)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--tone-0)' }
 const authorityLabel = (value: boolean | null) => value === null ? 'Unknown' : value ? 'Enabled' : 'Revoked'
@@ -99,6 +100,7 @@ export function TokenDrawer({ token, chartWindow, fast, onClose, onTogglePin }: 
       {live.signalReasons.length > 0 && <ul className="radar-pick-reasons">{live.signalReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
 
       <AxiomLiveChart token={live} detail={detail}/>
+      <AxiomScoreWhy token={live}/>
       <MomentumPanel token={live}/>
 
       <section className="radar-drawer-section">
