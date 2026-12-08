@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { axiomMeasures, axiomScore, noteAxiomRow, resetAxiomScoreForTests, scaleMeasure } from './axiom-score.js'
+import { axiomMeasures, axiomScore, dropPenalty, noteAxiomRow, resetAxiomScoreForTests, scaleMeasure } from './axiom-score.js'
 import type { PulseRow } from './pulse-feed.js'
 
 const row = (over: Partial<PulseRow>): PulseRow => ({
@@ -64,4 +64,52 @@ test('one pool per coin: the followed pool stays unless another is over twice as
   assert.equal(deeperPool(pool('B', 150), pool('A', 100), 'A'), false)
   assert.equal(deeperPool(pool('B', 250), pool('A', 100), 'A'), true)
   assert.equal(deeperPool(pool('B', 150), pool('A', 100), null), true)
+})
+
+test('action measures come from the 5-minute running totals, scaled to the market cap', () => {
+  resetAxiomScoreForTests()
+  const mint = 'Mint5555555555555555555555555555555555555555'
+  noteAxiomRow(mint, row({ marketCap: 1_000, volume: 100, numTxns: 1_000, numBuys: 600, numSells: 400, liquidityNative: 50 }), 100, 0)
+  noteAxiomRow(mint, row({ marketCap: 1_000, volume: 300, numTxns: 1_600, numBuys: 1_000, numSells: 600, liquidityNative: 50 }), 100, 300_000)
+  const measures = axiomMeasures(mint, 300_000)
+  assert.equal(measures.tradesPerK, 6)
+  assert.equal(measures.volume5mToMcap, 0.2)
+  assert.equal(measures.liquidityToMcap, 0.1)
+  assert.equal(measures.buyShare5m, 400 / 600 * 100)
+})
+
+test('a coin that just tanked or has little action cannot score 80 or more', () => {
+  resetAxiomScoreForTests()
+  const busy = { numTxns: 0, numBuys: 0, numSells: 0, userCount: 400 }
+  const tanked = 'Mint6666666666666666666666666666666666666666'
+  noteAxiomRow(tanked, row({ ...busy, marketCap: 1_000 }), 100, 0)
+  noteAxiomRow(tanked, row({ ...busy, marketCap: 1_000, numTxns: 2_000, numBuys: 900, numSells: 1_100 }), 100, 120_000)
+  noteAxiomRow(tanked, row({ ...busy, marketCap: 700, numTxns: 2_400, numBuys: 1_000, numSells: 1_400 }), 100, 160_000)
+  const score = axiomScore(tanked, 160_000)!
+  assert.ok(score.score <= 50, `score ${score.score}`)
+  assert.match(score.caps!.join(' '), /Tanked/)
+
+  const quiet = 'Mint7777777777777777777777777777777777777777'
+  noteAxiomRow(quiet, row({ marketCap: 1_000, numTxns: 0, userCount: 60 }), 100, 0)
+  noteAxiomRow(quiet, row({ marketCap: 1_050, numTxns: 50, userCount: 60 }), 100, 120_000)
+  const quietScore = axiomScore(quiet, 120_000)!
+  assert.ok(quietScore.score <= 70)
+  assert.match(quietScore.caps!.join(' '), /trades in 5 minutes/)
+  assert.match(quietScore.caps!.join(' '), /viewers/)
+})
+
+test('a falling price costs points, the last 5 seconds most', () => {
+  resetAxiomScoreForTests()
+  const fast = 'Mint8888888888888888888888888888888888888888'
+  for (let second = 0; second <= 60; second += 1) noteAxiomRow(fast, row({ marketCap: second < 56 ? 1_000 : 970 }), 100, second * 1_000)
+  const slow = 'Mint9999999999999999999999999999999999999999'
+  for (let second = 0; second <= 60; second += 1) noteAxiomRow(slow, row({ marketCap: second < 5 ? 1_000 : 970 }), 100, second * 1_000)
+  const quick = dropPenalty(fast, 60_000)
+  const old = dropPenalty(slow, 60_000)
+  assert.equal(quick.drops[0].seconds, 5)
+  assert.ok(quick.points > old.points, `${quick.points} vs ${old.points}`)
+  assert.equal(quick.points, Math.round((0.4 * 1 + 0.3 * 0.6 + 0.2 * 0.3 + 0.1 * 0.2) * 60))
+  const flat = 'MintAAAA9999999999999999999999999999999999999'
+  for (let second = 0; second <= 60; second += 1) noteAxiomRow(flat, row({ marketCap: 1_000 + second }), 100, second * 1_000)
+  assert.equal(dropPenalty(flat, 60_000).points, 0)
 })

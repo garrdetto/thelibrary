@@ -47,14 +47,11 @@ COMMON: Values = {
     "mode.dex_quick_exits": False,
     "mode.score_sell_below": 0,
     "mode.score_drop_points": 0,
-    "mode.quality_sell_below": 0,
-    "mode.quality_drop_points": 0,
     "mode.dex_sell_below": 0,
     "mode.dex_drop_points": 0,
     "mode.blend_sell_below": 0,
     "mode.blend_drop_points": 0,
     "mode.score_trend": "any",
-    "mode.quality_trend": "any",
     "mode.dex_trend": "any",
     "mode.blend_trend": "any",
     "exit.take_profit_sell_pct": 100,
@@ -75,7 +72,7 @@ COMMON: Values = {
 
 PICKY: dict[str, Values] = {
     "strict": {
-        "entry.signal": "buy", "entry.safety": "safe", "entry.max_failed_checks": 0, "entry.skip_warnings": True, "entry.radar_advice": "follow",
+        "entry.signal": "buy", "entry.safety": "safe", "entry.skip_warnings": True, "entry.radar_advice": "follow",
         "entry.min_viewers": 50, "entry.min_liquidity_usd": 15_000, "entry.min_volume_5m_usd": 5_000, "entry.min_buy_share_pct": 55,
         "entry.min_age_minutes": 3, "entry.max_gain_5m_pct": 100, "entry.confirm_pulls": 2, "mode.dex_confirm_pulls": 2, "mode.dex_skip_viewers": False,
         "verify.enabled": True, "verify.max_live_drop_pct": 8, "verify.max_drop_from_high_pct": 20, "verify.max_drop_30s_pct": 6,
@@ -83,7 +80,7 @@ PICKY: dict[str, Values] = {
         "exit.on_tighten": "tighten_stop", "exit.tighten_trailing_pct": 12, "exit.left_radar": "tighten",
     },
     "normal": {
-        "entry.signal": "any", "entry.safety": "caution", "entry.max_failed_checks": 1, "entry.skip_warnings": True, "entry.radar_advice": "never_only",
+        "entry.signal": "any", "entry.safety": "caution", "entry.skip_warnings": True, "entry.radar_advice": "never_only",
         "entry.min_viewers": 20, "entry.min_liquidity_usd": 8_000, "entry.min_volume_5m_usd": 3_000, "entry.min_buy_share_pct": 50,
         "entry.min_age_minutes": 2, "entry.max_gain_5m_pct": 150, "entry.confirm_pulls": 1, "mode.dex_confirm_pulls": 1, "mode.dex_skip_viewers": True,
         "verify.enabled": True, "verify.max_live_drop_pct": 10, "verify.max_drop_from_high_pct": 25, "verify.max_drop_30s_pct": 8,
@@ -91,7 +88,7 @@ PICKY: dict[str, Values] = {
         "exit.on_tighten": "ignore", "exit.tighten_trailing_pct": 12, "exit.left_radar": "ignore",
     },
     "loose": {
-        "entry.signal": "any", "entry.safety": "any", "entry.max_failed_checks": 2, "entry.skip_warnings": True, "entry.radar_advice": "never_only",
+        "entry.signal": "any", "entry.safety": "any", "entry.skip_warnings": True, "entry.radar_advice": "never_only",
         "entry.min_viewers": 0, "entry.min_liquidity_usd": 5_000, "entry.min_volume_5m_usd": 1_500, "entry.min_buy_share_pct": 45,
         "entry.min_age_minutes": 1, "entry.max_gain_5m_pct": 300, "entry.confirm_pulls": 1, "mode.dex_confirm_pulls": 1, "mode.dex_skip_viewers": True,
         "verify.enabled": True, "verify.max_live_drop_pct": 15, "verify.max_drop_from_high_pct": 35, "verify.max_drop_30s_pct": 12,
@@ -118,7 +115,7 @@ def expand(dials: Mapping[str, Any]) -> Values:
     amount = dials["buy.amount_sol"]
     rules.update({
         "mode.pick_by": dials["buy.pick_by"],
-        **{f"mode.{mode}_buy_at": buy_at for mode in ("score", "quality", "dex", "blend")},
+        **{f"mode.{mode}_buy_at": buy_at for mode in ("score", "dex", "blend")},
         "risk.buy_amount_sol": amount,
         "risk.max_per_coin_sol": amount * 2,
         "risk.min_position_sol": min(0.02, amount),

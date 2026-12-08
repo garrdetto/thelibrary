@@ -75,7 +75,7 @@ export function leanPayload(payload: RadarPayload, fullFor: number, tokenLimit =
 
 function slimLive(live: { at: number; tokens: Record<string, RadarLiveFigures> } | undefined) {
   if (!live) return live
-  return { at: live.at, tokens: Object.fromEntries(Object.entries(live.tokens).map(([mint, figures]) => [mint, { ...figures, scoreLedger: undefined, scoreTrail: undefined, momentum: figures.momentum ? { ...figures.momentum, positives: [], penalties: [] } : figures.momentum }])) }
+  return { at: live.at, tokens: Object.fromEntries(Object.entries(live.tokens).map(([mint, figures]) => [mint, { ...figures, scoreLedger: undefined, scoreTrail: undefined, momentum: figures.momentum ? { ...figures.momentum, positives: [], penalties: [] } : figures.momentum, axiomScore: figures.axiomScore ? { ...figures.axiomScore, parts: [] } : figures.axiomScore }])) }
 }
 
 const detailCache = new Map<string, { at: number; detail: RadarTokenDetail }>()
