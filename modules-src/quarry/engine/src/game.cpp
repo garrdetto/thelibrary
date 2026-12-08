@@ -618,9 +618,13 @@ float plotStep(Plot& pl, int who) {
                 glm::vec3 bc(c.x, (topY + botY) * 0.5f, c.z);
                 glm::mat3 rot = glm::mat3(Ry(pl.yaw));
                 auto e = T->digBox(bc, {0.5f, (topY - botY) * 0.5f, 0.5f}, rot, 0.05f, (uint32_t)(frand() * 1e9f));
+                if (stroke && e.removedM3 < 0.004f && botY > cellTarget) {   // a sliver the voxels can't resolve: finish the cell to its target
+                    glm::vec3 bc2(c.x, (topY + cellTarget) * 0.5f, c.z);
+                    e = T->digBox(bc2, {0.5f, (topY - cellTarget) * 0.5f, 0.5f}, rot, 0.05f, (uint32_t)(frand() * 1e9f));
+                }
                 // spoil: bulked volume heaped beside the plot (open land: shovelled into a barrow or the skid loader)
                 float bulk = e.removedM3 * 1.25f;
-                if (stroke) { stowSpoil(bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE); return e.removedM3; }
+                if (stroke) { stowSpoil(bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE); return std::max(e.removedM3, 0.f); }
                 glm::vec3 sp = pl.spoil + glm::vec3(frand(-1.2f, 1.2f), 0, frand(-0.8f, 0.8f));
                 sp = onGround(sp);
                 safePile(sp, bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE, (uint32_t)(frand() * 1e9f), 34.f);
@@ -1627,7 +1631,7 @@ void playerOnFoot(float dt, Camera* camForAim) {
         bool room = !Terrain::kOpenLand || canStow(kStrokeSlice * 1.25f);
         if (atDig && !room) {
             pl.progress = 0;
-            g_prompt = g_barrows[0].load >= kBarrowCap * 0.9f ? "Wheelbarrow full — [H] wheel it to the deposit" + std::string(g_helpers.empty() ? "" : " or wait for a helper's barrow")
+            g_prompt = barrowFull(g_barrows[0].load) ? "Wheelbarrow full — [H] wheel it to the deposit" + std::string(g_helpers.empty() ? "" : " or wait for a helper's barrow")
                                                              : "Nothing to shovel into — bring your wheelbarrow over (right-click it → Push wheelbarrow)";
         } else if (atDig) {
             float cellTime = (Terrain::kOpenLand ? 5.f * kStrokeSlice / LIFT : 5.f) / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_HAND_DIG));
@@ -1638,7 +1642,7 @@ void playerOnFoot(float dt, Camera* camForAim) {
                 g_player.taskT = 0;
                 float v = plotStep(pl, PLAYER);
                 if (v > 0) { g_prog.award(S_HAND_DIG, v * 3.f, Src::Manual); g_prog.count(C_HAND_M3, v); }
-                else { stopDig(); if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
+                else if (v < 0) { stopDig(); if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
             }
             char b[160];
             std::snprintf(b, sizeof b, "Hand digging — lift %d/%d (%.1f m deep)%s  [F] stop", std::min(pl.lift + 1, PLOT_LIFTS), PLOT_LIFTS, plotDepth(pl),
@@ -2515,6 +2519,7 @@ std::string mapInfoJson() {
     o << "{\"n\":" << kMapN << ",\"x0\":" << kMapX0 << ",\"z0\":" << kMapZ0 << ",\"road\":[";
     for (size_t i = 0; i < g_loop.size(); ++i) { if (i) o << ','; P(g_loop[i]); }
     o << "],\"yard\":{\"c\":"; P(S.yardC); o << ",\"r\":" << Terrain::kYardR << ",\"bays\":[";
+    if (!g_loop.empty())
     for (int b = 0; b < Y_N; ++b) { if (b) o << ','; o << "{\"n\":\"" << kBayName[b] << "\",\"p\":"; P(g_bays[b].stop + g_bays[b].out * 7.f); o << '}'; }
     o << "]},\"lot\":[";
     P(S.at(Terrain::kLotU0, Terrain::kLotV1)); o << ','; P(S.at(Terrain::kLotU1, Terrain::kLotV1)); o << ',';
@@ -2525,8 +2530,9 @@ std::string mapInfoJson() {
     o << "{\"n\":\"Wash bay\",\"k\":\"wash\",\"p\":"; P(g_wash); o << "},";
     o << "{\"n\":\"Dispatch\",\"k\":\"kiosk\",\"p\":"; P(g_kiosk); o << "},";
     o << "{\"n\":\"Site office\",\"k\":\"office\",\"p\":"; P(S.at(4, 20)); o << "},";
-    o << "{\"n\":\"Fuel\",\"k\":\"fuel\",\"p\":"; P(S.at(20, 17)); o << "},";
-    o << "{\"n\":\"Loading bay\",\"k\":\"bay\",\"p\":"; P(g_bay); o << "}";
+    o << "{\"n\":\"Fuel\",\"k\":\"fuel\",\"p\":"; P(S.at(20, 17)); o << "}";
+    if (Terrain::kOpenLand) { o << ",{\"n\":\"Deposit\",\"k\":\"bay\",\"p\":"; P(Terrain::depositCentre()); o << "}"; }
+    else { o << ",{\"n\":\"Loading bay\",\"k\":\"bay\",\"p\":"; P(g_bay); o << "}"; }
     glm::vec2 pc = Terrain::pitCentre();
     o << "],\"pit\":[" << pc.x << ',' << pc.y << "]}";
     return o.str();
@@ -2597,6 +2603,7 @@ std::string hudJson() {
     o << ",\"crewTasks\":[";
     for (size_t i = 0; i < g_npc.size(); ++i) { if (i) o << ','; o << "\"" << g_npc[i].name << ": " << escj(g_npc[i].task) << "\""; }
     for (size_t i = 0; i < g_helpers.size(); ++i) { if (i || !g_npc.empty()) o << ','; o << "\"" << g_helpers[i].name << ": " << escj(g_helpers[i].task) << "\""; }
+    { bool any = !g_npc.empty() || !g_helpers.empty(); for (auto& t : plantTasks()) { if (any) o << ','; any = true; o << "\"" << escj(t) << "\""; } }
     o << "],\"ev\":[";
     for (size_t i = 0; i < g_prog.events.size(); ++i) { if (i) o << ','; o << g_prog.events[i]; }
     o << "],\"lv\":[";

@@ -4,6 +4,11 @@
 
 constexpr float kBarrowCap = 0.45f, kSkidCap = 1.0f, kTruckCap = 6.f;
 constexpr int kMaxHelpers = 3;
+constexpr float kStrokeBulk = 0.125f;   // one shovel stroke, bulked (kStrokeSlice x 1 m2 x 1.25)
+// full = can't take another shovelful (or, for the truck, another skid bucket)
+bool barrowFull(float load) { return load + kStrokeBulk > kBarrowCap * 1.05f; }
+bool skidFull(float load) { return load + kStrokeBulk > kSkidCap * 1.05f; }
+bool truckFull(float load) { return load + kSkidCap > kTruckCap * 1.05f; }
 
 struct Barrow { glm::vec3 pos{0}; float yaw = 0, load = 0; uint8_t mat = M_DIRT; int carrier = -1; glm::mat4 prevM{1}; bool drawn = false; };
 std::vector<Barrow> g_barrows;   // [0] is the player's; helper k pushes g_barrows[k]
@@ -178,7 +183,7 @@ void updateHelpers(float dt) {
         Barrow& b = g_barrows[h.barrow];
         glm::vec3 feet = phys::characterFeet(h.p.ch);
         bool pushing = true;
-        if (h.state != H_TO_DEPOSIT && (b.load >= kBarrowCap * 0.95f || (!g_dig.on && b.load > 0.05f))) {
+        if (h.state != H_TO_DEPOSIT && (barrowFull(b.load) || (!g_dig.on && b.load > 0.05f))) {
             h.state = H_TO_DEPOSIT; h.dumpAt = depositPoint(feet);
         }
         switch (h.state) {
@@ -236,15 +241,15 @@ void updateSkid(float dt) {
     if (!ok) return;
     Kin& s = g_skid; Kin& tr = g_dumpTruck;
     glm::vec3 truckSpot = g_dig.stand - g_dig.fwd * 9.f + g_dig.side * 4.5f;
-    glm::vec3 skidSpot = g_dig.stand + g_dig.side * 2.6f + g_dig.fwd * 0.2f;
+    glm::vec3 skidSpot = g_dig.stand + g_dig.side * 4.3f + g_dig.fwd * 0.2f;   // bucket lip about a shovel's throw from the worker
     // dump truck
     switch (tr.state) {
         case K_HOME: case K_RETURN:
             if (g_dig.on) { if (kinDrive(tr, truckSpot, 5.f, dt, 1.2f)) { tr.state = K_AT_DIG; tr.yaw = std::atan2(g_dig.fwd.x, g_dig.fwd.z); } }
-            else if (tr.state == K_RETURN && kinDrive(tr, tr.home, 5.f, dt, 1.2f)) { tr.state = K_HOME; }
+            else if (tr.state == K_RETURN && kinDrive(tr, tr.home, 5.f, dt, 1.2f)) { tr.state = K_HOME; tr.yaw = tr.homeYaw; }
             break;
         case K_AT_DIG:
-            if (tr.load >= kTruckCap * 0.95f || (!g_dig.on && tr.load > 0.3f && s.state != K_TO_TRUCK)) { tr.state = K_TO_DEPOSIT; tr.dumpAt = depositPoint(tr.pos); }
+            if (truckFull(tr.load) || (!g_dig.on && tr.load > 0.3f && s.state != K_TO_TRUCK)) { tr.state = K_TO_DEPOSIT; tr.dumpAt = depositPoint(tr.pos); }
             else if (g_dig.on && hdist(tr.pos, g_dig.stand) > 18.f) tr.state = K_RETURN;
             break;
         case K_TO_DEPOSIT:
@@ -264,15 +269,16 @@ void updateSkid(float dt) {
     // skid loader
     switch (s.state) {
         case K_HOME: case K_RETURN:
-            if (g_dig.on && s.load < kSkidCap * 0.95f) { s.state = K_TO_DIG; }
+            if (g_dig.on && !skidFull(s.load)) { s.state = K_TO_DIG; }
             else if (s.load > 0.05f && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
+            else if (s.state == K_RETURN && kinDrive(s, s.home, 3.5f, dt, 1.f)) { s.state = K_HOME; s.yaw = s.homeYaw; }
             break;
         case K_TO_DIG:
             if (!g_dig.on) { s.state = K_RETURN; break; }
             if (kinDrive(s, skidSpot, 3.5f, dt, 0.6f)) { s.state = K_AT_DIG; s.yaw = std::atan2(-g_dig.side.x, -g_dig.side.z); }
             break;
         case K_AT_DIG:
-            if ((s.load >= kSkidCap * 0.95f || (!g_dig.on && s.load > 0.05f)) && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
+            if ((skidFull(s.load) || (!g_dig.on && s.load > 0.05f)) && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
             else if (g_dig.on && hdist(s.pos, g_dig.stand) > 5.f) s.state = K_TO_DIG;
             break;
         case K_TO_TRUCK: {
@@ -309,6 +315,18 @@ void updateHaul(float dt, bool atDig) {
     updateTrip();
     updateHelpers(dt);
     updateSkid(dt);
+}
+
+// crew-panel lines for the skid loader and dump truck once they're unlocked
+std::vector<std::string> plantTasks() {
+    std::vector<std::string> v;
+    if (!Terrain::kOpenLand || !g_prog.gate("skid_loader")) return v;
+    static const char* kSkid[] = {"Parked", "Driving to the dig", "Waiting at the dig", "Driving to the dump truck", "Tipping into the truck", "", "Heading back"};
+    static const char* kTruck[] = {"Parked", "", "Waiting behind the dig", "", "Tipping at the deposit", "Hauling to the deposit", "Returning"};
+    char b[128];
+    std::snprintf(b, sizeof b, "Skid loader: %s (%d%%)", kSkid[g_skid.state], (int)(g_skid.load / kSkidCap * 100.f)); v.push_back(b);
+    std::snprintf(b, sizeof b, "Dump truck: %s (%d%%)", kTruck[g_dumpTruck.state], (int)(g_dumpTruck.load / kTruckCap * 100.f)); v.push_back(b);
+    return v;
 }
 
 std::string haulStatus() {
