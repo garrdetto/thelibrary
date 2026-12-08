@@ -1,3 +1,4 @@
+import { TrackerControl } from './TrackerControl'
 import { AxiomLink, CoinName, onActivate } from './AxiomLink'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellOff, BellRing, Bot, ChevronDown, Flame, FlaskConical, Gem, List, ListChecks, Radar, Rocket, RefreshCw, Search, Settings2, Sparkles, TrendingUp, Wallet, X } from 'lucide-react'
@@ -268,6 +269,7 @@ function AxiomRadarBody() {
       {components.length > 0 && <button type="button" className={`radar-health ${problems.length ? 'warn' : 'ok'}`} aria-expanded={showHealth} aria-controls="radar-health-list" onClick={() => setShowHealth(value => !value)}>
         <span className="radar-live-dot" aria-hidden="true"/>{problems.length ? `${problems.length} tracker ${problems.length === 1 ? 'issue' : 'issues'}` : 'Tracker healthy'}<ChevronDown size={13} aria-hidden="true" className={showHealth ? 'open' : ''}/>
       </button>}
+      <TrackerControl/>
       <span className="radar-controls-spacer" aria-hidden="true"/>
       <ScoreModeToggle/>
       <button type="button" className={`radar-icon-toggle ${sound ? 'on' : ''}`} aria-pressed={sound} aria-label="Sound alerts" title="Sound alerts" onClick={toggleSound}>{sound ? <Bell size={15}/> : <BellOff size={15}/>}</button>

@@ -58,3 +58,20 @@ test('Restart from the site always restarts, and Open Pulse touches nothing in P
   assert.deepEqual(commandSteps({ action: 'restart', openPulse: false }, [bot], trackerName), ['start-tracker'])
   assert.deepEqual(commandSteps({ action: 'open-pulse', openPulse: true }, [], trackerName), ['open-pulse'])
 })
+
+test('a hung PM2 is told apart by its jlist answer, and only its leftovers are stopped', async () => {
+  const { leftoverIds, pm2Answered } = await import('./watchdog.mjs')
+  assert.equal(pm2Answered({ ok: true, output: '[PM2] notice\n[{"name":"axiom-worker"}]' }), true)
+  assert.equal(pm2Answered({ ok: false, output: '' }), false)
+  const windows = (line) => line.replaceAll('/', String.fromCharCode(92))
+  const ids = leftoverIds([
+    { id: 1, commandLine: windows('"C:/Program Files/nodejs/node.exe" C:/Users/me/AppData/Roaming/npm/node_modules/pm2/lib/Daemon.js') },
+    { id: 2, commandLine: windows('node C:/Users/me/AppData/Roaming/npm/node_modules/pm2/lib/ProcessContainerFork.js') },
+    { id: 3, commandLine: windows('node node_modules/tsx/dist/cli.mjs scripts/axiom-tracker/index.ts') },
+    { id: 4, commandLine: windows('python C:/dev/thelibrary-axiom-bot/scripts/axiom-paper-bot/run.py run') },
+    { id: 5, commandLine: windows('"C:/Program Files/nodejs/node.exe" "scripts/axiom-tracker/watchdog.mjs"') },
+    { id: 6, commandLine: windows('node C:/dev/other/server.mjs') },
+    { id: 7, commandLine: 'chrome.exe --type=renderer' },
+  ])
+  assert.deepEqual(ids, [1, 2, 3, 4])
+})

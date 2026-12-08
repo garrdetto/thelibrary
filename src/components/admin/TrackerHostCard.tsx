@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, ExternalLink, LoaderCircle, Play, RotateCcw, SquareArrowOutUpRight } from 'lucide-react'
-import { hostActionLabels, pulseFeeding, type HostAction, type HostCommand, type HostView } from '@/lib/axiom-host'
+import { agoText as ago, hostActionLabels, hostCommandStatus as commandStatus, hostHealth as health, type HostAction, type HostView } from '@/lib/axiom-host'
 
 const POLL_MS = 5000
-const feedStaleMs = 60_000
-
-type Health = { tone: 'good' | 'warn' | 'bad'; label: string; hint: string }
-
-function ago(ms: number) {
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${seconds}s ago`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`
-}
 
 function span(ms: number) {
   const minutes = Math.floor(ms / 60_000)
@@ -22,24 +10,6 @@ function span(ms: number) {
   if (minutes < 60) return `${minutes} min`
   const hours = Math.floor(minutes / 60)
   return hours < 48 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} days`
-}
-
-function health(view: HostView): Health {
-  const tracker = view.report?.apps.find(app => app.name === 'axiom-worker')
-  const feedAge = view.feed.at === null ? Infinity : view.now - view.feed.at
-  if (!view.online) return { tone: 'bad', label: 'PC not checking in', hint: 'The tracker PC has not checked in for a few minutes. It may be asleep, off, or offline; buttons here work again once it is back.' }
-  if (!tracker || tracker.status !== 'online') return { tone: 'bad', label: 'Tracker off', hint: 'The tracker is not running. Turn on starts it and opens Axiom Pulse if it is not open.' }
-  if (feedAge > feedStaleMs || !view.report?.probeAnswered) return { tone: 'bad', label: 'Tracker stuck', hint: 'The tracker is running but not answering or not sending to the site. Restart it.' }
-  if (!pulseFeeding(view.feed.components, view.now)) return { tone: 'warn', label: 'Waiting for Axiom Pulse', hint: 'The tracker is running but no Axiom Pulse tab is open on that PC, so it has no coins. Open Pulse fixes it.' }
-  return { tone: 'good', label: 'Running', hint: 'Every PC that opens the Radar sees this same live feed.' }
-}
-
-const commandStatus: Record<HostCommand['status'], string> = {
-  pending: 'waiting for the PC to pick it up (up to 20 s)',
-  running: 'running on the PC',
-  done: 'done',
-  failed: 'failed',
-  expired: 'never picked up: the PC was not checking in',
 }
 
 export function TrackerHostCard() {

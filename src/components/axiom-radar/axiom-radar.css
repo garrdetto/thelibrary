@@ -702,3 +702,27 @@ div.radar-delta { display: grid; gap: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .radar-live-dot { animation: none; }
 }
+
+.radar-tracker-control { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.radar-tracker-toggle, .radar-tracker-quick { display: inline-flex; align-items: center; gap: 6px; width: auto; border: 1px solid var(--border); background: var(--radar-card); color: var(--tone-0); border-radius: 999px; padding: 7px 11px; font-size: 13px; cursor: pointer; }
+.radar-tracker-toggle svg.open { transform: rotate(180deg); }
+.radar-tracker-toggle.is-good { border-color: color-mix(in oklab, var(--radar-up) 45%, var(--border)); }
+.radar-tracker-toggle.is-warn { border-color: var(--radar-warn); }
+.radar-tracker-toggle.is-bad { border-color: var(--radar-down); color: var(--radar-down); }
+.radar-tracker-quick:disabled, .radar-tracker-actions button:disabled { opacity: .55; cursor: default; }
+.radar-tracker-toggle:focus-visible, .radar-tracker-quick:focus-visible, .radar-tracker-actions button:focus-visible { outline: 2px solid var(--radar-accent); outline-offset: 2px; }
+.radar-tracker-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(360px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--radar-card); box-shadow: 0 12px 40px rgb(0 0 0 / .25); display: grid; gap: 10px; font-size: 13px; }
+.radar-tracker-panel p { margin: 0; line-height: 1.5; }
+.radar-tracker-state.is-good strong { color: var(--radar-up); }
+.radar-tracker-state.is-warn strong { color: var(--radar-warn); }
+.radar-tracker-state.is-bad strong { color: var(--radar-down); }
+.radar-tracker-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-tracker-actions button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--radar-soft); color: var(--tone-0); border-radius: 8px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+.radar-tracker-meta { color: var(--muted); font-size: 12px; }
+.radar-tracker-command { color: var(--muted); font-size: 12px; }
+.radar-tracker-command.is-failed, .radar-tracker-command.is-expired { color: var(--radar-down); }
+.radar-tracker-command.is-done { color: var(--radar-up); }
+@media (max-width: 640px) {
+  .radar-tracker-toggle span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .radar-tracker-panel { position: fixed; left: 16px; right: 16px; top: auto; width: auto; }
+}
