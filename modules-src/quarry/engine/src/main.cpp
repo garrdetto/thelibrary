@@ -156,6 +156,11 @@ void frame() {
 
 // Commands from the page (settings, camera presets, automation for screenshots)
 // hidden tab: requestAnimationFrame stops, so boot.js drives the simulation from a worker timer (no rendering)
+extern "C" EMSCRIPTEN_KEEPALIVE const char* qc_tags(float aspect) {
+    static std::string s;
+    s = phys::terrainSynced() ? game::tagsJson(g_cam, aspect) : std::string("[]");
+    return s.c_str();
+}
 extern "C" EMSCRIPTEN_KEEPALIVE void qc_bg_tick() {
     double now = qjs_now();
     double left = std::min(5.0, (now - g_last) / 1000.0);

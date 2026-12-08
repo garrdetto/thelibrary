@@ -2626,6 +2626,28 @@ void qc_net_apply_text(const std::string& all) {
     g_playersOnline = online;
 }
 
+std::string tagsJson(const Camera& cam, float aspect) {
+    glm::mat4 vp = glm::perspective(cam.fovY, std::max(aspect, 0.1f), 0.1f, 2000.f) * cam.view();
+    std::string o = "[";
+    char b[96];
+    bool first = true;
+    for (size_t a = 1; a < g_accts.size(); ++a) {
+        auto& ac = g_accts[a];
+        if (!ac.here || !ac.online) continue;
+        glm::vec3 head;
+        if (ac.peer.vehicle >= 0 && ac.peer.vehicle < (int)g_m.size()) head = g_m[ac.peer.vehicle].pos() + glm::vec3(0, 4.2f, 0);
+        else head = (ac.peer.ch >= 0 ? phys::characterFeet(ac.peer.ch) : ac.feet) + glm::vec3(0, 2.15f, 0);
+        glm::vec4 c = vp * glm::vec4(head, 1.f);
+        if (c.w <= 0.2f) continue;
+        float d = glm::length(head - cam.pos);
+        if (d > 400.f) continue;
+        std::snprintf(b, sizeof b, "%s[%.4f,%.4f,%.1f,\"", first ? "" : ",", c.x / c.w, c.y / c.w, d);
+        first = false;
+        o += b; o += escj(ac.name); o += "\"]";
+    }
+    return o + "]";
+}
+
 }  // namespace game
 
 // minimap pixels for the page: kMapN x kMapN RGBA, row 0 = world z min

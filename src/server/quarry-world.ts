@@ -20,12 +20,18 @@ const FLUSH_MS = 4000
 const RETURN_AFTER_S = 3600
 const JOIN_BATCH = 256
 
-const identitySchema = z.object({ key: z.string().regex(/^(member:\d+|guest:[A-Za-z0-9]{12,64})$/), name: z.string().min(1).max(40), member: z.boolean() })
+export const identitySchema = z.object({ key: z.string().regex(/^(member:[A-Za-z0-9-]{1,64}|guest:[A-Za-z0-9]{12,64})$/), name: z.string().min(1).max(40), member: z.boolean() })
 const stateMessage = z.object({ t: z.literal('s'), d: z.string().max(STATE_LIMIT) })
 const brickMessage = z.object({ t: z.literal('b'), d: z.string().max(BRICK_TEXT_LIMIT).regex(/^[A-Za-z0-9+/]*={0,2}$/) })
+const chatMessage = z.object({ t: z.literal('c'), text: z.string().max(400) })
+const CHAT_LIMIT = 200
+const CHAT_HISTORY = 40
+const CHAT_BURST = 5
+const CHAT_REFILL_MS = 2000
 const lineNumber = /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i
 
-type Player = QuarryIdentity & { socket: ServerSocket; joined: number; tokens: number; refilled: number }
+type Player = QuarryIdentity & { socket: ServerSocket; joined: number; tokens: number; refilled: number; chatTokens: number; chatAt: number }
+export type ChatLine = { name: string; text: string; at: number; member: boolean }
 type Account = { key: string; name: string; lastSeen: number }
 
 async function deflate(bytes: Uint8Array<ArrayBuffer>) {
@@ -65,6 +71,12 @@ export const WORLD_GENERATION = 2
 export const MACHINE_LAYOUT = 2
 
 /** The machine-pose fields of an `M` state line, rewritten as the `T` (restore) line a joining client applies. */
+/** A chat line as players may send it: one line of printable text, trimmed and capped, or null when nothing is left. */
+export function cleanChat(text: string) {
+  const clean = text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_LIMIT)
+  return clean || null
+}
+
 export function restoreLine(line: string) {
   const f = line.trim().split(/\s+/)
   if (f.length !== 28 || f[0] !== 'M') return null
@@ -83,6 +95,7 @@ export class QuarryWorld {
   private readonly owners = new Map<number, string>()
   private readonly poses = new Map<number, string>()
   private readonly bricks = new Map<number, Uint8Array>()
+  private readonly chat: ChatLine[] = []
   private readonly dirtyBricks = new Set<number>()
   private readonly dirtyPoses = new Set<number>()
   private readonly dirtyAccounts = new Set<string>()
@@ -175,7 +188,7 @@ export class QuarryWorld {
       try { previous.socket.close(4000, 'Opened in another tab') } catch { /* gone */ }
     }
     const now = Date.now()
-    const player: Player = { ...identity, socket, joined: now, tokens: BRICKS_PER_SECOND, refilled: now }
+    const player: Player = { ...identity, socket, joined: now, tokens: BRICKS_PER_SECOND, refilled: now, chatTokens: CHAT_BURST, chatAt: now }
     this.players.set(identity.key, player)
     this.accounts.set(identity.key, { key: identity.key, name: identity.name, lastSeen: now })
     this.dirtyAccounts.add(identity.key)
@@ -185,7 +198,7 @@ export class QuarryWorld {
       .map(line => restoreLine(line))
       .filter((line): line is string => line !== null)
       .join('\n')
-    this.send(player, { t: 'hello', you: identity.key, host: this.host, accounts: this.accountList(), owners: this.ownerMap(), restore })
+    this.send(player, { t: 'hello', you: identity.key, host: this.host, accounts: this.accountList(), owners: this.ownerMap(), restore, chat: this.chat })
     void this.sendBricks(player)
     this.broadcast({ t: 'roster', host: this.host, accounts: this.accountList() }, identity.key)
 
@@ -259,6 +272,11 @@ export class QuarryWorld {
       await this.onBricks(player, base64Bytes(bricks.data.d))
       return
     }
+    const chat = chatMessage.safeParse(parsed)
+    if (chat.success) {
+      this.onChat(player, chat.data.text)
+      return
+    }
     const state = stateMessage.safeParse(parsed)
     if (!state.success) return
     const message = state.data
@@ -282,6 +300,23 @@ export class QuarryWorld {
     }
     if (relay.length) this.broadcast({ t: 's', from: player.key, d: relay.join('\n') }, player.key)
     this.scheduleFlush()
+  }
+
+  private onChat(player: Player, raw: string) {
+    const text = cleanChat(raw)
+    if (!text) return
+    const now = Date.now()
+    player.chatTokens = Math.min(CHAT_BURST, player.chatTokens + (now - player.chatAt) / CHAT_REFILL_MS)
+    player.chatAt = now
+    if (player.chatTokens < 1) {
+      this.send(player, { t: 'note', text: 'Slow down: chat messages are limited to one every two seconds.' })
+      return
+    }
+    player.chatTokens -= 1
+    const line: ChatLine = { name: player.name, text, at: now, member: player.member }
+    this.chat.push(line)
+    if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY)
+    this.broadcast({ t: 'c', ...line })
   }
 
   private onEvent(player: Player, kind: string | undefined, idx: number) {

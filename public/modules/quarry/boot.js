@@ -2,7 +2,8 @@
 (async () => {
   const params = new URLSearchParams(location.search);
   const canvas = document.getElementById('canvas');
-  const err = (m) => { const e = document.getElementById('err'); e.style.display = 'grid'; e.textContent = m; };
+  const err = (m) => { const e = document.getElementById('err'); e.style.display = 'grid'; e.textContent = m; document.getElementById('loading')?.remove(); };
+  const loader = window.quarryLoader;
   if (!navigator.gpu) return err('This learning module needs WebGPU (Chrome/Edge 113+, Firefox 141+, Safari 26+).');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return err('No WebGPU adapter available.');
@@ -41,9 +42,8 @@
   }, true);
 
   const hud = document.getElementById('hud');
-  let total = 0, done = 0;
-  // graphics settings saved from the pause menu; URL parameters (?tex=2k&shadow=2048&scale=0.75) override them
-  // graphics: the Medium preset unless the player changed it (saved per browser); ?quality=low|medium|high|ultra overrides
+  // graphics: the Low preset unless the player changed it (saved per browser); ?quality=low|medium|high|ultra and
+  // ?tex=2k&shadow=1024&scale=0.5 override it
   let gfx = {}; try { gfx = JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) {}
   const QUALITY = { low: { scale: 0.5, shadow: 1024, tex: '2k' }, medium: { scale: 0.75, shadow: 2048, tex: '2k' },
                     high: { scale: 1, shadow: 2048, tex: '4k' }, ultra: { scale: 1, shadow: 4096, tex: '4k' } };
@@ -52,35 +52,71 @@
   window.Module = {
     canvas,
     ultra: (params.get('tex') || gfx.tex || '2k') !== '2k',
-    shadowRes: +(params.get('shadow') || gfx.shadow || 2048),
-    renderScale: +(params.get('scale') || gfx.scale || 0.75),
+    shadowRes: +(params.get('shadow') || gfx.shadow || 1024),
+    renderScale: +(params.get('scale') || gfx.scale || 0.5),
     debugView: +(params.get('debug') || 0),
     offscreen: params.has('offscreen'),
-    qProgress: (url, s) => {
-      if (s === 0) total++; else done++;
-      const f = document.getElementById('lfill');   // gone once the loading screen is removed; late loads still count
-      if (f) f.style.width = (100 * done / Math.max(total, 1)) + '%';
-    },
+    qProgress: (url, s) => loader?.file(s),
     onHud: (json) => {
       const s = JSON.parse(json); window.quarryStats = s;
       hud.textContent = `${s.fps.toFixed(0)} fps  ${s.res}  ${(s.tris / 1e6).toFixed(2)}M tris  ${s.draws} draws`;
       window.ui?.hud(s);
-      const l = document.getElementById('loading'); if (l && s.ready && s.meshed && !l.dataset.gone) { l.dataset.gone = 1; l.style.opacity = 0; setTimeout(() => l.remove(), 700); window.QSite?.connect(); }
+      if (loader?.engine(s)) { window.QSite?.connect(); pruneCache(); }
     },
     onPanel: (json) => window.ui?.panel(JSON.parse(json)),
     onMapInfo: (json) => window.ui?.mapInfo(json),
     print: (t) => console.log(t), printErr: (t) => console.error(t),
   };
   // data files above the host's per-file cap ship as byte-exact parts listed in data/parts.json;
-  // qGet fetches the parts in parallel, stitches them and checks size and SHA-256 against the manifest
-  let partsIndex = null;
-  const getBuf = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' HTTP ' + r.status); return r.arrayBuffer(); });
+  // qGet fetches the parts in parallel, stitches them and checks size and SHA-256 against the manifest.
+  // Every data file is kept on this computer (Cache Storage, keyed by its content hash from data/versions.json),
+  // so later visits read it from disk and download only the files that changed. ?nocache skips the store.
+  let partsIndex = null, versions = null, store = null;
+  const CACHE_NAME = 'quarry-data-v1';
+  const useCache = !params.has('nocache') && 'caches' in window;
+  const getBuf = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(b => { loader?.bytes(b.byteLength, false); return b; });
+  const openStore = () => store ??= (useCache ? caches.open(CACHE_NAME).catch(() => null) : Promise.resolve(null));
+  const dataBase = (url) => url.slice(0, url.indexOf('data/') + 5);
+  const loadVersions = (url) => versions ??= fetch(dataBase(url) + 'versions.json', { cache: 'no-cache' })
+    .then(r => r.ok ? r.json() : null).then(j => j?.files || null).catch(() => null);
+  if (useCache) navigator.storage?.persist?.().catch(() => {});
+  const keep = async (key, load) => {
+    const c = await openStore();
+    if (c) {
+      const hit = await c.match(key).catch(() => null);
+      if (hit) { const b = await hit.arrayBuffer(); loader?.bytes(b.byteLength, true); return b; }
+    }
+    const b = await load();
+    if (c) c.put(key, new Response(b.slice(0), { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
+    return b;
+  };
+  // after start-up, drop stored files that a newer version replaced
+  let pruned = false;
+  const pruneCache = () => {
+    if (pruned || !useCache) return; pruned = true;
+    setTimeout(async () => {
+      const c = await openStore(), v = await versions, parts = await partsIndex;
+      if (!c || !v) return;
+      for (const req of await c.keys()) {
+        const u = new URL(req.url), rel = u.pathname.slice(u.pathname.indexOf('/data/') + 6), want = v[rel] || parts?.[rel]?.sha256;
+        if (u.searchParams.get('v') !== want) c.delete(req).catch(() => {});
+      }
+    }, 8000);
+  };
   Module.qGet = async (url) => {
     const i = url.indexOf('data/');
     if (i < 0) return getBuf(url);
-    partsIndex ??= fetch(url.slice(0, i) + 'data/parts.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
-    const entry = (await partsIndex)[url.slice(i + 5).split('?')[0]];
-    if (!entry) return getBuf(url);
+    const rel = url.slice(i + 5).split('?')[0], clean = url.split('?')[0];
+    partsIndex ??= fetch(url.slice(0, i) + 'data/parts.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    const entry = (await partsIndex)[rel];
+    if (!entry) {
+      const v = useCache ? (await loadVersions(url))?.[rel] : null;
+      return v ? keep(`${clean}?v=${v}`, () => getBuf(url)) : getBuf(url);
+    }
+    return useCache ? keep(`${clean}?v=${entry.sha256}`, () => stitch(url, entry)) : stitch(url, entry);
+  };
+  const stitch = async (url, entry) => {
     const pieces = await Promise.all(Array.from({ length: entry.parts }, (_, n) => getBuf(url + '.p' + n)));
     const whole = new Uint8Array(entry.size);
     let off = 0;

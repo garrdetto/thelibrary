@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultQuarryOutfits, quarryOutfitsSchema, quarryOverallLevel } from '../src/lib/quarry-outfits'
-import { restoreLine } from '../src/server/quarry-world'
+import { cleanChat, identitySchema, restoreLine } from '../src/server/quarry-world'
 
 const site = join(import.meta.dirname, '..', 'public', 'modules', 'quarry')
 
@@ -57,4 +57,19 @@ test('every split data file stitches back to its recorded size and SHA-256, and 
   for (const file of ['index.html', 'boot.js', 'ui.js', 'net.js', 'quarry.js', 'quarry.wasm']) {
     assert.ok(statSync(join(site, file)).size < 25 * 1024 * 1024, file)
   }
+})
+
+test('shared world accepts signed-in accounts (uuid ids) and guests', () => {
+  assert.ok(identitySchema.safeParse({ key: 'member:01df4ee3-02d4-49b5-8488-bbbd0ec7e246', name: 'digger', member: true }).success)
+  assert.ok(identitySchema.safeParse({ key: 'member:42', name: 'digger', member: true }).success)
+  assert.ok(identitySchema.safeParse({ key: 'guest:abcdefABCDEF1234', name: 'Guest-abcde', member: false }).success)
+  assert.ok(!identitySchema.safeParse({ key: 'member:bad id', name: 'x', member: true }).success)
+  assert.ok(!identitySchema.safeParse({ key: 'admin:1', name: 'x', member: true }).success)
+})
+
+test('chat lines are one trimmed line of at most 200 characters', () => {
+  assert.equal(cleanChat('  hello\n\tthere  '), 'hello there')
+  assert.equal(cleanChat('‮abc'), 'abc')
+  assert.equal(cleanChat('   '), null)
+  assert.equal(cleanChat('x'.repeat(500))?.length, 200)
 })

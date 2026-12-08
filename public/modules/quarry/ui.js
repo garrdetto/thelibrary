@@ -3,12 +3,26 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety'];
-  const SHORT = ['DIG','EXC','HAUL','LOAD','GRAD','DRIL','BLST','ROAD','RAIL','CONV','SURV','SAFE'];
+  const ICON = ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺'];
+  // skills panel groups (indices into SK)
+  const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11]]];
   // same formula as engine/src/progression.cpp buildTable()
   const xpFor = (l) => Math.floor(60 * (l - 1) + 7 * Math.pow(l - 1, 2.47));
   const fmt = (n) => Math.round(n).toLocaleString();
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let crewShown = true, last = null, panelData = null;
+  let last = null, panelData = null;
+  // collapsible panes (left dock and chat): open or closed, remembered per browser
+  const paneState = (() => { try { return JSON.parse(localStorage.getItem('quarry.panes') || '{}'); } catch (e) { return {}; } })();
+  const setPane = (el, open) => {
+    el.classList.toggle('closed', !open);
+    el.querySelector('.ph')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    paneState[el.id] = open;
+    try { localStorage.setItem('quarry.panes', JSON.stringify(paneState)); } catch (e) {}
+    if (el.id === 'chat') document.body.classList.toggle('chat-closed', !open);
+    if (el.id === 'chat' && open) { unread = 0; renderChatSum(); scrollChat(); }
+  };
+  const togglePane = (id) => { const el = $(id); if (el) setPane(el, el.classList.contains('closed')); };
+
 
   // ------------------------------------------------------------------ toasts / xp drops
   const toast = (m, kind) => {
@@ -76,7 +90,11 @@
     if (sig === keysSig) return;
     keysSig = sig;
     $('keys').innerHTML = controlsHtml(list, true) +
-      `<div class="kr dim"><span class="kc"><kbd data-code="Escape" class="wide">Esc</kbd><kbd data-code="Tab" class="wide">Tab</kbd><kbd data-code="KeyM">M</kbd></span><span class="kl">Menu · skills · map zoom</span></div>`;
+      `<div class="kr dim"><span class="kc"><kbd data-code="Escape" class="wide">Esc</kbd><kbd data-code="Tab" class="wide">Tab</kbd></span><span class="kl">Menu · skills</span></div>` +
+      `<div class="kr dim"><span class="kc"><kbd data-code="KeyM">M</kbd><kbd data-code="KeyN">N</kbd></span><span class="kl">Map zoom · north-up</span></div>` +
+      `<div class="kr dim"><span class="kc"><kbd data-code="KeyV">V</kbd><kbd data-code="KeyC">C</kbd></span><span class="kl">Free camera · crew panel</span></div>` +
+      `<div class="kr dim"><span class="kc"><kbd data-code="Enter" class="wide">Enter</kbd></span><span class="kl">Chat</span></div>`;
+    $('keySum').textContent = ({ foot: 'on foot', kiosk: 'dispatch', truck: 'truck', exc: 'excavator', dozer: 'dozer', loader: 'loader', drill: 'drill rig' })[s.kind] || '';
   };
   const lightKey = (code, on) => {
     if (on) held.add(code); else held.delete(code);
@@ -154,9 +172,9 @@
     // other workers on site (shared quarry), with their names
     for (const [x, wz, who] of C.p || []) {
       const [sx, sy] = scr(x, wz);
-      ctx.beginPath(); ctx.arc(sx, sy, 3.4, 0, 2 * Math.PI); ctx.fillStyle = '#6fd0ff'; ctx.fill(); ctx.strokeStyle = '#000c'; ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.font = '600 9px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)';
-      ctx.strokeText(who, sx, sy - 9); ctx.fillStyle = '#cdeeff'; ctx.fillText(who, sx, sy - 9);
+      ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fillStyle = '#35e05a'; ctx.fill(); ctx.strokeStyle = '#000d'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.font = '700 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)';
+      ctx.strokeText(who, sx, sy - 8); ctx.fillStyle = '#ffffff'; ctx.fillText(who, sx, sy - 8);
     }
     // labels (always upright)
     ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -201,8 +219,8 @@
     Low: { scale: 0.5, shadow: 1024, tex: '2k' }, Medium: { scale: 0.75, shadow: 2048, tex: '2k' },
     High: { scale: 1, shadow: 2048, tex: '4k' }, Ultra: { scale: 1, shadow: 4096, tex: '4k' },
   };
-  // every visitor starts on the Medium preset; Graphics changes it (saved per browser)
-  const gfx = Object.assign({ preset: 'Medium', scale: 0.75, shadow: 2048, tex: '2k', fps: false }, (() => { try { return JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) { return {}; } })());
+  // every visitor starts on the Low preset; Graphics changes it (saved per browser)
+  const gfx = Object.assign({ preset: 'Low', scale: 0.5, shadow: 1024, tex: '2k', fps: false }, (() => { try { return JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) { return {}; } })());
   // what this page load was started with (boot.js reads the saved settings; URL parameters override them)
   const gfxBoot = () => ({ shadow: window.Module.shadowRes, tex: window.Module.ultra ? '4k' : '2k' });
   const saveGfx = () => { try { localStorage.setItem('quarry.gfx', JSON.stringify(gfx)); } catch (e) {} };
@@ -340,7 +358,7 @@
     if (tab === 'Skills') {
       B.innerHTML = `<h2>Skills <small>total level ${d.total}</small></h2><div class="grid2">` + d.skills.map((k, i) => {
         const f = k.l >= 99 ? 1 : (k.xp - k.cur) / Math.max(1, k.next - k.cur);
-        return `<div class="sk ${k.live ? '' : 'off'}" data-g="${i}"><div><b>${k.n}</b> ${k.live ? '' : '<small class="dim">(coming online)</small>'}<br><small class="dim">${k.d}</small></div><div class="lv">${k.l}</div>
+        return `<div class="sk ${k.live ? '' : 'off'}" data-g="${i}"><div><span class="ski">${ICON[i]}</span> <b>${k.n}</b> ${k.live ? '' : '<small class="dim">(coming online)</small>'}<br><small class="dim">${k.d}</small></div><div class="lv">${k.l}</div>
           <div><div class="pb"><i style="width:${(f * 100).toFixed(1)}%"></i></div><small class="dim">${fmt(k.xp)} XP${k.l < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (k.l + 1) : ' · MAX'}</small></div></div>`;
       }).join('') + `</div><p class="sub">Click a skill for its guide. Manual work earns ×5 XP; machines on autopilot earn ×1. Leaderboards rank players only (the crew earns 3× XP and never appears on highscores).</p>`;
       B.querySelectorAll('[data-g]').forEach(el => el.onclick = () => { guideSkill = +el.dataset.g; tab = 'Skill guides'; renderMenu(); });
@@ -352,8 +370,8 @@
         ...d.cos.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `${x.type ? 'Outfit' : 'Vehicle skin'}: ${x.n}`, ok: x.ok })),
         ...(g.s === 1 ? [{ l: 25, t: 'Rip solid limestone with the bucket', ok: k.l >= 25 }] : []),
       ].sort((a, b) => a.l - b.l);
-      B.innerHTML = `<div class="guide"><div class="glist">${GUIDES.map(x => `<button class="${x.s === g.s ? 'sel' : ''} ${d.skills[x.s].live ? '' : 'off'}" data-s="${x.s}">${SK[x.s]}<span>${d.skills[x.s].l}</span></button>`).join('')}</div>
-        <div class="gbody"><h2>${SK[g.s]} <small>level ${k.l} · ${fmt(k.xp)} XP</small></h2>
+      B.innerHTML = `<div class="guide"><div class="glist">${GUIDES.map(x => `<button class="${x.s === g.s ? 'sel' : ''} ${d.skills[x.s].live ? '' : 'off'}" data-s="${x.s}">${ICON[x.s]} ${SK[x.s]}<span>${d.skills[x.s].l}</span></button>`).join('')}</div>
+        <div class="gbody"><h2>${ICON[g.s]} ${SK[g.s]} <small>level ${k.l} · ${fmt(k.xp)} XP</small></h2>
         <h3>How to train</h3><p>${g.how}</p>${g.xp ? `<h3>Experience</h3><p>${g.xp}</p>` : ''}${g.speed ? `<p class="dim">${g.speed}</p>` : ''}
         ${g.notes.length ? `<h3>Tips</h3><ul>${g.notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
         ${unl.length ? `<h3>Unlocks</h3><table class="ut">${unl.map(u => `<tr class="${u.ok ? 'ok' : ''}"><td>${u.ok ? '✔' : u.l}</td><td>${u.t}</td></tr>`).join('')}</table>` : ''}
@@ -462,18 +480,122 @@
     ctxEl.querySelectorAll('button').forEach(b => b.onclick = () => { hideCtx(); quarryCmd(`act ${b.dataset.id} ${d.p.join(' ')}`); });
   };
 
+  // ------------------------------------------------------------------ skills panel (left dock)
+  let skillsSig = '', crewHtml = '', skillPoll = 0;
+  const skillFrac = (i) => {
+    const k = panelData?.skills?.[i];
+    if (!k) return null;
+    return k.l >= 99 ? 1 : Math.max(0, Math.min(1, (k.xp - k.cur) / Math.max(1, k.next - k.cur)));
+  };
+  const renderSkills = (lv, o, total) => {
+    if (!$('pSkills').classList.contains('closed') && performance.now() - skillPoll > 2500 && !menuOpen) { skillPoll = performance.now(); quarryCmd('panel'); }
+    const fr = SK.map((_, i) => skillFrac(i));
+    const sig = lv.join(',') + '|' + fr.map(f => f == null ? '-' : f.toFixed(3)).join(',') + '|' + total;
+    $('skSum').textContent = `overall ${o.toFixed(1)}`;
+    if (sig === skillsSig) return;
+    skillsSig = sig;
+    const live = (i) => panelData?.skills?.[i] ? panelData.skills[i].live : ![8, 9].includes(i);
+    $('skillsBody').innerHTML = GROUPS.map(([g, list]) => `<div class="skg">${g}</div><div class="skl">${list.map(i => {
+      const k = panelData?.skills?.[i];
+      const tip = k ? `${SK[i]} · level ${lv[i]} · ${fmt(k.xp)} XP${lv[i] < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (lv[i] + 1) : ''}` : `${SK[i]} · level ${lv[i]}`;
+      return `<button class="skc ${live(i) ? '' : 'off'}" data-sk="${i}" title="${esc(tip)}${live(i) ? '' : ' (coming online)'}"><span class="ic">${ICON[i]}</span><span class="nm">${SK[i]}</span><span class="lv2">${lv[i]}</span>
+        <span class="xb"><i style="width:${((fr[i] ?? 0) * 100).toFixed(1)}%"></i></span></button>`;
+    }).join('')}</div>`).join('') + `<div class="skt"><span>OVERALL <b>${o.toFixed(1)}</b></span><span>TOTAL <b>${total}</b></span></div>`;
+    $('skillsBody').querySelectorAll('[data-sk]').forEach(b => b.onclick = () => { guideSkill = +b.dataset.sk; openMenu('Skill guides'); });
+  };
+
+  // ------------------------------------------------------------------ site chat (bottom left)
+  let unread = 0;
+  const chatLog = $('chatLog'), chatIn = $('chatIn');
+  const atBottom = () => chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 24;
+  const scrollChat = () => { chatLog.scrollTop = chatLog.scrollHeight; };
+  const renderChatSum = () => {
+    const n = window.QSite?.status?.() === 'online' ? netCount : 0;
+    $('chatSum').innerHTML = (unread && $('chat').classList.contains('closed') ? `<span class="unread">${unread}</span> ` : '') + (n ? `${n} on site` : '');
+  };
+  const hhmm = (t) => { const d = new Date(t || Date.now()); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const addChat = (html, cls) => {
+    const stick = atBottom();
+    const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html;
+    chatLog.appendChild(d);
+    while (chatLog.children.length > 120) chatLog.firstChild.remove();
+    if (stick) scrollChat();
+  };
+  const chatLine = (m) => {
+    const mine = m.name && m.name === window.QSite?.myName?.();
+    addChat(`<time>${hhmm(m.at)}</time><b>${esc(m.name)}</b>: ${esc(m.text)}`, mine ? 'me' : '');
+    if ($('chat').classList.contains('closed')) { unread++; renderChatSum(); }
+  };
+  addChat(window.QSite?.onSite ? 'Joining the shared quarry…' : 'Chat works when the module is opened on the library.', 'sys');
+  $('chatForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = chatIn.value.trim();
+    if (!t) { chatIn.blur(); $('canvas').focus({ preventScroll: true }); return; }
+    if (window.QSite?.sendChat?.(t)) chatIn.value = '';
+    else addChat('Not connected to the site right now. Your message was not sent.', 'sys');
+  });
+  const typing = (e) => !!e.target?.closest?.('input, textarea, select, [contenteditable]');
+  // while typing, keys belong to the text box: stop them before the engine (document) and the HUD see them
+  for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => {
+    if (!typing(e)) return;
+    e.stopPropagation();
+    if (type === 'keydown' && e.code === 'Escape' && e.target === chatIn) { chatIn.blur(); $('canvas').focus({ preventScroll: true }); }
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (typing(e) || menuOpen || $('editor').style.display === 'block') return;
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Slash') {
+      e.preventDefault();
+      if ($('chat').classList.contains('closed')) setPane($('chat'), true);
+      chatIn.focus();
+    }
+  });
+  let netCount = 0;
+
+  for (const id of ['pSkills', 'pKeys', 'pCrew', 'chat']) {
+    const el = $(id); if (!el) continue;
+    if (id in paneState) setPane(el, paneState[id]);
+    el.querySelector('.ph').addEventListener('click', () => togglePane(id));
+  }
+
+  // ------------------------------------------------------------------ name tags over other workers' heads
+  const tagEls = new Map();
+  const drawTags = () => {
+    requestAnimationFrame(drawTags);
+    const root = $('tags');
+    if (!root || !window.Module?._qc_tags || !started) return;
+    const hide = menuOpen || $('editor').style.display === 'block';
+    let list = [];
+    if (!hide) try { list = JSON.parse(Module.ccall('qc_tags', 'string', ['number'], [innerWidth / Math.max(1, innerHeight)])); } catch (e) { list = []; }
+    const seen = new Set();
+    for (const [nx, ny, dist, name] of list) {
+      if (Math.abs(nx) > 1.15 || Math.abs(ny) > 1.15) continue;
+      seen.add(name);
+      let el = tagEls.get(name);
+      if (!el) { el = document.createElement('div'); el.textContent = name; root.appendChild(el); tagEls.set(name, el); }
+      const x = (nx * 0.5 + 0.5) * innerWidth, y = (0.5 - ny * 0.5) * innerHeight;
+      el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px';
+      el.style.fontSize = Math.max(11, Math.min(17, 18 - dist / 14)).toFixed(1) + 'px';
+      el.style.opacity = dist > 250 ? Math.max(0.35, 1 - (dist - 250) / 150).toFixed(2) : '1';
+    }
+    for (const [name, el] of tagEls) if (!seen.has(name)) { el.remove(); tagEls.delete(name); }
+  };
+  requestAnimationFrame(drawTags);
+
   // ------------------------------------------------------------------ hud hook
-  let started = false, netLine = '';
+  let started = false, netLine = '', netState = '';
   window.ui = {
     toast,
     // shared world link: "connecting", "online" (with the number of workers on site) or "offline"
     netStatus(state, n) {
       const signed = window.QSite?.profile.signedIn;
       netLine = state === 'online' ? ` · shared quarry: ${n} on site` : state === 'connecting' ? ' · joining the shared quarry…' : ' · offline: working alone until the link is back';
+      const was = netState; netState = state; netCount = state === 'online' ? n : 0; renderChatSum();
+      if (state === 'online' && was !== 'online') addChat(`Connected to the shared quarry · ${n} on site. Press Enter to chat.`, 'sys');
+      else if (state === 'offline' && was === 'online') addChat('Link to the site lost. Reconnecting…', 'sys');
       if (state === 'online' && !signed && !this._guestNote) { this._guestNote = 1; toast('You are a guest: sign in to the library to keep your levels and machines.', 'info'); }
     },
     hud(s) {
-      if (!s.prompt && s.mode === 'loading') { $('mode').textContent = 'Building collision…'; return; }
+      if (!s.prompt && s.mode === 'loading') { $('status').textContent = 'Building collision…'; return; }
       if (!started && s.kind) {
         started = true;
         quarryCmd('mapinfo'); applyLive();
@@ -484,7 +606,7 @@
         if (look) sendLook(look); else if (!q.includes('offscreen') || q.includes('firstplay')) openEditor(true);
       }
       last = s;
-      $('mode').textContent = s.mode + (s.online === 0 ? ' · no players online (crew on maintenance)' : '') + netLine;
+      $('status').textContent = s.mode + (s.online === 0 ? ' · no players online (crew on maintenance)' : '') + netLine;
       const p = $('prompt'); p.style.display = s.prompt ? 'block' : 'none'; p.textContent = s.prompt || '';
       const pb = $('plotbar'); pb.style.display = s.plot ? 'block' : 'none'; if (s.plot) pb.firstChild.style.width = (s.plot.p * 100).toFixed(1) + '%';
       const g = $('gauges');
@@ -497,7 +619,7 @@
       if (s.map) { updateBase(s.map.v); map.prev = map.cur; map.cur = Object.assign(s.map, { at: performance.now() }); }
       if (s.lv) {
         const o = overall(s.lv);
-        $('levels').innerHTML = s.lv.map((l, i) => `${SHORT[i]} <b>${l}</b>`).join('  ') + `<br>OVERALL <b>${o.toFixed(1)}</b> · TOTAL <b>${s.total}</b> · [Esc] menu · [Tab] skills · [V] free cam · [C] crew`;
+        renderSkills(s.lv, o, s.total);
         // announce outfit colours that this level-up made available
         if (outfits.data) {
           const now = [...outfits.data.vests.filter(v => vestOk(v, o)).map(v => v.name + ' vest'), ...outfits.data.trims.filter(t => o >= t.level).map(t => t.name + ' trim')];
@@ -505,7 +627,10 @@
           outfits.unlockedSeen = now;
         }
       }
-      if (s.crewTasks) $('crew').innerHTML = crewShown ? '<b>Crew</b><br>' + s.crewTasks.map(esc).join('<br>') : '';
+      if (s.crewTasks) {
+        const html = s.crewTasks.length ? s.crewTasks.map(t => `<div class="cr">${esc(t)}</div>`).join('') : '<div class="cr dim">No crew on site yet.</div>';
+        if (html !== crewHtml) { crewHtml = html; $('crewList').innerHTML = html; $('crewSum').textContent = String(s.crewTasks.length); }
+      }
       const b = $('blast'); b.style.display = s.blast > 0 ? 'block' : 'none'; if (s.blast > 0) b.textContent = `⚠ BLAST IN ${Math.ceil(s.blast)} s`;
       for (const ev of s.ev || []) {
         if (ev.t === 'xp') drop(ev);
@@ -523,13 +648,19 @@
     mapInfo(json) { map.info = JSON.parse(json); },
     openMenu, closeMenu, openEditor,
     context(json) { showCtx(JSON.parse(json)); },
+    chatLine,
+    chatHistory(list) {
+      if (chatLog.dataset.history) return;
+      chatLog.dataset.history = 1;
+      for (const m of list.slice(-30)) addChat(`<time>${hhmm(m.at)}</time><b>${esc(m.name)}</b>: ${esc(m.text)}`, m.name === window.QSite?.myName?.() ? 'me' : '');
+    },
   };
   addEventListener('keydown', (e) => {
-    if ($('editor').style.display === 'block') return;
+    if ($('editor').style.display === 'block' || typing(e)) return;
     if (e.code === 'Tab') { e.preventDefault(); if (menuOpen && tab === 'Skills') closeMenu(); else openMenu('Skills'); }
     else if (e.code === 'Escape') { if (performance.now() - menuAt < 400) return; if (menuOpen) closeMenu(); else openMenu(); }
     else if (menuOpen) return;
-    else if (e.code === 'KeyC') crewShown = !crewShown;
+    else if (e.code === 'KeyC') togglePane('pCrew');
     else if (e.code === 'KeyM') map.zoom = ZOOMS[(ZOOMS.indexOf(map.zoom) + 1) % ZOOMS.length];
     else if (e.code === 'KeyN') map.northUp = !map.northUp;
   });

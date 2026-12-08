@@ -121,6 +121,7 @@
       me = msg.you; status = 'online';
       roster(msg);
       apply(msg.restore || '');
+      window.ui?.chatHistory?.(Array.isArray(msg.chat) ? msg.chat : []);
       window.ui?.netStatus?.('online', msg.accounts?.filter(a => a.online).length || 1);
     } else if (msg.t === 'roster' || msg.t === 'owners') {
       roster(msg);
@@ -132,6 +133,8 @@
     } else if (msg.t === 'left') {
       const i = ids.get(msg.key);
       if (i) apply('X ' + i);
+    } else if (msg.t === 'c') {
+      window.ui?.chatLine?.({ name: msg.name, text: msg.text, at: msg.at, member: msg.member });
     } else if (msg.t === 'note') {
       window.ui?.toast?.(msg.text, 'info');
     }
@@ -178,8 +181,17 @@
     if (!brickTimer) brickTimer = setInterval(() => { sendBricks().catch(() => {}); }, 200);
   }
 
+  // site chat: one line of text to everyone on site; false when the link is down
+  function sendChat(text) {
+    const t = String(text || '').trim().slice(0, 200);
+    if (!t || !ws || ws.readyState !== 1) return false;
+    ws.send(JSON.stringify({ t: 'c', text: t }));
+    return true;
+  }
+
   window.QSite = {
-    onSite, profile, store, loadProfile, connect,
+    onSite, profile, store, loadProfile, connect, sendChat,
+    myName: () => profile.signedIn ? profile.name : (me ? names.get(me) || '' : ''),
     saveProgress: (text) => queue('progress', text),
     status: () => status,
   };

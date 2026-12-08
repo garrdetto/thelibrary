@@ -4,6 +4,15 @@ import type { Env } from './env'
 const PATH_PREFIX = '/modules/quarry/data/'
 const files = manifest.files as Record<string, { sha: string; size: number }>
 
+const VERSIONS_PATH = 'versions.json'
+let versionsBody: string | null = null
+
+/** Path -> content hash for every data file, so the page can keep files in the browser and fetch only what changed. */
+function versionsJson() {
+  versionsBody ??= JSON.stringify({ files: Object.fromEntries(Object.entries(files).map(([path, file]) => [path, file.sha.slice(0, 20)])) })
+  return versionsBody
+}
+
 export function isQuarryData(pathname: string) {
   return pathname.startsWith(PATH_PREFIX)
 }
@@ -11,6 +20,11 @@ export function isQuarryData(pathname: string) {
 export async function serveQuarryData(request: Request, env: Env, ctx: ExecutionContext): Promise<Response | null> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   const url = new URL(request.url)
+  if (url.pathname === PATH_PREFIX + VERSIONS_PATH) {
+    return new Response(request.method === 'HEAD' ? null : versionsJson(), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+    })
+  }
   const file = files[decodeURIComponent(url.pathname.slice(PATH_PREFIX.length))]
   if (!file) return null
   const etag = `"${file.sha}"`
