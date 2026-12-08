@@ -34,6 +34,9 @@ window.addEventListener('message', event => {
     if (pathsSeen.size > 200) pathsSeen.delete(pathsSeen.keys().next().value)
   }
   if (event.data?.source === 'axiom-radar-bridge-pulse' && Array.isArray(event.data.rows)) pulseFeed = { usdPerSol: event.data.usdPerSol, rows: event.data.rows, at: event.data.at }
+  if (event.data?.source === 'axiom-radar-bridge-hot' && Array.isArray(event.data.rows) && extensionAlive()) {
+    chrome.runtime.sendMessage({ type: 'axiom-radar-hot', usdPerSol: event.data.usdPerSol, rows: event.data.rows.slice(0, 10) }).catch(() => undefined)
+  }
   if (event.data?.source === 'axiom-radar-bridge-lists' && Array.isArray(event.data.sources)) listFeed = { sources: event.data.sources, at: event.data.at }
   if (event.data?.source === 'axiom-radar-bridge-digest' && Array.isArray(event.data.entries)) digestFeed = { entries: event.data.entries, at: event.data.at }
   if (event.data?.source === 'axiom-radar-bridge-sample' && sampleResolver) {
@@ -576,7 +579,7 @@ function refreshPollList() {
   if (!location.pathname.startsWith('/pulse') || Date.now() - pollListAt < 5000 || !extensionAlive()) return
   pollListAt = Date.now()
   chrome.runtime.sendMessage({ type: 'axiom-radar-poll-list' }).then(answer => {
-    if (Array.isArray(answer?.mints)) window.postMessage({ source: 'axiom-radar-bridge-poll', mints: answer.mints.slice(0, 60) }, window.location.origin)
+    if (Array.isArray(answer?.mints)) window.postMessage({ source: 'axiom-radar-bridge-poll', mints: answer.mints.slice(0, 60), hot: Array.isArray(answer.hot) ? answer.hot.slice(0, 10) : [] }, window.location.origin)
   }).catch(() => undefined)
 }
 setInterval(refreshPollList, 5000)

@@ -4,6 +4,7 @@ import { isSolanaAddress } from './runtime.js'
 import { notePulseFlow } from './pulse-market.js'
 import { noteAxiomRow, pruneAxiomScore } from './axiom-score.js'
 import { trackerState } from './state.js'
+import { noteMomentumRow } from './momentum/engine.js'
 
 const numeric = z.union([z.number(), z.string().max(40)]).nullable().optional()
 const text = z.string().max(300).nullable().optional()
@@ -121,6 +122,7 @@ export function applyPulseFeed(feed: PulseFeed, now: number) {
     const metrics = metricsFromRow(row, feed.usdPerSol, now)
     trackerState.pulseCards.set(mint, metrics)
     noteAxiomRow(mint, row, feed.usdPerSol, now)
+    noteMomentumRow(row, feed.usdPerSol, now)
     notePulseFlow(mint, metrics, row.pairAddress)
     const created = typeof row.createdAt === 'number' ? row.createdAt : typeof row.createdAt === 'string' ? Date.parse(row.createdAt) : NaN
     trackerState.pulseNames.set(mint, {
@@ -143,3 +145,17 @@ export function applyPulseFeed(feed: PulseFeed, now: number) {
 }
 
 export const pulseFeedSeen = { at: 0, count: 0, skipped: 0, usdPerSol: 0 }
+
+/** The bridge's fast lane: rows for the top momentum coins sent as soon as Axiom changes them, only into the momentum engine's window. */
+export function applyHotRows(feed: PulseFeed, now: number) {
+  let taken = 0
+  for (const raw of feed.rows) {
+    const parsed = pulseRowSchema.safeParse(raw)
+    if (!parsed.success) continue
+    const followed = trackerState.pulseNames.get(parsed.data.tokenAddress)?.pairAddress
+    if (followed && followed !== parsed.data.pairAddress) continue
+    noteMomentumRow(parsed.data, feed.usdPerSol, now)
+    taken += 1
+  }
+  return taken
+}

@@ -12,6 +12,8 @@ import { EarlySigns } from './EarlyStart'
 import { DexScoreBreakdown } from './DexScoreBreakdown'
 import { useScoreMode } from './score-mode'
 import { fetchTokenDetail } from './useRadarFeed'
+import { AxiomLiveChart } from './MomentumChart'
+import { MomentumPanel } from './MomentumPanel'
 
 const tooltipStyle = { background: 'var(--tone-82)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--tone-0)' }
 const authorityLabel = (value: boolean | null) => value === null ? 'Unknown' : value ? 'Enabled' : 'Revoked'
@@ -95,6 +97,9 @@ export function TokenDrawer({ token, chartWindow, fast, onClose, onTogglePin }: 
       {live.viewerSurge && <p className="radar-surge-banner" role="status">🔥 This coin is gaining viewers quickly: {formatSigned(live.viewersPerMin)} per minute, {formatCount(live.viewers)} watching now.</p>}
       {live.alerts.length > 0 && <p className="radar-pick-alert" role="alert"><TriangleAlert size={14} aria-hidden="true"/>{live.alerts.join(' · ')}</p>}
       {live.signalReasons.length > 0 && <ul className="radar-pick-reasons">{live.signalReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
+
+      <AxiomLiveChart token={live} detail={detail}/>
+      <MomentumPanel token={live}/>
 
       <section className="radar-drawer-section">
         <h3>Live now</h3>

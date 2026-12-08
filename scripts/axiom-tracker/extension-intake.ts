@@ -13,7 +13,9 @@ import { buildTokenDetail, sharedRadarPayload } from './radar-query.js'
 import { compactPayload } from './site-publisher.js'
 import { parsePulseCard } from './pulse-cards.js'
 import { notePulseFlow, pulseIdentity } from './pulse-market.js'
-import { applyPulseFeed, pulseFeedSchema, pulseFeedSeen } from './pulse-feed.js'
+import { applyHotRows, applyPulseFeed, pulseFeedSchema, pulseFeedSeen } from './pulse-feed.js'
+import { hotMomentumMints, momentumChart, momentumFor, onHotMomentum } from './momentum/engine.js'
+import type { RadarHotPatch } from '../../src/lib/axiom-radar-types.js'
 import { watchlistResult, watchlistStatus } from './watchlist.js'
 import { needsPageRead, pageStatsFreshMs, pageStatsKeptMs, parsePageStats } from './page-stats.js'
 import { capturedApiSchema, capturedStreamSchema, capturedTabsSchema, captureNote, notePollStats, pollNote, pollStatsSchema, storeCapture } from './axiom-capture.js'
@@ -133,6 +135,30 @@ function serveLive(database: TrackerDatabase, request: IncomingMessage, response
     push()
     const timer = setInterval(push, liveIntervalMs)
     request.on('close', () => clearInterval(timer))
+    return
+  }
+  if (url.pathname === '/live/hot') {
+    response.writeHead(200, { ...liveHeaders(origin), 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
+    response.write('retry: 1000\n\n')
+    const sentUntil = new Map<string, number>()
+    const push = (mints: string[]) => {
+      const now = Date.now()
+      const patch: RadarHotPatch = {
+        at: now,
+        coins: mints.map(mint => {
+          const since = sentUntil.get(mint) ?? now - 10 * 60_000
+          const points = momentumChart(mint, now - since + 1, now).filter(point => point.t > since)
+          if (points.length) sentUntil.set(mint, points[points.length - 1].t)
+          return { mint, momentum: momentumFor(mint), points }
+        }),
+      }
+      for (const mint of sentUntil.keys()) if (!mints.includes(mint)) sentUntil.delete(mint)
+      try { response.write(`data: ${JSON.stringify(patch)}\n\n`) } catch (error) { logger.warn('Fast-lane push failed', { error: errorMessage(error) }) }
+    }
+    push(hotMomentumMints())
+    const stop = onHotMomentum(push)
+    const timer = setInterval(() => push(hotMomentumMints()), liveIntervalMs)
+    request.on('close', () => { stop(); clearInterval(timer) })
     return
   }
   if (url.pathname === '/live/data') {
@@ -261,6 +287,7 @@ export function startExtensionIntake(database: TrackerDatabase, signal: AbortSig
   let lastReportAt = 0
   let lastPulseCards = 0
   let lastPulseAt = 0
+  let hotRows = 0
   const roundTrips: number[] = []
   const handling: number[] = []
   const keepTiming = (list: number[], value: number) => {
@@ -277,7 +304,10 @@ export function startExtensionIntake(database: TrackerDatabase, signal: AbortSig
       if (!trustedOrigin(request, url)) return send(response, 403, { error: 'Only the Axiom Radar extension may send reports.' })
       if (request.method === 'GET' && url.pathname === '/extension/status') {
         const now = Date.now()
-        const tracked = activeCandidates(database).map(candidate => ({ mint: candidate.mint, pairAddress: candidate.pairAddress, symbol: candidate.symbol }))
+        const hot = hotMomentumMints()
+        const candidates = activeCandidates(database).map(candidate => ({ mint: candidate.mint, pairAddress: candidate.pairAddress, symbol: candidate.symbol }))
+        const hotFirst = hot.map(mint => candidates.find(candidate => candidate.mint === mint) ?? { mint, pairAddress: trackerState.pulseNames.get(mint)?.pairAddress ?? null, symbol: trackerState.pulseNames.get(mint)?.symbol ?? '' })
+        const tracked = [...hotFirst, ...candidates.filter(candidate => !hot.includes(candidate.mint))]
         const missing = tracked.filter(candidate => {
           const viewer = trackerState.viewers.get(candidate.mint)
           return !viewer || (viewer.source === 'page' ? now - viewer.at > 60_000 : now - viewer.at > 20_000)
@@ -291,7 +321,14 @@ export function startExtensionIntake(database: TrackerDatabase, signal: AbortSig
         for (const [address, at] of coinPageVisits) if (now - at > 60 * 60_000) coinPageVisits.delete(address)
         const visitedAt = (candidate: { mint: string; pairAddress: string | null }) => Math.max(coinPageVisits.get(candidate.mint) ?? 0, candidate.pairAddress ? coinPageVisits.get(candidate.pairAddress) ?? 0 : 0)
         const visit = tracked.slice(0, visitListSize).filter(candidate => candidate.pairAddress && now - visitedAt(candidate) > coinRevisitMs).sort((first, second) => visitedAt(first) - visitedAt(second))
-        return send(response, 200, { ok: true, tracked, missing, stale, visit, watchlist })
+        return send(response, 200, { ok: true, tracked, missing, stale, visit, watchlist, hot })
+      }
+      if (request.method === 'POST' && url.pathname === '/extension/hot') {
+        const parsed = pulseFeedSchema.safeParse(JSON.parse(await readBody(request)))
+        if (!parsed.success) return send(response, 400, { error: 'Fast-lane rows could not be read.' })
+        const taken = applyHotRows(parsed.data, Date.now())
+        hotRows += taken
+        return send(response, 200, { ok: true, taken, hot: hotMomentumMints() })
       }
       if (request.method === 'POST' && url.pathname === '/extension/watchlist') {
         const parsed = watchlistReport.safeParse(JSON.parse(await readBody(request)))
@@ -355,7 +392,8 @@ export function startExtensionIntake(database: TrackerDatabase, signal: AbortSig
   }
   const heartbeat = setInterval(() => {
     const lists = axiomListNote(Date.now())
-    recordHeartbeat(database, 'extension-intake', Date.now() - lastReportAt < 90_000 ? 'ok' : 'waiting', (!reports ? 'Open Axiom Pulse in Chrome with the extension installed' : Date.now() - pulseFeedSeen.at < 15_000 ? `Reading all ${pulseFeedSeen.count} coins in the Pulse columns${pulseFeedSeen.skipped ? ` (${pulseFeedSeen.skipped} unreadable)` : ''}${lists}${pageStatsNote()}` : Date.now() - lastPulseAt < 15_000 ? `Reading ${lastPulseCards} Pulse cards (update the bridge to 1.7 for every coin in the columns)${lists}${pageStatsNote()}` : lists ? `Reading Discover${lists}; no Pulse cards in the last 15s${pageStatsNote()}` : `No Pulse cards in the last 15s: keep the Axiom Pulse tab visible${pageStatsNote()}`) + timingNote())
+    recordHeartbeat(database, 'extension-intake', Date.now() - lastReportAt < 90_000 ? 'ok' : 'waiting', (!reports ? 'Open Axiom Pulse in Chrome with the extension installed' : Date.now() - pulseFeedSeen.at < 15_000 ? `Reading all ${pulseFeedSeen.count} coins in the Pulse columns${pulseFeedSeen.skipped ? ` (${pulseFeedSeen.skipped} unreadable)` : ''}${lists}${pageStatsNote()}` : Date.now() - lastPulseAt < 15_000 ? `Reading ${lastPulseCards} Pulse cards (update the bridge to 1.7 for every coin in the columns)${lists}${pageStatsNote()}` : lists ? `Reading Discover${lists}; no Pulse cards in the last 15s${pageStatsNote()}` : `No Pulse cards in the last 15s: keep the Axiom Pulse tab visible${pageStatsNote()}`) + timingNote() + (hotRows ? `; fast lane: ${hotRows} top-coin updates in 15 s` : ''))
+    hotRows = 0
     const discover = discoverNote(Date.now())
     recordHeartbeat(database, 'axiom-lists', discover ? 'ok' : 'waiting', discover ?? 'No Discover tab seen in the last 30s (bridge 1.12+ reads the Top and Surge tabs of open Discover pages)')
     const polling = pollNote()
