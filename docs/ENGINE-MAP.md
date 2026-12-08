@@ -543,7 +543,7 @@ A career flight simulator. Built from `modules-src/takeflight/index.html` + `ind
 
 ### quarry — Quarry Works (`modules-src/quarry/`, C++20 → WebAssembly with Emscripten, WebGPU (Dawn) and Jolt Physics, not on `engine/`; rules in `docs/agents/modules/quarry.md`)
 
-Committed prebuilt in `public/modules/quarry/` (`index.html`, `loading.js`, `icons.js`, `fonts/`, `boot.js`, `ui.js`, `net.js`, `quarry.js`, `quarry.wasm`, `data/` with split parts and `parts.json`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/quarry.webp`.
+Committed prebuilt in `public/modules/quarry/` (`index.html`, `loading.js`, `icons.js`, `img/`, `fonts/`, `boot.js`, `ui.js`, `net.js`, `quarry.js`, `quarry.wasm`, `data/` with split parts and `parts.json`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/quarry.webp`.
 
 - `engine/src/main.cpp` — main loop, input, `qc_command` (pause, scale, look, cam, outfit, appearance, editlook…), `qc_tags` (other workers' head positions on screen, from `game::tagsJson`).
 - `engine/src/game.cpp` — machines, crew, hand-dig plots, haul loop, stockpile yard, equipment lot and dispatch, wash bay, ownership and the hour return, minimap (`qc_minimap`), HUD JSON; includes `game_net.inl`.
@@ -552,7 +552,7 @@ Committed prebuilt in `public/modules/quarry/` (`index.html`, `loading.js`, `ico
 - `engine/src/physics.cpp` — Jolt: terrain colliders, characters, wheeled and tracked vehicles, slope assist, `vehicleBodyState` / `setVehicleBodyState`.
 - `engine/src/renderer.cpp`, `engine/shaders/` — deferred PBR, cascaded shadows, SSAO, TAA, bloom; gloss share in `material.b`.
 - `engine/src/progression.cpp` — skills, XP curve, goals, achievements; saves through `Module.qSaveProgress`.
-- `web/loading.js` — loading screen (`window.quarryLoader`); `web/boot.js` — WebGPU start-up, graphics presets (Low default), `Module.qGet` split-asset stitcher and Cache Storage keeper (`data/versions.json`); `web/icons.js` — skill and pane SVG icons (`QIcons`); `web/ui.js` — HUD: left dock (skills with icons, controls, crew), site chat, name tags, minimap; `web/net.js` — `QSite` profile, world link and chat.
+- `web/loading.js` — loading screen (`window.quarryLoader`); `web/boot.js` — WebGPU start-up, graphics presets (Low default), `Module.qGet` split-asset stitcher and Cache Storage keeper (`data/versions.json`); `web/icons.js` — skill and pane icon markup (`QIcons`) for the rendered artwork in `web/img/` (also the loading-screen background); `web/ui.js` — HUD: left dock (skills with icons, controls, crew), site chat, name tags, minimap; `web/net.js` — `QSite` profile, world link and chat.
 - `src/server/quarry-world.ts` — `QuarryWorld` Durable Object; `src/server/routes/quarry.ts` — `/api/quarry`.
 
 ### homebuilder — Home Builder (`modules-src/homebuilder/`, C++20 → WebAssembly with Emscripten 7.0.1, WebGPU through `emdawnwebgpu`, not on `engine/`; plan in `ARCHITECTURE_PLAN.md`, rules in `docs/agents/modules/homebuilder.md`)

@@ -21,13 +21,15 @@
   #menu h3, #editor h3 { font-size: 14px !important; letter-spacing: .12em !important; font-weight: 700; }
   #mtabs button { font-size: 15px !important; font-weight: 700 !important; letter-spacing: .1em !important; text-transform: uppercase; }
   .pane > .ph { font-size: 15px !important; font-weight: 700 !important; letter-spacing: .14em !important; }
-  .pane > .ph .pi { width: 20px; height: 20px; display: inline-grid; flex: none; }
+  .pane > .ph .pi { width: 28px; height: 28px; display: inline-grid; flex: none; }
+  .qicon { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 14%; image-rendering: auto; filter: drop-shadow(0 1px 2px #000c); }
   .skc .lv2 { font-size: 19px !important; font-weight: 800; } .sk .lv { font-size: 28px !important; font-weight: 800; }
-  .skc .ic { width: 32px !important; height: 32px !important; padding: 2px; box-sizing: border-box; } .skc { grid-template-columns: 32px 1fr auto !important; }
+  .skc .ic { width: 38px !important; height: 38px !important; padding: 0; background: none !important; box-shadow: none !important; } .skc { grid-template-columns: 38px 1fr auto !important; padding: 3px 7px 3px 3px !important; }
+  .skc:hover .qicon, .skc:focus-visible .qicon { filter: drop-shadow(0 0 6px #f6b84acc) brightness(1.12); }
   .skc .nm { font-size: 12px !important; font-weight: 600; letter-spacing: .01em; }
   .glist .gn { font-style: normal; display: flex; align-items: center; gap: 6px; } .glist .gn .ski { margin: 0; }
-  .ski { display: inline-block; width: 26px; height: 26px; vertical-align: -8px; margin-right: 4px; }
-  .glist .ski { width: 20px; height: 20px; vertical-align: -5px; } .gbody h2 .ski { width: 30px; height: 30px; vertical-align: -9px; }
+  .ski { display: inline-block; width: 40px; height: 40px; vertical-align: -14px; margin-right: 8px; }
+  .glist .ski { width: 28px; height: 28px; vertical-align: -8px; } .gbody h2 .ski { width: 64px; height: 64px; vertical-align: -24px; margin-right: 12px; }
   #status { font-size: 13px !important; font-weight: 700 !important; letter-spacing: .12em !important; }
   kbd { font-weight: 700 !important; font-size: 12px !important; letter-spacing: .04em; }
   .skg { font: 700 12.5px var(--fd) !important; letter-spacing: .22em !important; color: #b9b09d !important; }
@@ -47,20 +49,14 @@
              background: radial-gradient(120% 70% at 50% 100%, #5a2d12 0%, #2a1710 38%, #120e0c 62%, #07080a 100%);
              font-family: var(--fb); }
   #loading.gone { opacity: 0; transform: scale(1.03); pointer-events: none; }
-  #loading .sun { position: absolute; left: 50%; bottom: 34%; width: 62vmin; height: 62vmin; transform: translateX(-50%); border-radius: 50%;
-                  background: radial-gradient(circle, #ffb45acc 0%, #ff8a2a55 28%, #ff6a1a18 52%, transparent 70%); filter: blur(4px);
-                  animation: sunpulse 6s ease-in-out infinite; }
-  @keyframes sunpulse { 50% { opacity: .78; transform: translateX(-50%) scale(1.05); } }
-  #loading svg.pit { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 58%; }
+  #loading .lbg { position: absolute; inset: -2%; background: #0b0a0a url(img/loading-bg-sm.webp) center 62% / cover no-repeat; animation: kenburns 38s ease-in-out infinite alternate; }
+  #loading .lbg i { position: absolute; inset: 0; background: center 62% / cover no-repeat; opacity: 0; transition: opacity .8s ease; }
+  #loading .lbg i.on { opacity: 1; }
+  @keyframes kenburns { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.09) translate(-1.6%, -1%); } }
+  #loading .lshade { position: absolute; inset: 0; background:
+      linear-gradient(180deg, #050608b3 0%, #05060866 24%, #05060814 50%, #05060826 74%, #050608d9 100%),
+      radial-gradient(90% 70% at 50% 34%, transparent 45%, #0008 100%); }
   #lfx { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #loading .arm { transform-origin: 612px 318px; animation: dig 4.8s ease-in-out infinite; }
-  #loading .stick { transform-origin: 700px 250px; animation: curl 4.8s ease-in-out infinite; }
-  #loading .house { transform-origin: 600px 340px; animation: swing 9.6s ease-in-out infinite; }
-  #loading .truck { animation: haul 14s linear infinite; }
-  @keyframes dig { 0%, 100% { transform: rotate(-6deg); } 45% { transform: rotate(10deg); } 70% { transform: rotate(-12deg); } }
-  @keyframes curl { 0%, 100% { transform: rotate(8deg); } 45% { transform: rotate(-22deg); } 70% { transform: rotate(14deg); } }
-  @keyframes swing { 0%, 40% { transform: scaleX(1); } 50%, 90% { transform: scaleX(.94); } }
-  @keyframes haul { 0% { transform: translate(-260px, 0); } 100% { transform: translate(1700px, 0); } }
   #loading .lwrap { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); width: min(620px, 88vw); text-align: center; }
   #loading .lbrand { font: 600 12px/1 var(--fb); letter-spacing: .38em; text-transform: uppercase; color: #e8a63a; opacity: .9; }
   #loading h1 { margin: 18px 0 6px; font: 800 clamp(64px, 12vw, 148px)/.84 var(--fd); letter-spacing: .03em;
@@ -80,6 +76,12 @@
   #loading .lchips span { font-size: 12px; padding: 5px 11px; border-radius: 999px; background: #00000073; border: 1px solid #ffffff1f; color: #d9d0bd; }
   #loading .lchips span:empty { display: none; }
   #loading .lchips span.on { border-color: #7fc05a88; color: #c8efb0; }
+  #loading .lwrap::before { content: ''; position: absolute; inset: -60px -110px -50px; z-index: -1; background: radial-gradient(closest-side, #070605d9 0%, #070605a6 55%, transparent 100%); pointer-events: none; }
+  #loading .ltag, #loading .lrow, #loading .ltip { text-shadow: 0 1px 3px #000, 0 0 12px #000c; }
+  #loading .lskills { display: flex; justify-content: center; gap: 8px; margin-top: 24px; }
+  #loading .lskills img { width: 46px; height: 46px; border-radius: 8px; filter: grayscale(.6) brightness(.66); transform: scale(.92); transition: filter .6s ease, transform .6s cubic-bezier(.2,1.6,.4,1); box-shadow: 0 3px 10px #000a; }
+  #loading .lskills img.lit { filter: none; transform: none; box-shadow: 0 3px 10px #000a, 0 0 14px #f0a23a66; }
+  @media (max-width: 720px) { #loading .lskills { gap: 4px; } #loading .lskills img { width: 7vw; height: 7vw; } }
   #loading .ltip { margin: 26px auto 0; max-width: 520px; display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 14px; color: #ece3cf;
                    min-height: 44px; transition: opacity .4s; }
   #loading .ltip b { font: 700 10.5px var(--fb); letter-spacing: .2em; color: #1a1408; background: #e8a63a; padding: 4px 7px; border-radius: 4px; flex: none; }
@@ -262,37 +264,8 @@
 <div id="menu"><div id="mtabs"></div><div id="mbody"></div></div>
 <div id="editor"></div>
 <div id="loading" role="status" aria-live="polite">
-  <div class="sun"></div>
-  <svg class="pit" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="gRim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2618"/><stop offset="1" stop-color="#1b130d"/></linearGradient>
-      <linearGradient id="gB1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3220"/><stop offset="1" stop-color="#21170f"/></linearGradient>
-      <linearGradient id="gB2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b3c24"/><stop offset="1" stop-color="#2a1c12"/></linearGradient>
-      <linearGradient id="gB3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c4728"/><stop offset="1" stop-color="#2e1f14"/></linearGradient>
-      <linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a120c"/><stop offset="1" stop-color="#07060a"/></linearGradient>
-      <linearGradient id="gEdge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb04a00"/><stop offset=".5" stop-color="#ffb04aaa"/><stop offset="1" stop-color="#ffb04a00"/></linearGradient>
-    </defs>
-    <path d="M0 150 L230 120 L420 146 L640 112 L880 138 L1100 104 L1330 132 L1600 110 L1600 520 L0 520 Z" fill="url(#gRim)"/>
-    <path d="M0 210 L260 196 L1340 196 L1600 214 L1600 520 L0 520 Z" fill="url(#gB1)"/>
-    <path d="M60 210 L1540 214" stroke="url(#gEdge)" stroke-width="2"/>
-    <path d="M120 286 L340 270 L1260 270 L1480 288 L1600 300 L1600 520 L0 520 L0 300 Z" fill="url(#gB2)"/>
-    <path d="M150 286 L1450 288" stroke="url(#gEdge)" stroke-width="2" opacity=".8"/>
-    <path d="M240 362 L430 346 L1170 346 L1360 364 L1600 384 L1600 520 L0 520 L0 384 Z" fill="url(#gB3)"/>
-    <path d="M270 362 L1330 364" stroke="url(#gEdge)" stroke-width="2" opacity=".6"/>
-    <path d="M0 440 L380 424 L1220 424 L1600 446 L1600 520 L0 520 Z" fill="url(#gFloor)"/>
-    <g class="truck" fill="#0c0a09">
-      <path d="M40 252 L150 252 L150 236 L176 236 L190 252 L196 252 L196 266 L40 266 Z"/><path d="M44 230 L140 222 L148 250 L44 250 Z"/>
-      <circle cx="70" cy="268" r="10"/><circle cx="168" cy="268" r="10"/><rect x="178" y="240" width="9" height="7" fill="#ffd27a" opacity=".9"/>
-    </g>
-    <g fill="#0b0908">
-      <rect x="548" y="336" width="160" height="16" rx="8"/><rect x="560" y="326" width="136" height="12"/>
-      <g class="house"><path d="M560 326 L560 288 L610 280 L652 280 L668 300 L668 326 Z"/><rect x="618" y="288" width="32" height="18" fill="#ffd27a" opacity=".75"/>
-        <path d="M530 300 L560 296 L560 326 L530 326 Z"/>
-        <g class="arm"><path d="M612 318 L700 238 L712 250 L626 326 Z"/>
-          <g class="stick"><path d="M700 236 L760 300 L748 310 L690 248 Z"/><path d="M748 300 L784 304 L776 336 L742 322 Z"/></g></g></g>
-    </g>
-    <g fill="#ffd27a" opacity=".85"><circle cx="1180" cy="190" r="2.4"/><circle cx="1320" cy="262" r="2"/><circle cx="420" cy="338" r="2"/><circle cx="980" cy="340" r="2.2"/></g>
-  </svg>
+  <div class="lbg" aria-hidden="true"><i></i></div>
+  <div class="lshade" aria-hidden="true"></div>
   <canvas id="lfx"></canvas>
   <div class="lwrap">
     <div class="lbrand">the library · learning module</div>
@@ -301,6 +274,7 @@
     <div class="lbar"><div class="fill" id="lfill"></div></div>
     <div class="lrow"><span id="ltext">Starting the engine…</span><b id="lpct">0%</b></div>
     <div class="lchips"><span id="lcache"></span><span id="lnet"></span><span id="lsite"></span></div>
+    <div class="lskills" id="lskills" aria-hidden="true"></div>
     <div class="ltip" id="ltipw"><b>TIP</b><span id="ltip"></span></div>
   </div>
 </div>

@@ -3,7 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety'];
-  // detailed vector skill icons (icons.js); emoji only if that file failed to load
+  // rendered HD skill icons (icons.js, img/skill-N.webp); emoji only if that file failed to load
   const ICON = window.QIcons?.skill || ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺'];
   const iconSpan = (i) => `<span class="ski">${ICON[i]}</span>`;
   if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat']]) {
