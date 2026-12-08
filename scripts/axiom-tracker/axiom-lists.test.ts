@@ -42,3 +42,26 @@ test('the report only takes known lists and a bounded number of rows', () => {
   assert.equal(axiomListsSchema.safeParse([{ list: 'surge', rows: Array.from({ length: 301 }, () => ({})) }]).success, false)
   assert.equal(axiomListsSchema.safeParse([{ list: 'surge', rows: [], extra: 1 }]).success, false)
 })
+
+test('a Trending coin that is not on Pulse is followed from its row; a Pulse coin keeps its own card', async () => {
+  const { applyAxiomLists } = await import('./axiom-lists.js')
+  const { trackerState } = await import('./state.js')
+  const now = Date.now()
+  const listOnly = 'Gh9ZwEmdLJ8DscKNTkTqPbNwLNNjH7e7SjBgasSBn2kW'
+  const onPulse = '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin'
+  trackerState.pulseCards.set(onPulse, { holders: 900, devMigrated: null, devCreated: null, top10Pct: 20, devPct: 0, devSold: false, snipersPct: 0, insidersPct: 0, bundlersPct: 0, feesSol: null, txCount: 5_000, volume: 80_000, marketCap: 250_000, column: 'migrated', seenAt: now })
+  applyAxiomLists([{ list: 'trending', rows: [
+    { tokenAddress: listOnly, pairAddress: listOnly, tokenTicker: 'TRND', userCount: 420, marketCapUsd: 1_200_000, liquidityUsd: 90_000, volumeUsd: 300_000, txns: 2_500 },
+    { tokenAddress: onPulse, userCount: 300, marketCapUsd: 1, liquidityUsd: 1 },
+    { tokenAddress: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr', userCount: 50 },
+  ] }], now)
+  const card = trackerState.pulseCards.get(listOnly)
+  assert.equal(card?.marketCap, 1_200_000)
+  assert.equal(card?.liquidityUsd, 90_000)
+  assert.equal(card?.viewers, 420)
+  assert.equal(card?.volume, null)
+  assert.equal(trackerState.pulse.get(listOnly), now)
+  assert.equal(trackerState.pulseNames.get(listOnly)?.symbol, 'TRND')
+  assert.equal(trackerState.pulseCards.get(onPulse)?.marketCap, 250_000)
+  assert.equal(trackerState.pulseCards.has('7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr'), false)
+})
