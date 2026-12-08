@@ -22,10 +22,10 @@
   #mtabs button { font-size: 15px !important; font-weight: 700 !important; letter-spacing: .1em !important; text-transform: uppercase; }
   .pane > .ph { font-size: 15px !important; font-weight: 700 !important; letter-spacing: .14em !important; }
   .pane > .ph .pi { width: 28px; height: 28px; display: inline-grid; flex: none; }
-  .qicon { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 14%; image-rendering: auto; filter: drop-shadow(0 1px 2px #000c); }
+  .qicon { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: auto; filter: drop-shadow(0 2px 3px #000d); }
   .skc .lv2 { font-size: 19px !important; font-weight: 800; } .sk .lv { font-size: 28px !important; font-weight: 800; }
   .skc .ic { width: 38px !important; height: 38px !important; padding: 0; background: none !important; box-shadow: none !important; } .skc { grid-template-columns: 38px 1fr auto !important; padding: 3px 7px 3px 3px !important; }
-  .skc:hover .qicon, .skc:focus-visible .qicon { filter: drop-shadow(0 0 6px #f6b84acc) brightness(1.12); }
+  .skc:hover .qicon, .skc:focus-visible .qicon { filter: drop-shadow(0 2px 3px #000d) drop-shadow(0 0 6px #f6b84a99) brightness(1.12); }
   .skc .nm { font-size: 12px !important; font-weight: 600; letter-spacing: .01em; }
   .glist .gn { font-style: normal; display: flex; align-items: center; gap: 6px; } .glist .gn .ski { margin: 0; }
   .ski { display: inline-block; width: 40px; height: 40px; vertical-align: -14px; margin-right: 8px; }
@@ -79,8 +79,8 @@
   #loading .lwrap::before { content: ''; position: absolute; inset: -60px -110px -50px; z-index: -1; background: radial-gradient(closest-side, #070605d9 0%, #070605a6 55%, transparent 100%); pointer-events: none; }
   #loading .ltag, #loading .lrow, #loading .ltip { text-shadow: 0 1px 3px #000, 0 0 12px #000c; }
   #loading .lskills { display: flex; justify-content: center; gap: 8px; margin-top: 24px; }
-  #loading .lskills img { width: 46px; height: 46px; border-radius: 8px; filter: grayscale(.6) brightness(.66); transform: scale(.92); transition: filter .6s ease, transform .6s cubic-bezier(.2,1.6,.4,1); box-shadow: 0 3px 10px #000a; }
-  #loading .lskills img.lit { filter: none; transform: none; box-shadow: 0 3px 10px #000a, 0 0 14px #f0a23a66; }
+  #loading .lskills img { width: 50px; height: 50px; object-fit: contain; filter: grayscale(.7) brightness(.6) drop-shadow(0 3px 4px #000c); transform: scale(.9); transition: filter .6s ease, transform .6s cubic-bezier(.2,1.6,.4,1); }
+  #loading .lskills img.lit { filter: drop-shadow(0 3px 4px #000c) drop-shadow(0 0 8px #f0a23a88); transform: none; }
   @media (max-width: 720px) { #loading .lskills { gap: 4px; } #loading .lskills img { width: 7vw; height: 7vw; } }
   #loading .ltip { margin: 26px auto 0; max-width: 520px; display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 14px; color: #ece3cf;
                    min-height: 44px; transition: opacity .4s; }
