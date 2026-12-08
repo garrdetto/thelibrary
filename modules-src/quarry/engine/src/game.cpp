@@ -1502,7 +1502,7 @@ const char* gateName(VK k) {
         case VK::Loader: return "wheel_loader";
         case VK::Dozer: return "bulldozer";
         case VK::Drill: return "drill_rig";
-        default: return "truck";
+        default: return "haul_truck";
     }
 }
 
@@ -1905,7 +1905,7 @@ void update(float dt, float time) {
                 auto& m = g_m[i];
                 bool crew = (int)i == g_npcExc || (int)i == g_npcDozer || (int)i == g_npcDrill || (int)i == g_npcTruck[0] || (int)i == g_npcTruck[1];
                 if (crew) { m.stall = -1; continue; }
-                if (m.kind == VK::Excavator) continue;   // the player's excavator stays at its face
+                if (m.kind == VK::Excavator && !Terrain::kOpenLand) continue;   // the player's excavator stays at its face (open land: it parks in the lot like the rest)
                 park((int)i);
             }
             if (g_net) {

@@ -8,7 +8,7 @@ const WORLD_NAME = 'quarry'
 const BODY_LIMIT = 24 * 1024
 const OUTFITS_KEY = 'outfits'
 
-const lookSchema = z.object({ s: z.number().int().min(1).max(8), h: z.number().int().min(0).max(4), c: z.number().int().min(0).max(7) })
+const lookSchema = z.object({ s: z.number().int().min(1).max(8), h: z.number().int().min(0).max(4), c: z.number().int().min(0).max(7), v: z.number().int().min(1).max(99).optional() })
 const outfitChoice = z.object({ vest: z.string().regex(/^[a-z0-9-]{1,32}$/), trim: z.string().regex(/^[a-z0-9-]{1,32}$/) })
 const progressText = z.string().max(16 * 1024).regex(/^q2( [-+0-9.eE]+)*$/)
 const actions = z.discriminatedUnion('action', [
