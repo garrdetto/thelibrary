@@ -219,8 +219,56 @@ function subTabs() {
  * element around a token image that holds no other coin's image; cards are grouped by the element they share and the
  * largest group wins, so a ticker bar or a side panel is not mistaken for the list. Images above `minTop` are ignored.
  */
+const figureColumns = [['marketCapUsd', /^market\s*cap/i], ['liquidityUsd', /^liquidity/i], ['volumeUsd', /^volume/i], ['txns', /^txns?\b/i]]
+
+/** A figure as Axiom draws it in a list cell ("$1.2M", "$842K", "1,204"), or null. */
+function parseFigure(text) {
+  const match = String(text).trim().match(/^\$?\s*([\d.,]+)\s*([kKmMbB])?$/)
+  if (!match) return null
+  const base = Number(match[1].replace(/,/g, ''))
+  if (!Number.isFinite(base)) return null
+  const unit = match[2]?.toLowerCase()
+  return base * (unit === 'k' ? 1e3 : unit === 'm' ? 1e6 : unit === 'b' ? 1e9 : 1)
+}
+
+/** Where each figure column's header sits across the page: the Market Cap, Liquidity, Volume and TXNS labels of a Discover list. */
+function figureHeaders() {
+  const headers = []
+  for (const element of document.querySelectorAll('button, span, div, th, p')) {
+    if ((element.children?.length ?? 0) > 2) continue
+    const text = (element.textContent ?? '').trim()
+    if (!text || text.length > 16) continue
+    const column = figureColumns.find(([, label]) => label.test(text))
+    if (!column || headers.some(header => header.key === column[0])) continue
+    const rect = element.getBoundingClientRect?.()
+    if (!rect?.width || rect.top < 0 || rect.top > 500) continue
+    headers.push({ key: column[0], x: rect.left + rect.width / 2 })
+  }
+  return headers
+}
+
+/** The figures in one drawn row, each matched to the column header straight above it. */
+function rowFigures(card, headers) {
+  if (!headers.length) return {}
+  const figures = {}
+  const cells = card.querySelectorAll?.('span, div, p, td') ?? []
+  for (const cell of cells) {
+    if (cell.children?.length) continue
+    const value = parseFigure(cell.textContent ?? '')
+    if (value === null) continue
+    const rect = cell.getBoundingClientRect?.()
+    if (!rect) continue
+    const x = rect.left + rect.width / 2
+    let best = null
+    for (const header of headers) if (!best || Math.abs(header.x - x) < Math.abs(best.x - x)) best = header
+    if (best && Math.abs(best.x - x) <= 90 && figures[best.key] === undefined) figures[best.key] = value
+  }
+  return figures
+}
+
 function discoverRows(minTop = 0) {
   const mintOf = image => (image.getAttribute('src') ?? '').match(boundedAddress)?.[1] ?? null
+  const headers = figureHeaders()
   const groups = new Map()
   for (const image of document.querySelectorAll('img[src]')) {
     const mint = mintOf(image)
@@ -243,7 +291,8 @@ function discoverRows(minTop = 0) {
     const eye = card.querySelector?.('i.ri-eye-line')
     const viewers = eye ? parseCompactNumber((eye.parentElement?.innerText ?? '').trim()) : null
     const coins = groups.get(container) ?? new Map()
-    if (!coins.has(mint)) coins.set(mint, { tokenAddress: mint, ...(pair ? { pairAddress: pair } : {}), ...(viewers !== null ? { userCount: viewers } : {}) })
+    const ticker = (card.querySelector?.('a[href*="/meme/"], a[href*="/token/"]')?.textContent ?? '').trim().split(/\s+/)[0]?.slice(0, 24) || null
+    if (!coins.has(mint)) coins.set(mint, { tokenAddress: mint, ...(pair ? { pairAddress: pair } : {}), ...(viewers !== null ? { userCount: viewers } : {}), ...(ticker ? { tokenTicker: ticker } : {}), ...rowFigures(card, headers) })
     groups.set(container, coins)
   }
   let best = null

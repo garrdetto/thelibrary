@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { isSolanaAddress } from './runtime.js'
 import { trackerState } from './state.js'
+import { noteAxiomRow } from './axiom-score.js'
+import { pulseFeedSeen, type PulseRow } from './pulse-feed.js'
 
 /** Axiom lists besides Pulse that the bridge reads from the owner's open tabs: Discover's Trending and Surge. */
 export const axiomListNames = ['trending', 'surge'] as const
@@ -9,10 +11,58 @@ export const axiomListLabels: Record<AxiomList, string> = { trending: 'Trending'
 /** A coin counts as on a list for this long after the bridge last saw it there, the same as a Pulse coin. */
 export const axiomListWindowMs = 3 * 60_000
 
+const figure = z.number().finite().min(0).max(1e13).optional()
 const listRowSchema = z.object({
   tokenAddress: z.string().refine(isSolanaAddress, 'Not a Solana address'),
+  pairAddress: z.string().refine(isSolanaAddress, 'Not a Solana address').optional(),
+  tokenTicker: z.string().max(40).optional(),
+  tokenName: z.string().max(120).optional(),
   userCount: z.union([z.number(), z.string().max(40)]).nullable().optional(),
+  marketCapUsd: figure,
+  liquidityUsd: figure,
+  volumeUsd: figure,
+  txns: figure,
 }).passthrough()
+
+/** A real Pulse card for the coin, seen in the last minute: its richer figures are never overwritten by a list row. */
+const onPulseNow = (mint: string, now: number) => {
+  const card = trackerState.pulseCards.get(mint)
+  return Boolean(card?.column && now - card.seenAt < 60_000)
+}
+
+/**
+ * Follows a Trending or Surge coin that is not on Pulse the same way as a Pulse coin (owner, 2026-12-08: "I want the
+ * tracker to read the coins from the trending, and the pulse tabs"): its market cap, liquidity and viewers become a
+ * stand-in card, it joins the tracked coins, and its market cap and viewers feed the Axiom Score. The list's volume and
+ * trade counts cover the tab's chosen time window, not running totals, so they are kept out of the 5-minute flow.
+ */
+export function followListCoin(row: z.infer<typeof listRowSchema>, viewers: number | null, now: number) {
+  const mint = row.tokenAddress
+  if (row.marketCapUsd === undefined || !row.marketCapUsd || onPulseNow(mint, now)) return false
+  trackerState.pulseCards.set(mint, {
+    holders: null, devMigrated: null, devCreated: null, top10Pct: null, devPct: null, devSold: false, snipersPct: null, insidersPct: null, bundlersPct: null,
+    feesSol: null, txCount: null, volume: null, marketCap: row.marketCapUsd, liquidityUsd: row.liquidityUsd ?? null, viewers, seenAt: now,
+  })
+  const known = trackerState.pulseNames.get(mint)
+  trackerState.pulseNames.set(mint, {
+    symbol: (row.tokenTicker ?? known?.symbol ?? '???').slice(0, 24),
+    name: (row.tokenName ?? known?.name ?? row.tokenTicker ?? 'Unknown').slice(0, 80),
+    pairAddress: row.pairAddress ?? known?.pairAddress ?? null,
+    createdAt: known?.createdAt ?? null,
+    seenAt: now,
+  })
+  trackerState.pulse.set(mint, now)
+  const usdPerSol = pulseFeedSeen.usdPerSol
+  if (usdPerSol > 0) {
+    noteAxiomRow(mint, {
+      column: 'migrated', pairAddress: row.pairAddress ?? mint, tokenAddress: mint,
+      marketCap: row.marketCapUsd / usdPerSol,
+      liquidityNative: row.liquidityUsd === undefined ? null : row.liquidityUsd / usdPerSol / 2,
+      userCount: viewers,
+    } as PulseRow, usdPerSol, now)
+  }
+  return true
+}
 
 /** What the bridge sends for each list: its name and the coins on it. Rows are checked one at a time, so one odd row costs only itself. */
 export const axiomListsSchema = z.array(z.object({ list: z.enum(axiomListNames), rows: z.array(z.unknown()).max(300) }).strict()).max(8)
@@ -151,12 +201,12 @@ export function discoverNote(now: number) {
     if (probe.tab === null) return `A Discover tab is open but the bridge cannot tell which list it shows (${probe.how}; ${probe.labels}); ${probe.drawn} coins drawn${probe.sources ? `; feeds ${probe.sources}` : ''}`
     const list = key as AxiomList
     const named = probe.sources.split('; ').filter(source => (list === 'surge' ? /surg/i : /trend/i).test(source))
-    return `${axiomListLabels[list]} tab (${probe.how}): ${axiomListSeen[list].count} coins from ${named.length ? named.join(', ') : `the ${probe.drawn} rows drawn`}${probe.sources && !named.length ? `; other feeds ${probe.sources}` : ''}`
+    return `${axiomListLabels[list]} tab (${probe.how}): ${axiomListSeen[list].count} coins${axiomListSeen[list].followed ? ` (${axiomListSeen[list].followed} followed from the list)` : ''} from ${named.length ? named.join(', ') : `the ${probe.drawn} rows drawn`}${probe.sources && !named.length ? `; other feeds ${probe.sources}` : ''}`
   }).join(' | ').slice(0, 900)
 }
 
 const seenOn = new Map<string, Map<AxiomList, number>>()
-export const axiomListSeen: Record<AxiomList, { at: number; count: number }> = { trending: { at: 0, count: 0 }, surge: { at: 0, count: 0 } }
+export const axiomListSeen: Record<AxiomList, { at: number; count: number; followed?: number }> = { trending: { at: 0, count: 0 }, surge: { at: 0, count: 0 } }
 
 /**
  * Takes the coins on the owner's open Discover lists into the tracker: each is remembered as on that list, so discovery
@@ -166,6 +216,7 @@ export function applyAxiomLists(report: AxiomListReport, now: number) {
   let taken = 0
   for (const { list, rows } of report) {
     let count = 0
+    let followedFromLists = 0
     for (const raw of rows) {
       const parsed = listRowSchema.safeParse(raw)
       if (!parsed.success) continue
@@ -175,9 +226,10 @@ export function applyAxiomLists(report: AxiomListReport, now: number) {
       seenOn.set(mint, lists)
       const viewers = typeof parsed.data.userCount === 'string' ? Number(parsed.data.userCount) : parsed.data.userCount
       if (typeof viewers === 'number' && Number.isFinite(viewers) && viewers >= 0) trackerState.viewers.set(mint, { count: Math.round(viewers), at: now, source: 'extension' })
+      if (followListCoin(parsed.data, typeof viewers === 'number' && Number.isFinite(viewers) ? Math.round(viewers) : null, now)) followedFromLists += 1
       count += 1
     }
-    axiomListSeen[list] = { at: now, count }
+    axiomListSeen[list] = { at: now, count, followed: followedFromLists }
     taken += count
   }
   return taken
@@ -204,7 +256,7 @@ export function axiomListMints(now: number) {
 /** A short note for the intake's status line, or nothing when no list was read lately. */
 export function axiomListNote(now: number) {
   const fresh = axiomListNames.filter(list => now - axiomListSeen[list].at < 15_000)
-  return fresh.length ? `, ${fresh.map(list => `${axiomListSeen[list].count} on ${axiomListLabels[list]}`).join(', ')}` : ''
+  return fresh.length ? `, ${fresh.map(list => `${axiomListSeen[list].count} on ${axiomListLabels[list]}${axiomListSeen[list].followed ? ` (${axiomListSeen[list].followed} not on Pulse, followed from the list)` : ''}`).join(', ')}` : ''
 }
 
 export function resetAxiomLists() {
