@@ -36,6 +36,7 @@ Full-quality assets (owner's rule: nothing is cut down). Files over 20 MiB (the 
 ## Rules
 
 - Visible copy says learning module, never game. Title "Quarry Works".
+- Appearance editor (`editlook`): the page pauses the simulation, so `game::editorTick` keeps the player's idle animation running (an un-animated person has no bone palette and isn't drawn). The camera is fixed when the editor opens (`g_editCamYaw`) and `spin` turns only the worker.
 - Graphics: Low preset by default (render scale 0.5, 1024 shadows, 2K textures); the Graphics tab raises it (saved per browser in `quarry.gfx`), `?quality=low|medium|high|ultra` overrides.
 - Gloss rule: the G-buffer's `material.b` is the gloss share. Terrain, people and hair write 0 (no specular at all); metal texels and painted bodies (machines, kiosk, site office, fuel tank, drawn with `tint.a = 2`) write 0.15, read in `lighting.wgsl` as roughness pulled 85 % of the way to fully rough.
 - Slopes are friendly: below 24° machines get 85 % of the grade's drag cancelled and can't tip past ground slope + 12°; both fade out by 32° (`assistSlope` in `physics.cpp`).

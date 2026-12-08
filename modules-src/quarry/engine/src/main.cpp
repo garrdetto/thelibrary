@@ -128,7 +128,7 @@ void frame() {
     if (phys::terrainSynced() && !g_paused) {
         game::update(dt, t);
         phys::step(dt);
-    }
+    } else if (phys::terrainSynced()) game::editorTick(dt);
     if (game::freeCam() || !phys::terrainSynced()) freeCamera(dt);
     else game::camera(g_cam, dt);
     for (auto& p : g_props) g_renderer.draw(p.model, p.m, p.m, glm::vec4(1), p.dirt);
