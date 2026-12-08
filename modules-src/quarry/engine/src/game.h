@@ -23,6 +23,7 @@ void init(Terrain* t, Renderer* r);
 void update(float dt, float time);
 void draw(float time);
 void camera(Camera& cam, float dt);
+void editorTick(float dt);
 void command(const char* cmd);
 std::string hudJson();
 bool freeCam();

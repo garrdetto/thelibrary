@@ -166,6 +166,7 @@ const glm::vec3 kHairCol[] = {{0.06f, 0.05f, 0.045f}, {0.23f, 0.15f, 0.09f}, {0.
                               {0.76f, 0.38f, 0.16f}, {0.78f, 0.64f, 0.40f}, {0.93f, 0.86f, 0.66f}, {0.62f, 0.62f, 0.60f}};   // sRGB
 Look g_look;
 bool g_editLook = false;
+float g_editCamYaw = 0;
 // player outfit: vest and reflective-trim colours as packed sRGB (r*65536 + g*256 + b + 1, see mesh.wgsl).
 // The page picks them from the admin-defined schemes the player has unlocked by overall level; default is
 // safety yellow with silver trim.
@@ -1878,6 +1879,10 @@ void animatePerson(Person& p, const char* body, anim::Act act, int seed, float d
     if (const anim::Set* S = anim::get(body)) p.an.update(*S, dt, sp);
 }
 
+void editorTick(float dt) {
+    if (g_editLook && g_player.vehicle < 0) animatePerson(g_player, "worker", anim::Act::Auto, 7, dt);
+}
+
 glm::vec3 machinePos(int i) { return i >= 0 && i < (int)g_m.size() ? g_m[i].pos() : glm::vec3(0); }
 
 glm::vec3 personFeet(int i) {
@@ -1995,8 +2000,8 @@ void camera(Camera& cam, float dt) {
     }
     else if (g_editLook && g_player.vehicle < 0) {
         // character editor: portrait framing of the player's face; the editor spins the character, not the camera
-        pivot = phys::characterFeet(g_player.ch) + glm::vec3(0, 1.58f, 0);
-        g_camYaw = g_player.yaw + 0.35f; g_camPitch = -0.06f; g_camDist = 1.25f;
+        g_camYaw = g_editCamYaw; g_camPitch = -0.08f; g_camDist = 2.4f;
+        pivot = phys::characterFeet(g_player.ch) + glm::vec3(0, 1.3f, 0) - glm::vec3(std::cos(g_camYaw), 0, -std::sin(g_camYaw)) * 0.55f;
         glm::vec3 f(-std::sin(g_camYaw) * std::cos(g_camPitch), std::sin(g_camPitch), -std::cos(g_camYaw) * std::cos(g_camPitch));
         cam.pos = pivot - f * g_camDist; cam.yaw = g_camYaw; cam.pitch = g_camPitch;
         return;
@@ -2024,7 +2029,10 @@ void command(const char* cmd) {
             g_look = l;
         }
     }
-    else if (std::sscanf(cmd, "editlook %d", &a) == 1) { g_editLook = a != 0; if (!g_editLook) g_camDist = 6.f; }
+    else if (std::sscanf(cmd, "editlook %d", &a) == 1) {
+        if (a && !g_editLook) g_editCamYaw = g_player.yaw + 0.35f;
+        g_editLook = a != 0; if (!g_editLook) g_camDist = 6.f;
+    }
     else if (!std::strncmp(cmd, "spin ", 5)) g_player.yaw += (float)std::atof(cmd + 5);
     else if (!std::strncmp(cmd, "outfit ", 7)) {   // "outfit RRGGBB RRGGBB": vest and trim colour (hex sRGB)
         unsigned v, t2;
