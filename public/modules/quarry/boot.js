@@ -20,10 +20,30 @@
   };
   resize(); addEventListener('resize', resize);
 
+  const takeFocus = () => { try { window.focus(); canvas.focus({ preventScroll: true }); } catch (e) {} };
+  takeFocus();
+  addEventListener('pointerdown', (e) => { if (!e.target.closest?.('input, textarea, select, [contenteditable]')) takeFocus(); }, true);
+
+  // a hidden tab gets no animation frames: a worker timer keeps digging, helpers and hauling going (no rendering)
+  let bgWorker = null;
+  const bgSync = () => {
+    if (document.hidden && !bgWorker && window.Module?._qc_bg_tick) {
+      try {
+        bgWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'], { type: 'text/javascript' })));
+        bgWorker.onmessage = () => { if (document.hidden) window.Module._qc_bg_tick(); };
+      } catch (e) { bgWorker = null; }
+    } else if (!document.hidden && bgWorker) { bgWorker.terminate(); bgWorker = null; }
+  };
+  document.addEventListener('visibilitychange', bgSync);
+  const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'PageUp', 'PageDown', 'Home', 'End']);
+  addEventListener('keydown', (e) => {
+    if (SCROLL_KEYS.has(e.code) && !e.target.closest?.('input, textarea, select, [contenteditable], #mbody')) e.preventDefault();
+  }, true);
+
   const hud = document.getElementById('hud');
   let total = 0, done = 0;
   // graphics settings saved from the pause menu; URL parameters (?tex=2k&shadow=2048&scale=0.75) override them
-  // graphics: the lowest preset unless the player raised it (saved per browser); ?quality=low|medium|high|ultra overrides
+  // graphics: the Medium preset unless the player changed it (saved per browser); ?quality=low|medium|high|ultra overrides
   let gfx = {}; try { gfx = JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) {}
   const QUALITY = { low: { scale: 0.5, shadow: 1024, tex: '2k' }, medium: { scale: 0.75, shadow: 2048, tex: '2k' },
                     high: { scale: 1, shadow: 2048, tex: '4k' }, ultra: { scale: 1, shadow: 4096, tex: '4k' } };
@@ -32,8 +52,8 @@
   window.Module = {
     canvas,
     ultra: (params.get('tex') || gfx.tex || '2k') !== '2k',
-    shadowRes: +(params.get('shadow') || gfx.shadow || 1024),
-    renderScale: +(params.get('scale') || gfx.scale || 0.5),
+    shadowRes: +(params.get('shadow') || gfx.shadow || 2048),
+    renderScale: +(params.get('scale') || gfx.scale || 0.75),
     debugView: +(params.get('debug') || 0),
     offscreen: params.has('offscreen'),
     qProgress: (url, s) => {

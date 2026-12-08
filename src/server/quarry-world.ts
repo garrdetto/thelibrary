@@ -61,6 +61,9 @@ async function inflate(packet: Uint8Array<ArrayBuffer>, limit: number) {
 /** Bump when the engine's starting terrain or machine list changes: generation 2 is the open-land start. */
 export const WORLD_GENERATION = 2
 
+/** Bump when the starting machine positions change but the terrain does not: clears only the saved machine poses and owners, once. */
+export const MACHINE_LAYOUT = 2
+
 /** The machine-pose fields of an `M` state line, rewritten as the `T` (restore) line a joining client applies. */
 export function restoreLine(line: string) {
   const f = line.trim().split(/\s+/)
@@ -126,11 +129,21 @@ export class QuarryWorld {
   private async resetOnNewGeneration() {
     await this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)').run()
     const row = await this.env.DB.prepare("SELECT value FROM quarry_settings WHERE key = 'world-generation'").first<{ value: string }>()
-    if (row?.value === String(WORLD_GENERATION)) return
+    if (row?.value === String(WORLD_GENERATION)) return this.resetOnNewMachineLayout()
     await this.env.DB.batch([
       this.env.DB.prepare('DELETE FROM quarry_bricks'),
       this.env.DB.prepare('DELETE FROM quarry_machines'),
       this.env.DB.prepare("INSERT INTO quarry_settings (key, value, updated_at) VALUES ('world-generation', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(String(WORLD_GENERATION), Date.now()),
+    ])
+    await this.resetOnNewMachineLayout()
+  }
+
+  private async resetOnNewMachineLayout() {
+    const row = await this.env.DB.prepare("SELECT value FROM quarry_settings WHERE key = 'machine-layout'").first<{ value: string }>()
+    if (row?.value === String(MACHINE_LAYOUT)) return
+    await this.env.DB.batch([
+      this.env.DB.prepare('DELETE FROM quarry_machines'),
+      this.env.DB.prepare("INSERT INTO quarry_settings (key, value, updated_at) VALUES ('machine-layout', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(String(MACHINE_LAYOUT), Date.now()),
     ])
   }
 

@@ -201,8 +201,8 @@
     Low: { scale: 0.5, shadow: 1024, tex: '2k' }, Medium: { scale: 0.75, shadow: 2048, tex: '2k' },
     High: { scale: 1, shadow: 2048, tex: '4k' }, Ultra: { scale: 1, shadow: 4096, tex: '4k' },
   };
-  // every visitor starts on the lowest preset; Graphics raises it (saved per browser)
-  const gfx = Object.assign({ preset: 'Low', scale: 0.5, shadow: 1024, tex: '2k', fps: false }, (() => { try { return JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) { return {}; } })());
+  // every visitor starts on the Medium preset; Graphics changes it (saved per browser)
+  const gfx = Object.assign({ preset: 'Medium', scale: 0.75, shadow: 2048, tex: '2k', fps: false }, (() => { try { return JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) { return {}; } })());
   // what this page load was started with (boot.js reads the saved settings; URL parameters override them)
   const gfxBoot = () => ({ shadow: window.Module.shadowRes, tex: window.Module.ultra ? '4k' : '2k' });
   const saveGfx = () => { try { localStorage.setItem('quarry.gfx', JSON.stringify(gfx)); } catch (e) {} };
@@ -216,7 +216,8 @@
   const STYLES = ['None', 'Short', 'Mullet', 'Long', 'Ponytail'];
   // the look is kept in the signed-in account on the site (this browser when standalone); read once the profile is in
   let look = null;
-  const savedLook = () => { const v = window.QSite?.store.get('look'); return v && v.s ? v : null; };
+  const LOOK_VERSION = 2;
+  const savedLook = () => { const v = window.QSite?.store.get('look'); return v && v.s && (v.v || 1) >= LOOK_VERSION ? v : null; };
   const sendLook = (l) => quarryCmd(`appearance ${l.s} ${l.h} ${l.c}`);
   const lookEditor = (l, onChange) => `
     <h3>Skin tone</h3><div class="sw">${SKIN.map((c, i) => `<button class="${l.s === i + 1 ? 'sel' : ''}" style="background:${c}" data-k="s" data-v="${i + 1}" title="Tone ${i + 1}"></button>`).join('')}</div>
@@ -236,7 +237,7 @@
         ${lookEditor(l)}<div class="go"><button class="primary" id="edDone">${first ? 'Start shift' : 'Done'}</button></div>`;
       wireLook(ed, l, render);
       $('edDone').onclick = () => {
-        look = l; window.QSite?.store.set('look', l);
+        l.v = LOOK_VERSION; look = l; window.QSite?.store.set('look', l);
         ed.style.display = 'none'; quarryCmd('editlook 0');
         if (first) quarryCmd('pause 0'); else openMenu('Appearance');
       };

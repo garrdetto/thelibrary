@@ -34,7 +34,7 @@ target_compile_options(quarry PRIVATE --use-port=emdawnwebgpu -msimd128 -Wno-dep
 target_link_options(quarry PRIVATE
   --use-port=emdawnwebgpu -msimd128
   -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sENVIRONMENT=web
-  -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_qc_command,_qc_minimap,_qc_net_state,_qc_net_apply,_qc_bricks_take,_qc_bricks_buf,_qc_bricks_put -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,HEAPU8
+  -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_qc_command,_qc_bg_tick,_qc_minimap,_qc_net_state,_qc_net_apply,_qc_bricks_take,_qc_bricks_buf,_qc_bricks_put -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,HEAPU8
   --js-library ${CMAKE_SOURCE_DIR}/engine/src/lib_quarry.js)
 set_property(TARGET quarry APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/engine/src/lib_quarry.js)
 set_target_properties(quarry PROPERTIES SUFFIX ".js" RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/web)

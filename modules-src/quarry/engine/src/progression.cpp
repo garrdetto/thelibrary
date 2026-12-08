@@ -62,10 +62,11 @@ const std::vector<Gate> kGates = {
     {"2nd_helper", S_HAND_DIG, 5},    // hire a second helper (right-click → Hire a helper)
     {"3rd_helper", S_HAND_DIG, 8},
     {"skid_loader", S_HAND_DIG, 10},  // shovel into a skid loader that tips into a dump truck
-    {"excavator", S_HAND_DIG, 15},    // learn to read ground by hand before running a machine
-    {"wheel_loader", S_HAULING, 3},
-    {"bulldozer", S_EXCAVATION, 5},
-    {"drill_rig", S_HAND_DIG, 10},
+    {"haul_truck", S_HAULING, 8},         // drive the haul truck once wheelbarrow and skid-loader hauling is second nature
+    {"excavator", S_HAND_DIG, 20},    // learn to read ground by hand before running a machine
+    {"wheel_loader", S_HAULING, 10},
+    {"bulldozer", S_EXCAVATION, 15},
+    {"drill_rig", S_HAND_DIG, 25},
     {"blasting", S_DRILLING, 5},
     {"laser_level", S_GRADING, 15},
 };

@@ -155,6 +155,23 @@ void frame() {
 }  // namespace
 
 // Commands from the page (settings, camera presets, automation for screenshots)
+// hidden tab: requestAnimationFrame stops, so boot.js drives the simulation from a worker timer (no rendering)
+extern "C" EMSCRIPTEN_KEEPALIVE void qc_bg_tick() {
+    double now = qjs_now();
+    double left = std::min(5.0, (now - g_last) / 1000.0);
+    g_last = now;
+    if (!phys::terrainSynced() || g_paused || !g_initialMeshDone) return;
+    while (left > 1e-3) {
+        float dt = (float)std::min(0.1, left);
+        left -= dt;
+        g_terrain.remesh(24);
+        g_terrain.upload();
+        phys::syncTerrain(g_terrain, 64);
+        game::update(dt, (float)((now - g_start) / 1000.0));
+        phys::step(dt);
+    }
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void qc_command(const char* cmd) {
     float a, b, c, d, e;
     float f6 = 0;
