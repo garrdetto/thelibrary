@@ -37,6 +37,7 @@ struct Progress {
     double counters[COUNTER_N] = {};
     std::vector<bool> achieved;
     int tool = 0, skin = 0, outfit = 0;
+    int hired = 0;   // extra helpers taken on (the first helper comes on his own)
     // daily goals
     int dayKey = -1;
     struct Goal { int kind; double target, base; bool done; } goals[3];

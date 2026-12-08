@@ -80,6 +80,7 @@ void buildScene() {
     auto add = [&](const char* name, float x, float z, float yaw, float dirt = 0.3f, float sink = 0.05f) {
         g_props.push_back({r.model(name), placeOnGround(x, z, yaw, sink), dirt});
     };
+    if (Terrain::kOpenLand) return;
     add("wheelbarrow", 23.f, 2.f, glm::radians(40.f), 0.2f, 0.f);
     add("boulder", 40.f, -12.f, 0.7f, 0.f, 0.4f);
     add("boulder", -2.f, -32.f, 2.1f, 0.f, 0.5f);

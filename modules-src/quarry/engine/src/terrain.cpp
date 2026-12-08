@@ -44,7 +44,11 @@ inline int8_t quant(float metres) {
 }
 }  // namespace
 
+struct Outcrop { float x, z, r, h; uint8_t mat; };
+std::vector<Outcrop> g_outcrops;
+
 float Terrain::naturalHeight(float x, float z) const {
+    if (kOpenLand) return 5.f + 3.5f * noise::fbm(x / 170.f, z / 170.f, seed_, 4) + 0.35f * noise::fbm(x / 11.f, z / 11.f, seed_ + 3, 3);
     float h = 7.f + 9.f * noise::fbm(x / 150.f, z / 150.f, seed_, 5) + 0.05f * z;
     h += 4.f * (noise::ridged(x / 70.f, z / 70.f, seed_ + 7) - 0.35f);
     h += 0.6f * noise::fbm(x / 9.f, z / 9.f, seed_ + 3, 3);
@@ -55,6 +59,33 @@ static float pitWallRadius(float h) { return kRFloor + (h - kFloorY) / kBenchH *
 
 float Terrain::designHeight(float x, float z, uint8_t* surfaceMat) const {
     float nat = naturalHeight(x, z);
+    if (kOpenLand) {
+        float s = nat;
+        uint8_t mat = 255;
+        // rocks barely breaking the surface: low domes of limestone or granite
+        for (const auto& o : g_outcrops) {
+            float dx = x - o.x, dz = z - o.z, d2 = dx * dx + dz * dz;
+            if (d2 >= o.r * o.r) continue;
+            float k = 1.f - d2 / (o.r * o.r);
+            float bump = o.h * k * (0.8f + 0.2f * noise::fbm(x * 1.3f, z * 1.3f, seed_ + 51, 2));
+            if (nat + bump > s) { s = nat + bump; mat = o.mat; }
+        }
+        if (g_site.valid) {
+            bool inYard = false;
+            float d = siteDist(x, z, &inYard);
+            if (d < 30.f) {
+                float lo = g_site.padY - d * 0.5f, hi = g_site.padY + d * 0.7f;
+                s = std::clamp(s, lo, hi);
+                if (d <= 0.f) {
+                    s = g_site.padY + 0.04f * noise::fbm(x * 0.3f, z * 0.3f, seed_ + 41, 2);
+                    mat = inYard ? M_DIRT : M_GRAVEL;
+                }
+                if (d < 6.f && mat != M_DIRT && mat != M_GRAVEL) mat = 255;
+            }
+        }
+        if (surfaceMat) *surfaceMat = mat;
+        return s;
+    }
     float dx = x - kPitX, dz = z - kPitZ;
     float ang = std::atan2(dz, dx);
     float r = std::sqrt(dx * dx + dz * dz) + 3.5f * noise::fbm(std::cos(ang) * 2 + 9, std::sin(ang) * 2 + 9, seed_ + 11, 3);
@@ -107,6 +138,8 @@ float Terrain::designHeight(float x, float z, uint8_t* surfaceMat) const {
     return s;
 }
 
+glm::vec3 Terrain::depositCentre() { return g_site.yardC; }
+
 void Terrain::generate(uint32_t seed) {
     seed_ = seed;
     sdf_.assign((size_t)NX * NY * NZ, 127);
@@ -132,6 +165,27 @@ void Terrain::generate(uint32_t seed) {
         bool ended = false;
         for (int i = 2; i < kRampSteps; ++i) { if (!g_rampValid[i]) ended = true; if (ended) g_rampValid[i] = false; }
     }
+    if (kOpenLand) {
+        // site compound on open ground: lot, dispatch, office and the deposit yard, laid out along +x / +z
+        g_site.top = glm::vec3(-40.f, 0.f, -30.f);
+        g_site.dir = glm::vec3(0, 0, 1); g_site.side = glm::vec3(1, 0, 0);
+        float sum = 0; int n = 0;
+        for (float u = -4.f; u <= 62.f; u += 6.f)
+            for (float v = -48.f; v <= 68.f; v += 6.f) { glm::vec3 q = g_site.at(u, v); sum += naturalHeight(q.x, q.z); ++n; }
+        g_site.padY = sum / n;
+        g_site.top.y = g_site.padY;
+        g_site.yardC = g_site.top + g_site.dir * 38.f;
+        g_site.valid = true;
+        // a few dozen rocks scattered over the open land, clear of the compound
+        g_outcrops.clear();
+        uint32_t h = seed * 2654435761u + 977u;
+        auto rnd = [&]() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xffffff) / float(0x1000000); };
+        while (g_outcrops.size() < 180) {
+            float x = origin.x + 14.f + rnd() * (NX * kVoxel - 28.f), z = origin.z + 14.f + rnd() * (NZ * kVoxel - 28.f);
+            if (siteDist(x, z) < 10.f) continue;
+            g_outcrops.push_back({x, z, 0.7f + rnd() * 1.6f, 0.12f + rnd() * 0.33f, rnd() < 0.7f ? (uint8_t)M_LIMESTONE : (uint8_t)M_GRANITE});
+        }
+    } else
     // rim site frame from the top of the ramp (same construction the haul loop uses)
     {
         g_site.valid = false;

@@ -1,5 +1,5 @@
 // Ground imprint map: tyre / track ruts stamped from real wheel contacts, sampled by the terrain shader
-// as micro-displacement (normal + albedo + roughness). 4096^2 over the 256 m site = 6.25 cm texels.
+// as micro-displacement (normal + albedo + roughness). 4096^2 over the 512 m site = 12.5 cm texels.
 #pragma once
 #include <glm/glm.hpp>
 #include <cstdint>
@@ -7,7 +7,7 @@
 
 namespace imprint {
 constexpr int N = 4096;
-constexpr float ORIGIN = -128.f, SIZE = 256.f, TEXEL = SIZE / N, RANGE = 0.1f;   // ±0.1 m encoded around 128
+constexpr float ORIGIN = -256.f, SIZE = 512.f, TEXEL = SIZE / N, RANGE = 0.1f;   // ±0.1 m encoded around 128
 enum Pattern { TYRE_CHEVRON = 0, TRACK_GROUSER = 1, BOOT = 2 };
 struct Rect { int x0 = N, y0 = N, x1 = 0, y1 = 0; bool any() const { return x1 > x0 && y1 > y0; } };
 

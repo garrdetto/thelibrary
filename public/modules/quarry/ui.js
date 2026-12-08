@@ -38,7 +38,7 @@
     foot: (s) => [
       [[MOUSE], 'Walk to the spot'], [[RMB], 'Actions at the spot'], ARROWS,
       WASD([['W A S D', 'Walk']]), [[K('ShiftLeft', 'Shift')], 'Run'], [[SPACE], 'Jump'], [[E], 'Use / operate'],
-      [[K('KeyF')], s.digging ? 'Stop digging' : 'Dig right in front'],
+      [[K('KeyF')], s.digging ? 'Stop digging' : 'Dig right in front'], [[K('KeyH')], 'Wheel the barrow to the deposit'],
       ...(s.blastOk ? [[[K('KeyB')], 'Charge blast hole'], [[K('KeyX')], 'Fire shot (40 m clear)']] : []),
       [[K('Digit1'), { code: 'Digit5', cap: '5' }], 'Hand tools'],
     ],
@@ -94,9 +94,10 @@
   const ZOOMS = [1.0, 1.6, 2.6, 4.0];
   const MACH = { 0: [5.2, 9.6], 1: [3.4, 6.0], 2: [4.0, 5.6], 3: [3.0, 8.2], 4: [2.8, 7.0] };   // footprint w x l (m) by kind
   const updateBase = (v) => {
-    if (v === map.ver || !Module._qc_minimap) return;
+    if (v === map.ver || !Module._qc_minimap || !map.info) return;
     map.ver = v;
-    const n = 256, ptr = Module._qc_minimap();
+    const n = map.info?.n || 512, ptr = Module._qc_minimap();
+    if (map.base.width !== n) map.base.width = map.base.height = n;
     const img = new ImageData(new Uint8ClampedArray(Module.HEAPU8.buffer, ptr, n * n * 4).slice(), n, n);
     map.base.getContext('2d').putImageData(img, 0, 0);
   };

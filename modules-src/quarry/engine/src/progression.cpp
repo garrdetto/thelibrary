@@ -58,7 +58,11 @@ const std::vector<Cosmetic> kCosmetics = {
     // clothing colours are no longer here: vest / trim schemes are set in web/admin.html and unlock by overall level
 };
 const std::vector<Gate> kGates = {
-    {"excavator", S_HAND_DIG, 5},     // learn to read ground by hand before running a machine
+    {"a_helper", S_HAND_DIG, 3},      // a crew hand starts wheeling every other shovelful to the deposit
+    {"2nd_helper", S_HAND_DIG, 5},    // hire a second helper (right-click → Hire a helper)
+    {"3rd_helper", S_HAND_DIG, 8},
+    {"skid_loader", S_HAND_DIG, 10},  // shovel into a skid loader that tips into a dump truck
+    {"excavator", S_HAND_DIG, 15},    // learn to read ground by hand before running a machine
     {"wheel_loader", S_HAULING, 3},
     {"bulldozer", S_EXCAVATION, 5},
     {"drill_rig", S_HAND_DIG, 10},
@@ -198,6 +202,7 @@ void Progress::save() {
     for (auto& g : goals) o << ' ' << g.kind << ' ' << g.target << ' ' << g.base << ' ' << (int)g.done;
     o << ' ' << achieved.size();
     for (bool b : achieved) o << ' ' << (int)b;
+    o << ' ' << hired;
     std::string s = o.str();
     // the page keeps it: on the site, in the signed-in account (Module.qSaveProgress); standalone, in this browser
     EM_ASM({ const t = UTF8ToString($0); if (Module.qSaveProgress) Module.qSaveProgress(t); else try { localStorage.setItem('quarry.save', t); } catch (e) {} }, s.c_str());
@@ -219,7 +224,9 @@ void Progress::load() {
     in >> tool >> skin >> outfit >> dayKey;
     for (auto& g : goals) { int d; in >> g.kind >> g.target >> g.base >> d; g.done = d; }
     size_t n = 0; in >> n;
-    for (size_t i = 0; i < n && i < achieved.size(); ++i) { int b; in >> b; achieved[i] = b; }
+    for (size_t i = 0; i < n; ++i) { int b; in >> b; if (i < achieved.size()) achieved[i] = b; }
+    int h = 0;
+    if (in >> h) hired = std::clamp(h, 0, 2);
     tool = std::clamp(tool, 0, (int)kTools.size() - 1);
 }
 

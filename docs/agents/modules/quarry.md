@@ -1,6 +1,6 @@
 # Quarry Works
 
-Shared open-pit quarry (`quarry`): excavators, haul trucks, dozers, a wheel loader and drill rigs on a dug-and-built voxel pit, a crew of ten, skills and outfits. Its engine is C++20 compiled to WebAssembly with Emscripten, drawn with WebGPU (Dawn) and simulated with Jolt Physics. It is not on `engine/` and not built by `vite.modules.ts`: `modules-src/quarry/` has no `index.ts`, so the module build skips it, and the built page is committed in `public/modules/quarry/`.
+Shared quarry (`quarry`) that players dig out of open land: hand digging with wheelbarrows and helpers first, then a skid loader and dump truck, then excavators, haul trucks, dozers, a wheel loader and drill rigs on a dug-and-built voxel world, skills and outfits. Its engine is C++20 compiled to WebAssembly with Emscripten, drawn with WebGPU (Dawn) and simulated with Jolt Physics. It is not on `engine/` and not built by `vite.modules.ts`: `modules-src/quarry/` has no `index.ts`, so the module build skips it, and the built page is committed in `public/modules/quarry/`.
 
 ## Files
 
@@ -25,6 +25,13 @@ Full-quality assets (owner's rule: nothing is cut down). Files over 20 MiB (the 
   - `--upload` sends the changed files to KV and rewrites the manifest. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Run it before committing new data.
   - `--check` (run by `pnpm test`) fails when the manifest and `data/` disagree.
   - `--local` seeds the local KV so `pnpm preview` serves the module.
+
+## Open land and the hand crew
+
+- `Terrain::kOpenLand` (terrain.h): the world is 512 x 512 m of open ground (1024 x 128 x 1024 voxels of 0.5 m, origin (-256, -40, -256), so 40 m of diggable depth) with about 180 low rock domes barely breaking the surface (`g_outcrops`). The site compound (lot, dispatch, office, wash bay) and the round deposit yard sit on one graded pad at site frame top (-40, -30). The old benched pit, ramp, haul loop and ten-person crew only exist with `kOpenLand` off. The minimap (`kMapN`), ground imprints (`imprint::ORIGIN/SIZE`, `terrain.wgsl`) and the server's `BRICK_COUNT` all follow this size.
+- Digging can start anywhere and grow any shape: a finished plot never blocks a new one, which overlaps it.
+- `game_haul.inl`: every shovel stroke takes a 0.1 m slice off the cell in front and goes into whatever waits at the dig: the skid loader first, otherwise the barrows within 4.5 m in turn (`stowSpoil`), so one helper takes every other stroke. With nowhere to put it the worker waits. H (or right-click → wheel the barrow) walks the barrow to the deposit, tips it and walks back to the dig (`g_trip`); "Dig here" fetches the barrow first. Helpers (up to 3) push their own barrows to the dig, wait, and wheel full ones to the deposit. Unlocks (Hand Digging): first helper 3 (arrives on his own), second 5 and third 8 (right-click → Hire a helper; `Progress::hired`, saved as the last number of the progress text), skid loader 10, excavator 15. The skid loader parks beside the worker, and when full tips into a dump truck that parks behind the dig and takes full loads to the deposit. Barrows, helpers, skid loader and truck are local to each page (kinematic, not synced); the piles they tip are terrain edits, so everyone sees those.
+- `WORLD_GENERATION` in `quarry-world.ts`: bump it whenever the starting terrain or machine list changes; on load the Durable Object clears `quarry_bricks` and `quarry_machines` once (the value is kept in `quarry_settings` key `world-generation`).
 
 ## People and animation
 
