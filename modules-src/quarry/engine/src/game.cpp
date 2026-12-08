@@ -589,6 +589,9 @@ int createPlot(glm::vec3 centre, float yaw) {
     return (int)g_plots.size() - 1;
 }
 // one dig action: returns volume moved, or -1 when blocked
+bool canStow(float bulk);
+void stowSpoil(float bulk, uint8_t mat);
+constexpr float kStrokeSlice = 0.1f;   // m of ground one shovel stroke takes off a cell
 float plotStep(Plot& pl, int who) {
     if (pl.done) return -1;
     for (;;) {
@@ -610,11 +613,14 @@ float plotStep(Plot& pl, int who) {
                 }
                 pl.blocked.clear();
                 float topY = gh + 0.3f;
-                glm::vec3 bc(c.x, (topY + cellTarget) * 0.5f, c.z);
+                bool stroke = who == PLAYER && Terrain::kOpenLand;
+                float botY = stroke ? std::max(cellTarget, gh - kStrokeSlice) : cellTarget;
+                glm::vec3 bc(c.x, (topY + botY) * 0.5f, c.z);
                 glm::mat3 rot = glm::mat3(Ry(pl.yaw));
-                auto e = T->digBox(bc, {0.5f, (topY - cellTarget) * 0.5f, 0.5f}, rot, 0.05f, (uint32_t)(frand() * 1e9f));
-                // spoil: bulked volume heaped beside the plot
+                auto e = T->digBox(bc, {0.5f, (topY - botY) * 0.5f, 0.5f}, rot, 0.05f, (uint32_t)(frand() * 1e9f));
+                // spoil: bulked volume heaped beside the plot (open land: shovelled into a barrow or the skid loader)
                 float bulk = e.removedM3 * 1.25f;
+                if (stroke) { stowSpoil(bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE); return e.removedM3; }
                 glm::vec3 sp = pl.spoil + glm::vec3(frand(-1.2f, 1.2f), 0, frand(-0.8f, 0.8f));
                 sp = onGround(sp);
                 safePile(sp, bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE, (uint32_t)(frand() * 1e9f), 34.f);
@@ -1014,7 +1020,7 @@ void buildSite() {
     const auto& S = Terrain::site();
     if (!S.valid) { std::printf("site layout missing!\n"); return; }
     // stockpile bays: at alternate turnaround waypoints on the outer (away-from-pit) side of the loop
-    {
+    if (!g_loop.empty()) {
         glm::vec3 C = S.yardC;
         const float th[Y_N] = {2.19f, 1.29f, 0.39f, -0.51f};
         for (int b = 0; b < Y_N; ++b) {
@@ -1510,13 +1516,16 @@ void exitMachine() {
 }
 
 #include "game_net.inl"
+}  // namespace
+void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg = -1);
+namespace {
+bool g_atDig = false;
+#include "game_haul.inl"
 
 void startDig(glm::vec3 spot, float yaw) {
     int ex = plotAt(spot);
-    if (ex >= 0 && (g_plots[ex].done || (g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER))) {
-        g_prog.toast(g_plots[ex].done ? "That plot is finished" : "Someone is already digging there", "info");
-        return;
-    }
+    if (ex >= 0 && g_plots[ex].done) ex = -1;   // finished plots never block: a new one overlaps it, so a dig can grow any shape
+    if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) { g_prog.toast("Someone is already digging there", "info"); return; }
     g_player.plot = ex >= 0 ? ex : createPlotAt(spot, yaw);
     g_plots[g_player.plot].worker = PLAYER;
     g_player.taskT = 0;
@@ -1538,10 +1547,11 @@ void playerOnFoot(float dt, Camera* camForAim) {
     glm::vec3 feet = phys::characterFeet(g_player.ch);
     float speed = input::down(input::SHIFT) ? 5.5f : 2.2f;
     bool atDig = false;
+    g_dig.on = false;
     glm::vec3 digCell(0);
     if (keyMove) {
         mv = glm::normalize(mv); g_player.yaw = std::atan2(mv.x, mv.z);
-        g_goal.act = A_NONE;
+        g_goal.act = A_NONE; g_trip.stage = T_NONE;
         if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
     } else if (g_goal.act != A_NONE) {
         float reach = g_goal.act == A_OPERATE ? 3.4f : (g_goal.act == A_KIOSK_OUT || g_goal.act == A_KIOSK_RETURN) ? 3.f : 0.3f;
@@ -1572,6 +1582,7 @@ void playerOnFoot(float dt, Camera* camForAim) {
         glm::vec3 fwP(std::sin(pl.yaw), 0, std::cos(pl.yaw));
         digCell = plotCell(pl, ci, cj);
         glm::vec3 stand = digCell - fwP * 1.05f;
+        g_dig.on = true; g_dig.stand = onGround(stand); g_dig.fwd = fwP; g_dig.side = glm::vec3(fwP.z, 0, -fwP.x);
         glm::vec3 d(stand.x - feet.x, 0, stand.z - feet.z);
         float L = glm::length(d);
         if (L > 0.3f) { d /= L; mv = d; speed = std::min(2.2f, L * 2.5f + 0.4f); g_player.yaw = std::atan2(d.x, d.z); }
@@ -1613,8 +1624,13 @@ void playerOnFoot(float dt, Camera* camForAim) {
     int pi = g_player.plot;
     if (pi >= 0) {
         Plot& pl = g_plots[pi];
-        if (atDig) {
-            float cellTime = 5.f / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_HAND_DIG));
+        bool room = !Terrain::kOpenLand || canStow(kStrokeSlice * 1.25f);
+        if (atDig && !room) {
+            pl.progress = 0;
+            g_prompt = g_barrows[0].load >= kBarrowCap * 0.9f ? "Wheelbarrow full — [H] wheel it to the deposit" + std::string(g_helpers.empty() ? "" : " or wait for a helper's barrow")
+                                                             : "Nothing to shovel into — bring your wheelbarrow over (right-click it → Push wheelbarrow)";
+        } else if (atDig) {
+            float cellTime = (Terrain::kOpenLand ? 5.f * kStrokeSlice / LIFT : 5.f) / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_HAND_DIG));
             g_player.taskT += dt;
             g_prog.count(C_IDLE_SECONDS, dt);
             pl.progress = std::fmod(g_player.taskT, cellTime) / cellTime;
@@ -1625,10 +1641,13 @@ void playerOnFoot(float dt, Camera* camForAim) {
                 else { stopDig(); if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
             }
             char b[160];
-            std::snprintf(b, sizeof b, "Hand digging — lift %d/%d (%.1f m deep)  [F] stop", std::min(pl.lift + 1, PLOT_LIFTS), PLOT_LIFTS, plotDepth(pl));
+            std::snprintf(b, sizeof b, "Hand digging — lift %d/%d (%.1f m deep)%s  [F] stop", std::min(pl.lift + 1, PLOT_LIFTS), PLOT_LIFTS, plotDepth(pl),
+                          Terrain::kOpenLand ? haulStatus().c_str() : "");
             g_prompt = b;
         } else g_prompt = "Stepping up to the dig";
     } else if (g_prompt.empty() && !moving) g_prompt = "[F] Dig in front · Click to walk · Right-click for actions";
+    g_atDig = atDig;
+    if (Terrain::kOpenLand && input::pressed('H')) startHaulTrip(glm::vec3(0), false);
     // blasting
     for (auto& h : g_holes) {
         if (h.owner != PLAYER || h.charged || hdist(h.pos, feet) > 3.f) continue;
@@ -1801,6 +1820,18 @@ void init(Terrain* t, Renderer* r) {
     Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}); };
     g_prog.init();
     g_net = EM_ASM_INT({ return Module.qNet ? 1 : 0; }) != 0;
+    if (Terrain::kOpenLand) {
+        const auto& S = Terrain::site();
+        addMachine(VK::Excavator, "Excavator", S.at(30.f, -12.f), 0);
+        g_playerTruck = addMachine(VK::Truck, "Haul truck 1", S.at(30.f, -26.f), 0);
+        addMachine(VK::Loader, "Wheel loader", S.at(30.f, -40.f), 0);
+        addMachine(VK::Dozer, "Dozer", S.at(55.f, -12.f), 0);
+        addMachine(VK::Drill, "Drill rig", S.at(55.f, -26.f), 0);
+        g_player.ch = phys::createCharacter(onGround(S.at(33.f, 13.f)) + glm::vec3(0, 0.2f, 0));
+        g_player.yaw = 0;
+        g_camYaw = glm::radians(200.f);
+        return;
+    }
     // player machines around the north-east floor, NPC fleet at the loading face
     float ang1 = 225.f;   // muck pile 1 direction
     g_npcExc = addMachine(VK::Excavator, "Excavator (crew)", polar(ang1, 17.3f), 90.f - ang1, 1);
@@ -1838,6 +1869,7 @@ void update(float dt, float time) {
     if (!g_started) {
         g_started = true;
         if (EM_ASM_INT({ return location.search.indexOf('trace') >= 0; })) phys::traceContacts(60);
+        if (Terrain::kOpenLand) { buildSite(); goto openPark; }
         buildLoop();
         // trucks join the loop at their nearest waypoint; the NPC dozer heads to the dump pad
         // NPC trucks start ON the loop, facing along it, well apart: truck 2 pulls into the bay,
@@ -1861,6 +1893,7 @@ void update(float dt, float time) {
         // rim site: lot stalls for the fleet, a working stockpile yard, other players' parked machines
         buildSite();
         seedYard();
+    openPark:
         {
             int k = 0;
             auto park = [&](int mi) { if (mi < 0 || k >= (int)g_stalls.size()) return; g_m[mi].stall = k; g_stalls[k].machine = mi; g_m[mi].dirt = 0.12f + frand() * 0.1f; parkInStall(g_m[mi]); ++k; };
@@ -1897,10 +1930,15 @@ void update(float dt, float time) {
         if (!g_brickBacklog.empty()) { applyBricks(g_brickBacklog.data(), (int)(g_brickBacklog.size() / (4 + Terrain::kBrickBytes))); g_brickBacklog.clear(); }
         T->record = g_net;
         if (!g_lineBacklog.empty()) { std::string b; b.swap(g_lineBacklog); qc_net_apply_text(b); }
+        if (Terrain::kOpenLand) {
+            initHaul();
+            g_prog.toast("Welcome to the new quarry site: it's all still open ground. Dig with your shovel (right-click the ground → Dig here) and wheel the spoil to the deposit yard. Level up Hand Digging for helpers, a skid loader and then the excavator.", "info");
+        } else
         g_prog.toast("Welcome to the quarry. Your machines are in the equipment lot: use the dispatch station to bring one out. [F] hand dig, [Tab] skills.", "info");
     }
     { static int fc = 0; ++fc; if (EM_ASM_INT({ return location.search.indexOf('trace') >= 0; }) && (fc == 1 || fc == 3 || fc == 8 || fc == 20)) { std::printf("--- frame %d\n", fc); command("dbg"); } }
-    if (g_player.vehicle >= 0) playerDrive(dt); else playerOnFoot(dt, nullptr);
+    if (g_player.vehicle >= 0) { g_dig.on = false; g_atDig = false; playerDrive(dt); } else playerOnFoot(dt, nullptr);
+    if (g_started) updateHaul(dt, g_atDig);
     if (g_traceFrames > 0 && g_traceVeh >= 0) {
         --g_traceFrames;
         static std::vector<phys::WheelContact> tw;
@@ -1964,6 +2002,8 @@ glm::vec3 personFeet(int i) {
 }
 
 void animatePeople(float dt) {
+    for (size_t i = 0; i < g_helpers.size(); ++i)
+        animatePerson(g_helpers[i].p, g_helpers[i].female ? "worker_orange_f" : "worker_orange", anim::Act::Auto, 31 + (int)i * 7, dt);
     bool pv = g_player.vehicle >= 0;
     animatePerson(g_player, "worker", pv ? anim::Act::Sit : g_player.plot >= 0 ? anim::Act::Dig : anim::Act::Auto, 7, dt, pv);
     for (size_t i = 0; i < g_npc.size(); ++i) {
@@ -2049,6 +2089,7 @@ void draw(float time) {
         p.prevM = m;
     };
     drawPerson(g_player, "worker", glm::vec4(1), g_look, true, g_outfit, g_player.vehicle);
+    drawHaul(drawPerson);
     for (auto& n : g_npc) drawPerson(n.p, n.female ? "worker_orange_f" : "worker_orange", glm::vec4(1), n.look, false, g_outfit, n.machine);
     // other players in the shared world
     for (size_t a = 1; a < g_accts.size(); ++a) {
@@ -2117,7 +2158,7 @@ bool cursorHit(float nx, float ny, float aspect, glm::vec3& hit, int* machine = 
     }
     return ok;
 }
-void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg = -1) {
+void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg) {
     glm::vec3 feet = phys::characterFeet(g_player.ch);
     stopDig();
     g_goal = Goal{};
@@ -2131,7 +2172,7 @@ void command(const char* cmd) {
     char id[48];
     if (std::sscanf(cmd, "goto %f %f %f", &cx, &cy, &ca) == 3) {
         glm::vec3 h;
-        if (g_player.vehicle < 0 && !g_editLook && cursorHit(cx, cy, ca, h)) goalTo(A_WALK, h, h);
+        if (g_player.vehicle < 0 && !g_editLook && cursorHit(cx, cy, ca, h)) { g_trip.stage = T_NONE; goalTo(A_WALK, h, h); }
         return;
     }
     if (std::sscanf(cmd, "ctx %f %f %f", &cx, &cy, &ca) == 3) {
@@ -2152,10 +2193,16 @@ void command(const char* cmd) {
                 opts.push_back({"kout", "Dispatch: bring out a machine"});
                 opts.push_back({"kret", "Dispatch: return idle machines"});
             }
+            if (Terrain::kOpenLand && !g_barrows.empty()) {
+                const Barrow& b = g_barrows[0];
+                if (b.load > 0.02f) opts.push_back({"haul", (inDeposit(h) ? "Tip wheelbarrow here (" : "Wheel the barrow to the deposit (") + std::to_string((int)(b.load / kBarrowCap * 100.f)) + "% full)"});
+                if (b.carrier != 0 && hdist(h, b.pos) < 1.6f) opts.push_back({"barrow", "Push wheelbarrow"});
+                if (canHire()) opts.push_back({"hire", "Hire a helper (" + std::to_string(g_helpers.size()) + " of " + std::to_string(kMaxHelpers) + ")"});
+            }
             if (mi < 0) {
                 int ex = plotAt(h);
-                if (ex >= 0 && g_plots[ex].done) opts.push_back({"!", "This plot is finished"});
-                else if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) opts.push_back({"!", "Someone is digging this plot"});
+                if (ex >= 0 && g_plots[ex].done) ex = -1;
+                if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) opts.push_back({"!", "Someone is digging this plot"});
                 else opts.push_back({"dig", ex >= 0 ? "Keep digging this plot" : "Dig here (" + std::string(g_prog.currentTool().name) + ")"});
                 opts.push_back({"walk", "Walk here"});
             }
@@ -2171,11 +2218,20 @@ void command(const char* cmd) {
     if (std::sscanf(cmd, "act %47s %f %f %f", id, &px, &py, &pz) == 4) {
         if (g_player.vehicle >= 0) return;
         glm::vec3 p(px, py, pz), feet = phys::characterFeet(g_player.ch);
+        g_trip.stage = T_NONE;
         if (!std::strcmp(id, "walk")) goalTo(A_WALK, p, p);
+        else if (!std::strcmp(id, "haul")) startHaulTrip(p, inDeposit(p));
+        else if (!std::strcmp(id, "barrow")) { g_trip = Trip{}; g_trip.stage = T_TO_BARROW; goalTo(A_WALK, g_barrows[0].pos - flatDir(g_barrows[0].pos - feet) * 0.9f, g_barrows[0].pos); }
+        else if (!std::strcmp(id, "hire")) {
+            if (canHire()) { ++g_prog.hired; g_prog.save(); }
+        }
         else if (!std::strcmp(id, "dig")) {
             glm::vec3 d(p.x - feet.x, 0, p.z - feet.z);
             glm::vec3 dir = glm::length(d) > 0.05f ? glm::normalize(d) : glm::vec3(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
-            goalTo(A_DIG, p - dir * 1.05f, p);
+            const Barrow* b = Terrain::kOpenLand && !g_barrows.empty() ? &g_barrows[0] : nullptr;
+            bool fetch = b && b->carrier != 0 && hdist(b->pos, p) > 3.5f && hdist(b->pos, feet) > 1.6f && hdist(b->pos, feet) < 60.f && !g_prog.gate("skid_loader");
+            if (fetch) fetchBarrowThenDig(p, dir);
+            else goalTo(A_DIG, p - dir * 1.05f, p);
         } else if (!std::strncmp(id, "op:", 3)) { int m = std::atoi(id + 3); if (m >= 0 && m < (int)g_m.size()) goalTo(A_OPERATE, g_m[m].pos(), g_m[m].pos(), m); }
         else if (!std::strcmp(id, "kout")) goalTo(A_KIOSK_OUT, g_kiosk, g_kiosk);
         else if (!std::strcmp(id, "kret")) goalTo(A_KIOSK_RETURN, g_kiosk, g_kiosk);
@@ -2394,16 +2450,16 @@ void command(const char* cmd) {
     }
 }
 
-// ---- minimap: 1 m/px aerial relief of the whole 256 x 256 m site, rebuilt in slices so digging shows up live
-constexpr int kMapN = 256;
-constexpr float kMapX0 = -128.f, kMapZ0 = -128.f;
+// ---- minimap: 1 m/px aerial relief of the whole 512 x 512 m site, rebuilt in slices so digging shows up live
+constexpr int kMapN = 512;
+constexpr float kMapX0 = -256.f, kMapZ0 = -256.f;
 std::vector<float> g_mapH(kMapN * kMapN, 0.f);
 std::vector<uint8_t> g_mapMat(kMapN * kMapN, 0);
 std::vector<uint8_t> g_mapRGBA(kMapN * kMapN * 4, 0);
 int g_mapRow = 0, g_mapVer = 0;
 void mapTick() {
     // 12 rows a frame: a full refresh every ~0.35 s at 60 fps
-    for (int k = 0; k < 12; ++k, ++g_mapRow) {
+    for (int k = 0; k < 24; ++k, ++g_mapRow) {
         if (g_mapRow == kMapN) {
             g_mapRow = 0;
             static const glm::vec3 kMatCol[M_COUNT] = {
@@ -2540,6 +2596,7 @@ std::string hudJson() {
     o << ",\"net\":" << (g_net ? (g_host ? 2 : 1) : 0) << ",\"online\":" << g_playersOnline << ",\"blast\":" << (g_blastCountdown > 0 ? g_blastCountdown : -1);
     o << ",\"crewTasks\":[";
     for (size_t i = 0; i < g_npc.size(); ++i) { if (i) o << ','; o << "\"" << g_npc[i].name << ": " << escj(g_npc[i].task) << "\""; }
+    for (size_t i = 0; i < g_helpers.size(); ++i) { if (i || !g_npc.empty()) o << ','; o << "\"" << g_helpers[i].name << ": " << escj(g_helpers[i].task) << "\""; }
     o << "],\"ev\":[";
     for (size_t i = 0; i < g_prog.events.size(); ++i) { if (i) o << ','; o << g_prog.events[i]; }
     o << "],\"lv\":[";

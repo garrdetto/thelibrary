@@ -12,7 +12,7 @@ const BRICK_RECORD = 1028
 // compressed brick batches arrive base64 in a text frame (some proxies drop client binary frames); 96 bricks deflate to
 // well under this
 const BRICK_TEXT_LIMIT = 400_000
-const BRICK_COUNT = 64 * 24 * 64
+const BRICK_COUNT = 128 * 16 * 128
 const MACHINE_LIMIT = 64
 const STATE_LIMIT = 24 * 1024
 const BRICKS_PER_SECOND = 1500
@@ -58,6 +58,9 @@ async function inflate(packet: Uint8Array<ArrayBuffer>, limit: number) {
   return out
 }
 
+/** Bump when the engine's starting terrain or machine list changes: generation 2 is the open-land start. */
+export const WORLD_GENERATION = 2
+
 /** The machine-pose fields of an `M` state line, rewritten as the `T` (restore) line a joining client applies. */
 export function restoreLine(line: string) {
   const f = line.trim().split(/\s+/)
@@ -99,6 +102,7 @@ export class QuarryWorld {
 
   private async load() {
     await this.tables()
+    await this.resetOnNewGeneration()
     const accounts = await this.env.DB.prepare('SELECT key, name, last_seen FROM quarry_accounts').all<{ key: string; name: string; last_seen: number }>()
     for (const row of accounts.results) this.accounts.set(row.key, { key: row.key, name: row.name, lastSeen: row.last_seen })
     const machines = await this.env.DB.prepare('SELECT idx, owner, pose FROM quarry_machines').all<{ idx: number; owner: string | null; pose: string | null }>()
@@ -116,6 +120,18 @@ export class QuarryWorld {
       }
       if (page.results.length < 500) break
     }
+  }
+
+  /** A new world layout (WORLD_GENERATION) makes the saved bricks and machine poses meaningless, so they are cleared once. */
+  private async resetOnNewGeneration() {
+    await this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)').run()
+    const row = await this.env.DB.prepare("SELECT value FROM quarry_settings WHERE key = 'world-generation'").first<{ value: string }>()
+    if (row?.value === String(WORLD_GENERATION)) return
+    await this.env.DB.batch([
+      this.env.DB.prepare('DELETE FROM quarry_bricks'),
+      this.env.DB.prepare('DELETE FROM quarry_machines'),
+      this.env.DB.prepare("INSERT INTO quarry_settings (key, value, updated_at) VALUES ('world-generation', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(String(WORLD_GENERATION), Date.now()),
+    ])
   }
 
   async fetch(request: Request) {

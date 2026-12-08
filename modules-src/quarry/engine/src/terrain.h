@@ -31,10 +31,10 @@ struct EditResult { float removedM3 = 0, addedM3 = 0; uint8_t dominantMat = M_DI
 class Terrain {
 public:
     static constexpr float kVoxel = 0.5f;
-    static constexpr int NX = 512, NY = 192, NZ = 512, CS = 32;
+    static constexpr int NX = 1024, NY = 128, NZ = 1024, CS = 32;   // 512 x 64 x 512 m of open land
     static constexpr int CX = NX / CS, CY = NY / CS, CZ = NZ / CS;
     static constexpr float kScale = 16.f;   // sdf stored as int8 in (voxels * kScale)
-    glm::vec3 origin{-128.f, -64.f, -128.f};
+    glm::vec3 origin{-256.f, -40.f, -256.f};
 
     void generate(uint32_t seed);
     // Natural (pre-quarry) ground height and generated design surface, used by generator and NPC planning.
@@ -48,6 +48,11 @@ public:
     float groundHeight(float x, float z, float fromY = 40.f) const;   // first solid surface downward
     // Haul road centre line from the pit floor up the spiral ramp to the rim (every ~4 m), with lane-side unit vectors.
     void haulRoute(std::vector<glm::vec3>& pts, std::vector<glm::vec3>& outward) const;
+    // Open land: the quarry starts as untouched ground with a few rocks barely showing; players dig it out themselves.
+    static constexpr bool kOpenLand = true;
+    // the deposit area where hand crews tip their wheelbarrows: the stockpile yard disc on the site pad
+    static glm::vec3 depositCentre();
+    static constexpr float kDepositR = 24.f;
     static glm::vec2 pitCentre();
     static float pitFloorY();
     // Rim site layout, derived from where the haul ramp tops out. Frame: u = `side` (away from the pit),

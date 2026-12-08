@@ -39,7 +39,7 @@ const SOFT = array<f32, 6>(0.75, 1.0, 0.12, 0.04, 0.9, 0.45);
 const ROUGH_MIN = array<f32, 6>(0.82, 0.8, 0.62, 0.55, 0.78, 0.7);
 
 fn imprintH(p: vec2f) -> f32 {
-  let uv = (p + 128.0) / 256.0;
+  let uv = (p + 256.0) / 512.0;
   return (textureSampleLevel(tImprint, sClamp, uv, 0.0).r - 0.50196) * 0.2;
 }
 
