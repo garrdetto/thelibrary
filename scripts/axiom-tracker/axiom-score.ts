@@ -14,7 +14,7 @@ export type AxiomMeasure =
   | 'viewers' | 'viewersChange1m' | 'holdersPerMin' | 'txPerMin' | 'buyShare1m' | 'buyVolumeShare' | 'volumeToMcap'
   | 'top10' | 'dev' | 'snipers' | 'insiders' | 'bundlers' | 'fresh' | 'proTraders' | 'kols' | 'devCreated' | 'devMigrated'
   | 'socials' | 'dexPaid'
-  | 'tradesPerK' | 'volume5mToMcap' | 'liquidityToMcap' | 'buyShare5m' | 'actionBuyers'
+  | 'tradesPerK' | 'volume5mToMcap' | 'liquidityToMcap' | 'buyShare5m' | 'actionBuyers' | 'holders'
 
 export type AxiomScorePart = { measure: AxiomMeasure; value: number; scaled: number; weight: number }
 export type AxiomScore = { score: number; parts: AxiomScorePart[]; reference: number; raw?: number; caps?: string[] }
@@ -80,7 +80,7 @@ export const defaultWeights: Record<AxiomMeasure, number> = {
   viewers: 6, viewersChange1m: 6, holdersPerMin: 7, txPerMin: 5, buyShare1m: 7, buyVolumeShare: 5, volumeToMcap: 4,
   top10: 4, dev: 3, snipers: 4, insiders: 4, bundlers: 5, fresh: 3, proTraders: 3, kols: 3, devCreated: 2, devMigrated: 2,
   socials: 2, dexPaid: 2,
-  tradesPerK: 5, volume5mToMcap: 5, liquidityToMcap: 3, buyShare5m: 3, actionBuyers: 2,
+  tradesPerK: 5, volume5mToMcap: 5, liquidityToMcap: 3, buyShare5m: 3, actionBuyers: 2, holders: 6,
 }
 
 function loadWeights(): Record<AxiomMeasure, number> {
@@ -105,6 +105,18 @@ const statics = new Map<string, Static>()
 const reference = new Map<AxiomMeasure, Array<{ t: number; value: number }>>()
 const sortedCache = new Map<AxiomMeasure, { at: number; values: number[] }>()
 const lastReferenceAt = new Map<string, number>()
+const crashes = new Map<string, Crash>()
+
+type Crash = { at: number; dropPct: number; from: number; to: number }
+
+/**
+ * The crash rule (owner, 2026-12-08: "if there is a 50% drop in 5 seconds and doesn't rebound within 5 seconds, the score
+ * should be cut in half, and only reach a high score if it shows continued rise in viewers/holders over the next 30
+ * seconds after that"). A fall of `dropPct` or more within `dropWindowMs` that wins back less than `reboundShare` of the
+ * fall over the next `reboundWindowMs` halves the score from then on. The halving lifts once viewers and holders have
+ * both risen at every `riseStepMs` step for `riseWindowMs` (at least 30 s after the crash was confirmed).
+ */
+export const crashRules = { dropPct: 50, dropWindowMs: 5_000, reboundWindowMs: 5_000, reboundShare: 0.5, riseWindowMs: 30_000, riseStepMs: 10_000, keepMs: 30 * 60_000 }
 
 const num = (value: unknown) => {
   const parsed = typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : NaN
@@ -158,6 +170,7 @@ export function pruneAxiomScore(now: number) {
     statics.delete(mint)
     histories.delete(mint)
     lastReferenceAt.delete(mint)
+    crashes.delete(mint)
   }
 }
 
@@ -232,6 +245,59 @@ export function dropPenalty(mint: string, now: number, rules = dropRules) {
   return { points: Math.round(share * rules.maxPoints), drops }
 }
 
+/** Finds a confirmed crash in the coin's recent readings: a 50% fall within 5 s that won back under half of it over the next 5 s. */
+export function findCrash(history: Sample[], now: number, rules = crashRules): Crash | null {
+  const recent = history.filter(sample => sample.marketCap !== null && sample.t >= now - rules.dropWindowMs - rules.reboundWindowMs - 10_000)
+  for (let start = 0; start < recent.length; start += 1) {
+    const from = recent[start].marketCap as number
+    if (from <= 0) continue
+    for (let end = start + 1; end < recent.length && recent[end].t - recent[start].t <= rules.dropWindowMs; end += 1) {
+      const to = recent[end].marketCap as number
+      if (to > from * (1 - rules.dropPct / 100)) continue
+      const confirmedAt = recent[end].t + rules.reboundWindowMs
+      if (confirmedAt > now) return null
+      const after = recent.filter(sample => sample.t > recent[end].t && sample.t <= confirmedAt)
+      const best = Math.max(to, ...after.map(sample => sample.marketCap as number))
+      if (best - to >= (from - to) * rules.reboundShare) break
+      return { at: confirmedAt, dropPct: Math.round((1 - to / from) * 100), from, to }
+    }
+  }
+  return null
+}
+
+/** True when viewers and holders both went up at every step of the last 30 s (and ended higher than they started). */
+export function crowdKeptRising(history: Sample[], since: number, now: number, rules = crashRules) {
+  if (now - since < rules.riseWindowMs) return false
+  const steps = Math.round(rules.riseWindowMs / rules.riseStepMs)
+  for (const field of ['viewers', 'holders'] as const) {
+    const values: number[] = []
+    for (let step = steps; step >= 0; step -= 1) {
+      const sample = at(history, now - step * rules.riseStepMs, field)
+      if (!sample || sample[field] === null) return false
+      values.push(sample[field] as number)
+    }
+    for (let index = 1; index < values.length; index += 1) if (values[index] < values[index - 1]) return false
+    if (values[values.length - 1] <= values[0]) return false
+  }
+  return true
+}
+
+/** The coin's crash state now: a new confirmed crash starts it; a steady rise in viewers and holders for 30 s ends it. */
+export function crashState(mint: string, now: number, rules = crashRules) {
+  const history = histories.get(mint)
+  if (!history?.length) return null
+  const found = findCrash(history, now, rules)
+  const known = crashes.get(mint)
+  if (found && (!known || found.at > known.at + rules.dropWindowMs)) crashes.set(mint, found)
+  const crash = crashes.get(mint)
+  if (!crash) return null
+  if (now - crash.at > rules.keepMs || crowdKeptRising(history, crash.at, now, rules)) {
+    crashes.delete(mint)
+    return null
+  }
+  return crash
+}
+
 /** The caps that apply to a coin right now: a coin that just tanked, is sliding, or has too little action cannot score high. */
 export function guardCaps(mint: string, now: number, guards = scoreGuards) {
   const history = histories.get(mint)
@@ -275,6 +341,7 @@ export function axiomMeasures(mint: string, now: number): Partial<Record<AxiomMe
   put('mcapChange5m', change(last.marketCap, mcapThen(300)))
   if (change30s !== null) put('calm', change30s <= 10 ? 100 : Math.max(0, 100 - (change30s - 10) * 5))
   put('viewers', last.viewers)
+  put('holders', last.holders)
   put('viewersChange1m', change(last.viewers, at(history, now - 60_000, 'viewers')?.viewers ?? null))
   const minuteAgo = at(history, now - 60_000, 'holders')
   if (minuteAgo && last.holders !== null && minuteAgo.holders !== null) put('holdersPerMin', (last.holders - minuteAgo.holders) * 60_000 / Math.max(1, now - minuteAgo.t))
@@ -361,7 +428,10 @@ export function axiomScore(mint: string, now = Date.now(), weights: Record<Axiom
   const drop = dropPenalty(mint, now)
   const reasons = caps.map(item => item.reason)
   if (drop.points > 0) reasons.unshift(`-${drop.points} for falling (${drop.drops.map(item => `${item.pct}% in ${item.seconds}s`).join(', ')})`)
-  const score = Math.max(0, caps.reduce((value, item) => Math.min(value, item.cap), raw - drop.points))
+  const capped = Math.max(0, caps.reduce((value, item) => Math.min(value, item.cap), raw - drop.points))
+  const crash = crashState(mint, now)
+  if (crash) reasons.unshift(`Crashed ${crash.dropPct}% in 5 seconds with no rebound ${Math.round((now - crash.at) / 1000)}s ago: score halved until viewers and holders keep rising for 30 s`)
+  const score = crash ? Math.round(capped / 2) : capped
   return { score, parts, reference: reference.get('viewers')?.length ?? 0, raw, caps: reasons }
 }
 
@@ -371,4 +441,5 @@ export function resetAxiomScoreForTests() {
   reference.clear()
   sortedCache.clear()
   lastReferenceAt.clear()
+  crashes.clear()
 }
