@@ -55,7 +55,7 @@
   requestAnimationFrame(tick);
 
   // phases: data files 0–80 %, terrain mesh 80–92 %, collision 92–100 %
-  const setPhase = (text, target) => { $('ltext').textContent = text; st.target = Math.max(st.target, Math.min(1, target)); };
+  const setPhase = (text, target) => { const el = $('ltext'); if (!el) return; el.textContent = text; st.target = Math.max(st.target, Math.min(1, target)); };
   setPhase('Starting the engine…', 0.02);
 
   fetch('/api/quarry?action=status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {

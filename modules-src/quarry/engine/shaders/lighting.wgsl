@@ -178,7 +178,7 @@ fn applyFog(col: vec3f, wp: vec3f, V: vec3f, dist: f32) -> vec3f {
       if (d2 > lp.w * lp.w) { continue; }
       let Ld = toL * inverseSqrt(max(d2, 1e-4));
       let win = saturate(1.0 - pow(d2 / (lp.w * lp.w), 2.0));
-      let atten = win * win / max(d2, 0.25);
+      let atten = win * win / max(d2, 1.0);
       let nlL = saturate(dot(N, Ld));
       let HL = normalize(V + Ld);
       let specL = D_GGX(saturate(dot(N, HL)), a) * V_Smith(nv, nlL, a) * F_Schlick(f0, saturate(dot(V, HL))) * shiny;

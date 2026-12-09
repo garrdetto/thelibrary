@@ -2399,6 +2399,10 @@ void command(const char* cmd) {
             g_player.yaw = d.yaw; g_camYaw = d.yaw + 3.14159f;
             std::printf("tuntest driven %.2f arches %d fixtures %d portal %.1f %.1f %.1f\n", d.driven, d.arches, (int)g_fixtures.size(), d.portal.x, d.portal.y, d.portal.z);
         }
+    } else if (float tv[2]; std::sscanf(cmd, "tp %f %f", &tv[0], &tv[1]) == 2 && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
+        phys::teleportCharacter(g_player.ch, onGround({tv[0], 40.f, tv[1]}) + glm::vec3(0, 0.3f, 0));   // test: put the worker somewhere
+    } else if (!std::strcmp(cmd, "plantat")) {
+        std::printf("plant at %.1f %.1f yaw %.2f\n", g_plantC.x, g_plantC.z, g_plantYaw);
     } else if (!std::strcmp(cmd, "save")) g_prog.save();
     else if (!std::strcmp(cmd, "blast")) g_needBlast = true;
     else if (float gv[6]; std::sscanf(cmd, "grip %d %f %f %f %f %f %f", &a, &gv[0], &gv[1], &gv[2], &gv[3], &gv[4], &gv[5]) == 7 && a >= 0 && a < 2) {

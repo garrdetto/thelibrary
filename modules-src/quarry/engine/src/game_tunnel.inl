@@ -259,7 +259,7 @@ void tunnelLights(const glm::vec3& camPos) {
         if (cover::coverAt(feet + glm::vec3(0, 1.0f, 0)) < 0.05f) return;
         glm::vec3 f(std::sin(yaw), 0, std::cos(yaw));
         pos.push_back(glm::vec4(feet + glm::vec3(0, 1.75f, 0) + f * 0.5f, 16.f));
-        col.push_back(glm::vec4(1.f, 0.95f, 0.85f, 9.f));
+        col.push_back(glm::vec4(1.f, 0.95f, 0.85f, 3.f));
     };
     if (g_player.vehicle < 0) head(phys::characterFeet(g_player.ch), g_player.yaw);
     for (size_t a = 1; a < g_accts.size() && pos.size() < 4; ++a) {
@@ -270,7 +270,7 @@ void tunnelLights(const glm::vec3& camPos) {
         if ((int)pos.size() >= Renderer::kMaxLights) break;
         const Fixture& fx = g_fixtures[i];
         pos.push_back(glm::vec4(fx.pos + glm::vec3(0, kTunWall + kTunHalfW - 0.45f, 0), 13.f));
-        col.push_back(glm::vec4(1.f, 0.78f, 0.5f, 14.f));
+        col.push_back(glm::vec4(1.f, 0.82f, 0.6f, 5.f));
     }
     R->setLights(pos, col);
 }
@@ -280,6 +280,7 @@ void drawFixtures(const glm::vec3& camPos) {
     buildFixtureModels();
     for (auto& fx : g_fixtures) {
         if (glm::length(fx.pos - camPos) > 160.f) continue;
+        if (hdist(fx.pos, camPos) < 1.1f && camPos.y > fx.pos.y - 0.5f && camPos.y < fx.pos.y + 3.5f) continue;   // the camera is inside this set's steelwork
         glm::mat4 m = Tr(fx.pos) * Ry(fx.yaw);
         R->draw(g_archModel, m, m, glm::vec4(0.32f, 0.2f, 0.12f, 2.f), 0.35f);
         if (fx.kind == 1) {

@@ -45,12 +45,27 @@ void towerInto(PlantMesh& steel, glm::vec3 c, glm::vec2 half, float h) {
     }
 }
 
-int g_plantModels[4] = {-1, -1, -1, -1};   // painted units, steelwork, belts, cabin
+// handrail round a rectangle at height y (posts every 1.2 m, top and knee rails)
+void railInto(PlantMesh& steel, glm::vec3 c, glm::vec2 half, float y) {
+    glm::vec3 k[4] = {{c.x - half.x, y, c.z - half.y}, {c.x + half.x, y, c.z - half.y}, {c.x + half.x, y, c.z + half.y}, {c.x - half.x, y, c.z + half.y}};
+    for (int e = 0; e < 4; ++e) {
+        glm::vec3 a = k[e], b = k[(e + 1) % 4];
+        for (float h : {0.55f, 1.05f}) beamInto(steel.v, steel.ix, a + glm::vec3(0, h, 0), b + glm::vec3(0, h, 0), {0.025f, 0.025f});
+        int n = std::max(1, (int)(glm::length(b - a) / 1.2f));
+        for (int i = 0; i < n; ++i) { glm::vec3 p = a + (b - a) * ((float)i / n); beamInto(steel.v, steel.ix, p, p + glm::vec3(0, 1.05f, 0), {0.025f, 0.025f}); }
+    }
+}
+void ladderInto(PlantMesh& steel, glm::vec3 a, float h) {
+    for (float s : {-0.25f, 0.25f}) beamInto(steel.v, steel.ix, a + glm::vec3(s, 0, 0), a + glm::vec3(s, h, 0), {0.025f, 0.025f});
+    for (float y = 0.3f; y < h; y += 0.3f) beamInto(steel.v, steel.ix, a + glm::vec3(-0.25f, y, 0), a + glm::vec3(0.25f, y, 0), {0.015f, 0.015f});
+}
+
+int g_plantModels[5] = {-1, -1, -1, -1, -1};   // painted units, steelwork, belts, cabin, glass
 std::vector<glm::vec3> g_plantStackEnds;
 const float kStackAng[3] = {-0.85f, 0.f, 0.85f};
 
 void buildPlantModels() {
-    PlantMesh unit, steel, belt, cabin;
+    PlantMesh unit, steel, belt, cabin, glass;
     glm::mat3 I(1.f);
     // feed hopper on four legs over the jaw crusher (the feed side faces the deposit, -z)
     towerInto(steel, {0, 0, 0}, {1.9f, 1.9f}, 4.2f);
@@ -67,6 +82,10 @@ void buildPlantModels() {
         glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1), -0.26f, {1, 0, 0}));
         boxInto(unit.v, unit.ix, {0, 8.6f, 18.5f}, {1.9f, 0.7f, 3.0f}, tilt);
         boxInto(steel.v, steel.ix, {0, 7.75f, 18.5f}, {2.3f, 0.12f, 2.8f}, I);   // walkway deck
+        railInto(steel, {0, 0, 18.5f}, {2.3f, 2.8f}, 7.85f);
+        ladderInto(steel, {2.5f, 0, 16.2f}, 7.7f);
+        railInto(steel, {0, 0, 0}, {2.5f, 2.5f}, 6.9f);   // round the hopper top
+        ladderInto(steel, {-2.2f, 0, -2.2f}, 6.9f);
     }
     boxInto(unit.v, unit.ix, {0, 3.2f, 18.5f}, {1.4f, 1.2f, 1.6f}, I);          // product chutes
     // radial stackers out to the product piles
@@ -79,12 +98,17 @@ void buildPlantModels() {
     }
     // control cabin beside the crusher, with a stair
     boxInto(cabin.v, cabin.ix, {5.5f, 3.4f, 3.f}, {1.6f, 1.2f, 1.4f}, I);
+    boxInto(cabin.v, cabin.ix, {5.5f, 4.68f, 3.f}, {1.75f, 0.08f, 1.55f}, I);   // roof
+    boxInto(glass.v, glass.ix, {3.88f, 3.6f, 3.f}, {0.03f, 0.55f, 1.1f}, I);    // windows facing the crusher
+    boxInto(glass.v, glass.ix, {5.5f, 3.6f, 1.58f}, {1.2f, 0.55f, 0.03f}, I);
+    railInto(steel, {5.5f, 0, 3.f}, {1.6f, 1.4f}, 2.2f);
     towerInto(steel, {5.5f, 0, 3.f}, {1.4f, 1.2f}, 2.2f);
     beamInto(steel.v, steel.ix, {7.4f, 0, 1.2f}, {7.4f, 2.2f, 3.4f}, {0.4f, 0.05f});
     g_plantModels[0] = R->meshModel("code_plant_units", unit.v, unit.ix);
     g_plantModels[1] = R->meshModel("code_plant_steel", steel.v, steel.ix);
     g_plantModels[2] = R->meshModel("code_plant_belts", belt.v, belt.ix);
     g_plantModels[3] = R->meshModel("code_plant_cabin", cabin.v, cabin.ix);
+    g_plantModels[4] = R->meshModel("code_plant_glass", glass.v, glass.ix);
 }
 
 // beyond the deposit yard, on the side away from the compound, on a graded pad with three seeded product piles
@@ -100,8 +124,8 @@ void buildPlant() {
     g_plantC = onGround(origin);
     buildPlantModels();
     glm::mat4 base = Tr(g_plantC) * Ry(g_plantYaw);
-    const glm::vec4 tints[4] = {{0.86f, 0.6f, 0.12f, 2.f}, {0.3f, 0.31f, 0.33f, 2.f}, {0.05f, 0.05f, 0.05f, 1.f}, {0.9f, 0.9f, 0.86f, 2.f}};
-    for (int i = 0; i < 4; ++i) g_propList.push_back({g_plantModels[i], base, tints[i], i == 2 ? 0.4f : 0.25f});
+    const glm::vec4 tints[5] = {{0.86f, 0.6f, 0.12f, 2.f}, {0.3f, 0.31f, 0.33f, 2.f}, {0.05f, 0.05f, 0.05f, 1.f}, {0.9f, 0.9f, 0.86f, 2.f}, {0.08f, 0.11f, 0.13f, 2.f}};
+    for (int i = 0; i < 5; ++i) g_propList.push_back({g_plantModels[i], base, tints[i], i == 2 ? 0.4f : 0.25f});
     auto W = [&](glm::vec3 l) { return glm::vec3(base * glm::vec4(l, 1)); };
     addBoxCollider(W({0, 3.4f, 0.2f}), {2.3f, 3.4f, 2.3f}, g_plantYaw);
     addBoxCollider(W({0, 3.9f, 18.5f}), {2.3f, 3.9f, 2.8f}, g_plantYaw);
