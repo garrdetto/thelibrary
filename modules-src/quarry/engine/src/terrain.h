@@ -5,7 +5,9 @@
 #include <vector>
 #include <webgpu/webgpu_cpp.h>
 
-enum Material : uint8_t { M_TOPSOIL = 0, M_DIRT = 1, M_LIMESTONE = 2, M_GRANITE = 3, M_GRAVEL = 4, M_RUBBLE = 5, M_COUNT = 6 };
+// M_MARBLE and M_ORE have no scan of their own: the shader draws them from the limestone and granite layers
+enum Material : uint8_t { M_TOPSOIL = 0, M_DIRT = 1, M_LIMESTONE = 2, M_GRANITE = 3, M_GRAVEL = 4, M_RUBBLE = 5, M_MARBLE = 6, M_ORE = 7, M_COUNT = 8 };
+constexpr int M_TEX = 6;   // texture array layers (scanned materials)
 
 struct TerrainVertex {
     glm::vec3 pos;
@@ -40,6 +42,10 @@ public:
     // Natural (pre-quarry) ground height and generated design surface, used by generator and NPC planning.
     float naturalHeight(float x, float z) const;
     float designHeight(float x, float z, uint8_t* surfaceMat = nullptr) const;
+    // the rock the generator put at a point (ignores digging): what a core sample reads below untouched ground
+    uint8_t geology(glm::vec3 p) const;
+    // the ground surface height over the first cavity (tunnel, drive) under this point, or -1000 when the column is solid
+    float cavityRoof(float x, float z) const;
 
     float sdfAt(glm::vec3 p) const;                  // trilinear, metres (negative = solid)
     uint8_t materialAt(glm::vec3 p) const;           // nearest voxel
@@ -73,6 +79,9 @@ public:
     EditResult fillSphere(glm::vec3 c, float r, uint8_t mat);
     // oriented box (bucket cut). rough > 0 breaks the cut edges up with 3D noise so no two cuts match.
     EditResult digBox(glm::vec3 c, glm::vec3 half, glm::mat3 rot, float rough = 0.f, uint32_t seed = 0);
+    // a hand-driven drive (tunnel) from axial t0 to t1 along fwd (horizontal unit) from a, the floor falling `grade` per
+    // metre: flat floor halfW either side, walls wallH high and a round crown on top; the walls are broken up by noise
+    EditResult digDrive(glm::vec3 a, glm::vec3 fwd, float grade, float t0, float t1, float halfW, float wallH, uint32_t seed);
     // tipped / dumped material: a noisy cone at the angle of repose, sitting on whatever is below it
     EditResult fillPile(glm::vec3 groundCentre, float volume, uint8_t mat, uint32_t seed, float reposeDeg = 36.f);
     static void (*onEdit)(glm::vec3 lo, glm::vec3 hi);   // e.g. wipe tyre imprints where the ground changed
@@ -108,4 +117,10 @@ private:
     std::vector<int> brickList_;
     void queueBricks(glm::ivec3 lo, glm::ivec3 hi);
     uint32_t seed_ = 1;
+    // deep geology on a 2 m grid (marble lenses, copper veins), sampled trilinearly
+    static constexpr int GX = NX / 4 + 1, GY = NY / 4 + 1, GZ = NZ / 4 + 1;
+    std::vector<int8_t> marbleF_, oreF_;
+    void buildGeology();
+    float geoField(const std::vector<int8_t>& f, glm::vec3 p) const;
+    uint8_t deepRock(uint8_t host, glm::vec3 p, float below) const;
 };

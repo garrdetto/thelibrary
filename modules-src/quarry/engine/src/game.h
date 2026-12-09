@@ -26,6 +26,7 @@ void camera(Camera& cam, float dt);
 void editorTick(float dt);
 void command(const char* cmd);
 std::string hudJson();
+std::string tagsJson(const Camera& cam, float aspect);   // other workers' heads on screen: [[ndcX, ndcY, metres, name]...]
 bool freeCam();
 glm::vec3 personFeet(int i);
 glm::vec3 machinePos(int i);   // test: machine i's chassis position   // test: crew member i's feet (-1 = the player)

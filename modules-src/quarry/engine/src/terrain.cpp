@@ -140,6 +140,57 @@ float Terrain::designHeight(float x, float z, uint8_t* surfaceMat) const {
 
 glm::vec3 Terrain::depositCentre() { return g_site.yardC; }
 
+// Deep geology. Below the dirt the ground is limestone with granite bands and granite at depth (generate); inside that,
+// lenses of white marble sit in the limestone from about 9 to 30 m down, and thin dipping copper veins cut the rock
+// below 14 m, richest where they cross granite. Both come from 3D noise stored on a 2 m grid so start-up stays fast.
+void Terrain::buildGeology() {
+    marbleF_.assign((size_t)GX * GY * GZ, 0);
+    oreF_.assign((size_t)GX * GY * GZ, 0);
+    for (int y = 0; y < GY; ++y)
+        for (int z = 0; z < GZ; ++z)
+            for (int x = 0; x < GX; ++x) {
+                glm::vec3 p = origin + glm::vec3(x, y, z) * (4.f * kVoxel);
+                size_t i = ((size_t)y * GZ + z) * GX + x;
+                float mb = noise::perlin3(p.x / 38.f, p.y / 8.f, p.z / 38.f, seed_ + 61) + 0.35f * noise::perlin3(p.x / 13.f, p.y / 4.f, p.z / 13.f, seed_ + 62);
+                marbleF_[i] = (int8_t)std::clamp(mb * 100.f, -127.f, 127.f);
+                // a vein is the thin sheet where a dipping field crosses zero, inside regions where the ore body is
+                glm::vec3 q(p.x + 0.6f * p.y, p.y, p.z - 0.35f * p.y);
+                float sheet = std::fabs(noise::perlin3(q.x / 26.f, q.y / 30.f, q.z / 26.f, seed_ + 71));
+                float region = noise::perlin3(p.x / 70.f, p.y / 40.f, p.z / 70.f, seed_ + 72);
+                float o = region > 0.05f ? (0.06f - sheet) * 10.f * std::min(1.f, (region - 0.05f) * 6.f) : -1.f;
+                oreF_[i] = (int8_t)std::clamp(o * 100.f, -127.f, 127.f);
+            }
+}
+float Terrain::geoField(const std::vector<int8_t>& f, glm::vec3 p) const {
+    if (f.empty()) return -1.f;
+    glm::vec3 g = (p - origin) / (4.f * kVoxel);
+    g = glm::clamp(g, glm::vec3(0), glm::vec3(GX - 1.001f, GY - 1.001f, GZ - 1.001f));
+    int x = (int)g.x, y = (int)g.y, z = (int)g.z;
+    float fx = g.x - x, fy = g.y - y, fz = g.z - z;
+    auto L = [&](int a, int b, int c) { return (float)f[((size_t)(y + b) * GZ + z + c) * GX + x + a]; };
+    float c00 = glm::mix(L(0, 0, 0), L(1, 0, 0), fx), c10 = glm::mix(L(0, 1, 0), L(1, 1, 0), fx);
+    float c01 = glm::mix(L(0, 0, 1), L(1, 0, 1), fx), c11 = glm::mix(L(0, 1, 1), L(1, 1, 1), fx);
+    return glm::mix(glm::mix(c00, c10, fy), glm::mix(c01, c11, fy), fz) / 100.f;
+}
+uint8_t Terrain::deepRock(uint8_t host, glm::vec3 p, float below) const {
+    if (below > 14.f && geoField(oreF_, p) > (host == M_GRANITE ? 0.12f : 0.3f)) return M_ORE;
+    if (host == M_LIMESTONE && below > 9.f && below < 30.f && geoField(marbleF_, p) > 0.34f) return M_MARBLE;
+    return host;
+}
+uint8_t Terrain::geology(glm::vec3 p) const {
+    float nat = naturalHeight(p.x, p.z), below = nat - p.y;
+    if (below < 0) return 255;
+    float soil = 0.7f + 0.3f * noise::fbm(p.x / 20, p.z / 20, seed_ + 21, 2);
+    float dirt = 3.5f + 1.8f * noise::fbm(p.x / 35, p.z / 35, seed_ + 23, 3);
+    if (below < soil) return M_TOPSOIL;
+    if (below < dirt) return M_DIRT;
+    float graniteTop = -32.f + 6.f * noise::fbm(p.x / 60, p.z / 60, seed_ + 29, 3);
+    float L = p.y + 0.11f * p.x - 0.05f * p.z + 1.6f * noise::fbm(p.x / 25, p.z / 25, seed_ + 31, 2);
+    int band = (int)std::floor(L / 4.5f);
+    uint8_t mm = (p.y < graniteTop || ((band % 4) + 4) % 4 == 3) ? M_GRANITE : M_LIMESTONE;
+    return below > 8.f ? deepRock(mm, p, below) : mm;
+}
+
 void Terrain::generate(uint32_t seed) {
     seed_ = seed;
     sdf_.assign((size_t)NX * NY * NZ, 127);
@@ -202,6 +253,7 @@ void Terrain::generate(uint32_t seed) {
             g_site.valid = true;
         }
     }
+    buildGeology();
     std::vector<float> H((size_t)NX * NZ), NAT((size_t)NX * NZ);
     std::vector<uint8_t> SM((size_t)NX * NZ);
     for (int z = 0; z < NZ; ++z)
@@ -236,6 +288,7 @@ void Terrain::generate(uint32_t seed) {
                     float L = wy + 0.11f * wx - 0.05f * wz + 1.6f * noise::fbm(wx / 25, wz / 25, seed_ + 31, 2);
                     int band = (int)std::floor(L / 4.5f);
                     mm = (wy < graniteTop || ((band % 4) + 4) % 4 == 3) ? M_GRANITE : M_LIMESTONE;
+                    if (below > 8.f) mm = deepRock(mm, glm::vec3(wx, wy, wz), below);
                 }
                 m(x, y, z) = mm;
             }
@@ -378,6 +431,21 @@ static float vnoise3(glm::vec3 p, uint32_t seed) {
 
 void (*Terrain::onEdit)(glm::vec3, glm::vec3) = nullptr;
 
+float Terrain::cavityRoof(float x, float z) const {
+    int ix = (int)std::floor((x - origin.x) / kVoxel), iz = (int)std::floor((z - origin.z) / kVoxel);
+    if (ix < 0 || iz < 0 || ix >= NX || iz >= NZ || sdf_.empty()) return -1000.f;
+    int y = NY - 1;
+    while (y >= 0 && v(ix, y, iz) >= 0) --y;
+    if (y < 0) return -1000.f;
+    float top = origin.y + (y + 0.5f) * kVoxel;
+    int run = 0;
+    for (--y; y >= 0; --y) {
+        if (v(ix, y, iz) > 0) { if (++run >= 3) return top; }
+        else run = 0;
+    }
+    return -1000.f;
+}
+
 void Terrain::queueBricks(glm::ivec3 lo, glm::ivec3 hi) {
     if (brickFlag_.empty()) brickFlag_.assign((size_t)BX * BY * BZ, 0);
     glm::ivec3 b0 = lo / BS, b1 = hi / BS;
@@ -435,6 +503,24 @@ EditResult Terrain::digBox(glm::vec3 c, glm::vec3 half, glm::mat3 rot, float rou
         glm::vec3 q = glm::abs(inv * (p - c)) - half;
         float d = glm::length(glm::max(q, 0.f)) + std::min(std::max(q.x, std::max(q.y, q.z)), 0.f);
         if (rough > 0) d += rough * (vnoise3(p * 1.7f, seed) * 1.4f + vnoise3(p * 4.1f, seed + 7) * 0.6f - 1.0f);
+        return std::max(old, -d);
+    });
+}
+
+EditResult Terrain::digDrive(glm::vec3 a, glm::vec3 fwd, float grade, float t0, float t1, float hw, float wall, uint32_t seed) {
+    glm::vec3 side(fwd.z, 0, -fwd.x);
+    glm::vec3 p0 = a + fwd * t0, p1 = a + fwd * t1;
+    p0.y = a.y - grade * t0; p1.y = a.y - grade * t1;
+    float r = hw + 0.6f;
+    glm::vec3 lo = glm::min(p0, p1) - glm::vec3(r, 0.6f, r), hi = glm::max(p0, p1) + glm::vec3(r, wall + hw + 0.6f, r);
+    return apply(lo, hi, [&](glm::vec3 p, float old, uint8_t&) {
+        glm::vec3 q = p - a;
+        float t = q.x * fwd.x + q.z * fwd.z, u = q.x * side.x + q.z * side.z, v = p.y - (a.y - grade * t);
+        glm::vec2 bd(std::fabs(u) - hw, std::fabs(v - wall * 0.5f) - wall * 0.5f);
+        float rect = glm::length(glm::max(bd, 0.f)) + std::min(std::max(bd.x, bd.y), 0.f);
+        float crown = glm::length(glm::vec2(u, v - wall)) - hw;
+        float d = std::max(std::min(rect, crown), std::max(t0 - t, t - t1));
+        if (v > 0.35f) d += 0.07f * (vnoise3(p * 1.6f, seed) * 1.4f + vnoise3(p * 4.3f, seed + 5) * 0.6f - 1.0f);
         return std::max(old, -d);
     });
 }

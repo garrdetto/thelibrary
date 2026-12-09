@@ -8,6 +8,22 @@
 @group(1) @binding(6) var tSky: texture_2d<f32>;
 @group(1) @binding(7) var sLinear: sampler;
 @group(1) @binding(8) var sShadow: sampler_comparison;
+@group(1) @binding(9) var tCover: texture_2d<f32>;   // cover.h: ground height over a cavity per 1 m column, -1000 in the open
+
+// 0 in the open, 1 deep under rock: share of the 5 x 5 m around this point that has rock overhead
+fn coverAt(wp: vec3f) -> f32 {
+  let c = vec2i(floor(wp.xz + 256.0));
+  if (any(c < vec2i(0)) || any(c > vec2i(511))) { return 0.0; }
+  if (textureLoad(tCover, c, 0).r - wp.y < 0.75) { return 0.0; }
+  var s = 0.0;
+  for (var dz = -2; dz <= 2; dz++) {
+    for (var dx = -2; dx <= 2; dx++) {
+      let q = clamp(c + vec2i(dx, dz), vec2i(0), vec2i(511));
+      s += select(0.0, 1.0, textureLoad(tCover, q, 0).r - wp.y >= 0.75);
+    }
+  }
+  return s / 25.0;
+}
 
 @vertex fn vs(@builtin(vertex_index) vi: u32) -> FullscreenOut { return fullscreen(vi); }
 
@@ -138,8 +154,12 @@ fn applyFog(col: vec3f, wp: vec3f, V: vec3f, dist: f32) -> vec3f {
   var col = (diff + spec) * sun * nl * shadow * aoMicro;
   // ambient: SH irradiance from the sky + bounce from the ground
   let ao = min(matAO, ssao);
+  // under rock: the sky barely reaches in, so ambient and sky reflections fade with cover and only lamps light the drive
+  let under = coverAt(wp);
+  let skyVis = 1.0 - 0.985 * under;
+  col *= 1.0 - under;
   let irr = shIrradiance(N) + shIrradiance(vec3f(0, 1, 0)) * 0.18 * saturate(-N.y * 0.5 + 0.5) * vec3f(0.9, 0.8, 0.7);
-  col += irr * albedo * (1.0 - metal) / PI * ao;
+  col += irr * albedo * (1.0 - metal) / PI * ao * skyVis;
   // specular IBL from the sky mips (sun clamped out — it is handled analytically)
   let R = reflect(-V, N);
   let lod = rough * 8.0;
@@ -148,7 +168,25 @@ fn applyFog(col: vec3f, wp: vec3f, V: vec3f, dist: f32) -> vec3f {
   env *= horizon * horizon;
   let specOcc = saturate(pow(nv + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
   // ground: dusty, porous surfaces scatter rather than mirror the sky
-  col += env * envBRDFApprox(f0, rough, nv) * specOcc * select(1.0, 0.6, isTerrain) * shiny;
+  col += env * envBRDFApprox(f0, rough, nv) * specOcc * select(1.0, 0.6, isTerrain) * shiny * skyVis;
+  if (under > 0.0) {
+    let n = i32(F.lightInfo.x);
+    for (var k = 0; k < n; k++) {
+      let lp = F.lights[k * 2]; let lc = F.lights[k * 2 + 1];
+      let toL = lp.xyz - wp;
+      let d2 = dot(toL, toL);
+      if (d2 > lp.w * lp.w) { continue; }
+      let Ld = toL * inverseSqrt(max(d2, 1e-4));
+      let win = saturate(1.0 - pow(d2 / (lp.w * lp.w), 2.0));
+      let atten = win * win / max(d2, 1.0);
+      let nlL = saturate(dot(N, Ld));
+      let HL = normalize(V + Ld);
+      let specL = D_GGX(saturate(dot(N, HL)), a) * V_Smith(nv, nlL, a) * F_Schlick(f0, saturate(dot(V, HL))) * shiny;
+      col += ((1.0 - metal) * albedo / PI + specL) * lc.rgb * lc.w * atten * nlL * under * mix(1.0, ssao, 0.5);
+    }
+  }
+  // glowing surfaces (lamp lenses): material.g below 1 on meshes; terrain writes 1
+  col += albedo * (1.0 - g2.g) * 60.0;
   let dbg = i32(F.shadowParams.z);
   if (dbg == 1) { return vec4f(albedo, 1.0); }
   if (dbg == 2) { return vec4f(N * 0.5 + 0.5, 1.0); }

@@ -5,7 +5,7 @@
   const params = new URLSearchParams(location.search);
   const onSite = !params.has('solo') && (location.pathname.includes('/modules/quarry') || params.has('site'));
   const api = '/api/quarry';
-  const profile = { signedIn: false, name: '', progress: '', look: null, outfit: null, outfits: null };
+  const profile = { signedIn: false, name: '', progress: '', look: null, outfit: null, outfits: null, tuning: null, tuneText: '' };
   const pending = {};
   let saveTimer = 0;
 
@@ -99,7 +99,8 @@
       const i = idx(a.key);
       if (i < 0) continue;
       names.set(a.key, a.name);
-      lines.push(`A ${i} ${a.online ? 1 : 0} ${Math.max(0, Math.round(a.offline || 0))} ${String(a.name).replace(/\s+/g, '_').slice(0, 40)}`);
+      const shown = (a.tag ? `[${a.tag}] ` : '') + a.name;
+      lines.push(`A ${i} ${a.online ? 1 : 0} ${Math.max(0, Math.round(a.offline || 0))} ${String(shown).replace(/\s+/g, '_').slice(0, 40)}`);
     }
     if (msg.owners) {
       // the server lists every owned machine; anything that dropped off the list was handed back
@@ -121,6 +122,7 @@
       me = msg.you; status = 'online';
       roster(msg);
       apply(msg.restore || '');
+      window.ui?.chatHistory?.(Array.isArray(msg.chat) ? msg.chat : []);
       window.ui?.netStatus?.('online', msg.accounts?.filter(a => a.online).length || 1);
     } else if (msg.t === 'roster' || msg.t === 'owners') {
       roster(msg);
@@ -132,8 +134,19 @@
     } else if (msg.t === 'left') {
       const i = ids.get(msg.key);
       if (i) apply('X ' + i);
+    } else if (msg.t === 'c') {
+      window.ui?.chatLine?.({ name: msg.name, text: msg.text, at: msg.at, member: msg.member });
     } else if (msg.t === 'note') {
       window.ui?.toast?.(msg.text, 'info');
+    } else if (msg.t === 'pl') {
+      if (msg.xp > 0) window.quarryCmd?.(`plantxp ${msg.xp.toFixed(3)}`);
+      window.QOps?.plant(msg.plant, msg.shared, msg.note);
+    } else if (msg.t === 'co') {
+      window.QOps?.company(msg.company);
+    } else if (msg.t === 'cos') {
+      window.QOps?.companies(msg.list || []);
+    } else if (msg.t === 'cc') {
+      window.ui?.chatLine?.({ name: msg.name, text: msg.text, at: msg.at, company: true });
     }
   }
 
@@ -178,8 +191,32 @@
     if (!brickTimer) brickTimer = setInterval(() => { sendBricks().catch(() => {}); }, 200);
   }
 
+  // site chat: one line of text to everyone on site; false when the link is down
+  function sendChat(text) {
+    const t = String(text || '').trim().slice(0, 200);
+    if (!t || !ws || ws.readyState !== 1) return false;
+    ws.send(JSON.stringify({ t: 'c', text: t }));
+    return true;
+  }
+
+  const send = (msg) => { if (!ws || ws.readyState !== 1) return false; ws.send(JSON.stringify(msg)); return true; };
+  // a load tipped in the deposit (from the engine's events); kept and resent if the link is down for a moment
+  const unsent = [];
+  function deliver(m, v) {
+    if (!onSite || !(v > 0)) return;
+    unsent.push({ t: 'd', m, v: Math.min(40, v) });
+    while (unsent.length && send(unsent[0])) unsent.shift();
+    if (unsent.length > 200) unsent.splice(0, unsent.length - 200);
+  }
+  setInterval(() => { while (unsent.length && send(unsent[0])) unsent.shift(); }, 3000);
+
   window.QSite = {
-    onSite, profile, store, loadProfile, connect,
+    onSite, profile, store, loadProfile, connect, sendChat, deliver,
+    sell: () => send({ t: 'sell' }),
+    buy: (u, lvl) => send({ t: 'buy', u, lvl }),
+    company: (op, args = {}) => send({ t: 'co', op, ...args }),
+    companyChat: (text) => { const t = String(text || '').trim().slice(0, 200); return !!t && send({ t: 'cc', text: t }); },
+    myName: () => profile.signedIn ? profile.name : (me ? names.get(me) || '' : ''),
     saveProgress: (text) => queue('progress', text),
     status: () => status,
   };

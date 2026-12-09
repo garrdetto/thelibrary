@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { AudioLines, Bot, Brush, Car, FerrisWheel, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
+import { AudioLines, SlidersHorizontal, Bot, Brush, Car, FerrisWheel, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
 import { WorkspaceAdmin } from './WorkspaceAdmin'
 import { SiteChanges } from './SiteChanges'
 import { AdminOverview } from './admin/AdminOverview'
@@ -23,6 +23,7 @@ const MusicLibrary = lazy<ComponentType<{ onOpenPerson: (id: string) => void }>>
 const TrackBuilder = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/TrackBuilder'))
 const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/PcImages'))
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
+const QuarrySettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarrySettings'))
 
 const areas = [
   { id: 'site', label: 'Site', icon: ShieldCheck },
@@ -52,6 +53,7 @@ const sections = [
   { id: 'shorttrack-cars', area: 'modules', group: 'Short Track Showdown', label: 'Race cars', icon: Flag, title: 'Short Track race cars', blurb: 'Generate car bodies with Meshy, fit wheels, paint and race numbers, and publish them to the Short Track Showdown vehicle list.' },
   { id: 'shorttrack-handling', area: 'modules', group: 'Short Track Showdown', label: 'Handling', icon: Gauge, title: 'Short Track handling', blurb: 'Grip, power, brakes and steering for each track. Changes apply to every driver and the AI field from their next race.' },
   { id: 'track-builder', area: 'modules', group: 'Short Track Showdown', label: 'Track builder', icon: Mountain, title: 'Dells track builder', blurb: 'Build the scenery around the Setup Lab test track (Dells Raceway Park) in 3D: sculpt the land, add and move parking lots, infield, buildings and the spotter tower, shape the hillside and stands, and send items to Claude on your PC to build with Meshy and Blender.' },
+  { id: 'quarry-settings', area: 'modules', group: 'Quarry Works', label: 'Settings', icon: SlidersHorizontal, title: 'Quarry Works settings', blurb: 'XP rates and the level curve, what unlocks at which level, equipment, vehicle skins, work rates, the plant economy, and the colours of the world, the lights and the page.' },
   { id: 'quarry-outfits', area: 'modules', group: 'Quarry Works', label: 'Outfits', icon: Pickaxe, title: 'Quarry Works outfits', blurb: 'Vest and reflective-trim colours, the overall level each one needs, and which colours can be mixed or are locked together.' },
   { id: 'darts', area: 'modules', group: 'Darts', label: 'Settings', icon: Target, title: 'Darts settings', blurb: 'Tune the throw meter, offer or hide the classic meter, and pick the colours of both boards and the darts.' },
   { id: 'park-rides', area: 'modules', group: 'Thrill Park', label: 'Ride creator', icon: FerrisWheel, title: 'Thrill Park ride creator', blurb: 'Generate rides with Meshy, set how they move and what they cost, and publish them to every park’s build menu.' },
@@ -173,6 +175,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'vehicles' && <Suspense fallback={<Loading text="Opening the vehicle editor…"/>}><MapleStreetVehicleEditor/></Suspense>}
         {section === 'shorttrack-cars' && <Suspense fallback={<Loading text="Opening the car editor…"/>}><ShortTrackCarEditor/></Suspense>}
         {section === 'shorttrack-handling' && <Suspense fallback={<Loading text="Opening the handling settings…"/>}><ShortTrackHandling/></Suspense>}
+        {section === 'quarry-settings' && <Suspense fallback={<Loading text="Opening the Quarry Works settings…"/>}><QuarrySettings/></Suspense>}
         {section === 'quarry-outfits' && <Suspense fallback={<Loading text="Opening the Quarry Works outfits…"/>}><QuarryOutfits/></Suspense>}
         {section === 'darts' && <Suspense fallback={<Loading text="Opening the Darts settings…"/>}><DartsSettings/></Suspense>}
         {section === 'park-rides' && <Suspense fallback={<Loading text="Opening the ride creator…"/>}><ParkRideCreator/></Suspense>}

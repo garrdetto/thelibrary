@@ -1,5 +1,6 @@
 #include "renderer.h"
 #include "imprint.h"
+#include "cover.h"
 #include "terrain.h"
 #include "shaders.gen.h"
 #include <emscripten/emscripten.h>
@@ -22,8 +23,10 @@ struct FrameU {
     glm::mat4 shadowVP[4];
     glm::vec4 camPos, sunDir, sunColor, jitter, screen, params, cascadeSplits, fog, shadowParams;
     glm::vec4 sh[9];
+    glm::vec4 lights[Renderer::kMaxLights * 2];   // pos + range, colour + intensity
+    glm::vec4 lightInfo;                          // x: light count
 };
-static_assert(sizeof(FrameU) == 992);
+static_assert(sizeof(FrameU) == 992 + (Renderer::kMaxLights * 2 + 1) * 16);
 struct ObjU { glm::mat4 model, prev; glm::vec4 tint, params, skin; };
 constexpr uint32_t kMaxBones = 8192;
 constexpr uint32_t kSlot = 256, kMaxInstances = 4096;
@@ -83,7 +86,7 @@ void Renderer::init(Terrain* t, const RenderSettings& s) {
     emptyBgl_ = gpu::bgl({});
     ssaoBgl_ = gpu::bgl({{0, B::TexDepth}, {1, B::Tex2D}, {2, B::Tex2D}});
     lightBgl_ = gpu::bgl({{0, B::Tex2D}, {1, B::Tex2D}, {2, B::Tex2D}, {3, B::TexDepth}, {4, B::Tex2D},
-                          {5, B::TexDepthArray}, {6, B::Tex2D}, {7, B::Samp}, {8, B::SampCmp}});
+                          {5, B::TexDepthArray}, {6, B::Tex2D}, {7, B::Samp}, {8, B::SampCmp}, {9, B::TexUnfilt}});
     taaBgl_ = gpu::bgl({{0, B::Tex2D}, {1, B::Tex2D}, {2, B::Tex2D}, {3, B::TexDepth}, {4, B::Samp}});
     bloomBgl_ = gpu::bgl({{0, B::Tex2D}, {1, B::Samp}, {2, B::UniformDyn}});
     toneBgl_ = gpu::bgl({{0, B::Tex2D}, {1, B::Tex2D}, {2, B::Samp}});
@@ -101,13 +104,13 @@ void Renderer::init(Terrain* t, const RenderSettings& s) {
 
     // placeholder terrain textures (grey) until the 4K scans stream in
     for (int i = 0; i < 3; ++i) {
-        auto t = gpu::texture(4, 4, TF::RGBA8Unorm, TU::TextureBinding | TU::CopyDst, 1, M_COUNT);
-        std::vector<uint32_t> px(16 * M_COUNT, i == 1 ? 0xffff8080u : (i == 0 ? 0x80607080u : 0xff00c0ffu));
+        auto t = gpu::texture(4, 4, TF::RGBA8Unorm, TU::TextureBinding | TU::CopyDst, 1, M_TEX);
+        std::vector<uint32_t> px(16 * M_TEX, i == 1 ? 0xffff8080u : (i == 0 ? 0x80607080u : 0xff00c0ffu));
         wgpu::TexelCopyTextureInfo dst{.texture = t};
         wgpu::TexelCopyBufferLayout lay{.bytesPerRow = 16, .rowsPerImage = 4};
-        wgpu::Extent3D ext{4, 4, (uint32_t)M_COUNT};
+        wgpu::Extent3D ext{4, 4, (uint32_t)M_TEX};
         gpu::queue.WriteTexture(&dst, px.data(), px.size() * 4, &lay, &ext);
-        terrainTex_[i] = gpu::view(t, wgpu::TextureViewDimension::e2DArray, 0, 1, 0, M_COUNT);
+        terrainTex_[i] = gpu::view(t, wgpu::TextureViewDimension::e2DArray, 0, 1, 0, M_TEX);
     }
     // tyre / track imprint map (micro-displacement for the terrain shader)
     imprint::init();
@@ -115,6 +118,10 @@ void Renderer::init(Terrain* t, const RenderSettings& s) {
     vImprint_ = gpu::view(imprintTex_);
     uploadImprints();
     rebuildTerrainBg();
+    cover::init();
+    coverTex_ = gpu::texture(cover::N, cover::N, TF::R32Float, TU::TextureBinding | TU::CopyDst, 1, 1, "cover");
+    vCover_ = gpu::view(coverTex_);
+    uploadCover();
     {   // placeholder sky: flat blue
         sky_ = gpu::texture(1, 1, TF::RGBA16Float, TU::TextureBinding | TU::CopyDst);
         uint16_t px[4] = {0x3800, 0x3a00, 0x3c00, 0x3c00};
@@ -211,7 +218,7 @@ void Renderer::createTargets(uint32_t w, uint32_t h) {
     ssaoBg_ = gpu::bindGroup(ssaoBgl_, {{0, vDepth_}, {1, vNormal_}, {2, vAo_[1]}});
     ssaoBlurBg_ = gpu::bindGroup(ssaoBgl_, {{0, vDepth_}, {1, vNormal_}, {2, vAo_[0]}});
     lightBg_ = gpu::bindGroup(lightBgl_, {{0, vAlbedo_}, {1, vNormal_}, {2, vMaterial_}, {3, vDepth_}, {4, vAo_[1]},
-                                          {5, vShadowArr_}, {6, vSky_}, {7, sLinearClamp_}, {8, sShadow_}});
+                                          {5, vShadowArr_}, {6, vSky_}, {7, sLinearClamp_}, {8, sShadow_}, {9, vCover_}});
     for (int i = 0; i < 2; ++i) {
         taaBg_[i] = gpu::bindGroup(taaBgl_, {{0, vHdr_}, {1, vHist_[1 - i]}, {2, vVelocity_}, {3, vDepth_}, {4, sLinearClamp_}});
         toneBg_[i] = gpu::bindGroup(toneBgl_, {{0, vHist_[i]}, {1, vBloomMip_[0]}, {2, sLinearClamp_}});
@@ -330,6 +337,16 @@ void Renderer::uploadImprints() {
     imprint::consumeDirty();
 }
 
+void Renderer::uploadCover() {
+    auto& d = cover::dirty;
+    if (!d.any()) return;
+    wgpu::TexelCopyTextureInfo dst{.texture = coverTex_, .origin = {(uint32_t)d.x0, (uint32_t)d.y0, 0}};
+    wgpu::TexelCopyBufferLayout lay{.offset = ((uint64_t)d.y0 * cover::N + d.x0) * 4, .bytesPerRow = cover::N * 4, .rowsPerImage = (uint32_t)(d.y1 - d.y0)};
+    wgpu::Extent3D ext{(uint32_t)(d.x1 - d.x0), (uint32_t)(d.y1 - d.y0), 1};
+    gpu::queue.WriteTexture(&dst, cover::roof.data(), cover::roof.size() * 4, &lay, &ext);
+    cover::consumeDirty();
+}
+
 void Renderer::loadTerrainTextures() {
     const char* names[3] = {"albedo", "normal", "arm"};
     int res = set_.ultraTextures ? 4096 : 2048;
@@ -395,8 +412,30 @@ int Renderer::model(const std::string& name) {
 }
 
 void Renderer::draw(int modelId, const glm::mat4& m, const glm::mat4& prev, glm::vec4 tint, float dirt, float recolor, glm::vec2 outfit,
-                    glm::ivec2 bones) {
-    if (instances_.size() < kMaxInstances) instances_.push_back({modelId, m, prev, tint, dirt, recolor, outfit, bones});
+                    glm::ivec2 bones, float glow) {
+    if (instances_.size() < kMaxInstances) instances_.push_back({modelId, m, prev, tint, dirt, recolor, outfit, bones, glow});
+}
+
+int Renderer::meshModel(const std::string& name, const std::vector<float>& verts, const std::vector<uint32_t>& idx) {
+    auto it = modelIds_.find(name);
+    if (it != modelIds_.end()) return it->second;
+    int id = (int)models_.size();
+    models_.push_back(Model{.name = name});
+    modelIds_[name] = id;
+    Model& m = models_[id];
+    m.material = gpu::bindGroup(meshMatBgl_, {{0, gpu::whiteTex()}, {1, gpu::flatNormalTex()}, {2, gpu::whiteTex()}, {3, sAniso_}});
+    size_t vc = verts.size() / 12;
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (size_t i = 0; i < vc; ++i) { glm::vec3 p(verts[i * 12], verts[i * 12 + 1], verts[i * 12 + 2]); lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    m.aabbMin = lo; m.aabbMax = hi;
+    m.vb = gpu::buffer(std::max<size_t>(verts.size() * 4, 48), wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, "code vb");
+    m.ib = gpu::buffer(std::max<size_t>(idx.size() * 4, 4), wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, "code ib");
+    if (!verts.empty()) gpu::queue.WriteBuffer(m.vb, 0, verts.data(), verts.size() * 4);
+    if (!idx.empty()) gpu::queue.WriteBuffer(m.ib, 0, idx.data(), idx.size() * 4);
+    m.lods[0] = m.lods[1] = m.lods[2] = {0, (uint32_t)idx.size(), 0};
+    m.lodCount = 1;
+    m.ready = !idx.empty();
+    return id;
 }
 
 int Renderer::bones(const glm::mat4* m, int n) {
@@ -475,23 +514,27 @@ void Renderer::render(Camera& cam, float dt, float time) {
     if (frame_ == 0) prevVP_ = vpNJ;
     updateShadows(cam, view, aspect);
     uploadImprints();
+    uploadCover();
 
     FrameU fu{};
     fu.viewProj = vp; fu.view = view; fu.proj = proj; fu.invViewProj = glm::inverse(vp);
     fu.prevViewProj = prevVP_; fu.viewProjNoJitter = vpNJ; fu.invProj = glm::inverse(proj);
     for (int i = 0; i < 4; ++i) fu.shadowVP[i] = shadowVP_[i];
     fu.camPos = glm::vec4(cam.pos, 1);
-    fu.sunDir = glm::vec4(sunDir_, sunE_);
-    fu.sunColor = glm::vec4(sunColor_, 1);
+    fu.sunDir = glm::vec4(sunDir_, sunE_ * sunScale_);
+    fu.sunColor = glm::vec4(sunColor_ * sunTint_, 1);
     fu.jitter = glm::vec4(jit, 0, 0);
     fu.screen = glm::vec4(rw_, rh_, 1.f / rw_, 1.f / rh_);
     fu.params = glm::vec4(time, dt, (float)frame_, exposure_);
     fu.cascadeSplits = glm::vec4(splits_[0], splits_[1], splits_[2], splits_[3]);
-    fu.fog = glm::vec4(0.0012f, 0.035f, -14.f, 1.f);
+    fu.fog = glm::vec4(0.0012f * fogScale_, 0.035f, -14.f, 1.f);
     int dbg = EM_ASM_INT({ return Module.debugView | 0; });
     fu.shadowParams = glm::vec4((float)set_.shadowRes, 2.2f, (float)dbg, 0);
     if (dbg) fu.params.w = 1.f;
     for (int i = 0; i < 9; ++i) fu.sh[i] = sh_[i];
+    int nl = std::min((int)std::min(lightPos_.size(), lightCol_.size()), kMaxLights);
+    for (int i = 0; i < nl; ++i) { fu.lights[i * 2] = lightPos_[i]; fu.lights[i * 2 + 1] = lightCol_[i]; }
+    fu.lightInfo = glm::vec4((float)nl, 0, 0, 0);
     gpu::queue.WriteBuffer(frameBuf_, 0, &fu, sizeof(fu));
     {
         uint8_t sc[kSlot * 4] = {};
@@ -504,7 +547,7 @@ void Renderer::render(Camera& cam, float dt, float time) {
     for (size_t i = 0; i < instances_.size(); ++i) {
         const Instance& in = instances_[i];
         ObjU o{in.m, in.prev, in.tint, glm::vec4(in.dirt, in.recolor, in.outfit.x, in.outfit.y),
-               glm::vec4((float)std::max(in.bones.x, 0), (float)std::max(in.bones.y < 0 ? in.bones.x : in.bones.y, 0), 0, 0)};
+               glm::vec4((float)std::max(in.bones.x, 0), (float)std::max(in.bones.y < 0 ? in.bones.x : in.bones.y, 0), in.glow, 0)};
         std::memcpy(&ob[i * kSlot], &o, sizeof(o));
     }
     if (!instances_.empty()) gpu::queue.WriteBuffer(objBuf_, 0, ob.data(), instances_.size() * kSlot);

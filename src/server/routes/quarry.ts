@@ -3,6 +3,8 @@ import type { Env } from '../env.js'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { currentUser, requireUser } from '../auth.js'
 import { defaultQuarryOutfits, quarryOutfitsSchema, type QuarryOutfits } from '../../lib/quarry-outfits.js'
+import { defaultQuarryTuning, normalizeQuarryTuning, tuningLines } from '../../lib/quarry-tuning.js'
+import { readQuarryTuning, TUNING_KEY } from '../quarry-settings.js'
 
 const WORLD_NAME = 'quarry'
 const BODY_LIMIT = 24 * 1024
@@ -10,11 +12,13 @@ const OUTFITS_KEY = 'outfits'
 
 const lookSchema = z.object({ s: z.number().int().min(1).max(8), h: z.number().int().min(0).max(4), c: z.number().int().min(0).max(7), v: z.number().int().min(1).max(99).optional() })
 const outfitChoice = z.object({ vest: z.string().regex(/^[a-z0-9-]{1,32}$/), trim: z.string().regex(/^[a-z0-9-]{1,32}$/) })
-const progressText = z.string().max(16 * 1024).regex(/^q2( [-+0-9.eE]+)*$/)
+const progressText = z.string().max(16 * 1024).regex(/^q[23]( [-+0-9.eE]+)*$/)
 const actions = z.discriminatedUnion('action', [
   z.object({ action: z.literal('save'), progress: progressText.optional(), look: lookSchema.optional(), outfit: outfitChoice.optional() }),
   z.object({ action: z.literal('outfits'), outfits: quarryOutfitsSchema }),
   z.object({ action: z.literal('reset-outfits') }),
+  z.object({ action: z.literal('tuning'), tuning: z.unknown() }),
+  z.object({ action: z.literal('reset-tuning') }),
 ])
 const guestParams = z.object({ guest: z.string().regex(/^[A-Za-z0-9]{12,64}$/) })
 
@@ -68,7 +72,10 @@ export async function quarry(request: Request, env: Env) {
     const user = await currentUser(request, env)
     const outfits = await readQuarryOutfits(env)
     if (action === 'outfits') return json({ outfits, isDefault: outfits === defaultQuarryOutfits })
-    if (!user) return json({ signedIn: false, name: '', progress: '', look: null, outfit: null, outfits })
+    const { tuning, isDefault } = await readQuarryTuning(env)
+    if (action === 'tuning') return json({ tuning, isDefault, defaults: defaultQuarryTuning })
+    const tuneText = tuningLines(tuning)
+    if (!user) return json({ signedIn: false, name: '', progress: '', look: null, outfit: null, outfits, tuning, tuneText })
     const row = await env.DB.prepare('SELECT progress, look, outfit FROM quarry_profiles WHERE user_id = ?').bind(user.id).first<{ progress: string | null; look: string | null; outfit: string | null }>()
     return json({
       signedIn: true,
@@ -77,6 +84,8 @@ export async function quarry(request: Request, env: Env) {
       look: parseStored(row?.look, null),
       outfit: parseStored(row?.outfit, null),
       outfits,
+      tuning,
+      tuneText,
     })
   }
 
@@ -85,6 +94,19 @@ export async function quarry(request: Request, env: Env) {
   const user = await requireUser(request, env, 'Sign in to keep your quarry progress.')
   const input = actions.parse(await readJson(request, BODY_LIMIT))
   const now = Date.now()
+
+  if (input.action === 'tuning' || input.action === 'reset-tuning') {
+    if (!user.isAdmin) throw new HttpError(403, 'Only administrators can change Quarry Works settings.')
+    if (input.action === 'reset-tuning') {
+      await env.DB.prepare('DELETE FROM quarry_settings WHERE key = ?').bind(TUNING_KEY).run()
+      return json({ ok: true, tuning: defaultQuarryTuning })
+    }
+    const parsed = normalizeQuarryTuning(input.tuning)
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Those settings are not valid.')
+    await env.DB.prepare('INSERT INTO quarry_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+      .bind(TUNING_KEY, JSON.stringify(parsed.data), now).run()
+    return json({ ok: true, tuning: parsed.data })
+  }
 
   if (input.action === 'outfits' || input.action === 'reset-outfits') {
     if (!user.isAdmin) throw new HttpError(403, 'Only administrators can change outfit schemes.')

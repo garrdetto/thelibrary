@@ -33,10 +33,12 @@ struct GOut {
   @location(3) velocity: vec2f,
 };
 
-// how readily each material takes an imprint (grass, dirt, limestone, granite, gravel, rubble)
-const SOFT = array<f32, 6>(0.75, 1.0, 0.12, 0.04, 0.9, 0.45);
+// how readily each material takes an imprint (grass, dirt, limestone, granite, gravel, rubble, marble, copper ore)
+const SOFT = array<f32, 8>(0.75, 1.0, 0.12, 0.04, 0.9, 0.45, 0.1, 0.04);
 // roughness floor per material: soils and gravel are matte, rock faces may keep a little sheen
-const ROUGH_MIN = array<f32, 6>(0.82, 0.8, 0.62, 0.55, 0.78, 0.7);
+const ROUGH_MIN = array<f32, 8>(0.82, 0.8, 0.62, 0.55, 0.78, 0.7, 0.6, 0.58);
+// texture layer each material samples: marble reuses the limestone scan, copper ore the granite one
+const TEXL = array<i32, 8>(0, 1, 2, 3, 4, 5, 2, 3);
 
 fn imprintH(p: vec2f) -> f32 {
   let uv = (p + 256.0) / 512.0;
@@ -61,12 +63,13 @@ fn grit(p: vec2f) -> vec3f {
 }
 
 // metres per texture repeat for each material (grass, dirt, quarry wall, rock face, gravel, rubble)
-const TILE = array<f32, 6>(5.0, 3.5, 7.0, 6.0, 4.0, 4.5);
+const TILE = array<f32, 8>(5.0, 3.5, 7.0, 6.0, 4.0, 4.5, 5.0, 5.5);
 
 struct Mat { albedo: vec3f, height: f32, n: vec3f, ao: f32, rough: f32 };
 
-fn sampleMat(id: i32, p: vec3f, N: vec3f, bw: vec3f, dpx: vec3f, dpy: vec3f) -> Mat {
-  let s = 1.0 / TILE[id];
+fn sampleMat(mid: i32, p: vec3f, N: vec3f, bw: vec3f, dpx: vec3f, dpy: vec3f) -> Mat {
+  let s = 1.0 / TILE[mid];
+  let id = TEXL[mid];
   // rotate each projection a bit per material to avoid aligned seams
   var m: Mat;
   m.albedo = vec3f(0.0); m.height = 0.0; m.ao = 0.0; m.rough = 0.0;
@@ -103,6 +106,26 @@ fn sampleMat(id: i32, p: vec3f, N: vec3f, bw: vec3f, dpx: vec3f, dpy: vec3f) -> 
     m.albedo += a.rgb * bw.z; m.height += a.a * bw.z; m.ao += r.r * bw.z; m.rough += r.g * bw.z;
   }
   m.n = normalize(nsum);
+  if (mid == 6) {   // marble: near-white stone with soft grey veining that wanders through the block
+    let l = dot(m.albedo, vec3f(0.2126, 0.7152, 0.0722));
+    let warp = fbm2(p.xz * 0.21 + p.y * 0.13) * 6.0 + fbm2(p.zy * 0.33) * 3.0;
+    let vein = 1.0 - smoothstep(0.0, 0.09, abs(sin(p.x * 0.55 + p.y * 1.1 - p.z * 0.35 + warp)));
+    let fine = 1.0 - smoothstep(0.0, 0.05, abs(sin(p.x * 2.1 - p.z * 1.7 + p.y * 0.9 + warp * 2.0)));
+    var c = vec3f(0.86, 0.85, 0.82) * (0.9 + 0.25 * (l - 0.45));
+    c = mix(c, vec3f(0.5, 0.51, 0.53), 0.75 * vein + 0.3 * fine);
+    m.albedo = c;
+  }
+  if (mid == 7) {   // copper ore: dark host rock stained malachite green and rust, with brassy specks of sulphide
+    let l = dot(m.albedo, vec3f(0.2126, 0.7152, 0.0722));
+    let st = fbm2(p.xz * 0.5 + p.y * 0.4);
+    let st2 = fbm2(p.zy * 0.7 + 3.3);
+    var c = vec3f(l) * vec3f(0.62, 0.64, 0.62);
+    c = mix(c, vec3f(0.12, 0.42, 0.30), smoothstep(0.45, 0.75, st) * 0.85);
+    c = mix(c, vec3f(0.45, 0.24, 0.12), smoothstep(0.55, 0.8, st2) * 0.6);
+    let fleck = step(0.93, hash21(floor(p.xz * 9.0 + p.y * 5.0)));
+    c = mix(c, vec3f(0.78, 0.62, 0.28), fleck * 0.8);
+    m.albedo = c;
+  }
   if (id == 5) {   // blasted rock is freshly broken limestone: strip the moss/lichen colour from the scan
     let l = dot(m.albedo, vec3f(0.2126, 0.7152, 0.0722));
     m.albedo = mix(vec3f(l) * vec3f(1.06, 1.02, 0.95) * 1.15, m.albedo, 0.18);
@@ -115,14 +138,14 @@ fn sampleMat(id: i32, p: vec3f, N: vec3f, bw: vec3f, dpx: vec3f, dpy: vec3f) -> 
 }
 
 var<private> g_tb: f32;
-fn t_b(w: array<f32, 6>, a: i32, b: i32) -> f32 { return g_tb; }
+fn t_b(w: array<f32, 8>, a: i32, b: i32) -> f32 { return g_tb; }
 
 @fragment fn fs(i: VOut, @builtin(front_facing) ff: bool) -> GOut {
   var N = normalize(i.nrm);
   let p = i.wpos;
   let dpx = dpdx(p);
   let dpy = dpdy(p);
-  var w = array<f32, 6>(i.w0.x, i.w0.y, i.w0.z, i.w0.w, i.w1.x, i.w1.y);
+  var w = array<f32, 8>(i.w0.x, i.w0.y, i.w0.z, i.w0.w, i.w1.x, i.w1.y, i.w1.z, i.w1.w);
   // grass/topsoil only survives on gentle slopes; steeper soil shows bare dirt
   let flat = smoothstep(0.62, 0.86, N.y);
   w[1] += w[0] * (1.0 - flat);
@@ -134,7 +157,7 @@ fn t_b(w: array<f32, 6>, a: i32, b: i32) -> f32 { return g_tb; }
   // pick the two strongest materials
   var a = 0; var b = 1;
   if (w[b] > w[a]) { a = 1; b = 0; }
-  for (var k = 2; k < 6; k++) {
+  for (var k = 2; k < 8; k++) {
     if (w[k] > w[a]) { b = a; a = k; } else if (w[k] > w[b]) { b = k; }
   }
   var bw = pow(abs(N), vec3f(6.0));
@@ -162,15 +185,16 @@ fn t_b(w: array<f32, 6>, a: i32, b: i32) -> f32 { return g_tb; }
   let soft = SOFT[a] * (1.0 - t_b(w, a, b)) + SOFT[b] * t_b(w, a, b);
   if (near > 0.01 && N.y > 0.35) {
     let ds = 3.3 / TILE[a];
+    let la = TEXL[a];
     let duv = p.xz * ds + vec2f(0.37, 0.71);
-    let dA = textureSampleGrad(tAlbedo, sAniso, duv, a, dpx.xz * ds, dpy.xz * ds).rgb;
-    let mean = textureSampleLevel(tAlbedo, sAniso, duv, a, 11.0).rgb;
-    var dn = textureSampleGrad(tNormal, sAniso, duv, a, dpx.xz * ds, dpy.xz * ds).xy * 2.0 - 1.0;
+    let dA = textureSampleGrad(tAlbedo, sAniso, duv, la, dpx.xz * ds, dpy.xz * ds).rgb;
+    let mean = textureSampleLevel(tAlbedo, sAniso, duv, la, 11.0).rgb;
+    var dn = textureSampleGrad(tNormal, sAniso, duv, la, dpx.xz * ds, dpy.xz * ds).xy * 2.0 - 1.0;
     let k = near * smoothstep(0.35, 0.7, N.y);
     res.albedo *= mix(vec3f(1.0), clamp(dA / max(mean, vec3f(0.03)), vec3f(0.5), vec3f(1.6)), 0.5 * k);
     res.n = normalize(res.n + vec3f(dn.x, 0.0, dn.y) * 0.55 * k);
     // pebbles in gravel / rubble / dirt: small domes catch light and shadow
-    let gw = (w[4] + w[5] * 0.8 + w[1] * 0.35) / max(w[0] + w[1] + w[2] + w[3] + w[4] + w[5], 1e-3);
+    let gw = (w[4] + w[5] * 0.8 + w[1] * 0.35) / max(w[0] + w[1] + w[2] + w[3] + w[4] + w[5] + w[6] + w[7], 1e-3);
     if (gw > 0.05) {
       let sc = select(9.0, 14.0, w[1] > w[4]);
       let g0 = grit(p.xz * sc);

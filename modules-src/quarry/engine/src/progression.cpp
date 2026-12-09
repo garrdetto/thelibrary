@@ -1,4 +1,5 @@
 #include "progression.h"
+#include "tuning.h"
 #include <emscripten/emscripten.h>
 #include <algorithm>
 #include <cmath>
@@ -20,9 +21,10 @@ const SkillInfo kSkills[SKILL_N] = {
     {"blast", "Blasting", "Charging, tying in and firing shots safely", true},
     {"roads", "Road Building", "Haul road construction and maintenance", true},
     {"rail", "Rail Haulage", "Laying track and running ore carts", false},
-    {"conv", "Conveyors", "Building and running belt lines (automation)", false},
+    {"conv", "Conveyors", "Running the processing plant: crushers, screens and belt lines", true},
     {"survey", "Surveying", "Setting out benches, grades and blast patterns", true},
     {"safety", "Safety", "Safe digging, exits, berms and blast clearance", true},
+    {"tunnel", "Tunnelling", "Driving tunnels and mining underground", true},
 };
 
 // XP needed for each level. Paced for ~4,000 XP an hour of hands-on work at level 1 (manual x5 included):
@@ -31,8 +33,10 @@ const SkillInfo kSkills[SKILL_N] = {
 // The page's skill guide uses the same formula (web/ui.js xpFor).
 static double g_xpTable[100];
 static void buildTable() {
-    for (int l = 1; l <= 99; ++l) g_xpTable[l] = std::floor(60.0 * (l - 1) + 7.0 * std::pow(l - 1.0, 2.47));
+    for (int l = 1; l <= 99; ++l)
+        g_xpTable[l] = std::floor((double)g_tune.curveLinear * (l - 1) + (double)g_tune.curveCoef * std::pow(l - 1.0, (double)g_tune.curvePower));
 }
+void rebuildXpTable() { buildTable(); }
 double xpForLevel(int lvl) { return g_xpTable[std::clamp(lvl, 1, 99)]; }
 int levelForXp(double xp) {
     int l = 1;
@@ -40,35 +44,36 @@ int levelForXp(double xp) {
     return l;
 }
 
-const std::vector<Tool> kTools = {
+std::vector<Tool> kTools = {
     {"shovel", "Round-point Shovel", S_HAND_DIG, 1, 1.00f, 1, "Digs topsoil, dirt, gravel and rubble"},
-    {"spade", "Forged Trench Spade", S_HAND_DIG, 10, 1.30f, 1, "+30% hand-dig speed"},
-    {"pickaxe", "Pick & Mattock", S_HAND_DIG, 20, 1.45f, 2, "Can break limestone by hand"},
-    {"jackhammer", "Pneumatic Jackhammer", S_HAND_DIG, 40, 2.10f, 3, "Breaks granite; +110% speed"},
-    {"breaker", "Hydraulic Hand Breaker", S_HAND_DIG, 70, 3.00f, 3, "+200% speed in any rock"},
+    {"spade", "Forged Trench Spade", S_HAND_DIG, 15, 1.30f, 1, "+30% hand-dig speed"},
+    {"pickaxe", "Pick & Mattock", S_HAND_DIG, 30, 1.45f, 2, "Can break limestone by hand"},
+    {"jackhammer", "Pneumatic Jackhammer", S_HAND_DIG, 55, 2.10f, 3, "Breaks granite; +110% speed"},
+    {"breaker", "Hydraulic Hand Breaker", S_HAND_DIG, 80, 3.00f, 3, "+200% speed in any rock"},
 };
-const std::vector<Cosmetic> kCosmetics = {
+std::vector<Cosmetic> kCosmetics = {
     {"skin_factory", "Factory Yellow", 0, S_HAND_DIG, 1, {1, 1, 1, 1}},
-    {"skin_orange", "Safety Orange", 0, S_HAULING, 10, {1.1f, 0.62f, 0.32f, 1}},
-    {"skin_white", "Fleet White", 0, S_EXCAVATION, 20, {1.25f, 1.15f, 1.05f, 1}},
-    {"skin_granite", "Granite Grey", 0, S_GRADING, 30, {0.55f, 0.55f, 0.58f, 1}},
-    {"skin_green", "Quarry Green", 0, S_LOADING, 45, {0.45f, 0.75f, 0.35f, 1}},
-    {"skin_midnight", "Midnight Blue", 0, S_BLASTING, 60, {0.28f, 0.36f, 0.7f, 1}},
+    {"skin_orange", "Safety Orange", 0, S_HAULING, 15, {1.1f, 0.62f, 0.32f, 1}},
+    {"skin_white", "Fleet White", 0, S_EXCAVATION, 30, {1.25f, 1.15f, 1.05f, 1}},
+    {"skin_granite", "Granite Grey", 0, S_GRADING, 45, {0.55f, 0.55f, 0.58f, 1}},
+    {"skin_green", "Quarry Green", 0, S_LOADING, 60, {0.45f, 0.75f, 0.35f, 1}},
+    {"skin_midnight", "Midnight Blue", 0, S_BLASTING, 75, {0.28f, 0.36f, 0.7f, 1}},
     {"skin_gold", "Ninety-Nine Gold", 0, S_EXCAVATION, 99, {1.35f, 1.0f, 0.35f, 1}},
     // clothing colours are no longer here: vest / trim schemes are set in web/admin.html and unlock by overall level
 };
-const std::vector<Gate> kGates = {
-    {"a_helper", S_HAND_DIG, 3},      // a crew hand starts wheeling every other shovelful to the deposit
-    {"2nd_helper", S_HAND_DIG, 5},    // hire a second helper (right-click → Hire a helper)
-    {"3rd_helper", S_HAND_DIG, 8},
-    {"skid_loader", S_HAND_DIG, 10},  // shovel into a skid loader that tips into a dump truck
-    {"haul_truck", S_HAULING, 8},         // drive the haul truck once wheelbarrow and skid-loader hauling is second nature
-    {"excavator", S_HAND_DIG, 20},    // learn to read ground by hand before running a machine
-    {"wheel_loader", S_HAULING, 10},
-    {"bulldozer", S_EXCAVATION, 15},
-    {"drill_rig", S_HAND_DIG, 25},
-    {"blasting", S_DRILLING, 5},
-    {"laser_level", S_GRADING, 15},
+std::vector<Gate> kGates = {
+    {"a_helper", S_HAND_DIG, 4},      // a crew hand starts wheeling every other shovelful to the deposit
+    {"2nd_helper", S_HAND_DIG, 8},    // hire a second helper (right-click → Hire a helper)
+    {"3rd_helper", S_HAND_DIG, 13},
+    {"skid_loader", S_HAND_DIG, 18},  // shovel into a skid loader that tips into a dump truck
+    {"tunnel", S_HAND_DIG, 22},       // drive tunnels and declines by hand (right-click a rock face)
+    {"haul_truck", S_HAULING, 14},         // drive the haul truck once wheelbarrow and skid-loader hauling is second nature
+    {"excavator", S_HAND_DIG, 30},    // learn to read ground by hand before running a machine
+    {"wheel_loader", S_HAULING, 20},
+    {"bulldozer", S_EXCAVATION, 25},
+    {"drill_rig", S_HAND_DIG, 40},
+    {"blasting", S_DRILLING, 12},
+    {"laser_level", S_GRADING, 25},
 };
 
 namespace {
@@ -128,7 +133,8 @@ void Progress::toast(const std::string& s, const char* kind) {
 
 void Progress::award(Skill s, double base, Src src, const char* why) {
     if (base <= 0) return;
-    double gain = base * (src == Src::Manual ? 5.0 : 1.0);
+    double gain = base * g_tune.xpGlobal * g_tune.skillMul[s] * (src == Src::Manual ? g_tune.xpManual : g_tune.xpAuto);
+    if (gain <= 0) return;
     int before = levelForXp(xp[s]);
     xp[s] = std::min(xp[s] + gain, 200000000.0);
     int after = levelForXp(xp[s]);
@@ -184,7 +190,7 @@ void Progress::tick(float dt) {
             if (!g.done && counters[gk.c] - g.base >= g.target) {
                 g.done = true;
                 int l = level(gk.s);
-                double bonus = std::max(250.0, (xpForLevel(l + 1) - xpForLevel(l)) * 0.15);
+                double bonus = std::max((double)g_tune.dailyMin, (xpForLevel(l + 1) - xpForLevel(l)) * g_tune.dailyShare);
                 xp[gk.s] += bonus;
                 char b[160]; std::snprintf(b, sizeof b, gk.fmt, g.target);
                 toast(std::string("Daily goal complete: ") + b + " (+" + std::to_string((int)bonus) + " " + kSkills[gk.s].name + " XP)", "goal");
@@ -196,7 +202,7 @@ void Progress::tick(float dt) {
 
 void Progress::save() {
     std::ostringstream o;
-    o << "q2";
+    o << "q3 " << SKILL_N;
     for (double v : xp) o << ' ' << v;
     for (double v : counters) o << ' ' << v;
     o << ' ' << tool << ' ' << skin << ' ' << outfit << ' ' << dayKey;
@@ -219,8 +225,10 @@ void Progress::load() {
     std::istringstream in(p ? p : "");
     std::free(p);
     std::string tag;
-    if (!(in >> tag) || tag != "q2") return;
-    for (double& v : xp) in >> v;
+    if (!(in >> tag) || (tag != "q2" && tag != "q3")) return;
+    int skills = 12;
+    if (tag == "q3") { in >> skills; skills = std::clamp(skills, 0, 64); }
+    for (int i = 0; i < skills; ++i) { double v = 0; in >> v; if (i < SKILL_N) xp[i] = v; }
     for (double& v : counters) in >> v;
     in >> tool >> skin >> outfit >> dayKey;
     for (auto& g : goals) { int d; in >> g.kind >> g.target >> g.base >> d; g.done = d; }
