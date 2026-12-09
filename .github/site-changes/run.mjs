@@ -51,7 +51,7 @@ function saveState(state) {
 
 function redact(text) {
   let clean = text
-  for (const key of ['GH_TOKEN', 'SITE_CHANGES_SECRET', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLOUDFLARE_API_TOKEN']) {
+  for (const key of ['GH_TOKEN', 'SITE_CHANGES_SECRET', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_2', 'CLOUDFLARE_API_TOKEN']) {
     const value = process.env[key]
     if (value && value.length > 8) clean = clean.split(value).join('[hidden]')
   }
@@ -164,6 +164,19 @@ function buildPrompt(job) {
   ].filter(Boolean).join('\n\n')
 }
 
+// The admin picks the Claude account per message. The second account runs on its own
+// subscription token (CLAUDE_CODE_OAUTH_TOKEN_2), on GitHub and on the laptop alike,
+// so it replaces the API key, the main token and the laptop's own sign-in.
+function useSecondAccount() {
+  if (process.env.SITE_CHANGES_ACCOUNT !== 'second') return null
+  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN_2
+  if (!token) return 'missing'
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = token
+  delete process.env.ANTHROPIC_API_KEY
+  delete process.env.SITE_CHANGES_LOCAL_LOGIN
+  return 'second'
+}
+
 async function askClaude() {
   if (!/^[0-9a-f-]{36}$/.test(JOB_ID)) throw new Error('Invalid job id.')
   if (!/^https:\/\/[^/]+\/api\/site-changes$/.test(CALLBACK_URL)) throw new Error('The callback URL must be the site\'s https /api/site-changes endpoint.')
@@ -172,7 +185,8 @@ async function askClaude() {
   const response = await fetch(`${CALLBACK_URL}?job=${JOB_ID}`, { headers: { Authorization: `Bearer ${SITE_CHANGES_SECRET}` } })
   if (!response.ok) throw new Error(`The site returned ${response.status} for this job. Check that SITE_CHANGES_SECRET matches on GitHub and Cloudflare.`)
   const job = await response.json()
-  const localLogin = process.env.SITE_CHANGES_LOCAL_LOGIN === '1'
+  const second = useSecondAccount()
+  const localLogin = !second && process.env.SITE_CHANGES_LOCAL_LOGIN === '1'
   const billing = process.env.ANTHROPIC_API_KEY ? 'api' : process.env.CLAUDE_CODE_OAUTH_TOKEN || localLogin ? 'subscription' : null
   const startHead = git('rev-parse', 'HEAD')
   saveState({ job, billing, startHead })
@@ -182,6 +196,7 @@ async function askClaude() {
     saveState({ job, billing, reply: `I undid that change (commit ${String(job.target).slice(0, 7)}).` })
     return
   }
+  if (second === 'missing') await fail('The second Claude account is not connected yet. Sign in to it in Claude Code, run `claude setup-token`, and save the token as the CLAUDE_CODE_OAUTH_TOKEN_2 repository secret on GitHub (Settings → Secrets and variables → Actions). Or pick the main account and send it again.')
   if (!billing) await fail('Add an ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN) secret to the GitHub repository so Claude can run.')
 
   await report({ status: 'running', progress: 'Reading the code', billing })
@@ -191,7 +206,7 @@ async function askClaude() {
     env.SITE_URL = new URL(CALLBACK_URL).origin
     env.SITE_MESHY_TOKEN = `sc.${JOB_ID}.${createHmac('sha256', SITE_CHANGES_SECRET).update(`meshy:${JOB_ID}`).digest('hex')}`
   }
-  for (const key of ['SITE_CHANGES_SECRET', 'GITHUB_TOKEN', 'CALLBACK_URL', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN']) delete env[key]
+  for (const key of ['SITE_CHANGES_SECRET', 'GITHUB_TOKEN', 'CALLBACK_URL', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_2']) delete env[key]
   if (env.GH_TOKEN) {
     const index = Number(env.GIT_CONFIG_COUNT ?? 0) || 0
     env[`GIT_CONFIG_KEY_${index}`] = 'credential.https://github.com.helper'

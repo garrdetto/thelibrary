@@ -12,6 +12,11 @@ const DEFAULT_LAPTOP_LABEL = 'msi-laptop'
 const RUNNER_STATUS_TTL = 30 * 1000
 
 type Runner = 'github' | 'laptop'
+type Account = 'main' | 'second'
+type AccountStatus = 'connected' | 'missing' | 'unknown'
+const ACCOUNT_SECRET: Record<Account, string> = { main: 'CLAUDE_CODE_OAUTH_TOKEN', second: 'CLAUDE_CODE_OAUTH_TOKEN_2' }
+const DEFAULT_ACCOUNT_NAMES: Record<Account, string> = { main: 'Main Claude account', second: 'Second Claude account' }
+const accountName = z.string().trim().min(1).max(40)
 type LaptopStatus = 'online' | 'busy' | 'offline' | 'missing' | 'unknown'
 
 type Row = {
@@ -30,6 +35,7 @@ type Row = {
   pr_url: string | null
   run_url: string | null
   runner: string | null
+  account: string | null
   created_at: number
   updated_at: number
 }
@@ -50,16 +56,19 @@ const shape = (row: Row) => ({
   prUrl: row.pr_url,
   runUrl: row.run_url,
   runner: row.runner === 'laptop' ? 'laptop' : 'github',
+  account: row.account === 'second' ? 'second' : 'main',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
 
 const adminInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('send'), thread: z.string().uuid().optional(), text: z.string().trim().min(1).max(8000), autoMerge: z.boolean(), runner: z.enum(['github', 'laptop']).optional() }).strict(),
+  z.object({ action: z.literal('send'), thread: z.string().uuid().optional(), text: z.string().trim().min(1).max(8000), autoMerge: z.boolean(), runner: z.enum(['github', 'laptop']).optional(), account: z.enum(['main', 'second']).optional() }).strict(),
   z.object({ action: z.literal('revert'), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('retry'), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('stop'), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('set-runner'), runner: z.enum(['github', 'laptop']) }).strict(),
+  z.object({ action: z.literal('set-account'), account: z.enum(['main', 'second']) }).strict(),
+  z.object({ action: z.literal('name-account'), account: z.enum(['main', 'second']), name: accountName }).strict(),
   z.object({ action: z.literal('set-balance'), dollars: z.number().min(0).max(1000000) }).strict(),
   z.object({ action: z.literal('delete-thread'), thread: z.string().uuid() }).strict(),
 ])
@@ -92,8 +101,9 @@ async function ensureTables(env: Env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS site_change_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
   ])
   const columns = await env.DB.prepare("SELECT name FROM pragma_table_info('site_changes')").all<{ name: string }>()
-  if (!columns.results.some(column => column.name === 'runner')) {
-    try { await env.DB.prepare('ALTER TABLE site_changes ADD COLUMN runner TEXT').run() }
+  for (const name of ['runner', 'account']) {
+    if (columns.results.some(column => column.name === name)) continue
+    try { await env.DB.prepare(`ALTER TABLE site_changes ADD COLUMN ${name} TEXT`).run() }
     catch (error) { if (!String(error).includes('duplicate column')) throw error }
   }
   tablesReady = true
@@ -191,6 +201,53 @@ async function savedRunner(env: Env): Promise<Runner> {
   return (await getSetting(env, 'runner')) === 'laptop' ? 'laptop' : 'github'
 }
 
+async function savedAccount(env: Env): Promise<Account> {
+  return (await getSetting(env, 'account')) === 'second' ? 'second' : 'main'
+}
+
+async function accountNames(env: Env): Promise<Record<Account, string>> {
+  const stored = parseStored<Partial<Record<Account, string>>>(await getSetting(env, 'account-names'), {})
+  const pick = (key: Account) => { const parsed = accountName.safeParse(stored[key]); return parsed.success ? parsed.data : DEFAULT_ACCOUNT_NAMES[key] }
+  return { main: pick('main'), second: pick('second') }
+}
+
+// Whether each account's subscription token is saved as a repository secret. Reading
+// secret names needs "Secrets: Read" on the token; without it the answer is 'unknown'.
+let accountCache: { status: Record<Account, AccountStatus>; at: number } | null = null
+async function accountStatus(env: Env): Promise<Record<Account, AccountStatus>> {
+  if (!env.SITE_CHANGES_GITHUB_TOKEN) return { main: 'unknown', second: 'unknown' }
+  if (accountCache && Date.now() - accountCache.at < RUNNER_STATUS_TTL) return accountCache.status
+  const repo = env.SITE_CHANGES_REPO ?? DEFAULT_REPO
+  const status: Record<Account, AccountStatus> = { main: 'unknown', second: 'unknown' }
+  try {
+    const response = await fetch(`https://api.github.com/repos/${repo}/actions/secrets?per_page=100`, {
+      headers: {
+        Authorization: `Bearer ${env.SITE_CHANGES_GITHUB_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'thelibrary-site-changes',
+      },
+    })
+    if (response.ok) {
+      const body = await response.json() as { secrets?: { name?: string }[] }
+      const names = new Set((body.secrets ?? []).map(secret => secret.name))
+      status.main = names.has(ACCOUNT_SECRET.main) || names.has('ANTHROPIC_API_KEY') ? 'connected' : 'missing'
+      status.second = names.has(ACCOUNT_SECRET.second) ? 'connected' : 'missing'
+    } else if (response.status !== 403) {
+      console.error('Secret list failed', response.status)
+    }
+  } catch (error) {
+    console.error('Secret list failed', error)
+  }
+  accountCache = { status, at: Date.now() }
+  return status
+}
+
+async function accountOverview(env: Env) {
+  const [choice, names, status] = await Promise.all([savedAccount(env), accountNames(env), accountStatus(env)])
+  return { choice, names, status, secrets: ACCOUNT_SECRET }
+}
+
 // Whether the self-hosted runner on the administrator's laptop is connected to
 // GitHub. Listing runners needs "Administration: Read" on the token; without it
 // the answer is 'unknown' and laptop runs are dispatched without the check.
@@ -235,7 +292,7 @@ async function chooseRunner(env: Env, wanted: Runner) {
   return { runner: 'laptop' as Runner, notice: null }
 }
 
-async function dispatch(request: Request, env: Env, id: string, runner: Runner) {
+async function dispatch(request: Request, env: Env, id: string, runner: Runner, account: Account) {
   if (!env.SITE_CHANGES_GITHUB_TOKEN || !env.SITE_CHANGES_SECRET) return 'Site changes are not set up yet. Add the SITE_CHANGES_GITHUB_TOKEN and SITE_CHANGES_SECRET secrets.'
   const repo = env.SITE_CHANGES_REPO ?? DEFAULT_REPO
   const callback = `${new URL(request.url).origin}/api/site-changes`
@@ -249,7 +306,7 @@ async function dispatch(request: Request, env: Env, id: string, runner: Runner) 
         'User-Agent': 'thelibrary-site-changes',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ ref: 'main', inputs: { job_id: id, callback_url: callback, runner } }),
+      body: JSON.stringify({ ref: 'main', inputs: { job_id: id, callback_url: callback, runner, account } }),
     })
     if (response.ok) return null
     console.error('Workflow dispatch failed', response.status)
@@ -264,13 +321,14 @@ async function dispatch(request: Request, env: Env, id: string, runner: Runner) 
   }
 }
 
-async function queue(request: Request, env: Env, row: Pick<Row, 'thread_id' | 'mode' | 'request' | 'target' | 'auto_merge'>, wanted?: Runner) {
+async function queue(request: Request, env: Env, row: Pick<Row, 'thread_id' | 'mode' | 'request' | 'target' | 'auto_merge'>, wanted?: Runner, wantedAccount?: Account) {
   const id = crypto.randomUUID()
   const now = Date.now()
   const { runner, notice } = await chooseRunner(env, wanted ?? await savedRunner(env))
-  await env.DB.prepare('INSERT INTO site_changes (id, thread_id, mode, request, target, auto_merge, status, runner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, row.thread_id, row.mode, row.request, row.target, row.auto_merge, 'queued', runner, now, now).run()
-  const problem = await dispatch(request, env, id, runner)
+  const account = wantedAccount ?? await savedAccount(env)
+  await env.DB.prepare('INSERT INTO site_changes (id, thread_id, mode, request, target, auto_merge, status, runner, account, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, row.thread_id, row.mode, row.request, row.target, row.auto_merge, 'queued', runner, account, now, now).run()
+  const problem = await dispatch(request, env, id, runner, account)
   if (problem) await env.DB.prepare('UPDATE site_changes SET status = ?, reply = ?, updated_at = ? WHERE id = ?').bind('failed', problem, Date.now(), id).run()
   const saved = await env.DB.prepare('SELECT * FROM site_changes WHERE id = ?').bind(id).first<Row>()
   return { message: saved ? shape(saved) : null, notice: problem ? null : notice }
@@ -460,7 +518,7 @@ export async function siteChanges(request: Request, env: Env) {
       return json({ messages: rows.results.map(shape) })
     }
     await reconcile(env)
-    return json({ configured: configuration(env), threads: await threads(env), credits: await credits(env), runner: await runnerOverview(env) })
+    return json({ configured: configuration(env), threads: await threads(env), credits: await credits(env), runner: await runnerOverview(env), account: await accountOverview(env) })
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
@@ -469,12 +527,23 @@ export async function siteChanges(request: Request, env: Env) {
   if (input.action === 'send') {
     const threadId = input.thread ?? crypto.randomUUID()
     if (input.runner) await setSetting(env, 'runner', input.runner)
-    const queued = await queue(request, env, { thread_id: threadId, mode: 'change', request: input.text, target: null, auto_merge: input.autoMerge ? 1 : 0 }, input.runner)
+    if (input.account) await setSetting(env, 'account', input.account)
+    const queued = await queue(request, env, { thread_id: threadId, mode: 'change', request: input.text, target: null, auto_merge: input.autoMerge ? 1 : 0 }, input.runner, input.account)
     return json({ thread: threadId, ...queued })
   }
   if (input.action === 'set-runner') {
     await setSetting(env, 'runner', input.runner)
     return json({ runner: await runnerOverview(env) })
+  }
+  if (input.action === 'set-account') {
+    await setSetting(env, 'account', input.account)
+    return json({ account: await accountOverview(env) })
+  }
+  if (input.action === 'name-account') {
+    const names = await accountNames(env)
+    names[input.account] = input.name
+    await setSetting(env, 'account-names', JSON.stringify(names))
+    return json({ account: await accountOverview(env) })
   }
   if (input.action === 'set-balance') {
     await setSetting(env, 'balance', JSON.stringify({ cents: Math.round(input.dollars * 100), at: Date.now() }))
@@ -499,7 +568,7 @@ export async function siteChanges(request: Request, env: Env) {
   }
   if (input.action === 'retry') {
     if (row.status !== 'failed') throw new HttpError(400, 'Only failed messages can be retried.')
-    return json(await queue(request, env, { thread_id: row.thread_id, mode: row.mode, request: row.request, target: row.target, auto_merge: row.auto_merge }))
+    return json(await queue(request, env, { thread_id: row.thread_id, mode: row.mode, request: row.request, target: row.target, auto_merge: row.auto_merge }, undefined, row.account === 'second' ? 'second' : row.account === 'main' ? 'main' : undefined))
   }
   if (row.status !== 'merged' || !row.commit_sha) throw new HttpError(400, 'Only changes that went live can be undone.')
   const firstLine = row.request.split('\n')[0].slice(0, 160)
