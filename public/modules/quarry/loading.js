@@ -13,10 +13,10 @@
   const TIPS = [
     'Click the ground to walk there. Right-click a spot for everything you can do there.',
     'Press F to dig the cell right in front of your worker.',
-    'At Hand Digging 3 your first helper turns up with a wheelbarrow.',
+    'Your first helper turns up with a wheelbarrow once your Hand Digging comes along.',
     'Hands-on work earns five times the XP of anything left on autopilot.',
     'Finish each lift before you dig deeper. It earns Safety XP.',
-    'The haul truck unlocks at Hauling 8 and the excavator at Hand Digging 20.',
+    'Machines unlock as your skills grow: the Unlocks tab lists what comes next.',
     'Press Enter to chat with everyone working the site.',
     'Files stay on this computer after your first visit, so later starts are much quicker.',
     'Arrow keys swing the camera. The mouse wheel zooms.',

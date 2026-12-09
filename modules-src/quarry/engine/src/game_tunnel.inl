@@ -8,8 +8,9 @@
 void stopDig();
 constexpr float kTunHalfW = 1.1f, kTunWall = 1.9f;                 // 2.2 m wide, 3 m to the crown
 constexpr float kTunLevelGrade = 0.02f, kTunDeclineGrade = 0.25f;   // drains toward the portal / 1 in 4 down
-constexpr float kTunRound = 0.16f;                                 // solid m3 one round of pick and shovel brings down
-constexpr float kSupportEvery = 2.f, kArchTime = 5.f;
+#define kTunRound (g_tune.tunnelRound)                                 // solid m3 one round of pick and shovel brings down
+#define kSupportEvery (g_tune.archEvery)
+#define kArchTime (g_tune.archTime)
 const float kTunArea = 2.f * kTunHalfW * kTunWall + 0.5f * 3.14159265f * kTunHalfW * kTunHalfW;
 
 struct Drive { glm::vec3 portal{0}; float yaw = 0, grade = 0, driven = 0, supported = 0; int arches = 0; uint32_t seed = 1; };
@@ -171,8 +172,8 @@ void setArch() {
     int kind = (d.arches % 2 == 0) ? 1 : 0;
     addFixture(kind, dAt(d, t), d.yaw, true);
     d.supported = t; ++d.arches;
-    g_prog.award(S_SAFETY, 20, Src::Manual, "support arch set");
-    g_prog.award(S_TUNNEL, 25, Src::Manual, kind ? "arch and mine lamp set" : "support arch set");
+    g_prog.award(S_SAFETY, xs(X_ARCH_SAFETY), Src::Manual, "support arch set");
+    g_prog.award(S_TUNNEL, xs(X_ARCH_TUNNEL), Src::Manual, kind ? "arch and mine lamp set" : "support arch set");
 }
 
 // one round at the face: returns the solid volume brought down (0: waiting, -1: blocked)
@@ -232,14 +233,14 @@ void tunnelOnFoot(float dt, glm::vec3 feet, glm::vec3& mv, float& speed, bool& a
     }
     glm::vec3 probe = face + f * 0.35f + glm::vec3(0, 1.2f, 0);
     int hard = T->sdfAt(probe) < 0 ? hardness(T->materialAt(probe)) : 1;
-    float roundT = 1.6f * (1.f + 0.5f * (hard - 1)) / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_TUNNEL));
+    float roundT = g_tune.roundTime * (1.f + 0.5f * (hard - 1)) / g_prog.currentTool().speed / g_tune.tunnelSpeed / (1.f + g_tune.levelBonus * g_prog.level(S_TUNNEL));
     g_tunT += dt;
     g_prog.count(C_IDLE_SECONDS, dt);
     if (g_tunT >= roundT) {
         g_tunT = 0;
         float v = tunnelRound(d);
         if (v < 0) { stopTunnel(); return; }
-        if (v > 0) { g_prog.award(S_TUNNEL, v * 9.f, Src::Manual); g_prog.award(S_HAND_DIG, v * 1.5f, Src::Manual); g_prog.count(C_HAND_M3, v); }
+        if (v > 0) { g_prog.award(S_TUNNEL, v * xs(X_TUNNEL_ROUND), Src::Manual); g_prog.award(S_HAND_DIG, v * xs(X_TUNNEL_HAND), Src::Manual); g_prog.count(C_HAND_M3, v); }
     }
     float depth = std::max(0.f, T->groundHeight(face.x, face.z, face.y + 60.f) - face.y);
     std::snprintf(b, sizeof b, "Tunnelling — %.1f m driven, %.0f m of cover, arch in %.1f m%s  [F] stop", d.driven, depth,
@@ -258,8 +259,8 @@ void tunnelLights(const glm::vec3& camPos) {
     auto head = [&](glm::vec3 feet, float yaw) {
         if (cover::coverAt(feet + glm::vec3(0, 1.0f, 0)) < 0.05f) return;
         glm::vec3 f(std::sin(yaw), 0, std::cos(yaw));
-        pos.push_back(glm::vec4(feet + glm::vec3(0, 1.75f, 0) + f * 0.5f, 16.f));
-        col.push_back(glm::vec4(1.f, 0.95f, 0.85f, 3.f));
+        pos.push_back(glm::vec4(feet + glm::vec3(0, 1.75f, 0) + f * 0.5f, g_tune.headlampRange));
+        col.push_back(g_tune.headlamp);
     };
     if (g_player.vehicle < 0) head(phys::characterFeet(g_player.ch), g_player.yaw);
     for (size_t a = 1; a < g_accts.size() && pos.size() < 4; ++a) {
@@ -269,8 +270,8 @@ void tunnelLights(const glm::vec3& camPos) {
     for (auto& [dist, i] : near) {
         if ((int)pos.size() >= Renderer::kMaxLights) break;
         const Fixture& fx = g_fixtures[i];
-        pos.push_back(glm::vec4(fx.pos + glm::vec3(0, kTunWall + kTunHalfW - 0.45f, 0), 13.f));
-        col.push_back(glm::vec4(1.f, 0.82f, 0.6f, 5.f));
+        pos.push_back(glm::vec4(fx.pos + glm::vec3(0, kTunWall + kTunHalfW - 0.45f, 0), g_tune.mineLampRange));
+        col.push_back(g_tune.mineLamp);
     }
     R->setLights(pos, col);
 }
@@ -282,10 +283,10 @@ void drawFixtures(const glm::vec3& camPos) {
         if (glm::length(fx.pos - camPos) > 160.f) continue;
         if (hdist(fx.pos, camPos) < 1.1f && camPos.y > fx.pos.y - 0.5f && camPos.y < fx.pos.y + 3.5f) continue;   // the camera is inside this set's steelwork
         glm::mat4 m = Tr(fx.pos) * Ry(fx.yaw);
-        R->draw(g_archModel, m, m, glm::vec4(0.32f, 0.2f, 0.12f, 2.f), 0.35f);
+        R->draw(g_archModel, m, m, glm::vec4(g_tune.arch, 2.f), 0.35f);
         if (fx.kind == 1) {
-            R->draw(g_lampModel, m, m, glm::vec4(0.16f, 0.17f, 0.18f, 2.f), 0.2f);
-            R->draw(g_lensModel, m, m, glm::vec4(1.f, 0.85f, 0.6f, 1.f), 0.f, 0.f, glm::vec2(0), glm::ivec2(-1), 1.f);
+            R->draw(g_lampModel, m, m, glm::vec4(g_tune.lampBody, 2.f), 0.2f);
+            R->draw(g_lensModel, m, m, glm::vec4(g_tune.lens, 1.f), 0.f, 0.f, glm::vec2(0), glm::ivec2(-1), 1.f);
         }
     }
 }

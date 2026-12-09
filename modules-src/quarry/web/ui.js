@@ -11,8 +11,28 @@
   }
   // skills panel groups (indices into SK)
   const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11, 12]]];
+  // owner settings from the site (admin console → Quarry Works → Settings); null standalone, where the defaults apply
+  const TUNE = () => window.QSite?.profile?.tuning || null;
+  const SKID = ['hand', 'exc', 'haul', 'load', 'grade', 'drill', 'blast', 'roads', 'rail', 'conv', 'survey', 'safety', 'tunnel'];
   // same formula as engine/src/progression.cpp buildTable()
-  const xpFor = (l) => Math.floor(60 * (l - 1) + 7 * Math.pow(l - 1, 2.47));
+  const xpFor = (l) => { const c = TUNE()?.xp?.curve || { linear: 60, coef: 7, power: 2.47 }; return Math.floor(c.linear * (l - 1) + c.coef * Math.pow(l - 1, c.power)); };
+  const XP_BASE = { hand_dig: 3, exc_bucket: 1.4, exc_load: 0.6, tip_dump: 2, tip_offsite: 0.6, haul_auto: 1, loader_bucket: 1.2, loader_truck: 0.8, grade: 1.2, drill_hole: 30,
+    hole_charged: 15, blast_rock: 0.9, blast_clear: 25, lift: 12, plot: 60, core: 8, core_ore: 30, core_marble: 15, tunnel_round: 9, arch_tunnel: 25, plant_output: 4 };
+  const xpMul = (s, manual = true) => { const t = TUNE()?.xp; return (manual ? (t?.manual ?? 5) : (t?.auto ?? 1)) * (t?.global ?? 1) * (t?.skills?.[SKID[s]] ?? 1); };
+  const xpv = (id, s, manual = true) => { const v = (TUNE()?.xp?.sources?.[id] ?? XP_BASE[id]) * xpMul(s, manual); return v >= 10 ? fmt(v) : String(Math.round(v * 10) / 10); };
+  const work = (id, def) => TUNE()?.work?.[id] ?? def;
+  const pc = (v) => `${Math.round(v * 1000) / 10}%`;
+  const gateAt = (id, fallback) => { const g = (panelData?.gates || []).find(x => x.n === id); return g ? `${g.s} ${g.l}` : fallback; };
+  const unitAt = (id, def) => TUNE()?.economy?.units?.[id]?.level ?? def;
+  window.QTheme = (t) => {
+    if (!t?.ui?.colors) return;
+    const r = document.documentElement.style;
+    for (const [k, v] of Object.entries(t.ui.colors)) if (/^#[0-9a-f]{6}$/i.test(v)) r.setProperty('--q-' + k.replace('_', '-'), v);
+    const p = t.ui.colors.panel || '#000000';
+    r.setProperty('--q-panel-rgb', [1, 3, 5].map(i => parseInt(p.slice(i, i + 2), 16)).join(', '));
+    r.setProperty('--q-panel-a', String(t.ui.panelAlpha ?? 0.75));
+  };
+  const mapCol = (k, def) => TUNE()?.ui?.colors?.[k] || def;
   const fmt = (n) => Math.round(n).toLocaleString();
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let last = null, panelData = null;
@@ -173,11 +193,11 @@
     }
     ctx.restore();
     // crew on foot
-    for (const [x, wz] of C.c) { const [sx, sy] = scr(x, wz); ctx.beginPath(); ctx.arc(sx, sy, 2.6, 0, 2 * Math.PI); ctx.fillStyle = '#ff8a2a'; ctx.fill(); ctx.strokeStyle = '#000a'; ctx.lineWidth = 1; ctx.stroke(); }
+    for (const [x, wz] of C.c) { const [sx, sy] = scr(x, wz); ctx.beginPath(); ctx.arc(sx, sy, 2.6, 0, 2 * Math.PI); ctx.fillStyle = mapCol('map_core', '#ff8a2a'); ctx.fill(); ctx.strokeStyle = '#000a'; ctx.lineWidth = 1; ctx.stroke(); }
     // other workers on site (shared quarry), with their names
     for (const [x, wz, who] of C.p || []) {
       const [sx, sy] = scr(x, wz);
-      ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fillStyle = '#35e05a'; ctx.fill(); ctx.strokeStyle = '#000d'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fillStyle = mapCol('map_you', '#35e05a'); ctx.fill(); ctx.strokeStyle = '#000d'; ctx.lineWidth = 1.4; ctx.stroke();
       ctx.font = '700 10px "Saira Semi Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)';
       ctx.strokeText(who, sx, sy - 8); ctx.fillStyle = '#ffffff'; ctx.fillText(who, sx, sy - 8);
     }
@@ -306,41 +326,41 @@
     <rect x="8" y="27" width="30" height="4" fill="${t}"/><rect x="8" y="34" width="30" height="4" fill="${t}"/><rect x="14" y="7" width="4" height="20" fill="${t}"/><rect x="28" y="7" width="4" height="20" fill="${t}"/></svg>`;
 
   // ------------------------------------------------------------------ skill guides (accurate to the simulation rules)
-  const GUIDES = [
+  const guides = () => [
     { s: 0, how: 'On foot, press <kbd>F</kbd> (or click) on open ground to peg out a 5 × 5 m plot, then stay within 6 m. Each cycle digs one 1 × 1 m cell, one 0.5 m lift at a time. The edge cells stop at 1.5 m and the middle goes to 2.5 m, which leaves benched sides and a stepped way out.',
-      xp: '15 XP per m³ dug (3 base × 5 manual).', speed: 'Dig speed = tool speed × (1 + 1.5% per Hand Digging level).',
+      xp: `${xpv('hand_dig', 0)} XP per m³ dug.`, speed: `Dig speed = tool speed × (1 + ${pc(work('level_bonus', 0.015))} per Hand Digging level).`,
       notes: ['Shovel and spade: topsoil, dirt, gravel and rubble only.', 'Pick & Mattock breaks limestone by hand; the Pneumatic Jackhammer breaks granite.', 'Finishing a full lift before going deeper earns Safety XP.'] },
     { s: 1, how: 'Walk up to an excavator and press <kbd>E</kbd>. Dig with the boom, stick and bucket, swing over a truck bed and open the bucket to load it.',
-      xp: '7 XP per m³ in the bucket (1.4 × 5). Dumping into a truck also gives Loading XP (3 per m³).', speed: 'Hydraulic speed +0.4% per Excavation level.',
+      xp: `${xpv('exc_bucket', 1)} XP per m³ in the bucket. Dumping into a truck also gives Loading XP (${xpv('exc_load', 3)} per m³).`, speed: `Hydraulic speed +${pc(work('exc_skill', 0.004))} per Excavation level.`,
       notes: ['From Excavation 25 you can rip solid limestone at 60% speed. Below that, drill and blast it.', 'Granite is always too hard for the bucket. Drill and blast it.', 'Material dropped beside the truck becomes a spill pile on the ground.'] },
     { s: 2, how: 'Drive a haul truck: get it loaded, climb the ramp road to the stockpile yard at the top, stop and tip with <kbd>G</kbd>. Each material goes to its own bay (topsoil, fill dirt, gravel, rock).',
-      xp: '10 XP per m³ tipped in the yard (2 × 5), about 220 XP for a full 22 m³ load. Tipping anywhere else gives only 30%. Autopilot loads earn 1 XP per m³ (no manual bonus).', speed: 'Faster, smoother driving means more loads an hour.',
+      xp: `${xpv('tip_dump', 2)} XP per m³ tipped in the yard, ${xpv('tip_offsite', 2)} anywhere else. Autopilot loads earn ${xpv('haul_auto', 2, false)} XP per m³ (no manual bonus).`, speed: 'Faster, smoother driving means more loads an hour.',
       notes: ['Take it slow on the ramp. A loaded truck is top-heavy.', '<kbd>Z</kbd> recovers a stuck or tipped truck.', 'Park in the equipment lot when you are done. Your machines are yours alone.'] },
     { s: 3, how: 'Drive the wheel loader into loose material with the bucket low to fill it. Raise it above 2.8 m over a truck bed and press <kbd>G</kbd> to load the truck.',
-      xp: '6 XP per m³ scooped (1.2 × 5), plus 4 XP per m³ loaded into a truck (0.8 × 5).', speed: '',
+      xp: `${xpv('loader_bucket', 3)} XP per m³ scooped, plus ${xpv('loader_truck', 3)} XP per m³ loaded into a truck.`, speed: '',
       notes: ['The loader only handles loose material: topsoil, dirt, gravel and blasted rubble.', 'Dumping with <kbd>G</kbd> anywhere but a truck bed leaves a pile on the ground.'] },
     { s: 4, how: 'Drive the dozer with the blade set by <kbd>R</kbd>/<kbd>F</kbd>. It cuts high ground and fills low ground at the blade height as you move.',
-      xp: '6 XP per m³ cut or filled (1.2 × 5).', speed: '',
-      notes: ['At Grading 15 the laser level unlocks. <kbd>T</kbd> locks a target grade and the blade then holds close to it.', 'When the blade carries too much, it drops a windrow ahead of the machine.'] },
+      xp: `${xpv('grade', 4)} XP per m³ cut or filled.`, speed: '',
+      notes: [`At ${gateAt('laser_level', 'Grading 25')} the laser level unlocks. <kbd>T</kbd> locks a target grade and the blade then holds close to it.`, 'When the blade carries too much, it drops a windrow ahead of the machine.'] },
     { s: 5, how: 'Drive the drill rig to the bench and press <kbd>F</kbd> to drill a 6 m blast hole. Keep holes at least 2.5 m apart.',
-      xp: '150 XP per hole (30 × 5).', speed: 'Each hole takes 14 s ÷ (1 + 2% per Drilling level).',
-      notes: ['Blasting unlocks at Drilling 5.'] },
+      xp: `${xpv('drill_hole', 5)} XP per hole.`, speed: `Each hole takes ${work('drill_time', 14)} s ÷ (1 + 2% per Drilling level).`,
+      notes: [`Blasting unlocks at ${gateAt('blasting', 'Drilling 12')}.`] },
     { s: 6, how: 'On foot at one of your holes, press <kbd>B</kbd> to charge it. Walk at least 40 m away, then fire the shot with <kbd>X</kbd>.',
-      xp: '75 XP per charged hole (15 × 5) and 4.5 XP per m³ of rock broken (0.9 × 5). A safe firing also gives 125 Safety XP.', speed: '',
+      xp: `${xpv('hole_charged', 6)} XP per charged hole and ${xpv('blast_rock', 6)} XP per m³ of rock broken. A safe firing also gives ${xpv('blast_clear', 11)} Safety XP.`, speed: '',
       notes: ['Firing from closer than 40 m is refused.', 'Blasted rock becomes rubble that machines can dig and load.'] },
     { s: 11, how: 'Earned by working safely: finish each lift before digging deeper, complete plots with benched sides and exit steps, and clear the blast zone before firing.',
-      xp: '60 XP per finished lift, 300 XP per completed plot, 125 XP per safe firing.', speed: '', notes: [] },
+      xp: `${xpv('lift', 11)} XP per finished lift, ${xpv('plot', 11)} XP per completed plot, ${xpv('blast_clear', 11)} XP per safe firing.`, speed: '', notes: [] },
     { s: 7, how: 'Not trainable by players yet. The road crew keeps the haul road graded and earns this skill for themselves.', xp: '', speed: '', notes: [] },
-    { s: 10, how: 'Right-click the ground and choose <b>Take a core sample</b>. Your worker drills a core and logs every layer down to 36 m: soil, limestone, granite, and the valuable ones, marble and copper ore.',
-      xp: '40 XP per core (8 × 5), 150 more when it finds copper ore and 75 for marble.', speed: '',
+    { s: 10, how: `Right-click the ground and choose <b>Take a core sample</b>. Your worker drills a core and logs every layer down to ${work('core_depth', 36)} m: soil, limestone, granite, and the valuable ones, marble and copper ore.`,
+      xp: `${xpv('core', 10)} XP per core, ${xpv('core_ore', 10)} more when it finds copper ore and ${xpv('core_marble', 10)} for marble.`, speed: '',
       notes: ['Marble lenses sit in the limestone 9 to 30 m down. Copper veins run below 14 m, richest in granite.', 'Cores show on the minimap: gold for ore, white for marble, grey for nothing worth chasing.', 'Tunnels and dug ground show in the log as voids.'] },
-    { s: 12, how: 'From Hand Digging 12, right-click a rock face and choose <b>Drive a tunnel into this face</b>, or right-click open ground and choose <b>Drive a decline down from here</b> (1 in 4). Your worker works the face with pick and shovel and the spoil goes into the barrows like any other dig. Every 2 m of new roof needs a steel support arch (<kbd>G</kbd> or right-click → Set a support arch) before the face may advance.',
-      xp: '45 XP per m³ brought down at the face (9 × 5), 125 XP per arch set, and Safety XP for every arch.', speed: 'Each round takes 1.6 s ÷ tool speed ÷ (1 + 1.5% per Tunnelling level), half as long again in limestone and twice as long in granite or ore.',
+    { s: 12, how: `From ${gateAt('tunnel', 'Hand Digging 22')}, right-click a rock face and choose <b>Drive a tunnel into this face</b>, or right-click open ground and choose <b>Drive a decline down from here</b> (1 in 4). Your worker works the face with pick and shovel and the spoil goes into the barrows like any other dig. Every ${work('arch_every', 2)} m of new roof needs a steel support arch (<kbd>G</kbd> or right-click → Set a support arch) before the face may advance.`,
+      xp: `${xpv('tunnel_round', 12)} XP per m³ brought down at the face, ${xpv('arch_tunnel', 12)} XP per arch set, and Safety XP for every arch.`, speed: `Each round takes ${work('round_time', 1.6)} s ÷ tool speed ÷ (1 + ${pc(work('level_bonus', 0.015))} per Tunnelling level), half as long again in limestone and twice as long in granite or ore.`,
       notes: ['Use a core sample first: tunnel to the copper ore or marble instead of digging the whole hill out.', 'Every other arch carries a mine lamp, and your headlamp lights the face. Underground the sky light fades out.', 'Helpers follow you in through the portal with their barrows. The skid loader and dump truck stay outside.', 'Arches and lamps are shared: everyone sees them and they stay when you leave.'] },
     { s: 8, how: 'Not available yet: rail haulage is still being built.', xp: '', speed: '', notes: [] },
     { s: 9, how: 'Everything you tip in the deposit goes on your stockpile (your company\'s if you are in one). The processing plant beside the yard crushes, screens and sorts it into products that sell at the day\'s market price. Open the <b>Plant</b> pane to watch it, sell the output and buy new plant units.',
-      xp: '4 XP per m³ the plant processes, shared between the crew on site, plus XP for every sale.', speed: 'Cone crusher and second line each double the rate (1.5 m³ a minute to start).',
-      notes: ['Cone crusher at Conveyors 5, screen deck 10, wash plant 15, block saw 20, flotation cells 30, second line 40.', 'Copper ore and marble are worth far more once the flotation cells and block saw are in.', 'In a company only the owner buys plant units; everyone\'s loads and sales go to the shared bank.'] },
+      xp: `${xpv('plant_output', 9, false)} XP per m³ the plant processes, shared between the crew on site, plus XP for every sale.`, speed: 'The cone crusher and the second line each speed the plant up.',
+      notes: [`Cone crusher at Conveyors ${unitAt('cone', 8)}, screen deck ${unitAt('screen', 15)}, wash plant ${unitAt('wash', 22)}, block saw ${unitAt('saw', 30)}, flotation cells ${unitAt('flotation', 45)}, second line ${unitAt('line2', 60)}.`, 'Copper ore and marble are worth far more once the flotation cells and block saw are in.', 'In a company only the owner buys plant units; everyone\'s loads and sales go to the shared bank.'] },
   ];
   const MILESTONES = [2, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 99];
 
@@ -373,10 +393,10 @@
         const f = k.l >= 99 ? 1 : (k.xp - k.cur) / Math.max(1, k.next - k.cur);
         return `<div class="sk ${k.live ? '' : 'off'}" data-g="${i}"><div>${iconSpan(i)}<b>${k.n}</b> ${k.live ? '' : '<small class="dim">(coming online)</small>'}<br><small class="dim">${k.d}</small></div><div class="lv">${k.l}</div>
           <div><div class="pb"><i style="width:${(f * 100).toFixed(1)}%"></i></div><small class="dim">${fmt(k.xp)} XP${k.l < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (k.l + 1) : ' · MAX'}</small></div></div>`;
-      }).join('') + `</div><p class="sub">Click a skill for its guide. Manual work earns ×5 XP; machines on autopilot earn ×1. Leaderboards rank players only (the crew earns 3× XP and never appears on highscores).</p>`;
+      }).join('') + `</div><p class="sub">Click a skill for its guide. Manual work earns ×${xpMul(0) / xpMul(0, false) || 5} the XP of machines on autopilot. Leaderboards rank players only (the crew earns 3× XP and never appears on highscores).</p>`;
       B.querySelectorAll('[data-g]').forEach(el => el.onclick = () => { guideSkill = +el.dataset.g; tab = 'Skill guides'; renderMenu(); });
     } else if (tab === 'Skill guides') {
-      const g = GUIDES.find(x => x.s === guideSkill) || GUIDES[0], k = d.skills[g.s];
+      const GUIDES = guides(), g = GUIDES.find(x => x.s === guideSkill) || GUIDES[0], k = d.skills[g.s];
       const unl = [
         ...d.gates.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `Unlocks ${x.n.replace('_', ' ')}`, ok: x.ok })),
         ...d.tools.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `${x.n}: ${x.p}`, ok: x.ok })),
@@ -389,7 +409,7 @@
         ${g.notes.length ? `<h3>Tips</h3><ul>${g.notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
         ${unl.length ? `<h3>Unlocks</h3><table class="ut">${unl.map(u => `<tr class="${u.ok ? 'ok' : ''}"><td>${u.ok ? '✔' : u.l}</td><td>${u.t}</td></tr>`).join('')}</table>` : ''}
         <h3>XP required</h3><table class="xt"><tr>${MILESTONES.map(l => `<th>${l}</th>`).join('')}</tr><tr>${MILESTONES.map(l => `<td class="${k.l >= l ? 'ok' : ''}">${xpFor(l) >= 1000 ? (xpFor(l) / 1000).toFixed(xpFor(l) >= 100000 ? 0 : 1) + 'k' : xpFor(l)}</td>`).join('')}</tr></table>
-        <p class="dim">Pacing: about half an hour of hands-on work reaches level 10, a long weekend reaches 30, and level 99 is roughly a hundred hours in one skill. There is no wall at the top. Better tools and per-level speed bonuses keep the climb steady.</p></div></div>`;
+        ${(() => { const c = TUNE()?.xp?.curve; return !c || (c.linear === 60 && c.coef === 7 && c.power === 2.47); })() ? `<p class="dim">Pacing: about half an hour of hands-on work reaches level 10, a long weekend reaches 30, and level 99 is roughly a hundred hours in one skill. There is no wall at the top. Better tools and per-level speed bonuses keep the climb steady.</p>` : ''}</div></div>`;
       B.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { guideSkill = +b.dataset.s; renderMenu(); });
     } else if (tab === 'Goals') {
       B.innerHTML = `<h2>Daily goals <small>new set every day</small></h2>` + d.goals.map(g => `<div class="goal ${g.done ? 'ok' : ''}"><div>${g.done ? '✔' : '○'} ${esc(g.d)}</div>

@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import type { Env } from './env.js'
 import { COMPANY_MAX_MEMBERS, companyMessage, companyNameSchema, companyTagSchema, nextOwner, type CompanyRow, type MemberRow } from '../lib/quarry-company.js'
-import { advance, buy, deliver, parseLedger, RAW_COUNT, sell, UNITS, view, type Ledger, type UnitId } from '../lib/quarry-plant.js'
+import { advance, buy, deliver, DEFAULT_ECONOMY, parseLedger, RAW_COUNT, sell, UNITS, view, type Economy, type Ledger, type UnitId } from '../lib/quarry-plant.js'
+import { economyOf } from '../lib/quarry-tuning.js'
+import { readQuarryTuning } from './quarry-settings.js'
 
 type DurableState = { blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T> }
 type ServerSocket = WebSocket & { accept(): void }
@@ -112,6 +114,8 @@ export function restoreLine(line: string) {
  */
 export class QuarryWorld {
   private readonly players = new Map<string, Player>()
+  private eco: Economy = DEFAULT_ECONOMY
+  private ecoAt = 0
   private readonly accounts = new Map<string, Account>()
   private readonly owners = new Map<number, string>()
   private readonly poses = new Map<number, string>()
@@ -474,11 +478,20 @@ export class QuarryWorld {
     return [...this.players.values()].filter(p => this.ledgerKey(p) === owner)
   }
 
+  /** The owner's plant numbers from the admin console, re-read at most once a minute. */
+  private async economy() {
+    if (Date.now() - this.ecoAt < 60_000) return this.eco
+    this.ecoAt = Date.now()
+    try { this.eco = economyOf((await readQuarryTuning(this.env)).tuning) } catch { /* keep the last numbers */ }
+    return this.eco
+  }
+
   private async sendPlant(player: Player, xp = 0, note?: string) {
     const owner = this.ledgerKey(player)
     const ledger = await this.ledger(owner)
+    const eco = await this.economy()
     if (this.players.get(player.key) !== player) return
-    this.send(player, { t: 'pl', plant: view(ledger, Date.now()), xp, note, shared: owner.startsWith('c:') })
+    this.send(player, { t: 'pl', plant: view(ledger, Date.now(), eco), xp, note, shared: owner.startsWith('c:') })
   }
 
   private async refreshPlant(owner: string, note?: string) {
@@ -494,13 +507,14 @@ export class QuarryWorld {
     if (!this.players.size) return
     const now = Date.now()
     const owners = new Set([...this.players.values()].map(p => this.ledgerKey(p)))
+    const eco = await this.economy()
     for (const owner of owners) {
       const ledger = await this.ledger(owner)
-      const done = advance(ledger, now)
+      const done = advance(ledger, now, eco)
       if (done > 0) this.markLedger(owner)
       const crew = this.playersOn(owner)
       const xp = crew.length ? done / crew.length : 0
-      for (const p of crew) this.send(p, { t: 'pl', plant: view(ledger, now), xp, shared: owner.startsWith('c:') })
+      for (const p of crew) this.send(p, { t: 'pl', plant: view(ledger, now, eco), xp, shared: owner.startsWith('c:') })
     }
     this.schedulePlant()
   }
@@ -627,7 +641,7 @@ export class QuarryWorld {
       player.haul -= v
       const owner = this.ledgerKey(player)
       const ledger = await this.ledger(owner)
-      advance(ledger, now)
+      advance(ledger, now, await this.economy())
       deliver(ledger, delivered.data.m, v)
       this.markLedger(owner)
       const member = this.members.get(player.key)
@@ -638,8 +652,9 @@ export class QuarryWorld {
     if (sellMessage.safeParse(parsed).success) {
       const owner = this.ledgerKey(player)
       const ledger = await this.ledger(owner)
-      advance(ledger, now)
-      const value = sell(ledger, now)
+      const eco = await this.economy()
+      advance(ledger, now, eco)
+      const value = sell(ledger, now, eco)
       this.markLedger(owner)
       const company = this.companyOf(player.key)
       if (company) { company.earned = ledger.earned; if (value > 0) this.companyBroadcast(company.id, `${player.name} sold the plant's output for $${value.toLocaleString('en-US')}.`) }
@@ -652,8 +667,9 @@ export class QuarryWorld {
       const member = this.members.get(player.key)
       if (member && member.role !== 'owner') { this.send(player, { t: 'note', text: 'Only the company owner can buy plant units.' }); return true }
       const ledger = await this.ledger(owner)
-      advance(ledger, now)
-      const error = buy(ledger, bought.data.u, bought.data.lvl)
+      const eco = await this.economy()
+      advance(ledger, now, eco)
+      const error = buy(ledger, bought.data.u, bought.data.lvl, eco)
       if (error) { this.send(player, { t: 'note', text: error }); return true }
       this.markLedger(owner)
       const unit = UNITS.find(u => u.id === bought.data.u)

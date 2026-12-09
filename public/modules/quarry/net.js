@@ -5,7 +5,7 @@
   const params = new URLSearchParams(location.search);
   const onSite = !params.has('solo') && (location.pathname.includes('/modules/quarry') || params.has('site'));
   const api = '/api/quarry';
-  const profile = { signedIn: false, name: '', progress: '', look: null, outfit: null, outfits: null };
+  const profile = { signedIn: false, name: '', progress: '', look: null, outfit: null, outfits: null, tuning: null, tuneText: '' };
   const pending = {};
   let saveTimer = 0;
 

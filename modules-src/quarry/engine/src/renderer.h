@@ -61,6 +61,7 @@ public:
     // point lights for this frame (mine lamps, headlamp): position + range, colour + intensity. They light only what
     // is under rock (see cover.h), so a lamp in a tunnel never shines through the ground onto the surface above.
     static constexpr int kMaxLights = 24;
+    void setWorld(float sun, float fog, glm::vec3 tint) { sunScale_ = sun; fogScale_ = fog; sunTint_ = tint; }
     void setLights(const std::vector<glm::vec4>& posRange, const std::vector<glm::vec4>& colour) { lightPos_ = posRange; lightCol_ = colour; }
     glm::mat4 lastViewProj;          // for picking / UI projection
 
@@ -113,6 +114,8 @@ private:
     wgpu::Texture coverTex_;
     wgpu::TextureView vCover_;
     std::vector<glm::vec4> lightPos_, lightCol_;
+    float sunScale_ = 1.f, fogScale_ = 1.f;
+    glm::vec3 sunTint_{1.f};
     int terrainTexLoaded_ = 0;
     bool skyReady_ = false;
     std::vector<Model> models_;

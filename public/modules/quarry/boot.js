@@ -130,6 +130,8 @@
     await QSite.loadProfile();
     Module.qNet = true;
     Module.qProfile = QSite.profile;
+    Module.qTuneText = QSite.profile.tuneText || '';
+    window.QTheme?.(QSite.profile.tuning);
     Module.qSaveProgress = QSite.saveProgress;
   }
   window.quarryCmd = (c) => Module.ccall('qc_command', null, ['string'], [c]);

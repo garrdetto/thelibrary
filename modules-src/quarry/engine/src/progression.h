@@ -15,7 +15,8 @@ struct SkillInfo { const char* id; const char* name; const char* desc; bool live
 extern const SkillInfo kSkills[SKILL_N];
 
 int levelForXp(double xp);
-double xpForLevel(int lvl);   // xp needed to reach lvl (1..99); 99 ~ 13.0M
+double xpForLevel(int lvl);
+void rebuildXpTable();      // after the owner's curve changes (tuning.cpp)   // xp needed to reach lvl (1..99); 99 ~ 13.0M
 
 enum Counter {
     C_HAND_M3, C_PLOTS_DONE, C_LIFTS_DONE, C_EXC_M3, C_LOADS_MANUAL, C_LOADS_AUTO, C_HAUL_M3,
@@ -24,13 +25,13 @@ enum Counter {
 
 // Handheld equipment: improves hand-digging speed and the materials you can work by hand.
 struct Tool { const char* id; const char* name; Skill skill; int level; float speed; int maxHardness; const char* perk; };
-extern const std::vector<Tool> kTools;
+extern std::vector<Tool> kTools;
 // Cosmetics
 struct Cosmetic { const char* id; const char* name; int type; Skill skill; int level; glm::vec4 tint; };  // type 0 skin, 1 outfit
-extern const std::vector<Cosmetic> kCosmetics;
+extern std::vector<Cosmetic> kCosmetics;
 
 struct Gate { const char* what; Skill skill; int level; };
-extern const std::vector<Gate> kGates;   // machine / method unlocks
+extern std::vector<Gate> kGates;   // machine / method unlocks
 
 struct Progress {
     double xp[SKILL_N] = {};

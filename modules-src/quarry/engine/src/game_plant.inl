@@ -60,7 +60,12 @@ void ladderInto(PlantMesh& steel, glm::vec3 a, float h) {
     for (float y = 0.3f; y < h; y += 0.3f) beamInto(steel.v, steel.ix, a + glm::vec3(-0.25f, y, 0), a + glm::vec3(0.25f, y, 0), {0.015f, 0.015f});
 }
 
-int g_plantModels[5] = {-1, -1, -1, -1, -1};   // painted units, steelwork, belts, cabin, glass
+int g_plantModels[5] = {-1, -1, -1, -1, -1};
+int g_plantProp = -1;   // first of the plant's five props in g_propList
+void plantRetint() {
+    if (g_plantProp < 0 || g_plantProp + 5 > (int)g_propList.size()) return;
+    for (int i = 0; i < 5; ++i) g_propList[g_plantProp + i].tint = g_tune.plant[i];
+}   // painted units, steelwork, belts, cabin, glass
 std::vector<glm::vec3> g_plantStackEnds;
 const float kStackAng[3] = {-0.85f, 0.f, 0.85f};
 
@@ -124,8 +129,8 @@ void buildPlant() {
     g_plantC = onGround(origin);
     buildPlantModels();
     glm::mat4 base = Tr(g_plantC) * Ry(g_plantYaw);
-    const glm::vec4 tints[5] = {{0.86f, 0.6f, 0.12f, 2.f}, {0.3f, 0.31f, 0.33f, 2.f}, {0.05f, 0.05f, 0.05f, 1.f}, {0.9f, 0.9f, 0.86f, 2.f}, {0.08f, 0.11f, 0.13f, 2.f}};
-    for (int i = 0; i < 5; ++i) g_propList.push_back({g_plantModels[i], base, tints[i], i == 2 ? 0.4f : 0.25f});
+    g_plantProp = (int)g_propList.size();
+    for (int i = 0; i < 5; ++i) g_propList.push_back({g_plantModels[i], base, g_tune.plant[i], i == 2 ? 0.4f : 0.25f});
     auto W = [&](glm::vec3 l) { return glm::vec3(base * glm::vec4(l, 1)); };
     addBoxCollider(W({0, 3.4f, 0.2f}), {2.3f, 3.4f, 2.3f}, g_plantYaw);
     addBoxCollider(W({0, 3.9f, 18.5f}), {2.3f, 3.9f, 2.8f}, g_plantYaw);

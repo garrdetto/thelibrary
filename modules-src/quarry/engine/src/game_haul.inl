@@ -2,7 +2,9 @@
 // spoil to the deposit, and later a skid loader the worker shovels into, which tips into a dump truck.
 // All of this is local to each player's page; the piles it leaves are terrain edits, so everyone sees those.
 
-constexpr float kBarrowCap = 0.45f, kSkidCap = 1.0f, kTruckCap = 6.f;
+#define kBarrowCap (g_tune.barrowCap)
+#define kSkidCap (g_tune.skidCap)
+#define kTruckCap (g_tune.truckCap)
 constexpr int kMaxHelpers = 3;
 constexpr float kStrokeBulk = 0.125f;   // one shovel stroke, bulked (kStrokeSlice x 1 m2 x 1.25)
 // full = can't take another shovelful (or, for the truck, another skid bucket)
@@ -158,7 +160,7 @@ void updateTrip() {
         if (hdist(feet, g_trip.dumpAt) > 2.5f) return;
         glm::vec3 fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
         dumpLoad(feet + fw * 1.6f, b.load, b.mat);
-        g_prog.award(S_HAULING, b.load * 40.f, Src::Manual, "barrow tipped");
+        g_prog.award(S_HAULING, b.load * xs(X_BARROW_TIPPED), Src::Manual, "barrow tipped");
         g_prog.count(C_HAUL_M3, b.load);
         b.load = 0;
         resumeDigAfterTrip();
@@ -201,7 +203,7 @@ void updateHelpers(float dt) {
                 if (arrived(h.p, h.dumpAt, 1.3f)) {
                     glm::vec3 fw(std::sin(h.p.yaw), 0, std::cos(h.p.yaw));
                     dumpLoad(feet + fw * 1.6f, b.load, b.mat);
-                    g_prog.award(S_HAULING, b.load * 10.f, Src::Auto);
+                    g_prog.award(S_HAULING, b.load * xs(X_HELPER_BARROW), Src::Auto);
                     g_prog.count(C_HAUL_M3, b.load);
                     b.load = 0;
                     h.state = g_dig.on ? H_TO_DIG : H_FOLLOW;
@@ -269,7 +271,7 @@ void updateSkid(float dt) {
             if (tr.t > 2.5f) {
                 glm::vec3 back = tr.pos - glm::vec3(std::sin(tr.yaw), 0, std::cos(tr.yaw)) * 4.f;
                 dumpLoad(back, tr.load, tr.mat);
-                g_prog.award(S_HAULING, tr.load * 12.f, Src::Auto, "truck tipped at the deposit");
+                g_prog.award(S_HAULING, tr.load * xs(X_TRUCK_TIPPED), Src::Auto, "truck tipped at the deposit");
                 g_prog.count(C_HAUL_M3, tr.load);
                 tr.load = 0; tr.state = K_RETURN;
             }
@@ -301,7 +303,7 @@ void updateSkid(float dt) {
             s.t += dt;
             if (s.t > 1.4f) {
                 tr.load += s.load; tr.mat = s.mat;
-                g_prog.award(S_LOADING, s.load * 10.f, Src::Auto);
+                g_prog.award(S_LOADING, s.load * xs(X_SKID_LOAD), Src::Auto);
                 s.load = 0; s.state = digOn ? K_TO_DIG : K_RETURN;
             }
             break;

@@ -521,13 +521,13 @@ void Renderer::render(Camera& cam, float dt, float time) {
     fu.prevViewProj = prevVP_; fu.viewProjNoJitter = vpNJ; fu.invProj = glm::inverse(proj);
     for (int i = 0; i < 4; ++i) fu.shadowVP[i] = shadowVP_[i];
     fu.camPos = glm::vec4(cam.pos, 1);
-    fu.sunDir = glm::vec4(sunDir_, sunE_);
-    fu.sunColor = glm::vec4(sunColor_, 1);
+    fu.sunDir = glm::vec4(sunDir_, sunE_ * sunScale_);
+    fu.sunColor = glm::vec4(sunColor_ * sunTint_, 1);
     fu.jitter = glm::vec4(jit, 0, 0);
     fu.screen = glm::vec4(rw_, rh_, 1.f / rw_, 1.f / rh_);
     fu.params = glm::vec4(time, dt, (float)frame_, exposure_);
     fu.cascadeSplits = glm::vec4(splits_[0], splits_[1], splits_[2], splits_[3]);
-    fu.fog = glm::vec4(0.0012f, 0.035f, -14.f, 1.f);
+    fu.fog = glm::vec4(0.0012f * fogScale_, 0.035f, -14.f, 1.f);
     int dbg = EM_ASM_INT({ return Module.debugView | 0; });
     fu.shadowParams = glm::vec4((float)set_.shadowRes, 2.2f, (float)dbg, 0);
     if (dbg) fu.params.w = 1.f;

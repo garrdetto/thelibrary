@@ -2,6 +2,7 @@
 #include "game.h"
 #include "physics.h"
 #include "progression.h"
+#include "tuning.h"
 #include "imprint.h"
 #include "cover.h"
 #include "renderer.h"
@@ -484,7 +485,7 @@ void excWork(Machine& m, int who, float dt, bool curling) {
                 if (got > 0) {
                     m.fill += got;
                     m.loadMat = got_mat;
-                    award(who, S_EXCAVATION, got * 1.4f, Src::Manual);
+                    award(who, S_EXCAVATION, got * xs(X_EXC_BUCKET), Src::Manual);
                     if (who == PLAYER) g_prog.count(C_EXC_M3, got);
                 }
             }
@@ -498,7 +499,7 @@ void excWork(Machine& m, int who, float dt, bool curling) {
         int ti = truckBedAt(tip);
         if (ti >= 0) {
             loadTruck(ti, out, m.loadMat);
-            award(who, S_LOADING, out * 0.6f, Src::Manual);
+            award(who, S_LOADING, out * xs(X_EXC_LOAD), Src::Manual);
         } else {
             m.spill += out;
             if (m.fill <= 0.001f && m.spill > 0) {
@@ -634,11 +635,11 @@ float plotStep(Plot& pl, int who) {
             }
         // lift finished
         ++pl.lift;
-        if (who == PLAYER) { g_prog.count(C_LIFTS_DONE, 1); g_prog.award(S_SAFETY, 12, Src::Manual, "lift levelled"); }
+        if (who == PLAYER) { g_prog.count(C_LIFTS_DONE, 1); g_prog.award(S_SAFETY, xs(X_LIFT), Src::Manual, "lift levelled"); }
         else npcAward(who, S_SAFETY, 12);
         if (pl.lift >= PLOT_LIFTS) {
             pl.done = true;
-            if (who == PLAYER) { g_prog.count(C_PLOTS_DONE, 1); g_prog.award(S_SAFETY, 60, Src::Manual, "plot complete with exit steps"); g_prog.toast("Plot complete — benched sides and a stepped exit. Safe work!", "goal"); }
+            if (who == PLAYER) { g_prog.count(C_PLOTS_DONE, 1); g_prog.award(S_SAFETY, xs(X_PLOT), Src::Manual, "plot complete with exit steps"); g_prog.toast("Plot complete — benched sides and a stepped exit. Safe work!", "goal"); }
             return -1;
         }
     }
@@ -690,7 +691,7 @@ void fireShot(int owner) {
     char b[160];
     std::snprintf(b, sizeof b, "BLAST! %d holes broke %.0f m³ of rock", (int)fired.size(), broken);
     g_prog.toast(b, "blast");
-    award(owner, S_BLASTING, broken * 0.9f, Src::Manual);
+    award(owner, S_BLASTING, broken * xs(X_BLAST_ROCK), Src::Manual);
     if (owner == PLAYER) { g_prog.count(C_BLASTS, 1); g_prog.count(C_BLAST_M3, broken); }
     g_needBlast = false;
 }
@@ -926,7 +927,7 @@ void truckAI(Machine& m, int who, float dt) {
         float vol = m.payload;
         tipInYard(bayFor(m.loadMat), vol, (uint32_t)(frand() * 1e9f));
         bool manual = m.driver == PLAYER;
-        award(m.owner, S_HAULING, vol * (manual ? 2.0f : 1.0f), manual ? Src::Manual : Src::Auto, manual ? "manual haul" : "auto haul");
+        award(m.owner, S_HAULING, vol * (manual ? xs(X_HAUL_MANUAL) : xs(X_HAUL_AUTO)), manual ? Src::Manual : Src::Auto, manual ? "manual haul" : "auto haul");
         if (m.owner == PLAYER) { g_prog.count(manual ? C_LOADS_MANUAL : C_LOADS_AUTO, 1); g_prog.count(C_HAUL_M3, vol); }
         ++m.dumpCount;
         m.payload = 0;
@@ -1545,7 +1546,8 @@ float g_coreT = -1.f;
 glm::vec3 g_coreAt{0};
 struct CoreLog { glm::vec3 at; std::vector<glm::vec3> layers; };   // (from m, to m, material; 255 = void)
 std::vector<CoreLog> g_cores;
-constexpr float kCoreDepth = 36.f, kCoreTime = 3.2f;
+#define kCoreDepth (g_tune.coreDepth)
+#define kCoreTime (g_tune.coreTime)
 void finishCore() {
     glm::vec3 p = g_coreAt;
     float top = T->groundHeight(p.x, p.z, p.y + 3.f);
@@ -1575,9 +1577,9 @@ void finishCore() {
     g_prog.events.push_back(o.str());
     g_cores.push_back(std::move(log));
     if (g_cores.size() > 40) g_cores.erase(g_cores.begin());
-    g_prog.award(S_SURVEYING, 8, Src::Manual, "core sample logged");
-    if (ore) { g_prog.award(S_SURVEYING, 30, Src::Manual, "copper ore found"); g_prog.toast("Copper ore " + std::to_string((int)oreAt) + " m down! Mark it and dig or tunnel to it.", "goal"); }
-    else if (marble) { g_prog.award(S_SURVEYING, 15, Src::Manual, "marble found"); g_prog.toast("Marble " + std::to_string((int)marbleAt) + " m down.", "goal"); }
+    g_prog.award(S_SURVEYING, xs(X_CORE), Src::Manual, "core sample logged");
+    if (ore) { g_prog.award(S_SURVEYING, xs(X_CORE_ORE), Src::Manual, "copper ore found"); g_prog.toast("Copper ore " + std::to_string((int)oreAt) + " m down! Mark it and dig or tunnel to it.", "goal"); }
+    else if (marble) { g_prog.award(S_SURVEYING, xs(X_CORE_MARBLE), Src::Manual, "marble found"); g_prog.toast("Marble " + std::to_string((int)marbleAt) + " m down.", "goal"); }
 }
 
 void startDig(glm::vec3 spot, float yaw) {
@@ -1700,14 +1702,14 @@ void playerOnFoot(float dt, Camera* camForAim) {
             g_prompt = barrowFull(g_barrows[0].load) ? "Wheelbarrow full — [H] wheel it to the deposit" + std::string(g_helpers.empty() ? "" : " or wait for a helper's barrow")
                                                              : "Nothing to shovel into — bring your wheelbarrow over (right-click it → Push wheelbarrow)";
         } else if (atDig) {
-            float cellTime = (Terrain::kOpenLand ? 5.f * kStrokeSlice / LIFT : 5.f) / g_prog.currentTool().speed / (1.f + 0.015f * g_prog.level(S_HAND_DIG));
+            float cellTime = (Terrain::kOpenLand ? 5.f * kStrokeSlice / LIFT : 5.f) / g_prog.currentTool().speed / g_tune.handSpeed / (1.f + g_tune.levelBonus * g_prog.level(S_HAND_DIG));
             g_player.taskT += dt;
             g_prog.count(C_IDLE_SECONDS, dt);
             pl.progress = std::fmod(g_player.taskT, cellTime) / cellTime;
             if (g_player.taskT >= cellTime) {
                 g_player.taskT = 0;
                 float v = plotStep(pl, PLAYER);
-                if (v > 0) { g_prog.award(S_HAND_DIG, v * 3.f, Src::Manual); g_prog.count(C_HAND_M3, v); }
+                if (v > 0) { g_prog.award(S_HAND_DIG, v * xs(X_HAND_DIG), Src::Manual); g_prog.count(C_HAND_M3, v); }
                 else if (v < 0) { stopDig(); if (!pl.blocked.empty()) g_prog.toast(pl.blocked, "warn"); }
             }
             char b[160];
@@ -1725,7 +1727,7 @@ void playerOnFoot(float dt, Camera* camForAim) {
         std::string why;
         if (!g_prog.gate("blasting", &why)) { g_prompt = "Blast hole — " + why; break; }
         g_prompt = "[B] Charge blast hole";
-        if (input::pressed('B')) { h.charged = true; g_prog.award(S_BLASTING, 15, Src::Manual, "hole charged"); }
+        if (input::pressed('B')) { h.charged = true; g_prog.award(S_BLASTING, xs(X_HOLE_CHARGED), Src::Manual, "hole charged"); }
         break;
     }
     if (input::pressed('X')) {
@@ -1733,7 +1735,7 @@ void playerOnFoot(float dt, Camera* camForAim) {
         for (auto& h : g_holes) if (h.owner == PLAYER && h.charged) { any = true; nearest = std::min(nearest, hdist(h.pos, feet)); }
         if (!any) g_prog.toast("No charged holes to fire", "info");
         else if (nearest < 40.f) g_prog.toast("Too close! Get 40 m clear of the shot before firing.", "warn");
-        else { g_prog.award(S_SAFETY, 25, Src::Manual, "blast clearance"); fireShot(PLAYER); }
+        else { g_prog.award(S_SAFETY, xs(X_BLAST_CLEAR), Src::Manual, "blast clearance"); fireShot(PLAYER); }
     }
     for (int k = 0; k < (int)kTools.size(); ++k)
         if (input::pressed('1' + k)) {
@@ -1774,7 +1776,7 @@ void playerDrive(float dt) {
                 safePile(onGround(rear), vol * 0.85f, pm, (uint32_t)(frand() * 1e9f));
                 safePile(onGround(rear + glm::vec3(frand(-1.8f, 1.8f), 0, frand(-1.8f, 1.8f))), vol * 0.3f, pm, (uint32_t)(frand() * 1e9f), 32.f);
                 if (atDump) { g_bays[bayFor(m.loadMat)].m3 += vol; deliverLoad(m.loadMat, vol); }
-                g_prog.award(S_HAULING, vol * (atDump ? 2.f : 0.6f), Src::Manual, atDump ? "manual haul" : "off-site tip");
+                g_prog.award(S_HAULING, vol * (atDump ? xs(X_TIP_DUMP) : xs(X_TIP_OFFSITE)), Src::Manual, atDump ? "manual haul" : "off-site tip");
                 if (atDump) { g_prog.count(C_LOADS_MANUAL, 1); g_prog.count(C_HAUL_M3, vol); }
                 else g_prog.toast("Tipped outside the dump: only 30% Hauling XP", "warn");
                 m.payload = 0; phys::setVehiclePayload(m.phys, 0);
@@ -1787,7 +1789,7 @@ void playerDrive(float dt) {
             float bo = (input::down('I') || input::down(input::UP) ? 1.f : 0.f) - (input::down('K') || input::down(input::DOWN) ? 1.f : 0.f);
             float st = (input::down('O') ? 1.f : 0.f) - (input::down('U') ? 1.f : 0.f);
             float bu = (input::down('H') ? 1.f : 0.f) - (input::down('Y') ? 1.f : 0.f);
-            float skill = 1.f + g_prog.level(S_EXCAVATION) * 0.004f;
+            float skill = 1.f + g_prog.level(S_EXCAVATION) * g_tune.excSkill;
             m.swing = wrapPi(m.swing - sw * 0.75f * r * skill);
             m.boom = std::clamp(m.boom + bo * 0.45f * r * skill, -0.7f, 1.15f);
             m.stick = std::clamp(m.stick + st * 0.7f * r * skill, -2.7f, -0.25f);
@@ -1816,7 +1818,7 @@ void playerDrive(float dt) {
                 float moved = e.removedM3;
                 if (m.carry > 0.1f) { auto f = T->flattenDisk(bl, 1.75f, target, 0.14f, 2, M_DIRT); m.carry -= f.addedM3; moved += f.addedM3; }
                 if (m.carry > 6.f) { T->fillSphere(onGround(xf(x, {0, 0, 5.4f})), 1.3f, M_DIRT); m.carry -= 3.f; }
-                if (moved > 0) { g_prog.award(S_GRADING, moved * 1.2f, Src::Manual); g_prog.count(C_GRADE_M3, moved); }
+                if (moved > 0) { g_prog.award(S_GRADING, moved * xs(X_GRADE), Src::Manual); g_prog.count(C_GRADE_M3, moved); }
             }
             float gh = T->groundHeight(bl.x, bl.z, bl.y + 4.f);
             std::snprintf(b, sizeof b, "Dozer  blade %+.2f m vs ground%s  carrying %.1f m³%s",
@@ -1838,12 +1840,12 @@ void playerDrive(float dt) {
                     auto e = T->digSphere(bk, 0.75f);
                     float got = std::min(e.removedM3, m.cap * 1.1f - m.payload);
                     m.payload += got; m.loadMat = e.dominantMat;
-                    g_prog.award(S_LOADING, got * 1.2f, Src::Manual); g_prog.count(C_LOADER_M3, got);
+                    g_prog.award(S_LOADING, got * xs(X_LOADER_BUCKET), Src::Manual); g_prog.count(C_LOADER_M3, got);
                 } else g_prompt = "Too hard for the loader — blast it first";
             }
             if (input::pressed('G') && m.payload > 0) {
                 int ti = truckBedAt(xf(x, {0, m.lift + 1.0f, 5.0f}));
-                if (ti >= 0 && m.lift > 2.8f) { loadTruck(ti, m.payload, m.loadMat); g_prog.award(S_LOADING, m.payload * 0.8f, Src::Manual, "truck loaded"); }
+                if (ti >= 0 && m.lift > 2.8f) { loadTruck(ti, m.payload, m.loadMat); g_prog.award(S_LOADING, m.payload * xs(X_LOADER_TRUCK), Src::Manual, "truck loaded"); }
                 else spillAt(xf(x, {0, 0, 5.2f}), m.payload, m.loadMat);
                 m.payload = 0;
             }
@@ -1859,7 +1861,7 @@ void playerDrive(float dt) {
                 std::snprintf(b, sizeof b, "Drilling… %.0f%%", 100.f * m.drillT / m.drillDur);
                 if (m.drillT >= m.drillDur) {
                     g_holes.push_back({onGround(mast), 6.f, false, PLAYER});
-                    g_prog.award(S_DRILLING, 30, Src::Manual, "blast hole"); g_prog.count(C_HOLES, 1);
+                    g_prog.award(S_DRILLING, xs(X_DRILL_HOLE), Src::Manual, "blast hole"); g_prog.count(C_HOLES, 1);
                     m.drillT = -1;
                 }
             } else {
@@ -1868,7 +1870,7 @@ void playerDrive(float dt) {
                 if (input::pressed('F')) {
                     bool clash = false; for (auto& h : g_holes) clash |= hdist(h.pos, mast) < 2.5f;
                     if (clash) g_prog.toast("Too close to another hole (keep 2.5 m burden/spacing)", "warn");
-                    else { m.drillT = 0; m.drillDur = 14.f / (1.f + g_prog.level(S_DRILLING) * 0.02f); }
+                    else { m.drillT = 0; m.drillDur = g_tune.drillTime / (1.f + g_prog.level(S_DRILLING) * 0.02f); }
                 }
             }
             g_prompt = b;
@@ -1889,6 +1891,8 @@ std::string jsonStr(const std::string& s) { return "\"" + escj(s) + "\""; }
 void init(Terrain* t, Renderer* r) {
     T = t; R = r;
     Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}); cover::update(*T, lo, hi); };
+    loadTuningFromPage();
+    R->setWorld(g_tune.sunStrength, g_tune.fog, g_tune.sunTint);
     g_prog.init();
     g_net = EM_ASM_INT({ return Module.qNet ? 1 : 0; }) != 0;
     if (Terrain::kOpenLand) {
@@ -2346,6 +2350,11 @@ void command(const char* cmd) {
         unsigned v, t2;
         if (std::sscanf(cmd + 7, "%x %x", &v, &t2) == 2) g_outfit = {packRGB(v), packRGB(t2)};
     }
+    else if (!std::strncmp(cmd, "tune ", 5)) {   // owner tuning lines (tuning.cpp), applied live
+        applyTuning(cmd + 5);
+        R->setWorld(g_tune.sunStrength, g_tune.fog, g_tune.sunTint);
+        plantRetint();
+    }
     else if (!std::strcmp(cmd, "mapinfo")) { std::string j = mapInfoJson(); EM_ASM({ Module.onMapInfo && Module.onMapInfo(UTF8ToString($0)); }, j.c_str()); }
 
     else if (!std::strncmp(cmd, "follow ", 7)) { g_follow = std::atoi(cmd + 7); g_freeCam = false; }
@@ -2369,9 +2378,9 @@ void command(const char* cmd) {
         std::string s = o.str();
         EM_ASM({ Module.onPanel && Module.onPanel(UTF8ToString($0)); }, s.c_str());
     } else if (float pv; std::sscanf(cmd, "plantxp %f", &pv) == 1) {   // the plant processed pv m3 of this player's (share of the) stockpile
-        if (pv > 0 && pv < 200) g_prog.award(S_CONVEYORS, pv * 4.0, Src::Auto, "plant output");
+        if (pv > 0 && pv < 200) g_prog.award(S_CONVEYORS, pv * xs(X_PLANT_OUTPUT), Src::Auto, "plant output");
     } else if (float sv; std::sscanf(cmd, "sold %f", &sv) == 1) {
-        if (sv > 0 && sv < 1e7) g_prog.award(S_CONVEYORS, std::min(400.0, sv * 0.05), Src::Auto, "sale");
+        if (sv > 0 && sv < 1e7) g_prog.award(S_CONVEYORS, std::min((double)xs(X_SALE_CAP), sv * (double)xs(X_SALE)), Src::Auto, "sale");
     } else if (!std::strcmp(cmd, "geostat")) {   // test: share of each material in the untouched ground below 8 m
         long n[M_COUNT + 1] = {};
         for (float x = -250; x < 250; x += 3.f) for (float z = -250; z < 250; z += 3.f)

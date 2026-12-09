@@ -105,10 +105,10 @@ test('selling banks the day price, upgrades need the level and the cash, and pri
   assert.ok(Math.abs(value - 3 * price('granite_agg', t0)) < 0.02)
   assert.equal(l.bank, value)
   assert.deepEqual(l.products, {})
-  assert.match(buy(l, 'cone', 4) ?? '', /level 5/)
-  assert.match(buy(l, 'cone', 5) ?? '', /costs/)
+  assert.match(buy(l, 'cone', 7) ?? '', /level 8/)
+  assert.match(buy(l, 'cone', 8) ?? '', /costs/)
   l.bank = 3000
-  assert.equal(buy(l, 'cone', 5), null)
+  assert.equal(buy(l, 'cone', 8), null)
   assert.equal(l.bank, 500)
   assert.match(buy(l, 'cone', 9) ?? '', /already/)
   for (let d = 0; d < 60; d++) {
@@ -149,4 +149,47 @@ test('tunnel fixtures are arches or lamps inside the world, one per spot', () =>
   assert.equal(fixtureLine('U 1 300 0 0 0'), null)
   assert.equal(fixtureLine('U 1 0 0 0'), null)
   assert.equal(fixtureLine('U 1 0 abc 0 0'), null)
+})
+
+test('owner settings: the defaults are valid, gaps fill from them, and bad values are refused', async () => {
+  const { defaultQuarryTuning, normalizeQuarryTuning, tuningLines, xpForLevel, GATES } = await import('../src/lib/quarry-tuning')
+  assert.equal(normalizeQuarryTuning(defaultQuarryTuning).success, true)
+  const partial = normalizeQuarryTuning({ v: 1, xp: { global: 2 }, gates: { excavator: { skill: 'exc', level: 40 } } })
+  assert.equal(partial.success, true)
+  if (!partial.success) return
+  assert.equal(partial.data.xp.global, 2)
+  assert.equal(partial.data.xp.manual, defaultQuarryTuning.xp.manual)
+  assert.deepEqual(partial.data.gates.excavator, { skill: 'exc', level: 40 })
+  assert.deepEqual(partial.data.gates.tunnel, defaultQuarryTuning.gates.tunnel)
+  assert.equal(normalizeQuarryTuning({ gates: { excavator: { skill: 'exc', level: 120 } } }).success, false)
+  assert.equal(normalizeQuarryTuning({ work: { barrow_cap: 99 } }).success, false)
+  assert.equal(normalizeQuarryTuning({ tools: { shovel: { level: 5, speed: 1, hardness: 1 } } }).success, false)
+  assert.equal(normalizeQuarryTuning({ ui: { colors: { accent: 'red' } } }).success, false)
+  const lines = tuningLines(partial.data).split('\n')
+  assert.ok(lines.includes('gate excavator exc 40'))
+  assert.ok(lines.includes('xp.global 2'))
+  assert.equal(lines.filter(l => l.startsWith('gate ')).length, GATES.length)
+  assert.ok(lines.every(l => /^[a-z_.]+( [-#a-z0-9_.]+)+$/.test(l)))
+  assert.equal(xpForLevel(defaultQuarryTuning, 1), 0)
+  assert.equal(xpForLevel(defaultQuarryTuning, 10), Math.floor(60 * 9 + 7 * Math.pow(9, 2.47)))
+})
+
+test('the plant follows the owner economy', async () => {
+  const { advance, buy, deliver, newLedger, price, rate } = await import('../src/lib/quarry-plant')
+  const { defaultQuarryTuning, economyOf } = await import('../src/lib/quarry-tuning')
+  const t = structuredClone(defaultQuarryTuning)
+  t.economy.baseRate = 3
+  t.economy.drift = 0
+  t.economy.prices.granite_agg = 100
+  t.economy.units.cone = { cost: 10, level: 2 }
+  const eco = economyOf(t)
+  const t0 = Date.UTC(2026, 5, 1)
+  const l = newLedger(t0)
+  assert.equal(rate(l, eco), 3)
+  assert.equal(price('granite_agg', t0, eco), 100)
+  deliver(l, 3, 10)
+  assert.equal(advance(l, t0 + 60_000, eco), 3)
+  l.bank = 10
+  assert.equal(buy(l, 'cone', 2, eco), null)
+  assert.equal(rate(l, eco), 6)
 })
