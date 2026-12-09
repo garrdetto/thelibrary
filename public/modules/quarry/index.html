@@ -140,6 +140,49 @@
   #chatLog { height: 160px; overflow-y: auto; padding: 4px 12px; scrollbar-width: thin; overscroll-behavior: contain; word-break: break-word; }
   #chatLog div { min-height: 20px; } #chatLog b { color: #fff; font-weight: 700; } #chatLog .me b { color: #ffd27a; } #chatLog .sys { color: #b9b2a2; font-style: italic; }
   #chatLog time { color: #8f887b; font: 10.5px var(--fb); margin-right: 6px; }
+
+  /* operations panes: plant, company, core log */
+  .op-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 8px; }
+  .op-kpis > div { background: #ffffff0c; border: 1px solid #ffffff14; border-radius: 8px; padding: 6px 8px; }
+  .op-kpis small { display: block; font: 600 10px var(--fb); letter-spacing: .14em; text-transform: uppercase; color: #a8a090; }
+  .op-kpis b { font: 800 21px/1.15 var(--fd); color: #ffd27a; } .op-kpis b i { font: 600 12px var(--fb); color: #cfc6b3; font-style: normal; }
+  .op-kpis em { display: block; font: 600 10.5px var(--fb); font-style: normal; color: #b9b2a2; } .op-kpis em.run { color: #8fe07f; }
+  #pPlant h4, #pCompany h4 { margin: 10px 0 4px; font: 700 12px var(--fd); letter-spacing: .18em; text-transform: uppercase; color: #b9b09d; display: flex; justify-content: space-between; }
+  #pPlant h4 span { color: #f2c14e; letter-spacing: .04em; }
+  .op-raw > div, .op-prices > div { display: flex; align-items: center; gap: 7px; font-size: 12px; padding: 2px 0; color: #e8e0cd; }
+  .op-raw span, .op-prices span { margin-left: auto; color: #cfc6b3; font-variant-numeric: tabular-nums; }
+  .op-raw i { width: 10px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px #0006; flex: none; }
+  .op-btn { font: 700 12px var(--fb); color: #f4ecda; background: #ffffff14; border: 1px solid #ffffff2a; border-radius: 7px; padding: 6px 10px; cursor: pointer; margin: 6px 0 2px; }
+  .op-btn:hover:not([disabled]) { background: #e8b54a33; border-color: #e8b54a88; } .op-btn[disabled] { opacity: .45; cursor: default; }
+  .op-btn.primary { background: linear-gradient(180deg, #f0b648, #c98a2c); color: #1a1408; border-color: #ffd27a; width: 100%; }
+  .op-btn.danger:hover { background: #c0392b55; border-color: #e0605088; }
+  .op-units > div { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid #ffffff10; }
+  .op-units b { font: 700 13px var(--fb); color: #f4ecda; } .op-units small { grid-column: 1; font-size: 11px; color: #a8a090; }
+  .op-units em, .op-units .op-btn { grid-row: 1 / span 2; grid-column: 2; margin: 0; font: 600 11px var(--fb); font-style: normal; color: #a8a090; }
+  .op-units em.own { color: #8fe07f; } .op-units .lock b { color: #a8a090; }
+  .op-prices summary { cursor: pointer; font: 700 11.5px var(--fd); letter-spacing: .16em; text-transform: uppercase; color: #b9b09d; margin-top: 8px; }
+  #pPlant .dim, #pCompany .dim { font-size: 11.5px; color: #a8a090; margin: 4px 0; line-height: 1.4; }
+  .op-co { display: flex; align-items: center; gap: 8px; font: 800 20px var(--fd); color: #fff; margin: 4px 0; }
+  .tag { font: 800 11px var(--fd); letter-spacing: .12em; color: #0d1a0c; background: #7fd67a; border-radius: 4px; padding: 2px 6px; font-style: normal; }
+  .op-members > div { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 3px 0; }
+  .op-members i { width: 8px; height: 8px; border-radius: 50%; background: #55524b; flex: none; } .op-members i.on { background: #35e05a; box-shadow: 0 0 6px #35e05a99; }
+  .op-members em { font: 600 10px var(--fb); font-style: normal; color: #f2c14e; text-transform: uppercase; letter-spacing: .1em; } .op-members span { margin-left: auto; color: #a8a090; font-size: 11.5px; }
+  .op-x { background: none; border: 0; color: #cfc6b3; font-size: 16px; cursor: pointer; padding: 0 4px; line-height: 1; } .op-x:hover { color: #ff8a7a; }
+  .op-row { display: flex; gap: 6px; } .op-row .op-btn { flex: 1; }
+  .op-form { display: flex; gap: 6px; margin: 6px 0; } .op-form input { flex: 1; min-width: 0; background: #0009; border: 1px solid #ffffff2a; border-radius: 7px; color: #fff; font: 13px var(--fb); padding: 6px 8px; }
+  .op-form input.tagin { flex: 0 0 64px; text-transform: uppercase; } .op-form input.tagin.wide { flex: 1; } .op-form .op-btn { margin: 0; }
+  .op-list { margin-top: 6px; font-size: 12px; } .op-list > div { display: grid; grid-template-columns: 20px 1fr 36px 72px; gap: 4px; padding: 3px 0; border-top: 1px solid #ffffff10; align-items: center; }
+  .op-list .hd { color: #a8a090; font: 600 10px var(--fb); letter-spacing: .12em; text-transform: uppercase; border: 0; } .op-list span:last-child { text-align: right; }
+  #coreCard { position: fixed; right: 12px; top: 260px; width: 320px; z-index: 7; display: none; padding: 10px 12px 12px; color: #ece5d6; font: 13px var(--fb); }
+  #coreCard .ph2 { display: flex; align-items: baseline; gap: 8px; } #coreCard .ph2 b { font: 800 16px var(--fd); letter-spacing: .14em; text-transform: uppercase; color: #ffd27a; }
+  #coreCard .ph2 span { font-size: 11px; color: #a8a090; } #coreCard .ph2 .op-x { margin-left: auto; }
+  #coreCard .core { display: flex; gap: 10px; margin: 8px 0 4px; height: 220px; }
+  #coreCard .col { width: 34px; flex: none; display: flex; flex-direction: column; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px #ffffff26, 0 2px 8px #000a; }
+  #coreCard .col i { display: block; min-height: 1px; } #coreCard .col i.ore { box-shadow: inset 0 0 0 2px #ffc53a; } #coreCard .col i.mar { box-shadow: inset 0 0 0 2px #fff; }
+  #coreCard .tbl { flex: 1; overflow: auto; font-size: 12px; scrollbar-width: thin; } #coreCard .tbl div { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid #ffffff0d; }
+  #coreCard .tbl span { width: 82px; flex: none; color: #a8a090; font-variant-numeric: tabular-nums; } #coreCard .tbl .ore { color: #ffc53a; font-weight: 700; } #coreCard .tbl .mar { color: #fff; font-weight: 700; }
+  #coreCard .dim { font-size: 11.5px; color: #cfc6b3; margin: 6px 0 0; line-height: 1.4; }
+  #chatLog .cl { color: #c9f0c2; } #chatLog .cl b { color: #9ff09a; } #chatLog i.co { font: 700 9.5px var(--fd); letter-spacing: .1em; color: #0d1a0c; background: #7fd67a; border-radius: 3px; padding: 1px 4px; margin-right: 6px; font-style: normal; vertical-align: 1px; }
   #chatForm { display: flex; gap: 6px; padding: 6px 8px 8px; border-top: 1px solid #ffffff14; }
   #chatIn { flex: 1; min-width: 0; background: #ffffff10; border: 1px solid #ffffff26; border-radius: 6px; color: #fff; padding: 5px 9px; font: 13px var(--fb); }
   #chatIn:focus { outline: none; border-color: #f2c14e; background: #ffffff18; }
@@ -254,12 +297,15 @@
 <div id="dock">
   <div id="status"></div>
   <section class="pane" id="pSkills"><button class="ph" aria-expanded="true" aria-controls="skillsBody"><span class="pi">⛏️</span>Skills<span class="ps" id="skSum"></span><i class="chev"></i></button><div class="pb2" id="skillsBody"></div></section>
+  <section class="pane closed" id="pPlant"><button class="ph" aria-expanded="false" aria-controls="plantBody"><span class="pi">🏭</span>Plant<span class="ps" id="plantSum"></span><i class="chev"></i></button><div class="pb2" id="plantBody"></div></section>
+  <section class="pane closed" id="pCompany"><button class="ph" aria-expanded="false" aria-controls="companyBody"><span class="pi">🤝</span>Company<span class="ps" id="companySum"></span><i class="chev"></i></button><div class="pb2" id="companyBody"></div></section>
   <section class="pane closed" id="pKeys"><button class="ph" aria-expanded="false" aria-controls="keysBody"><span class="pi">⌨️</span>Controls<span class="ps" id="keySum"></span><i class="chev"></i></button><div class="pb2" id="keysBody"><div id="keys"></div></div></section>
   <section class="pane closed" id="pCrew"><button class="ph" aria-expanded="false" aria-controls="crewList"><span class="pi">👷</span>Crew<span class="ps" id="crewSum"></span><i class="chev"></i></button><div class="pb2" id="crewList"></div></section>
 </div>
 <section class="pane" id="chat"><button class="ph" aria-expanded="true" aria-controls="chatBody"><span class="pi">💬</span>Site chat<span class="ps" id="chatSum"></span><i class="chev"></i></button>
   <div class="pb2" id="chatBody" style="padding:0"><div id="chatLog" aria-live="polite"></div>
   <form id="chatForm" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="Press Enter to talk to everyone on site" aria-label="Chat message"><button type="submit">Send</button></form></div></section>
+<div id="coreCard" class="pane" role="dialog" aria-label="Core log"></div>
 <canvas id="minimap"></canvas>
 <div id="menu"><div id="mtabs"></div><div id="mbody"></div></div>
 <div id="editor"></div>
@@ -282,6 +328,7 @@
 <script src="loading.js"></script>
 <script src="net.js"></script>
 <script src="icons.js"></script>
+<script src="ops.js"></script>
 <script src="ui.js"></script>
 <script src="boot.js"></script>
 </body>

@@ -18,6 +18,8 @@ struct Frame {
   fog: vec4f,                  // density, height falloff, fog base height, sky intensity
   shadowParams: vec4f,         // texel size of each cascade (world metres) packed? x: map size, y: pcf radius
   sh: array<vec4f, 9>,         // sky irradiance, 3rd order SH (already convolved, rgb)
+  lights: array<vec4f, 48>,    // point lights: pos + range, colour + intensity (24 lights)
+  lightInfo: vec4f,            // x: light count
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 

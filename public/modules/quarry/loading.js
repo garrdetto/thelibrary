@@ -6,7 +6,7 @@
   if (!root) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lsk = $('lskills');
-  if (lsk) lsk.innerHTML = Array.from({ length: 12 }, (_, i) => `<img src="img/skill-${i}.webp" alt="" draggable="false">`).join('');
+  if (lsk) lsk.innerHTML = Array.from({ length: 13 }, (_, i) => `<img src="img/skill-${i}.webp" alt="" draggable="false">`).join('');
   const strip = lsk ? [...lsk.children] : null;
   const hd = root.querySelector('.lbg i');
   if (hd) { const full = new Image(); full.onload = () => { hd.style.backgroundImage = `url(${full.src})`; hd.classList.add('on'); }; full.src = 'img/loading-bg.webp'; }
@@ -38,7 +38,7 @@
     const pct = Math.round(st.shown * 100);
     $('lfill').style.width = (st.shown * 100).toFixed(1) + '%';
     $('lpct').textContent = pct + '%';
-    if (strip) strip.forEach((el, i) => el.classList.toggle('lit', pct >= (i + 1) * 100 / 13));
+    if (strip) strip.forEach((el, i) => el.classList.toggle('lit', pct >= (i + 1) * 100 / 14));
     const c = $('lcache');
     if (st.diskFiles || st.netFiles) {
       c.textContent = st.diskFiles && !st.netFiles ? `Loaded from this computer · ${mb(st.disk)}`

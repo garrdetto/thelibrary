@@ -7,7 +7,7 @@
 
 enum Skill {
     S_HAND_DIG, S_EXCAVATION, S_HAULING, S_LOADING, S_GRADING, S_DRILLING, S_BLASTING,
-    S_ROADS, S_RAIL, S_CONVEYORS, S_SURVEYING, S_SAFETY, SKILL_N
+    S_ROADS, S_RAIL, S_CONVEYORS, S_SURVEYING, S_SAFETY, S_TUNNEL, SKILL_N
 };
 enum class Src { Manual, Auto };   // manual work earns 5x the automated rate
 

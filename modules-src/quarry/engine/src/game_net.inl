@@ -146,6 +146,10 @@ void netApplyLine(const char* ln) {
             m.loadMat = (uint8_t)f[14]; m.dirt = f[15]; m.lastWheels.clear(); m.havePrev = false;
             break;
         }
+        case 'U': {
+            if (std::sscanf(ln, "U %d %f %f %f %f", &i, &f[0], &f[1], &f[2], &f[3]) == 5 && (i == 0 || i == 1)) netFixture(i, {f[0], f[1], f[2]}, f[3]);
+            break;
+        }
         case 'N': {
             int machine = -1, plot = -1;
             if (std::sscanf(ln, "N %d %f %f %f %f %d %d", &i, &f[0], &f[1], &f[2], &f[3], &machine, &plot) != 7) break;
@@ -199,6 +203,7 @@ std::string netState() {
         }
     for (auto& e : g_netEvents) o << "E " << e << '\n';
     g_netEvents.clear();
+    netFixtureLines(o);
     return o.str();
 }
 

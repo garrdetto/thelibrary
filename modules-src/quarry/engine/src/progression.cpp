@@ -20,9 +20,10 @@ const SkillInfo kSkills[SKILL_N] = {
     {"blast", "Blasting", "Charging, tying in and firing shots safely", true},
     {"roads", "Road Building", "Haul road construction and maintenance", true},
     {"rail", "Rail Haulage", "Laying track and running ore carts", false},
-    {"conv", "Conveyors", "Building and running belt lines (automation)", false},
+    {"conv", "Conveyors", "Running the processing plant: crushers, screens and belt lines", true},
     {"survey", "Surveying", "Setting out benches, grades and blast patterns", true},
     {"safety", "Safety", "Safe digging, exits, berms and blast clearance", true},
+    {"tunnel", "Tunnelling", "Driving tunnels and mining underground", true},
 };
 
 // XP needed for each level. Paced for ~4,000 XP an hour of hands-on work at level 1 (manual x5 included):
@@ -62,6 +63,7 @@ const std::vector<Gate> kGates = {
     {"2nd_helper", S_HAND_DIG, 5},    // hire a second helper (right-click → Hire a helper)
     {"3rd_helper", S_HAND_DIG, 8},
     {"skid_loader", S_HAND_DIG, 10},  // shovel into a skid loader that tips into a dump truck
+    {"tunnel", S_HAND_DIG, 12},       // drive tunnels and declines by hand (right-click a rock face)
     {"haul_truck", S_HAULING, 8},         // drive the haul truck once wheelbarrow and skid-loader hauling is second nature
     {"excavator", S_HAND_DIG, 20},    // learn to read ground by hand before running a machine
     {"wheel_loader", S_HAULING, 10},
@@ -196,7 +198,7 @@ void Progress::tick(float dt) {
 
 void Progress::save() {
     std::ostringstream o;
-    o << "q2";
+    o << "q3 " << SKILL_N;
     for (double v : xp) o << ' ' << v;
     for (double v : counters) o << ' ' << v;
     o << ' ' << tool << ' ' << skin << ' ' << outfit << ' ' << dayKey;
@@ -219,8 +221,10 @@ void Progress::load() {
     std::istringstream in(p ? p : "");
     std::free(p);
     std::string tag;
-    if (!(in >> tag) || tag != "q2") return;
-    for (double& v : xp) in >> v;
+    if (!(in >> tag) || (tag != "q2" && tag != "q3")) return;
+    int skills = 12;
+    if (tag == "q3") { in >> skills; skills = std::clamp(skills, 0, 64); }
+    for (int i = 0; i < skills; ++i) { double v = 0; in >> v; if (i < SKILL_N) xp[i] = v; }
     for (double& v : counters) in >> v;
     in >> tool >> skin >> outfit >> dayKey;
     for (auto& g : goals) { int d; in >> g.kind >> g.target >> g.base >> d; g.done = d; }

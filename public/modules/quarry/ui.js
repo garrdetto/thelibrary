@@ -2,15 +2,15 @@
 // goals, achievements, unlocks, crew, controls, appearance) and the first-play character editor.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety'];
+  const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety','Tunnelling'];
   // rendered HD skill icons (icons.js, img/skill-N.webp); emoji only if that file failed to load
-  const ICON = window.QIcons?.skill || ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺'];
+  const ICON = window.QIcons?.skill || ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺', '🚇'];
   const iconSpan = (i) => `<span class="ski">${ICON[i]}</span>`;
-  if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat']]) {
-    const pi = document.querySelector(`#${pane} .ph .pi`); if (pi) pi.innerHTML = QIcons.ui[key];
+  if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pPlant', 'plant'], ['pCompany', 'company'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat']]) {
+    const pi = document.querySelector(`#${pane} .ph .pi`); if (pi && QIcons.ui[key]) pi.innerHTML = QIcons.ui[key];
   }
   // skills panel groups (indices into SK)
-  const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11]]];
+  const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11, 12]]];
   // same formula as engine/src/progression.cpp buildTable()
   const xpFor = (l) => Math.floor(60 * (l - 1) + 7 * Math.pow(l - 1, 2.47));
   const fmt = (n) => Math.round(n).toLocaleString();
@@ -191,7 +191,7 @@
     else label(inf.yard.c[0], inf.yard.c[1], 'Stockpile yard', '#ffe1a0');
     const lc = inf.lot.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
     label(lc[0], lc[1], 'Equipment lot', '#f4f4f4');
-    const ICON = { wash: '≋', kiosk: '◆', office: '▣', fuel: '⛽', bay: '▼' };
+    const ICON = { wash: '≋', kiosk: '◆', office: '▣', fuel: '⛽', bay: '▼', plant: '⚙' };
     for (const p of inf.poi) {
       label(p.p[0], p.p[1], ICON[p.k] || '•', '#bfe3ff');
       if (z >= 1.5) {   // name under the icon when zoomed in
@@ -201,6 +201,7 @@
         ctx.font = '600 10px "Saira Semi Condensed", sans-serif';
       }
     }
+    window.QOps?.mapMarks?.(ctx, scr);
     // player arrow
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(h - me[2]);   // heading a appears on screen as (sin(h-a), -cos(h-a))
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6, 7); ctx.closePath();
@@ -271,7 +272,7 @@
   // ------------------------------------------------------------------ outfits (vest + reflective trim)
   // Schemes are set in the site's admin console (Quarry outfits); standalone they come from admin.html's copy in this
   // browser (quarry.outfits) or data/outfits.json.
-  // They unlock by OVERALL level = average of all 12 skill levels x multiplier (1.3).
+  // They unlock by OVERALL level = average of all 13 skill levels x multiplier (1.3).
   const outfits = { data: null, sel: null, unlockedSeen: null };
   const overall = (lv) => lv.reduce((a, b) => a + b, 0) / lv.length * (outfits.data?.multiplier || 1.3);
   const vestOk = (v, o) => o >= v.level;
@@ -330,9 +331,16 @@
     { s: 11, how: 'Earned by working safely: finish each lift before digging deeper, complete plots with benched sides and exit steps, and clear the blast zone before firing.',
       xp: '60 XP per finished lift, 300 XP per completed plot, 125 XP per safe firing.', speed: '', notes: [] },
     { s: 7, how: 'Not trainable by players yet. The road crew keeps the haul road graded and earns this skill for themselves.', xp: '', speed: '', notes: [] },
-    { s: 10, how: 'Not trainable yet. Coming with bench and blast-pattern layout tools.', xp: '', speed: '', notes: [] },
+    { s: 10, how: 'Right-click the ground and choose <b>Take a core sample</b>. Your worker drills a core and logs every layer down to 36 m: soil, limestone, granite, and the valuable ones, marble and copper ore.',
+      xp: '40 XP per core (8 × 5), 150 more when it finds copper ore and 75 for marble.', speed: '',
+      notes: ['Marble lenses sit in the limestone 9 to 30 m down. Copper veins run below 14 m, richest in granite.', 'Cores show on the minimap: gold for ore, white for marble, grey for nothing worth chasing.', 'Tunnels and dug ground show in the log as voids.'] },
+    { s: 12, how: 'From Hand Digging 12, right-click a rock face and choose <b>Drive a tunnel into this face</b>, or right-click open ground and choose <b>Drive a decline down from here</b> (1 in 4). Your worker works the face with pick and shovel and the spoil goes into the barrows like any other dig. Every 2 m of new roof needs a steel support arch (<kbd>G</kbd> or right-click → Set a support arch) before the face may advance.',
+      xp: '45 XP per m³ brought down at the face (9 × 5), 125 XP per arch set, and Safety XP for every arch.', speed: 'Each round takes 1.6 s ÷ tool speed ÷ (1 + 1.5% per Tunnelling level), half as long again in limestone and twice as long in granite or ore.',
+      notes: ['Use a core sample first: tunnel to the copper ore or marble instead of digging the whole hill out.', 'Every other arch carries a mine lamp, and your headlamp lights the face. Underground the sky light fades out.', 'Helpers follow you in through the portal with their barrows. The skid loader and dump truck stay outside.', 'Arches and lamps are shared: everyone sees them and they stay when you leave.'] },
     { s: 8, how: 'Not available yet: rail haulage is still being built.', xp: '', speed: '', notes: [] },
-    { s: 9, how: 'Not available yet: conveyors are still being built.', xp: '', speed: '', notes: [] },
+    { s: 9, how: 'Everything you tip in the deposit goes on your stockpile (your company\'s if you are in one). The processing plant beside the yard crushes, screens and sorts it into products that sell at the day\'s market price. Open the <b>Plant</b> pane to watch it, sell the output and buy new plant units.',
+      xp: '4 XP per m³ the plant processes, shared between the crew on site, plus XP for every sale.', speed: 'Cone crusher and second line each double the rate (1.5 m³ a minute to start).',
+      notes: ['Cone crusher at Conveyors 5, screen deck 10, wash plant 15, block saw 20, flotation cells 30, second line 40.', 'Copper ore and marble are worth far more once the flotation cells and block saw are in.', 'In a company only the owner buys plant units; everyone\'s loads and sales go to the shared bank.'] },
   ];
   const MILESTONES = [2, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 99];
 
@@ -410,12 +418,12 @@
         <div class="kr"><span class="kc"><kbd>M</kbd></span><span class="kl">Minimap zoom</span></div><div class="kr"><span class="kc"><kbd>N</kbd></span><span class="kl">Minimap north-up / heading-up</span></div>
         <div class="kr"><span class="kc"><kbd>V</kbd></span><span class="kl">Free camera</span></div><div class="kr"><span class="kc"><kbd>C</kbd></span><span class="kl">Show / hide crew list</span></div><div class="kr"><span class="kc"><kbd>🖱</kbd></span><span class="kl">Look · wheel zooms the camera</span></div></div></div>`;
     } else if (tab === 'Outfit') {
-      const d = outfits.data, o = overall(last?.lv || Array(12).fill(1));
+      const d = outfits.data, o = overall(last?.lv || Array(SK.length).fill(1));
       if (!d) { B.innerHTML = '<p class="sub">Loading…</p>'; return; }
       const v = d.vests.find(x => x.id === outfits.sel?.vest) || d.vests[0], tr = d.trims.find(x => x.id === outfits.sel?.trim) || d.trims[0];
       B.innerHTML = `<div class="outfit"><div class="opv">${vestSvg(v.color, tr.color, 150)}<div><b>${esc(v.name)}</b><br><span class="dim">${esc(tr.name)} trim</span></div></div><div>
         <h2>Outfit <small>overall level ${o.toFixed(1)}</small></h2>
-        <p class="sub">Your overall level is the average of all 12 skill levels × ${d.multiplier}. Colours unlock as it rises, and changing outfit is optional. Some schemes come with their own trim and can't be mixed.</p>
+        <p class="sub">Your overall level is the average of all 13 skill levels × ${d.multiplier}. Colours unlock as it rises, and changing outfit is optional. Some schemes come with their own trim and can't be mixed.</p>
         <h3>Vest</h3><div class="ofl">${d.vests.map(x => { const ok = vestOk(x, o); const lt = x.lockTrim && d.trims.find(t => t.id === x.lockTrim);
           return `<button class="${x.id === v.id ? 'sel' : ''} ${ok ? '' : 'lock'}" ${ok ? `data-vest="${esc(x.id)}"` : 'disabled'}>${vestSvg(x.color, lt ? lt.color : tr.color, 46)}<span>${esc(x.name)}</span><small>${ok ? (lt ? 'fixed trim' : '&nbsp;') : '🔒 overall ' + x.level}</small></button>`; }).join('')}</div>
         <h3>Reflective trim ${v.lockTrim ? '<small>fixed for this vest</small>' : ''}</h3><div class="ofl">${d.trims.map(x => { const ok = trimOk(x, v, o);
@@ -499,7 +507,7 @@
     $('skSum').textContent = `overall ${o.toFixed(1)}`;
     if (sig === skillsSig) return;
     skillsSig = sig;
-    const live = (i) => panelData?.skills?.[i] ? panelData.skills[i].live : ![8, 9].includes(i);
+    const live = (i) => panelData?.skills?.[i] ? panelData.skills[i].live : i !== 8;
     $('skillsBody').innerHTML = GROUPS.map(([g, list]) => `<div class="skg">${g}</div><div class="skl">${list.map(i => {
       const k = panelData?.skills?.[i];
       const tip = k ? `${SK[i]} · level ${lv[i]} · ${fmt(k.xp)} XP${lv[i] < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (lv[i] + 1) : ''}` : `${SK[i]} · level ${lv[i]}`;
@@ -528,7 +536,8 @@
   };
   const chatLine = (m) => {
     const mine = m.name && m.name === window.QSite?.myName?.();
-    addChat(`<time>${hhmm(m.at)}</time><b>${esc(m.name)}</b>: ${esc(m.text)}`, mine ? 'me' : '');
+    if (m.company) addChat(`<time>${hhmm(m.at)}</time><i class="co">CO</i>${m.name ? `<b>${esc(m.name)}</b>: ` : ''}${esc(m.text)}`, 'cl' + (mine ? ' me' : '') + (m.name ? '' : ' sys'));
+    else addChat(`<time>${hhmm(m.at)}</time><b>${esc(m.name)}</b>: ${esc(m.text)}`, mine ? 'me' : '');
     if ($('chat').classList.contains('closed')) { unread++; renderChatSum(); }
   };
   addChat(window.QSite?.onSite ? 'Joining the shared quarry…' : 'Chat works when the module is opened on the library.', 'sys');
@@ -536,6 +545,13 @@
     e.preventDefault();
     const t = chatIn.value.trim();
     if (!t) { chatIn.blur(); $('canvas').focus({ preventScroll: true }); return; }
+    const co = /^\/c(o|ompany)?\s+/i.exec(t);
+    if (co) {
+      if (!window.QOps?.inCompany?.()) addChat('You are not in a company. Open the Company pane to start or join one.', 'sys');
+      else if (window.QSite?.companyChat?.(t.slice(co[0].length))) chatIn.value = '/c ';
+      else addChat('Not connected to the site right now. Your message was not sent.', 'sys');
+      return;
+    }
     if (window.QSite?.sendChat?.(t)) chatIn.value = '';
     else addChat('Not connected to the site right now. Your message was not sent.', 'sys');
   });
@@ -556,7 +572,7 @@
   });
   let netCount = 0;
 
-  for (const id of ['pSkills', 'pKeys', 'pCrew', 'chat']) {
+  for (const id of ['pSkills', 'pPlant', 'pCompany', 'pKeys', 'pCrew', 'chat']) {
     const el = $(id); if (!el) continue;
     if (id in paneState) setPane(el, paneState[id]);
     el.querySelector('.ph').addEventListener('click', () => togglePane(id));
@@ -590,6 +606,7 @@
   let started = false, netLine = '', netState = '';
   window.ui = {
     toast,
+    levels: () => last?.lv || null,
     // shared world link: "connecting", "online" (with the number of workers on site) or "offline"
     netStatus(state, n) {
       const signed = window.QSite?.profile.signedIn;
@@ -638,6 +655,8 @@
       }
       const b = $('blast'); b.style.display = s.blast > 0 ? 'block' : 'none'; if (s.blast > 0) b.textContent = `⚠ BLAST IN ${Math.ceil(s.blast)} s`;
       for (const ev of s.ev || []) {
+        if (ev.t === 'dlv') { window.QSite?.deliver?.(ev.m, ev.v); continue; }
+        if (ev.t === 'core') { window.QOps?.core?.(ev); continue; }
         if (ev.t === 'xp') drop(ev);
         else if (ev.t === 'level') toast(`Level up! ${SK[ev.s]} is now level ${ev.l}`, 'level');
         else toast(ev.m, ev.t);

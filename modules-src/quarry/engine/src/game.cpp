@@ -3,6 +3,7 @@
 #include "physics.h"
 #include "progression.h"
 #include "imprint.h"
+#include "cover.h"
 #include "renderer.h"
 #include "terrain.h"
 
@@ -38,7 +39,8 @@ glm::vec3 polar(float deg, float r) {
     float a = glm::radians(deg);
     return {c.x + std::cos(a) * r, Terrain::pitFloorY(), c.y + std::sin(a) * r};
 }
-glm::vec3 onGround(glm::vec3 p) { p.y = T->groundHeight(p.x, p.z, p.y + 30.f); return p; }
+// under a tunnel roof, the floor below the point (not the ground surface over the drive)
+glm::vec3 onGround(glm::vec3 p) { p.y = T->groundHeight(p.x, p.z, cover::roofAt(p.x, p.z) - p.y > 0.75f ? p.y + 1.6f : p.y + 30.f); return p; }
 float hdist(glm::vec3 a, glm::vec3 b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
 
 // ------------------------------------------------------------------ actors
@@ -202,7 +204,7 @@ int g_traceVeh = -1, g_traceFrames = 0;   // debug: per-frame vehicle trace   //
 float g_camYaw = 0.4f, g_camPitch = -0.25f, g_camDist = 6.f;
 Camera g_lastCam;
 // click-to-move: walk to a spot, then do what the right-click menu asked for there
-enum GoalAct { A_NONE, A_WALK, A_DIG, A_OPERATE, A_KIOSK_OUT, A_KIOSK_RETURN };
+enum GoalAct { A_NONE, A_WALK, A_DIG, A_OPERATE, A_KIOSK_OUT, A_KIOSK_RETURN, A_CORE };
 struct Goal { int act = A_NONE; glm::vec3 pos{0}, target{0}, face{0, 0, 1}; int arg = -1; float stuckT = 0; glm::vec3 lastFeet{0}; };
 Goal g_goal;
 char g_kioskVirt = 0;
@@ -238,13 +240,13 @@ bool expandAllowed() { return g_playersOnline > 0; }
 
 int hardness(uint8_t m) {
     switch (m) {
-        case M_GRANITE: return 3;
-        case M_LIMESTONE: return 2;
+        case M_GRANITE: case M_ORE: return 3;
+        case M_LIMESTONE: case M_MARBLE: return 2;
         default: return 1;
     }
 }
 const char* matName(uint8_t m) {
-    static const char* n[] = {"topsoil", "dirt", "limestone", "granite", "gravel", "blasted rock"};
+    static const char* n[] = {"topsoil", "dirt", "limestone", "granite", "gravel", "blasted rock", "marble", "copper ore"};
     return m < M_COUNT ? n[m] : "?";
 }
 
@@ -624,7 +626,7 @@ float plotStep(Plot& pl, int who) {
                 }
                 // spoil: bulked volume heaped beside the plot (open land: shovelled into a barrow or the skid loader)
                 float bulk = e.removedM3 * 1.25f;
-                if (stroke) { stowSpoil(bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE); return std::max(e.removedM3, 0.f); }
+                if (stroke) { stowSpoil(bulk, mat == M_DIRT ? M_DIRT : mat == M_GRAVEL ? M_GRAVEL : mat); return std::max(e.removedM3, 0.f); }
                 glm::vec3 sp = pl.spoil + glm::vec3(frand(-1.2f, 1.2f), 0, frand(-0.8f, 0.8f));
                 sp = onGround(sp);
                 safePile(sp, bulk, mat == M_TOPSOIL ? M_DIRT : M_RUBBLE, (uint32_t)(frand() * 1e9f), 34.f);
@@ -1020,6 +1022,7 @@ void parkInStall(Machine& m) {
     m.autopilot = false;
     m.lastWheels.clear();
 }
+void buildPlant();
 void buildSite() {
     const auto& S = Terrain::site();
     if (!S.valid) { std::printf("site layout missing!\n"); return; }
@@ -1075,6 +1078,7 @@ void buildSite() {
     addBoxCollider(onGround(P(4, 20.f)) + glm::vec3(0, 1.4f, 0), {3.f, 1.4f, 1.5f}, yawOf(-V));
     g_propList.push_back({R->model("fuel_tank"), Tr(onGround(P(20, 17.f))) * Ry(yawOf(U)), glm::vec4(1, 1, 1, 2), 0.2f});
     addBoxCollider(onGround(P(20, 17.f)) + glm::vec3(0, 1.f, 0), {0.9f, 1.f, 1.4f}, yawOf(U));
+    if (Terrain::kOpenLand) buildPlant();
     std::printf("site: yard (%.1f %.1f) lot %zu stalls, wash bay (%.1f %.1f), kiosk (%.1f %.1f)\n", S.yardC.x, S.yardC.z, g_stalls.size(),
                 g_wash.x, g_wash.z, g_kiosk.x, g_kiosk.z);
 }
@@ -1188,8 +1192,10 @@ void spawnCrew() {
 }
 
 // ------------------------------------------------------------------ NPC behaviour
+glm::vec3 routeVia(glm::vec3 from, glm::vec3 to);
 void walkTo(Person& p, glm::vec3 target, float speed) {
     glm::vec3 f = phys::characterFeet(p.ch);
+    target = routeVia(f, target);
     glm::vec3 d(target.x - f.x, 0, target.z - f.z);
     float L = glm::length(d);
     if (L < 0.6f) { phys::moveCharacter(p.ch, glm::vec3(0), false, 0); return; }
@@ -1197,7 +1203,7 @@ void walkTo(Person& p, glm::vec3 target, float speed) {
     phys::moveCharacter(p.ch, d * std::min(speed, L * 1.5f), false, 0);
     p.yaw = std::atan2(d.x, d.z);
 }
-bool arrived(const Person& p, glm::vec3 t, float r = 1.2f) { return hdist(phys::characterFeet(p.ch), t) < r; }
+bool arrived(const Person& p, glm::vec3 t, float r = 1.2f) { glm::vec3 f = phys::characterFeet(p.ch); return hdist(f, t) < r && std::fabs(f.y - t.y) < 2.2f; }
 
 void npcDigger(Npc& n, int id, float dt) {
     // dig sites spread around the south-west floor
@@ -1519,12 +1525,60 @@ void exitMachine() {
     g_player.vehicle = -1;
 }
 
+void netFixture(int kind, glm::vec3 p, float yaw);
+void netFixtureLines(std::ostringstream& o);
 #include "game_net.inl"
 }  // namespace
 void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg = -1);
 namespace {
 bool g_atDig = false;
 #include "game_haul.inl"
+#include "game_tunnel.inl"
+#include "game_plant.inl"
+void netFixture(int kind, glm::vec3 p, float yaw) { addFixture(kind, p, yaw, false); }
+void netFixtureLines(std::ostringstream& o) { for (auto& l : g_fixOut) o << l << '\n'; g_fixOut.clear(); }
+
+// ------------------------------------------------------------------ core samples (Surveying)
+// The worker drives a hand core barrel at a spot and logs what lies below, down to 36 m: every layer with its depth
+// from the surface. The log reads the ground as it is now, so dug-out ground and tunnels show as voids.
+float g_coreT = -1.f;
+glm::vec3 g_coreAt{0};
+struct CoreLog { glm::vec3 at; std::vector<glm::vec3> layers; };   // (from m, to m, material; 255 = void)
+std::vector<CoreLog> g_cores;
+constexpr float kCoreDepth = 36.f, kCoreTime = 3.2f;
+void finishCore() {
+    glm::vec3 p = g_coreAt;
+    float top = T->groundHeight(p.x, p.z, p.y + 3.f);
+    CoreLog log; log.at = glm::vec3(p.x, top, p.z);
+    int cur = -1; float from = 0;
+    for (float d = 0.25f; d < kCoreDepth; d += 0.5f) {
+        glm::vec3 q(p.x, top - d, p.z);
+        if (q.y < T->origin.y + 0.6f) break;
+        int m = T->sdfAt(q) < 0 ? T->materialAt(q) : 255;
+        if (m != cur) { if (cur >= 0) log.layers.push_back({from, d - 0.25f, (float)cur}); cur = m; from = std::max(0.f, d - 0.25f); }
+    }
+    if (cur >= 0) log.layers.push_back({from, std::min(kCoreDepth, top - T->origin.y), (float)cur});
+    bool ore = false, marble = false; float oreAt = 0, marbleAt = 0;
+    for (auto& l : log.layers) {
+        if ((int)l.z == M_ORE && !ore) { ore = true; oreAt = l.x; }
+        if ((int)l.z == M_MARBLE && !marble) { marble = true; marbleAt = l.x; }
+    }
+    std::ostringstream o;
+    char b[96]; std::snprintf(b, sizeof b, "{\"t\":\"core\",\"x\":%.1f,\"z\":%.1f,\"top\":%.1f,\"l\":[", p.x, p.z, top);
+    o << b;
+    for (size_t i = 0; i < log.layers.size(); ++i) {
+        auto& l = log.layers[i];
+        std::snprintf(b, sizeof b, "%s[%.1f,%.1f,%d]", i ? "," : "", l.x, l.y, (int)l.z);
+        o << b;
+    }
+    o << "]}";
+    g_prog.events.push_back(o.str());
+    g_cores.push_back(std::move(log));
+    if (g_cores.size() > 40) g_cores.erase(g_cores.begin());
+    g_prog.award(S_SURVEYING, 8, Src::Manual, "core sample logged");
+    if (ore) { g_prog.award(S_SURVEYING, 30, Src::Manual, "copper ore found"); g_prog.toast("Copper ore " + std::to_string((int)oreAt) + " m down! Mark it and dig or tunnel to it.", "goal"); }
+    else if (marble) { g_prog.award(S_SURVEYING, 15, Src::Manual, "marble found"); g_prog.toast("Marble " + std::to_string((int)marbleAt) + " m down.", "goal"); }
+}
 
 void startDig(glm::vec3 spot, float yaw) {
     int ex = plotAt(spot);
@@ -1551,17 +1605,20 @@ void playerOnFoot(float dt, Camera* camForAim) {
     glm::vec3 feet = phys::characterFeet(g_player.ch);
     float speed = input::down(input::SHIFT) ? 5.5f : 2.2f;
     bool atDig = false;
-    g_dig.on = false;
+    g_dig.on = false; g_dig.tunnel = false;
     glm::vec3 digCell(0);
     if (keyMove) {
         mv = glm::normalize(mv); g_player.yaw = std::atan2(mv.x, mv.z);
-        g_goal.act = A_NONE; g_trip.stage = T_NONE;
+        g_goal.act = A_NONE; g_trip.stage = T_NONE; g_coreT = -1.f;
         if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
+        if (g_tunWork) { stopTunnel(); g_prog.toast("Stepped away from the face", "info"); }
     } else if (g_goal.act != A_NONE) {
         float reach = g_goal.act == A_OPERATE ? 3.4f : (g_goal.act == A_KIOSK_OUT || g_goal.act == A_KIOSK_RETURN) ? 3.f : 0.3f;
-        glm::vec3 d(g_goal.pos.x - feet.x, 0, g_goal.pos.z - feet.z);
+        glm::vec3 gp = routeVia(feet, g_goal.pos);
+        bool via = hdist(gp, g_goal.pos) > 0.01f;
+        glm::vec3 d(gp.x - feet.x, 0, gp.z - feet.z);
         float L = glm::length(d);
-        if (L > reach) {
+        if (L > reach || via) {
             d /= L; mv = d; g_player.yaw = std::atan2(d.x, d.z);
             if (L > 14.f) speed = 4.5f;
             speed = std::min(speed, L * 2.5f + 0.5f);
@@ -1577,7 +1634,11 @@ void playerOnFoot(float dt, Camera* camForAim) {
             else if (act == A_OPERATE) g_operateReq = g_goal.arg;
             else if (act == A_KIOSK_OUT) g_kioskVirt = 'E';
             else if (act == A_KIOSK_RETURN) g_kioskVirt = 'R';
+            else if (act == A_CORE) { g_coreT = 0; g_coreAt = g_goal.target; glm::vec3 t(g_coreAt.x - feet.x, 0, g_coreAt.z - feet.z); if (glm::length(t) > 0.05f) g_player.yaw = std::atan2(t.x, t.z); }
         }
+    } else if (g_tunWork && g_tun >= 0 && g_tun < (int)g_drives.size()) {
+        g_tunPrompt.clear();
+        tunnelOnFoot(dt, feet, mv, speed, atDig);
     } else if (g_player.plot >= 0) {
         // stand right behind the cell being dug, facing it, so the shovel works exactly in front of the worker
         Plot& pl = g_plots[g_player.plot];
@@ -1591,6 +1652,10 @@ void playerOnFoot(float dt, Camera* camForAim) {
         float L = glm::length(d);
         if (L > 0.3f) { d /= L; mv = d; speed = std::min(2.2f, L * 2.5f + 0.4f); g_player.yaw = std::atan2(d.x, d.z); }
         else { atDig = true; glm::vec3 toCell(digCell.x - feet.x, 0, digCell.z - feet.z); if (glm::length(toCell) > 0.05f) g_player.yaw = std::atan2(toCell.x, toCell.z); }
+    }
+    if (g_coreT >= 0.f) {
+        g_coreT += dt;
+        if (g_coreT >= kCoreTime) { g_coreT = -1.f; finishCore(); }
     }
     bool moving = glm::length(mv) > 0;
     phys::moveCharacter(g_player.ch, mv * speed, input::pressed(input::SPACE), dt);
@@ -1621,7 +1686,8 @@ void playerOnFoot(float dt, Camera* camForAim) {
         }
         if (req == mi) g_prog.toast(g_prompt, "warn");
     }
-    if (input::pressed('F')) {
+    if (input::pressed('F') && g_tunWork) { stopTunnel(); g_prog.toast("Stopped tunnelling", "info"); }
+    else if (input::pressed('F')) {
         if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
         else { g_goal.act = A_NONE; glm::vec3 fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw)); startDig(feet + fw * 1.05f, g_player.yaw); }
     }
@@ -1649,7 +1715,8 @@ void playerOnFoot(float dt, Camera* camForAim) {
                           Terrain::kOpenLand ? haulStatus().c_str() : "");
             g_prompt = b;
         } else g_prompt = "Stepping up to the dig";
-    } else if (g_prompt.empty() && !moving) g_prompt = "[F] Dig in front · Click to walk · Right-click for actions";
+    } else if (g_tunWork) g_prompt = g_tunPrompt;
+    else if (g_prompt.empty() && !moving) g_prompt = "[F] Dig in front · Click to walk · Right-click for actions";
     g_atDig = atDig;
     if (Terrain::kOpenLand && input::pressed('H')) startHaulTrip(glm::vec3(0), false);
     // blasting
@@ -1706,7 +1773,7 @@ void playerDrive(float dt) {
                 uint8_t pm = m.loadMat == M_TOPSOIL ? M_TOPSOIL : spoilMat(m.loadMat);
                 safePile(onGround(rear), vol * 0.85f, pm, (uint32_t)(frand() * 1e9f));
                 safePile(onGround(rear + glm::vec3(frand(-1.8f, 1.8f), 0, frand(-1.8f, 1.8f))), vol * 0.3f, pm, (uint32_t)(frand() * 1e9f), 32.f);
-                if (atDump) { g_bays[bayFor(m.loadMat)].m3 += vol; }
+                if (atDump) { g_bays[bayFor(m.loadMat)].m3 += vol; deliverLoad(m.loadMat, vol); }
                 g_prog.award(S_HAULING, vol * (atDump ? 2.f : 0.6f), Src::Manual, atDump ? "manual haul" : "off-site tip");
                 if (atDump) { g_prog.count(C_LOADS_MANUAL, 1); g_prog.count(C_HAUL_M3, vol); }
                 else g_prog.toast("Tipped outside the dump: only 30% Hauling XP", "warn");
@@ -1821,7 +1888,7 @@ std::string jsonStr(const std::string& s) { return "\"" + escj(s) + "\""; }
 // ================================================================== public
 void init(Terrain* t, Renderer* r) {
     T = t; R = r;
-    Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}); };
+    Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}); cover::update(*T, lo, hi); };
     g_prog.init();
     g_net = EM_ASM_INT({ return Module.qNet ? 1 : 0; }) != 0;
     if (Terrain::kOpenLand) {
@@ -2009,7 +2076,7 @@ void animatePeople(float dt) {
     for (size_t i = 0; i < g_helpers.size(); ++i)
         animatePerson(g_helpers[i].p, g_helpers[i].female ? "worker_orange_f" : "worker_orange", anim::Act::Auto, 31 + (int)i * 7, dt);
     bool pv = g_player.vehicle >= 0;
-    animatePerson(g_player, "worker", pv ? anim::Act::Sit : g_player.plot >= 0 ? anim::Act::Dig : anim::Act::Auto, 7, dt, pv);
+    animatePerson(g_player, "worker", pv ? anim::Act::Sit : (g_player.plot >= 0 || (g_tunWork && g_atDig && g_archT < 0.f)) ? anim::Act::Dig : (g_coreT >= 0.f || (g_tunWork && g_archT >= 0.f)) ? anim::Act::Inspect : anim::Act::Auto, 7, dt, pv);
     for (size_t i = 0; i < g_npc.size(); ++i) {
         Npc& n = g_npc[i];
         bool sv = n.machine >= 0;
@@ -2050,6 +2117,8 @@ void draw(float time) {
         }
     }
     for (auto& pr : g_propList) R->draw(pr.model, pr.x, pr.x, pr.tint, pr.dirt);
+    drawFixtures(g_lastCam.pos);
+    tunnelLights(g_lastCam.pos);
     // people
     auto drawPerson = [&](Person& p, const std::string& body, glm::vec4 tint, const Look& lk, bool skin, glm::vec2 outfit = g_outfit,
                           int seatIn = -1) {
@@ -2129,13 +2198,18 @@ void camera(Camera& cam, float dt) {
     }
     else if (g_player.vehicle >= 0) pivot = g_m[g_player.vehicle].pos() + glm::vec3(0, 3.f, 0);
     else pivot = phys::characterFeet(g_player.ch) + glm::vec3(0, 1.65f, 0);
-    glm::vec3 f(-std::sin(g_camYaw) * std::cos(g_camPitch), std::sin(g_camPitch), -std::cos(g_camYaw) * std::cos(g_camPitch));
-    float dist = g_camDist;
+    // underground the view drops behind the worker's shoulder so the roof never fills the screen
+    static float under = 0.f;
+    float wantUnder = g_player.vehicle < 0 && cover::coverAt(pivot) > 0.3f ? 1.f : 0.f;
+    under += (wantUnder - under) * std::min(1.f, dt * 3.f);
+    float pitch = glm::mix(g_camPitch, std::clamp(g_camPitch, -0.22f, 0.12f), under);
+    glm::vec3 f(-std::sin(g_camYaw) * std::cos(pitch), std::sin(pitch), -std::cos(g_camYaw) * std::cos(pitch));
+    float dist = glm::mix(g_camDist, std::min(g_camDist, 4.2f), under);
     glm::vec3 hit;
     if (T->raycast(pivot, -f, dist + 0.5f, hit)) dist = std::max(0.8f, glm::length(hit - pivot) - 0.5f);
     cam.pos = pivot - f * dist;
     if (g_shake > 0) cam.pos += glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) * g_shake * 0.25f;
-    cam.yaw = g_camYaw; cam.pitch = g_camPitch;
+    cam.yaw = g_camYaw; cam.pitch = pitch;
     g_lastCam = cam;
 }
 
@@ -2165,6 +2239,7 @@ bool cursorHit(float nx, float ny, float aspect, glm::vec3& hit, int* machine = 
 void goalTo(int act, glm::vec3 pos, glm::vec3 target, int arg) {
     glm::vec3 feet = phys::characterFeet(g_player.ch);
     stopDig();
+    stopTunnel();
     g_goal = Goal{};
     g_goal.act = act; g_goal.pos = pos; g_goal.target = target; g_goal.arg = arg; g_goal.lastFeet = feet;
     glm::vec3 d(target.x - feet.x, 0, target.z - feet.z);
@@ -2208,6 +2283,17 @@ void command(const char* cmd) {
                 if (ex >= 0 && g_plots[ex].done) ex = -1;
                 if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) opts.push_back({"!", "Someone is digging this plot"});
                 else opts.push_back({"dig", ex >= 0 ? "Keep digging this plot" : "Dig here (" + std::string(g_prog.currentTool().name) + ")"});
+                opts.push_back({"core", "Take a core sample here (Surveying)"});
+                if (Terrain::kOpenLand) {
+                    std::string why;
+                    bool face = std::fabs(T->normalAt(h).y) < 0.6f;
+                    if (g_tunWork && tunnelNeedsArch()) opts.push_back({"arch", "Set a support arch"});
+                    if (!g_prog.gate("tunnel", &why)) { if (face) opts.push_back({"!", "Tunnelling — " + why}); }
+                    else {
+                        if (face) opts.push_back({"tun", "Drive a tunnel into this face (Tunnelling)"});
+                        opts.push_back({"dec", "Drive a decline down from here (Tunnelling)"});
+                    }
+                }
                 opts.push_back({"walk", "Walk here"});
             }
             for (size_t i = 0; i < opts.size(); ++i)
@@ -2239,6 +2325,9 @@ void command(const char* cmd) {
         } else if (!std::strncmp(id, "op:", 3)) { int m = std::atoi(id + 3); if (m >= 0 && m < (int)g_m.size()) goalTo(A_OPERATE, g_m[m].pos(), g_m[m].pos(), m); }
         else if (!std::strcmp(id, "kout")) goalTo(A_KIOSK_OUT, g_kiosk, g_kiosk);
         else if (!std::strcmp(id, "kret")) goalTo(A_KIOSK_RETURN, g_kiosk, g_kiosk);
+        else if (!std::strcmp(id, "tun") || !std::strcmp(id, "dec")) startTunnel(p, id[0] == 'd');
+        else if (!std::strcmp(id, "arch")) { if (g_tunWork && tunnelNeedsArch()) g_archT = 0; }
+        else if (!std::strcmp(id, "core")) { glm::vec3 d = flatDir(p - feet, glm::vec3(std::sin(g_player.yaw), 0, std::cos(g_player.yaw))); goalTo(A_CORE, p - d * 0.9f, p); }
         return;
     }
     if (!std::strcmp(cmd, "freecam")) g_freeCam = !g_freeCam;
@@ -2279,6 +2368,37 @@ void command(const char* cmd) {
         o << "]}";
         std::string s = o.str();
         EM_ASM({ Module.onPanel && Module.onPanel(UTF8ToString($0)); }, s.c_str());
+    } else if (float pv; std::sscanf(cmd, "plantxp %f", &pv) == 1) {   // the plant processed pv m3 of this player's (share of the) stockpile
+        if (pv > 0 && pv < 200) g_prog.award(S_CONVEYORS, pv * 4.0, Src::Auto, "plant output");
+    } else if (float sv; std::sscanf(cmd, "sold %f", &sv) == 1) {
+        if (sv > 0 && sv < 1e7) g_prog.award(S_CONVEYORS, std::min(400.0, sv * 0.05), Src::Auto, "sale");
+    } else if (!std::strcmp(cmd, "geostat")) {   // test: share of each material in the untouched ground below 8 m
+        long n[M_COUNT + 1] = {};
+        for (float x = -250; x < 250; x += 3.f) for (float z = -250; z < 250; z += 3.f)
+            for (float d = 8; d < 40; d += 1.f) { float y = T->naturalHeight(x, z) - d; if (y < T->origin.y + 1) break; uint8_t m = T->geology({x, y, z}); ++n[m < M_COUNT ? m : M_COUNT]; }
+        long tot = 0; for (long v : n) tot += v;
+        std::printf("geostat");
+        for (int i = 0; i < M_COUNT; ++i) std::printf(" %s=%.2f%%", matName(i), 100.0 * n[i] / std::max(1L, tot));
+        std::printf("\n");
+    } else if (int n; std::sscanf(cmd, "tuntest %d %d", &n, &a) == 2 && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
+        // test (offscreen pages only): start a drive ahead of the player (a: 1 decline, 0 level), drive n rounds with
+        // arches as needed and empty barrows, then stand the worker at the face
+        g_prog.xp[S_HAND_DIG] = std::max(g_prog.xp[S_HAND_DIG], (double)xpForLevel(40));
+        for (int k = 0; k < (int)kTools.size(); ++k) if (g_prog.level(kTools[k].skill) >= kTools[k].level) g_prog.tool = k;
+        glm::vec3 feet = phys::characterFeet(g_player.ch), fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
+        if (g_tun < 0) startTunnel(feet + fw * (a ? 2.f : 1.5f), a != 0);
+        if (g_tun >= 0) {
+            Drive& d = g_drives[g_tun];
+            for (int k = 0; k < n; ++k) {
+                if (tunnelNeedsArch()) setArch();
+                for (auto& b : g_barrows) b.load = 0;
+                g_skid.load = 0;
+                if (tunnelRound(d) < 0) break;
+            }
+            phys::teleportCharacter(g_player.ch, dAt(d, d.driven - 1.f) + glm::vec3(0, 0.3f, 0));
+            g_player.yaw = d.yaw; g_camYaw = d.yaw + 3.14159f;
+            std::printf("tuntest driven %.2f arches %d fixtures %d portal %.1f %.1f %.1f\n", d.driven, d.arches, (int)g_fixtures.size(), d.portal.x, d.portal.y, d.portal.z);
+        }
     } else if (!std::strcmp(cmd, "save")) g_prog.save();
     else if (!std::strcmp(cmd, "blast")) g_needBlast = true;
     else if (float gv[6]; std::sscanf(cmd, "grip %d %f %f %f %f %f %f", &a, &gv[0], &gv[1], &gv[2], &gv[3], &gv[4], &gv[5]) == 7 && a >= 0 && a < 2) {
@@ -2472,7 +2592,9 @@ void mapTick() {
                 {0.74f, 0.72f, 0.66f},   // limestone
                 {0.47f, 0.46f, 0.48f},   // granite
                 {0.63f, 0.60f, 0.55f},   // gravel
-                {0.60f, 0.56f, 0.49f}};  // rubble
+                {0.60f, 0.56f, 0.49f},   // rubble
+                {0.90f, 0.89f, 0.86f},   // marble
+                {0.30f, 0.52f, 0.40f}};  // copper ore: malachite green
             const glm::vec3 L = glm::normalize(glm::vec3(-1.f, 1.6f, -1.f));   // sun from the north-west, as on printed maps
             for (int z = 0; z < kMapN; ++z)
                 for (int x = 0; x < kMapN; ++x) {
@@ -2531,7 +2653,10 @@ std::string mapInfoJson() {
     o << "{\"n\":\"Dispatch\",\"k\":\"kiosk\",\"p\":"; P(g_kiosk); o << "},";
     o << "{\"n\":\"Site office\",\"k\":\"office\",\"p\":"; P(S.at(4, 20)); o << "},";
     o << "{\"n\":\"Fuel\",\"k\":\"fuel\",\"p\":"; P(S.at(20, 17)); o << "}";
-    if (Terrain::kOpenLand) { o << ",{\"n\":\"Deposit\",\"k\":\"bay\",\"p\":"; P(Terrain::depositCentre()); o << "}"; }
+    if (Terrain::kOpenLand) {
+        o << ",{\"n\":\"Deposit\",\"k\":\"bay\",\"p\":"; P(Terrain::depositCentre()); o << "}";
+        o << ",{\"n\":\"Plant\",\"k\":\"plant\",\"p\":"; P(g_plantC + glm::vec3(std::sin(g_plantYaw), 0, std::cos(g_plantYaw)) * 9.f); o << "}";
+    }
     else { o << ",{\"n\":\"Loading bay\",\"k\":\"bay\",\"p\":"; P(g_bay); o << "}"; }
     glm::vec2 pc = Terrain::pitCentre();
     o << "],\"pit\":[" << pc.x << ',' << pc.y << "]}";

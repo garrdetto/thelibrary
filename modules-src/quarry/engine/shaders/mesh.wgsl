@@ -120,7 +120,8 @@ fn unpackRGB(p: f32) -> vec3f {
   // people and hair never shine, and caked mud dulls whatever it covers
   let person = abs(O.params.y) > 0.01;
   let glossy = !person && (arm.b > 0.5 || O.tint.a > 1.5);
-  o.material = vec4f(arm.b * (1.0 - dirt), 1.0, select(0.0, 0.15, glossy) * (1.0 - dirt), 0.0);
+  // material.g: 1 - glow (skin.z), so a lamp lens or bulb lights itself in the lighting pass
+  o.material = vec4f(arm.b * (1.0 - dirt), 1.0 - saturate(O.skin.z), select(0.0, 0.15, glossy) * (1.0 - dirt), 0.0);
   let c = i.cur.xy / i.cur.w; let pr = i.prev.xy / i.prev.w;
   o.velocity = (c - pr) * vec2f(0.5, -0.5);
   return o;

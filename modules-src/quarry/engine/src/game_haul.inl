@@ -19,11 +19,11 @@ const char* kHelperNames[kMaxHelpers] = {"Bubba", "Darlene", "Cletus"};
 const Look kHelperLooks[kMaxHelpers] = {{2, 2, 1}, {2, 4, 5}, {3, 2, 3}};
 
 enum KinState { K_HOME, K_TO_DIG, K_AT_DIG, K_TO_TRUCK, K_TIPPING, K_TO_DEPOSIT, K_RETURN };
-struct Kin { glm::vec3 pos{0}; float yaw = 0, load = 0, t = 0; int state = K_HOME; glm::vec3 home{0}, dumpAt{0}; float homeYaw = 0; glm::mat4 prevM{1}; bool drawn = false; };
+struct Kin { glm::vec3 pos{0}; uint8_t mat = M_DIRT; float yaw = 0, load = 0, t = 0; int state = K_HOME; glm::vec3 home{0}, dumpAt{0}; float homeYaw = 0; glm::mat4 prevM{1}; bool drawn = false; };
 Kin g_skid, g_dumpTruck;
 
 // where the player is digging this frame (set by playerOnFoot)
-struct DigSite { bool on = false; glm::vec3 stand{0}, fwd{0, 0, 1}, side{1, 0, 0}; };
+struct DigSite { bool on = false, tunnel = false; glm::vec3 stand{0}, fwd{0, 0, 1}, side{1, 0, 0}; };
 DigSite g_dig;
 int g_stowTurn = 0;
 
@@ -40,19 +40,27 @@ glm::vec3 depositPoint(glm::vec3 from) {
     glm::vec3 d = flatDir(from - c, glm::vec3(1, 0, 0)), t(-d.z, 0, d.x);
     return onGround(c + d * (Terrain::kDepositR - 5.f - frand() * 6.f) + t * frand(-7.f, 7.f));
 }
+// a load tipped in the deposit goes on the player's (or their company's) stockpile for the processing plant
+void deliverLoad(uint8_t mat, float vol) {
+    if (vol < 0.01f || mat >= M_COUNT) return;
+    char b[64]; std::snprintf(b, sizeof b, "{\"t\":\"dlv\",\"m\":%d,\"v\":%.3f}", (int)mat, vol);
+    g_prog.events.push_back(b);
+}
 void dumpLoad(glm::vec3 at, float vol, uint8_t mat) {
     if (vol < 0.01f) return;
-    safePile(onGround(at), vol, mat == M_TOPSOIL ? M_DIRT : mat, (uint32_t)(frand() * 1e9f), 34.f);
+    if (inDeposit(at)) deliverLoad(mat, vol);
+    safePile(onGround(at), vol, spoilMat(mat), (uint32_t)(frand() * 1e9f), 34.f);
 }
 // where barrow k waits at the dig: the player's on the right of where they stand, helpers' on the left
 glm::vec3 barrowSpot(int k) {
+    if (g_dig.tunnel) return onGround(g_dig.stand - g_dig.fwd * (1.25f + k * 1.05f) + g_dig.side * (k % 2 ? -0.35f : 0.35f));   // in a line back down the drive
     if (k == 0) return onGround(g_dig.stand + g_dig.side * 1.15f + g_dig.fwd * 0.15f);
     return onGround(g_dig.stand - g_dig.side * (1.2f + (k - 1) * 1.25f) - g_dig.fwd * 0.2f);
 }
 bool barrowAtDig(int k) {
     const Barrow& b = g_barrows[k];
     if (b.carrier != -1 || !g_dig.on) return false;
-    return hdist(b.pos, g_dig.stand) < 4.5f;   // within a shovel's throw of where the worker stands
+    return hdist(b.pos, g_dig.stand) < (g_dig.tunnel ? 5.f : 4.5f);   // within a shovel's throw of where the worker stands
 }
 
 bool helperAllowed(int n) {   // the n-th helper (1..3) is open at this level
@@ -78,13 +86,13 @@ void spawnHelper() {
 // Shovel spoil from one stroke goes into the skid loader if it's waiting at the dig, otherwise into the barrows parked
 // there in turn, so with one helper each barrow takes every other stroke.
 bool canStow(float bulk) {
-    if (g_skid.state == K_AT_DIG && g_skid.load + bulk <= kSkidCap * 1.05f) return true;
+    if (!g_dig.tunnel && g_skid.state == K_AT_DIG && g_skid.load + bulk <= kSkidCap * 1.05f) return true;
     for (size_t k = 0; k < g_barrows.size(); ++k)
         if (barrowAtDig((int)k) && g_barrows[k].load + bulk <= kBarrowCap * 1.05f) return true;
     return false;
 }
 void stowSpoil(float bulk, uint8_t mat) {
-    if (g_skid.state == K_AT_DIG && g_skid.load + bulk <= kSkidCap * 1.05f) { g_skid.load += bulk; return; }
+    if (!g_dig.tunnel && g_skid.state == K_AT_DIG && g_skid.load + bulk <= kSkidCap * 1.05f) { g_skid.load += bulk; g_skid.mat = mat; return; }
     std::vector<int> open;
     for (size_t k = 0; k < g_barrows.size(); ++k)
         if (barrowAtDig((int)k) && g_barrows[k].load + bulk <= kBarrowCap * 1.05f) open.push_back((int)k);
@@ -240,17 +248,18 @@ void updateSkid(float dt) {
     }
     if (!ok) return;
     Kin& s = g_skid; Kin& tr = g_dumpTruck;
+    const bool digOn = g_dig.on && !g_dig.tunnel;   // the skid loader and truck don't fit a hand-driven drive
     glm::vec3 truckSpot = g_dig.stand - g_dig.fwd * 9.f + g_dig.side * 4.5f;
     glm::vec3 skidSpot = g_dig.stand + g_dig.side * 4.3f + g_dig.fwd * 0.2f;   // bucket lip about a shovel's throw from the worker
     // dump truck
     switch (tr.state) {
         case K_HOME: case K_RETURN:
-            if (g_dig.on) { if (kinDrive(tr, truckSpot, 5.f, dt, 1.2f)) { tr.state = K_AT_DIG; tr.yaw = std::atan2(g_dig.fwd.x, g_dig.fwd.z); } }
+            if (digOn) { if (kinDrive(tr, truckSpot, 5.f, dt, 1.2f)) { tr.state = K_AT_DIG; tr.yaw = std::atan2(g_dig.fwd.x, g_dig.fwd.z); } }
             else if (tr.state == K_RETURN && kinDrive(tr, tr.home, 5.f, dt, 1.2f)) { tr.state = K_HOME; tr.yaw = tr.homeYaw; }
             break;
         case K_AT_DIG:
-            if (truckFull(tr.load) || (!g_dig.on && tr.load > 0.3f && s.state != K_TO_TRUCK)) { tr.state = K_TO_DEPOSIT; tr.dumpAt = depositPoint(tr.pos); }
-            else if (g_dig.on && hdist(tr.pos, g_dig.stand) > 18.f) tr.state = K_RETURN;
+            if (truckFull(tr.load) || (!digOn && tr.load > 0.3f && s.state != K_TO_TRUCK)) { tr.state = K_TO_DEPOSIT; tr.dumpAt = depositPoint(tr.pos); }
+            else if (digOn && hdist(tr.pos, g_dig.stand) > 18.f) tr.state = K_RETURN;
             break;
         case K_TO_DEPOSIT:
             if (kinDrive(tr, tr.dumpAt, 6.f, dt, 1.5f)) { tr.state = K_TIPPING; tr.t = 0; }
@@ -259,7 +268,7 @@ void updateSkid(float dt) {
             tr.t += dt;
             if (tr.t > 2.5f) {
                 glm::vec3 back = tr.pos - glm::vec3(std::sin(tr.yaw), 0, std::cos(tr.yaw)) * 4.f;
-                dumpLoad(back, tr.load, M_DIRT);
+                dumpLoad(back, tr.load, tr.mat);
                 g_prog.award(S_HAULING, tr.load * 12.f, Src::Auto, "truck tipped at the deposit");
                 g_prog.count(C_HAUL_M3, tr.load);
                 tr.load = 0; tr.state = K_RETURN;
@@ -269,17 +278,17 @@ void updateSkid(float dt) {
     // skid loader
     switch (s.state) {
         case K_HOME: case K_RETURN:
-            if (g_dig.on && !skidFull(s.load)) { s.state = K_TO_DIG; }
+            if (digOn && !skidFull(s.load)) { s.state = K_TO_DIG; }
             else if (s.load > 0.05f && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
             else if (s.state == K_RETURN && kinDrive(s, s.home, 3.5f, dt, 1.f)) { s.state = K_HOME; s.yaw = s.homeYaw; }
             break;
         case K_TO_DIG:
-            if (!g_dig.on) { s.state = K_RETURN; break; }
+            if (!digOn) { s.state = K_RETURN; break; }
             if (kinDrive(s, skidSpot, 3.5f, dt, 0.6f)) { s.state = K_AT_DIG; s.yaw = std::atan2(-g_dig.side.x, -g_dig.side.z); }
             break;
         case K_AT_DIG:
-            if ((skidFull(s.load) || (!g_dig.on && s.load > 0.05f)) && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
-            else if (g_dig.on && hdist(s.pos, g_dig.stand) > 5.f) s.state = K_TO_DIG;
+            if ((skidFull(s.load) || (!digOn && s.load > 0.05f)) && tr.state == K_AT_DIG) s.state = K_TO_TRUCK;
+            else if (digOn && hdist(s.pos, g_dig.stand) > 5.f) s.state = K_TO_DIG;
             break;
         case K_TO_TRUCK: {
             if (tr.state != K_AT_DIG) break;
@@ -291,9 +300,9 @@ void updateSkid(float dt) {
         case K_TIPPING:
             s.t += dt;
             if (s.t > 1.4f) {
-                tr.load += s.load;
+                tr.load += s.load; tr.mat = s.mat;
                 g_prog.award(S_LOADING, s.load * 10.f, Src::Auto);
-                s.load = 0; s.state = g_dig.on ? K_TO_DIG : K_RETURN;
+                s.load = 0; s.state = digOn ? K_TO_DIG : K_RETURN;
             }
             break;
         default: s.state = K_RETURN;
