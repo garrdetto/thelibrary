@@ -1,5 +1,7 @@
 #include "anim.h"
 #include "gpu.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -189,8 +191,138 @@ void Animator::update(const Set& s, float dt, float groundSpeed) {
         global[j] = s.parent[j] < 0 ? l : global[s.parent[j]] * l;
     }
     if (!pal.empty() && hasPrev) prevPal = pal;
+    grip(s, 0, 0.f); grip(s, 1, 0.f);   // relaxed hands unless a layer closes them
     for (int j = 0; j < s.n; ++j) pal[j] = global[j] * s.invBind[j];
     if (!hasPrev) { prevPal = pal; hasPrev = true; }
+}
+
+// ---------------------------------------------------------------- procedural layers (IK, lean, grip)
+
+const Rig& rigOf(const Set& s) {
+    Rig& r = s.rig;
+    if (r.built) return r;
+    r.built = true;
+    r.hips = s.joint("Hips");
+    r.spine[0] = s.joint("Spine02"); r.spine[1] = s.joint("Spine01"); r.spine[2] = s.joint("Spine");
+    const char* side[2] = {"Left", "Right"};
+    for (int k = 0; k < 2; ++k) {
+        std::string sd = side[k];
+        r.arm[k] = s.joint((sd + "Arm").c_str()); r.fore[k] = s.joint((sd + "ForeArm").c_str()); r.hand[k] = s.joint((sd + "Hand").c_str());
+        r.f1[k] = s.joint((sd + "Fingers1").c_str()); r.f2[k] = s.joint((sd + "Fingers2").c_str());
+        if (r.f1[k] >= 0 && r.f2[k] >= 0 && r.hand[k] >= 0) {
+            r.restF1[k] = s.invBind[r.hand[k]] * glm::inverse(s.invBind[r.f1[k]]);
+            r.restF2[k] = s.invBind[r.f1[k]] * glm::inverse(s.invBind[r.f2[k]]);
+        }
+    }
+    r.sub.assign(s.n, {});
+    for (int j = 0; j < s.n; ++j)
+        for (int k = j; k >= 0; k = s.parent[k]) r.sub[k].push_back(j);   // j lies under every joint on its path up
+    for (auto& v : r.sub) std::sort(v.begin(), v.end());
+    return r;
+}
+
+void Animator::rotateAbout(const Set& s, int j, glm::vec3 pivot, const glm::quat& q) {
+    if (j < 0 || j >= (int)global.size()) return;
+    glm::mat4 M = glm::translate(glm::mat4(1), pivot) * glm::mat4_cast(q) * glm::translate(glm::mat4(1), -pivot);
+    for (int k : rigOf(s).sub[j]) global[k] = M * global[k];
+}
+
+void Animator::lean(const Set& s, float pitch, float roll) {
+    const Rig& r = rigOf(s);
+    if (global.empty()) return;
+    for (int i = 0; i < 3; ++i) {   // spread over the three spine joints so the back curves rather than hinges
+        int j = r.spine[i];
+        if (j < 0) continue;
+        glm::quat q = glm::angleAxis(pitch / 3.f, glm::vec3(1, 0, 0)) * glm::angleAxis(roll / 3.f, glm::vec3(0, 0, 1));
+        rotateAbout(s, j, jointPos(j), q);
+    }
+}
+
+// where a held handle sits in the closed hand: in the knuckle joint's rest frame, back toward the wrist and out
+// of the palm (tools/rig_fingers.py builds that frame); older skeletons without finger joints use the hand joint
+static const glm::vec4 kFistInKnuckle(0.f, -0.035f, 0.045f, 1.f);
+glm::vec3 Animator::fist(const Set& s, int side) const {
+    const Rig& r = rigOf(s);
+    int h = r.hand[side];
+    if (h < 0 || global.empty()) return glm::vec3(0);
+    if (r.f1[side] >= 0) return glm::vec3(global[h] * r.restF1[side] * kFistInKnuckle);
+    return glm::vec3(global[h] * glm::vec4(side ? -0.041f : 0.041f, 0.087f, 0.018f, 1.f));
+}
+glm::vec3 Animator::fistAxis(const Set& s, int side) const {
+    const Rig& r = rigOf(s);
+    int h = r.hand[side];
+    if (h < 0 || global.empty()) return glm::vec3(1, 0, 0);
+    if (r.f1[side] >= 0) return glm::normalize(glm::vec3(global[h] * r.restF1[side][0]));
+    return glm::normalize(glm::vec3(global[h] * glm::vec4(side ? 0.41f : -0.41f, 0.f, 0.91f, 0.f)));
+}
+float Animator::armReach(const Set& s, int side) const {
+    const Rig& r = rigOf(s);
+    if (r.arm[side] < 0 || global.empty()) return 0.6f;
+    return glm::length(jointPos(r.fore[side]) - jointPos(r.arm[side])) + glm::length(jointPos(r.hand[side]) - jointPos(r.fore[side])) +
+           glm::length(fist(s, side) - jointPos(r.hand[side]));
+}
+
+static glm::quat arc(glm::vec3 from, glm::vec3 to) {
+    float a = glm::length(from), b = glm::length(to);
+    if (a < 1e-6f || b < 1e-6f) return glm::quat(1, 0, 0, 0);
+    return glm::rotation(from / a, to / b);
+}
+
+void Animator::twoBone(const Set& s, int ja, int jb, int jc, glm::vec3 target, glm::vec3 bendHint) {
+    glm::vec3 A = jointPos(ja), B = jointPos(jb), C = jointPos(jc);
+    float la = glm::length(B - A), lb = glm::length(C - B);
+    glm::vec3 D = target - A;
+    float d = glm::length(D);
+    if (d < 1e-5f || la < 1e-5f || lb < 1e-5f) return;
+    glm::vec3 dir = D / d;
+    d = std::clamp(d, std::fabs(la - lb) + 1e-4f, (la + lb) * 0.9995f);
+    glm::vec3 h = bendHint - dir * glm::dot(bendHint, dir);
+    if (glm::length(h) < 1e-4f) { h = glm::cross(dir, glm::vec3(1, 0, 0)); if (glm::length(h) < 1e-4f) h = glm::cross(dir, glm::vec3(0, 0, 1)); }
+    h = glm::normalize(h);
+    float ca = std::clamp((la * la + d * d - lb * lb) / (2.f * la * d), -1.f, 1.f), sa = std::sqrt(1.f - ca * ca);
+    glm::vec3 Bn = A + dir * (la * ca) + h * (la * sa);
+    rotateAbout(s, ja, A, arc(B - A, Bn - A));
+    glm::vec3 C1 = jointPos(jc);
+    rotateAbout(s, jb, Bn, arc(C1 - Bn, A + dir * d - Bn));
+}
+
+void Animator::reach(const Set& s, int side, glm::vec3 target, glm::vec3 axis, float weight) {
+    const Rig& r = rigOf(s);
+    int a = r.arm[side], b = r.fore[side], c = r.hand[side];
+    if (a < 0 || b < 0 || c < 0 || global.empty() || weight <= 0.f) return;
+    weight = std::min(weight, 1.f);
+    glm::vec3 f0 = fist(s, side), ax0 = fistAxis(s, side);
+    glm::vec3 goal = glm::mix(f0, target, weight);
+    glm::vec3 want = glm::length(axis) > 1e-5f ? glm::normalize(axis) : ax0;
+    if (glm::dot(want, ax0) < 0) want = -want;   // a handle runs both ways through a fist: take the nearer
+    want = glm::normalize(glm::mix(ax0, want, weight));
+    // keep the elbow on the side the clip bends it to
+    glm::vec3 A = jointPos(a), B = jointPos(b), C = jointPos(c);
+    glm::vec3 line = C - A, bend = B - A;
+    if (glm::length(line) > 1e-5f) bend -= glm::normalize(line) * glm::dot(bend, glm::normalize(line));
+    if (glm::length(bend) < 0.02f) bend = glm::vec3(side ? -0.3f : 0.3f, -0.6f, -0.5f);
+    for (int it = 0; it < 3; ++it) {
+        rotateAbout(s, c, jointPos(c), arc(fistAxis(s, side), want));
+        glm::vec3 wristToFist = fist(s, side) - jointPos(c);
+        twoBone(s, a, b, c, goal - wristToFist, bend);
+    }
+    rotateAbout(s, c, jointPos(c), arc(fistAxis(s, side), want));
+}
+
+void Animator::grip(const Set& s, int side, float amount) {
+    const Rig& r = rigOf(s);
+    int h = r.hand[side], j1 = r.f1[side], j2 = r.f2[side];
+    if (h < 0 || j1 < 0 || j2 < 0 || global.empty()) return;
+    amount = std::clamp(amount, 0.f, 1.f);
+    float c1 = glm::mix(0.22f, 1.32f, amount), c2 = glm::mix(0.18f, 1.22f, amount);   // knuckle and mid-finger bend
+    glm::mat4 R1 = glm::rotate(glm::mat4(1), c1, glm::vec3(1, 0, 0)), R2 = glm::rotate(glm::mat4(1), c2, glm::vec3(1, 0, 0));
+    global[j1] = global[h] * r.restF1[side] * R1;
+    global[j2] = global[j1] * r.restF2[side] * R2;
+}
+
+void Animator::finish(const Set& s) {
+    pal.resize(s.n);
+    for (int j = 0; j < s.n && j < (int)global.size(); ++j) pal[j] = global[j] * s.invBind[j];
 }
 
 }  // namespace anim

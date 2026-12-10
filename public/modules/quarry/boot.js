@@ -28,7 +28,7 @@
   // a hidden tab gets no animation frames: a worker timer keeps digging, helpers and hauling going (no rendering)
   let bgWorker = null;
   const bgSync = () => {
-    if (document.hidden && !bgWorker && window.Module?._qc_bg_tick) {
+    if (document.hidden && !bgWorker && window.Module?._qc_bg_tick && window.QOpts?.get('keepWorking') !== false) {
       try {
         bgWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'], { type: 'text/javascript' })));
         bgWorker.onmessage = () => { if (document.hidden) window.Module._qc_bg_tick(); };
@@ -132,6 +132,7 @@
     Module.qProfile = QSite.profile;
     Module.qTuneText = QSite.profile.tuneText || '';
     window.QTheme?.(QSite.profile.tuning);
+    window.QOpts?.applyPage();
     Module.qSaveProgress = QSite.saveProgress;
   }
   window.quarryCmd = (c) => Module.ccall('qc_command', null, ['string'], [c]);

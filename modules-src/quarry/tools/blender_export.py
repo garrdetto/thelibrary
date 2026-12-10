@@ -441,8 +441,12 @@ if __name__ == "__main__":
     if "skinned" in sys.argv:
         OUT.mkdir(parents=True, exist_ok=True)
         mf = OUT / "models.json"; manifest = json.loads(mf.read_text()) if mf.exists() else {}
-        for n in [a for a in sys.argv[1:] if a in SPEC] or ["worker", "worker_orange", "worker_orange_f"]:
+        bodies = [a for a in sys.argv[1:] if a in SPEC] or ["worker", "worker_orange", "worker_orange_f"]
+        for n in bodies:
             manifest[n] = export_skinned(n); mf.write_text(json.dumps(manifest, indent=1))
+        sys.path.insert(0, str(ROOT / "tools"))
+        import rig_fingers
+        for n in bodies: rig_fingers.rig(OUT, n)
         sys.exit(0)
     OUT.mkdir(parents=True, exist_ok=True)
     names = [a for a in sys.argv[1:] if a in SPEC] or list(SPEC)

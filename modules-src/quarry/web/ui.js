@@ -3,12 +3,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const SK = ['Hand Digging','Excavation','Hauling','Loading','Grading','Drilling','Blasting','Road Building','Rail Haulage','Conveyors','Surveying','Safety','Tunnelling'];
-  // rendered HD skill icons (icons.js, img/skill-N.webp); emoji only if that file failed to load
-  const ICON = window.QIcons?.skill || ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺', '🚇'];
-  const iconSpan = (i) => `<span class="ski">${ICON[i]}</span>`;
-  if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pPlant', 'plant'], ['pCompany', 'company'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat']]) {
-    const pi = document.querySelector(`#${pane} .ph .pi`); if (pi && QIcons.ui[key]) pi.innerHTML = QIcons.ui[key];
+  // rendered skill icons (icons.js: the HD scenes or the classic badges, whichever set is in use); emoji only standalone
+  // without icons.js
+  const EMOJI = ['⛏️', '🏗️', '🚚', '🚜', '📐', '🔩', '💥', '🛣️', '🛤️', '⚙️', '🧭', '🦺', '🚇'];
+  const skIcon = (i) => window.QIcons?.skill?.[i] || EMOJI[i];
+  const iconSpan = (i) => `<span class="ski">${skIcon(i)}</span>`;
+  if (window.QIcons) for (const [pane, key] of [['pSkills', 'skills'], ['pPlant', 'plant'], ['pCompany', 'company'], ['pKeys', 'keys'], ['pCrew', 'crew'], ['chat', 'chat'], ['optBtn', 'options']]) {
+    const pi = document.querySelector(`#${pane} .pi`); if (pi && QIcons.ui[key]) pi.innerHTML = QIcons.ui[key];
   }
+  const OPT = (k, d) => window.QOpts ? QOpts.get(k) : d;
   // skills panel groups (indices into SK)
   const GROUPS = [['Groundwork', [0, 1, 4, 7]], ['Haul & load', [2, 3, 8, 9]], ['Rock & site', [5, 6, 10, 11, 12]]];
   // owner settings from the site (admin console → Quarry Works → Settings); null standalone, where the defaults apply
@@ -31,6 +34,7 @@
     const p = t.ui.colors.panel || '#000000';
     r.setProperty('--q-panel-rgb', [1, 3, 5].map(i => parseInt(p.slice(i, i + 2), 16)).join(', '));
     r.setProperty('--q-panel-a', String(t.ui.panelAlpha ?? 0.75));
+    window.QOpts?.applyPage();
   };
   const mapCol = (k, def) => TUNE()?.ui?.colors?.[k] || def;
   const fmt = (n) => Math.round(n).toLocaleString();
@@ -38,9 +42,12 @@
   let last = null, panelData = null;
   // collapsible panes (left dock and chat): open or closed, remembered per browser
   const paneState = (() => { try { return JSON.parse(localStorage.getItem('quarry.panes') || '{}'); } catch (e) { return {}; } })();
+  // a closed pane folds to the left into an icon tab; its name (and summary) shows as the tab's tooltip
+  const paneTip = (el) => { const ph = el.querySelector('.ph'); if (!ph) return; ph.title = el.classList.contains('closed') ? `${ph.querySelector('.pt')?.textContent || ''}${ph.querySelector('.ps')?.textContent ? ' · ' + ph.querySelector('.ps').textContent : ''} (click to open)` : ''; };
   const setPane = (el, open) => {
     el.classList.toggle('closed', !open);
     el.querySelector('.ph')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    paneTip(el);
     paneState[el.id] = open;
     try { localStorage.setItem('quarry.panes', JSON.stringify(paneState)); } catch (e) {}
     if (el.id === 'chat') document.body.classList.toggle('chat-closed', !open);
@@ -50,12 +57,16 @@
 
 
   // ------------------------------------------------------------------ toasts / xp drops
+  const IMPORTANT = ['level', 'unlock', 'warn', 'blast', 'ach', 'goal'];
   const toast = (m, kind) => {
+    const mode = OPT('toasts', 'all');
+    if (mode === 'off' || (mode === 'important' && !IMPORTANT.includes(kind))) return;
     const d = document.createElement('div'); d.className = 'toast ' + (kind || ''); d.textContent = m;
     $('toasts').appendChild(d); setTimeout(() => d.remove(), 6000);
     while ($('toasts').children.length > 5) $('toasts').firstChild.remove();
   };
   const drop = (ev) => {
+    if (!OPT('xpDrops', true)) return;
     const d = document.createElement('div'); d.className = 'drop' + (ev.m ? ' m' : '');
     d.innerHTML = `+${ev.v >= 100 ? ev.v.toFixed(0) : ev.v.toFixed(1)} <b>${SK[ev.s]}</b>${ev.m ? ' <small>manual ×5</small>' : ' <small>auto</small>'}${ev.w ? `<br><small>${esc(ev.w)}</small>` : ''}`;
     $('xp').appendChild(d); setTimeout(() => d.remove(), 2200);
@@ -132,7 +143,7 @@
   addEventListener('blur', () => { for (const c of [...held]) lightKey(c, false); });
 
   // ------------------------------------------------------------------ minimap (bottom right)
-  const map = { info: null, base: document.createElement('canvas'), ver: -1, zoom: 1.6, northUp: false, prev: null, cur: null };
+  const map = { info: null, base: document.createElement('canvas'), ver: -1, zoom: OPT('mapZoom', 1.6), northUp: OPT('mapNorth', false), prev: null, cur: null };
   map.base.width = map.base.height = 256;
   const ZOOMS = [1.0, 1.6, 2.6, 4.0];
   const MACH = { 0: [5.2, 9.6], 1: [3.4, 6.0], 2: [4.0, 5.6], 3: [3.0, 8.2], 4: [2.8, 7.0] };   // footprint w x l (m) by kind
@@ -147,7 +158,7 @@
   const lerpA = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * t; };
   const drawMap = () => {
     requestAnimationFrame(drawMap);
-    const cv = $('minimap'); if (!cv || !map.cur || !map.info) return;
+    const cv = $('minimap'); if (!cv || !map.cur || !map.info || !OPT('map', true)) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), size = cv.clientWidth;
     if (cv.width !== Math.round(size * dpr)) { cv.width = cv.height = Math.round(size * dpr); }
     const ctx = cv.getContext('2d');
@@ -365,7 +376,7 @@
   const MILESTONES = [2, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 99];
 
   // ------------------------------------------------------------------ pause menu
-  const TABS = ['Skills', 'Skill guides', 'Goals', 'Achievements', 'Unlocks', 'Outfit', 'Crew', 'Controls', 'Appearance', 'Graphics'];
+  const TABS = ['Skills', 'Skill guides', 'Goals', 'Achievements', 'Unlocks', 'Outfit', 'Crew', 'Controls', 'Appearance', 'Graphics', 'Options'];
   let menuOpen = false, menuAt = 0, tab = 'Skills', guideSkill = 0, ignoreUnlock = false;
   const openMenu = (t) => {
     if (t) tab = t;
@@ -455,6 +466,8 @@
     } else if (tab === 'Appearance') {
       B.innerHTML = `<h2>Appearance</h2><p class="sub">Opens the editor with the camera on your worker's face.</p><button class="primary" id="openEd">Edit face & hair</button>`;
       $('openEd').onclick = () => { menuOpen = false; $('menu').style.display = 'none'; openEditor(false); };
+    } else if (tab === 'Options') {
+      if (window.QOpts) QOpts.render(B); else B.innerHTML = '<p class="sub">Options are not available.</p>';
     } else if (tab === 'Graphics') {
       const rs = window.quarryStats?.res || '';
       B.innerHTML = `<h2>Graphics</h2>
@@ -494,7 +507,7 @@
   };
   cv.addEventListener('mousedown', (e) => {
     hideCtx();
-    if (e.button === 0 && !blocked()) quarryCmd(`goto ${ndc(e)}`);
+    if (e.button === 0 && !blocked() && OPT('clickWalk', true)) quarryCmd(`goto ${ndc(e)}`);
   });
   cv.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -531,7 +544,7 @@
     $('skillsBody').innerHTML = GROUPS.map(([g, list]) => `<div class="skg">${g}</div><div class="skl">${list.map(i => {
       const k = panelData?.skills?.[i];
       const tip = k ? `${SK[i]} · level ${lv[i]} · ${fmt(k.xp)} XP${lv[i] < 99 ? ' · ' + fmt(k.next - k.xp) + ' to level ' + (lv[i] + 1) : ''}` : `${SK[i]} · level ${lv[i]}`;
-      return `<button class="skc ${live(i) ? '' : 'off'}" data-sk="${i}" title="${esc(tip)}${live(i) ? '' : ' (coming online)'}"><span class="ic">${ICON[i]}</span><span class="nm">${SK[i]}</span><span class="lv2">${lv[i]}</span>
+      return `<button class="skc ${live(i) ? '' : 'off'}" data-sk="${i}" title="${esc(tip)}${live(i) ? '' : ' (coming online)'}"><span class="ic">${skIcon(i)}</span><span class="nm">${SK[i]}</span><span class="lv2">${lv[i]}</span>
         <span class="xb"><i style="width:${((fr[i] ?? 0) * 100).toFixed(1)}%"></i></span></button>`;
     }).join('')}</div>`).join('') + `<div class="skt"><span>OVERALL <b>${o.toFixed(1)}</b></span><span>TOTAL <b>${total}</b></span></div>`;
     $('skillsBody').querySelectorAll('[data-sk]').forEach(b => b.onclick = () => { guideSkill = +b.dataset.sk; openMenu('Skill guides'); });
@@ -596,7 +609,17 @@
     const el = $(id); if (!el) continue;
     if (id in paneState) setPane(el, paneState[id]);
     el.querySelector('.ph').addEventListener('click', () => togglePane(id));
+    el.querySelector('.ph').addEventListener('mouseenter', () => paneTip(el));
+    el.querySelector('.ph').addEventListener('focus', () => paneTip(el));
+    paneTip(el);
   }
+  $('optBtn')?.addEventListener('click', () => openMenu('Options'));
+  window.QIcons?.onChange(() => { skillsSig = ''; if (last?.lv) renderSkills(last.lv, overall(last.lv), last.total); renderMenu(); });
+  window.QOpts?.onChange((k) => {
+    if (k === 'mapZoom' || k === '*') map.zoom = OPT('mapZoom', 1.6);
+    if (k === 'mapNorth' || k === '*') map.northUp = OPT('mapNorth', false);
+    if (k === 'compactSkills' || k === '*') skillsSig = '';
+  });
 
   // ------------------------------------------------------------------ name tags over other workers' heads
   const tagEls = new Map();
@@ -604,7 +627,8 @@
     requestAnimationFrame(drawTags);
     const root = $('tags');
     if (!root || !window.Module?._qc_tags || !started) return;
-    const hide = menuOpen || $('editor').style.display === 'block';
+    const hide = menuOpen || $('editor').style.display === 'block' || !OPT('tags', true);
+    const ts = OPT('tagScale', 1);
     let list = [];
     if (!hide) try { list = JSON.parse(Module.ccall('qc_tags', 'string', ['number'], [innerWidth / Math.max(1, innerHeight)])); } catch (e) { list = []; }
     const seen = new Set();
@@ -615,7 +639,7 @@
       if (!el) { el = document.createElement('div'); el.textContent = name; root.appendChild(el); tagEls.set(name, el); }
       const x = (nx * 0.5 + 0.5) * innerWidth, y = (0.5 - ny * 0.5) * innerHeight;
       el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px';
-      el.style.fontSize = Math.max(13, Math.min(21, 22 - dist / 14)).toFixed(1) + 'px';
+      el.style.fontSize = (Math.max(13, Math.min(21, 22 - dist / 14)) * ts).toFixed(1) + 'px';
       el.style.opacity = dist > 250 ? Math.max(0.35, 1 - (dist - 250) / 150).toFixed(2) : '1';
     }
     for (const [name, el] of tagEls) if (!seen.has(name)) { el.remove(); tagEls.delete(name); }
@@ -640,7 +664,7 @@
       if (!s.prompt && s.mode === 'loading') { $('status').textContent = 'Building collision…'; return; }
       if (!started && s.kind) {
         started = true;
-        quarryCmd('mapinfo'); applyLive();
+        quarryCmd('mapinfo'); applyLive(); window.QOpts?.applyEngine();
         loadOutfits().then(() => applyOutfit(overall(s.lv)));
         // automated captures (?offscreen) skip the first-play editor unless they ask for it with ?firstplay
         const q = location.search;
@@ -686,7 +710,7 @@
     panel(d) {
       const first = !panelData; panelData = d;
       // live tabs refresh without losing the slider being dragged
-      if (menuOpen && !['Graphics', 'Appearance', 'Outfit'].includes(tab)) renderMenu();
+      if (menuOpen && !['Graphics', 'Appearance', 'Outfit', 'Options'].includes(tab)) renderMenu();
       else if (menuOpen && first) renderMenu();
     },
     mapInfo(json) { map.info = JSON.parse(json); },
