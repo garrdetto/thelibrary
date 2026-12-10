@@ -8,6 +8,7 @@ import type { SiteTheme } from '@/lib/site-themes'
 import { usePoolLobby } from '@/components/PoolLobby'
 import { InvitePopups } from '@/components/SitePresence'
 import { GroupChat } from '@/components/GroupChat'
+import { ChatHistory } from '@/components/ChatHistory'
 import { RIBBON_END, RIBBON_START, RibbonSlot } from '@/components/ribbon/SiteRibbon'
 import type { ChatInvite, ChatModule, InviteKind } from '@/components/GroupChat'
 import { ModuleHub } from '@/components/ModuleHub'
@@ -91,6 +92,7 @@ function Studio() {
   const [presetNotice, setPresetNotice] = useState('')
   const [current, setCurrent] = useState<Creation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
+  const [chatSaves, setChatSaves] = useState(0)
   const [settings, setSettings] = useState<SongSettings>(defaultSettings)
   const [aspect, setAspect] = useState('1:1')
   const [renderer, setRenderer] = useState<StudioRenderer>('site')
@@ -282,6 +284,7 @@ function Studio() {
       setRevision('')
       setLaterVersions([])
       if (action === 'revamp') setRevamp('')
+      if (view === 'chat') setChatSaves(value => value + 1)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Please try again.')
       if (view === 'chat') { setMessages(oldMessages); setInput(prompt) }
@@ -404,6 +407,22 @@ function Studio() {
       setSelection(null)
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save the edit.') }
     finally { setBusy(false) }
+  }
+
+  function startNewChat() {
+    if (busy) return
+    setCurrent(null)
+    setMessages([])
+    setInput('')
+    setError('')
+    setTimeout(() => inputRef.current?.focus(), 50)
+  }
+
+  function openSavedChat(item: Creation) {
+    setCurrent(item)
+    setMessages(item.messages)
+    setInput('')
+    setError('')
   }
 
   function suggest(next: StudioMode, prompt: string) {
@@ -536,6 +555,7 @@ function Studio() {
         {view === 'lens' && <Suspense fallback={<p className="race-loading" role="status"><LoaderCircle className="spin" size={18}/> Loading the lens creator…</p>}><LensCreator/></Suspense>}
         {(view === 'racing' || view === 'oval') && <Suspense fallback={<p className="race-loading" role="status"><LoaderCircle className="spin" size={18}/> Loading the race track…</p>}><Racing key={view} fixedTrack={view === 'oval' ? 'oval' : 'circuit'} players={lobby.players} playerName={lobby.name} joinRequest={raceJoinRequest} onJoinHandled={() => setRaceJoinRequest(0)}/></Suspense>}
         {studioView && wrapStudio(<>{view === 'chat' && <>
+          {access.username && <ChatHistory activeId={current?.kind === 'chat' ? current.id : null} activeTitle={current?.kind === 'chat' ? current.title : null} disabled={busy} refreshKey={chatSaves} onOpen={openSavedChat} onNew={startNewChat} onDeleted={id => { if (current?.id === id) startNewChat() }}/>}
           {!messages.length ? <div className="welcome">
             <div className="welcome-eyebrow"><span className="eyebrow-line"/> A LITTLE SPACE TO MAKE SOMETHING <span className="eyebrow-line"/></div>
             <h1>Good ideas start<br/>with a <span className="thought-word">little thought.<svg viewBox="0 0 280 18" preserveAspectRatio="none" aria-hidden="true"><path d="M3 12Q110 1 275 9M20 16Q150 7 258 13"/></svg></span></h1>
