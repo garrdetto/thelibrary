@@ -2601,7 +2601,9 @@ void command(const char* cmd) {
     } else if (!std::strcmp(cmd, "testtip") && Terrain::kOpenLand && !g_barrows.empty() && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
         // test: tip the carried barrow out where the player stands
         g_trip = Trip{}; g_barrows[0].carrier = 0; g_barrows[0].load = kBarrowCap * 0.8f;
-        g_trip.stage = T_TIPPING; g_barrows[0].tip = 0;
+        g_trip.stage = T_TIPPING; g_barrows[0].tip = 0; g_tipHold = -1.f;
+    } else if (float th; std::sscanf(cmd, "tiphold %f", &th) == 1 && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
+        g_tipHold = th;   // test: freeze the tipping barrow at th seconds (negative lets it run)
     } else if (char on[16]; std::sscanf(cmd, "opt %15s %f", on, &g_optValue) == 2) {
         CamOpts& o = g_camOpt;
         float fv = g_optValue;

@@ -39,6 +39,7 @@ int g_stowTurn = 0;
 // a haul trip the player is on: fetch the barrow, wheel it to the deposit, then walk back to the dig
 struct Trip { int stage = 0; bool dump = false, resume = false; glm::vec3 dumpAt{0}, digTarget{0}, digFwd{0, 0, 1}; };
 Trip g_trip;
+float g_tipHold = -1.f;   // test (offscreen pages): hold the player's barrow at this time into tipping
 enum { T_NONE, T_TO_BARROW, T_TO_DEPOSIT, T_TIPPING };
 
 glm::vec3 flatDir(glm::vec3 v, glm::vec3 fallback = glm::vec3(0, 0, 1)) { v.y = 0; return glm::length(v) > 1e-3f ? glm::normalize(v) : fallback; }
@@ -159,6 +160,7 @@ void updateTrip(float dt) {
     Barrow& b = g_barrows[0];
     if (g_trip.stage == T_TIPPING) {
         if (b.carrier != 0 || g_player.vehicle >= 0) { b.tip = -1.f; g_trip.stage = T_NONE; return; }
+        if (g_tipHold >= 0.f) { b.tip = g_tipHold; return; }
         float was = b.tip;
         b.tip += dt;
         if (was < kTipDump && b.tip >= kTipDump) {
@@ -428,8 +430,9 @@ int heapModel(const char* name, float rx, float h, float rz) {
     const int rings = 10, segs = 28;
     auto hgt = [&](float x, float z) {   // x, z in -1..1
         float u = std::min(1.f, x * x + z * z);
-        float lump = 0.07f * std::sin(x * 7.3f + 1.3f) * std::sin(z * 6.1f + 0.4f) + 0.035f * std::sin(x * 13.f - z * 11.f + 2.f);
-        return h * std::pow(1.f - u, 0.6f) * (0.94f + lump);
+        float lump = 0.16f * std::sin(x * 7.3f + 1.3f) * std::sin(z * 6.1f + 0.4f) + 0.09f * std::sin(x * 13.f - z * 11.f + 2.f) +
+                     0.05f * std::sin(x * 23.f + z * 19.f) * std::sin(z * 17.f - 1.f);
+        return h * std::pow(1.f - u, 0.45f) * (0.9f + lump);
     };
     std::vector<float> v; std::vector<uint32_t> ix;
     auto vert = [&](float x, float z) {
@@ -453,11 +456,11 @@ int heapModel(const char* name, float rx, float h, float rz) {
     return built[name] = R->meshModel(name, v, ix);
 }
 // the barrow's load in six steps, from a skim on the tray floor to heaped above the rim
-int barrowHeap(float f) {
+int barrowHeap(float f) {   // its edge runs into the tray's sides, so only the loose top shows
     static const char* names[6] = {"code_heap_b0", "code_heap_b1", "code_heap_b2", "code_heap_b3", "code_heap_b4", "code_heap_b5"};
     int i = std::clamp((int)std::lround(f * 5.f), 0, 5);
-    float fs = glm::mix(0.6f, 1.f, i / 5.f);
-    return heapModel(names[i], 0.27f * fs, 0.03f + 0.13f * i / 5.f, 0.36f * fs);
+    float fs = glm::mix(0.72f, 1.f, i / 5.f);
+    return heapModel(names[i], 0.34f * fs, 0.03f + 0.08f * i / 5.f, 0.46f * fs);
 }
 glm::vec4 spoilTint(uint8_t mat) {   // linear albedo
     switch (mat) {
