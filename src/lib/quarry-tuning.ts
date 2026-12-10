@@ -143,6 +143,13 @@ export const UI_COLORS = [
 ] as const
 export type UiColorId = (typeof UI_COLORS)[number]['id']
 
+/** Skill icon sets on the page (`modules-src/quarry/web/img/`): a scene for each skill, or the original machine badges. */
+export const ICON_SETS = [
+  { id: 'hd', label: 'HD skill scenes', hint: 'A close-up of the work itself for each skill.', file: (i: number) => `skill-hd-${i}.webp` },
+  { id: 'classic', label: 'Classic badges', hint: 'The original icons: a machine or tool for each skill.', file: (i: number) => `skill-${i}.webp` },
+] as const
+export type IconSetId = (typeof ICON_SETS)[number]['id']
+
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, 'Colours are #rrggbb.')
 const level = z.number().int().min(1).max(99)
 const mult = z.number().min(0).max(100)
@@ -164,7 +171,12 @@ export const quarryTuningSchema = z.object({
   work: z.record(z.enum(ids(WORK)), z.number().finite()),
   world: z.object({ sun: z.number().min(0.05).max(4), fog: z.number().min(0).max(20), colors: z.record(z.enum(ids(WORLD_COLORS)), color) }),
   lights: z.record(z.enum(ids(LIGHTS)), z.object({ color, intensity: z.number().min(0).max(40), range: z.number().min(2).max(60) })),
-  ui: z.object({ colors: z.record(z.enum(ids(UI_COLORS)), color), panelAlpha: z.number().min(0.2).max(1) }),
+  ui: z.object({
+    colors: z.record(z.enum(ids(UI_COLORS)), color),
+    panelAlpha: z.number().min(0.2).max(1),
+    iconSet: z.enum(ICON_SETS.map(s => s.id) as [IconSetId, ...IconSetId[]]),
+    iconChoice: z.boolean(),
+  }),
   economy: z.object({
     baseRate: z.number().min(0.05).max(100),
     coneMult: z.number().min(1).max(10),
@@ -204,7 +216,7 @@ export const defaultQuarryTuning: QuarryTuning = {
   work: fromList(WORK, w => w.value),
   world: { sun: 1, fog: 1, colors: fromList(WORLD_COLORS, c => c.value) },
   lights: fromList(LIGHTS, l => ({ color: l.color, intensity: l.intensity, range: l.range })),
-  ui: { colors: fromList(UI_COLORS, c => c.value), panelAlpha: 0.75 },
+  ui: { colors: fromList(UI_COLORS, c => c.value), panelAlpha: 0.75, iconSet: 'hd', iconChoice: true },
   economy: {
     baseRate: DEFAULT_ECONOMY.baseRate,
     coneMult: DEFAULT_ECONOMY.coneMult,

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Download, LoaderCircle, RotateCcw, Upload, Wand2 } from 'lucide-react'
 import { NumberInput } from './NumberInput'
 import {
-  GATES, LIGHTS, QUARRY_SKILLS, SKINS, TOOLS, UI_COLORS, WORK, WORLD_COLORS, XP_SOURCES,
+  GATES, ICON_SETS, LIGHTS, QUARRY_SKILLS, SKINS, TOOLS, UI_COLORS, WORK, WORLD_COLORS, XP_SOURCES,
   defaultQuarryTuning, normalizeQuarryTuning, xpForLevel,
 } from '../../lib/quarry-tuning'
 import type { QuarryTuning, SkillId } from '../../lib/quarry-tuning'
@@ -18,7 +18,7 @@ const TABS = [
   { id: 'work', label: 'Work rates' },
   { id: 'economy', label: 'Plant economy' },
   { id: 'world', label: 'World & lights' },
-  { id: 'theme', label: 'Page colours' },
+  { id: 'theme', label: 'Page & icons' },
   { id: 'backup', label: 'Backup' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -349,7 +349,24 @@ export default function QuarrySettings() {
       case 'theme': {
         const c = draft.ui.colors
         const panel = `rgba(${[1, 3, 5].map(i => parseInt(c.panel.slice(i, i + 2), 16)).join(',')},${draft.ui.panelAlpha})`
-        return <section className="qs-card">
+        return <>
+        <section className="qs-card">
+          <h3>Skill icons</h3>
+          <p className="adm-help">The thirteen skill icons in the Skills pane, the menu and the loading screen. Players see the change the next time they open the module.</p>
+          <div className="qs-icons" role="radiogroup" aria-label="Skill icon set">
+            {ICON_SETS.map(set => <button key={set.id} type="button" role="radio" aria-checked={draft.ui.iconSet === set.id}
+              className={`qs-iconset${draft.ui.iconSet === set.id ? ' is-on' : ''}`} onClick={() => edit(t => { t.ui.iconSet = set.id })}>
+              <span className="qs-iconset-h"><b>{set.label}</b>{set.id === d.ui.iconSet && <em>default</em>}</span>
+              <span className="qs-iconset-row">{QUARRY_SKILLS.map((s, i) => <img key={s.id} src={`/modules/quarry/img/${set.file(i)}`} alt={s.name} title={s.name} loading="lazy" decoding="async"/>)}</span>
+              <small>{set.hint}</small>
+            </button>)}
+          </div>
+          <label className="qs-check">
+            <input type="checkbox" checked={draft.ui.iconChoice} onChange={event => edit(t => { t.ui.iconChoice = event.target.checked })}/>
+            <span>Let players pick their own set in Options<small>Off: everyone sees the set chosen here.</small></span>
+          </label>
+        </section>
+        <section className="qs-card">
           <h3>Page colours</h3>
           <p className="adm-help">The panels, text and notices drawn over the 3D view.</p>
           <div className="qs-theme">
@@ -373,6 +390,7 @@ export default function QuarrySettings() {
             </div>
           </div>
         </section>
+        </>
       }
       case 'backup': return <section className="qs-card">
         <h3>Backup and restore</h3>

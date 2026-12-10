@@ -196,6 +196,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void qc_command(const char* cmd) {
         qc_command(b);
         return;
     }
+    if (std::sscanf(cmd, "lookseat %f %f %f", &d, &e, &f6) == 3) {   // look at the seated player (offscreen tests)
+        glm::vec3 p = game::playerSeatView() + glm::vec3(0, 0.5f, 0);
+        char b[160]; std::snprintf(b, sizeof b, "look %f %f %f %f %f %f", p.x, p.y, p.z, d, e, f6);
+        qc_command(b);
+        return;
+    }
     if (std::sscanf(cmd, "lookn %d %f %f %f", &ni, &d, &e, &f6) == 4) {   // look at crew member ni (-1 player) from d, elevation, azimuth
         glm::vec3 p = game::personFeet(ni) + glm::vec3(0, 1.0f, 0);
         char b[160]; std::snprintf(b, sizeof b, "look %f %f %f %f %f %f", p.x, p.y, p.z, d, e, f6);

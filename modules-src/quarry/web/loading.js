@@ -6,7 +6,9 @@
   if (!root) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lsk = $('lskills');
-  if (lsk) lsk.innerHTML = Array.from({ length: 13 }, (_, i) => `<img src="img/skill-${i}.webp" alt="" draggable="false">`).join('');
+  const iconSet = (() => { try { return localStorage.getItem('quarry.iconset'); } catch (e) { return null; } })();
+  const iconSrc = (set, i) => set === 'classic' ? `img/skill-${i}.webp` : `img/skill-hd-${i}.webp`;
+  if (lsk) lsk.innerHTML = Array.from({ length: 13 }, (_, i) => `<img src="${iconSrc(iconSet, i)}" alt="" draggable="false">`).join('');
   const strip = lsk ? [...lsk.children] : null;
   const hd = root.querySelector('.lbg i');
   if (hd) { const full = new Image(); full.onload = () => { hd.style.backgroundImage = `url(${full.src})`; hd.classList.add('on'); }; full.src = 'img/loading-bg.webp'; }

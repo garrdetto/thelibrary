@@ -174,6 +174,23 @@ test('owner settings: the defaults are valid, gaps fill from them, and bad value
   assert.equal(xpForLevel(defaultQuarryTuning, 10), Math.floor(60 * 9 + 7 * Math.pow(9, 2.47)))
 })
 
+test('skill icons: the HD set is the default, settings saved before it existed get it, and the classic set can be chosen', async () => {
+  const { defaultQuarryTuning, normalizeQuarryTuning, ICON_SETS } = await import('../src/lib/quarry-tuning')
+  const { existsSync } = await import('node:fs')
+  assert.equal(defaultQuarryTuning.ui.iconSet, 'hd')
+  assert.equal(defaultQuarryTuning.ui.iconChoice, true)
+  const old = normalizeQuarryTuning({ v: 1, ui: { colors: { accent: '#ff0000' }, panelAlpha: 0.6 } })
+  assert.equal(old.success, true)
+  if (old.success) { assert.equal(old.data.ui.iconSet, 'hd'); assert.equal(old.data.ui.panelAlpha, 0.6); assert.equal(old.data.ui.colors.accent, '#ff0000') }
+  const classic = normalizeQuarryTuning({ ui: { iconSet: 'classic', iconChoice: false } })
+  assert.equal(classic.success && classic.data.ui.iconSet, 'classic')
+  assert.equal(normalizeQuarryTuning({ ui: { iconSet: 'neon' } }).success, false)
+  for (const set of ICON_SETS) for (let i = 0; i < 13; i++) {
+    assert.ok(existsSync(`public/modules/quarry/img/${set.file(i)}`), `${set.id} icon ${i}`)
+    assert.ok(existsSync(`modules-src/quarry/web/img/${set.file(i)}`), `${set.id} icon ${i} (source)`)
+  }
+})
+
 test('the plant follows the owner economy', async () => {
   const { advance, buy, deliver, newLedger, price, rate } = await import('../src/lib/quarry-plant')
   const { defaultQuarryTuning, economyOf } = await import('../src/lib/quarry-tuning')
