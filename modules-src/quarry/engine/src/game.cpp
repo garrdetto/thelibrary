@@ -2145,7 +2145,69 @@ void holdTool(Person& p, const anim::Set& S, int kind, glm::vec3 feet) {
     a.grip(S, 0, 1.f); a.grip(S, 1, 1.f);
 }
 
-void animatePerson(Person& p, const char* body, anim::Act act, int seed, float dt, bool seated = false) {
+// ---- operators' hands on the controls
+// In the seat's frame (the seated person's model space): wheeled machines (haul truck, wheel loader) have a steering
+// wheel in front of the chest, tilted toward the driver; tracked ones (excavator, dozer, drill rig) a joystick by each
+// thigh. The captured sit clip shifts about on the seat, so the hips are held where the seat is first, then the hands
+// are laid on the controls (two-bone IK) and closed round them. The controls are drawn with the operator.
+const glm::vec3 kWheelC(0, 0.86f, 0.43f), kWheelN = glm::normalize(glm::vec3(0, 0.55f, -0.83f));
+constexpr float kWheelRad = 0.19f;
+const glm::vec3 kStick[2] = {{0.3f, 0.72f, 0.2f}, {-0.3f, 0.72f, 0.2f}};
+bool wheeledKind(int kind) { return kind == (int)VK::Truck || kind == (int)VK::Loader; }
+void holdControls(Person& p, const anim::Set& S, int kind) {
+    anim::Animator& a = p.an;
+    const anim::Rig& rg = anim::rigOf(S);
+    if (!rg.built || rg.hips < 0) return;
+    glm::vec3 h = a.jointPos(rg.hips), shift(0.f - h.x, 0, -0.05f - h.z);
+    for (auto& g : a.global) g[3] += glm::vec4(shift, 0);
+    glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) - kWheelN * glm::dot(kWheelN, glm::vec3(0, 1, 0)));
+    for (int side = 0; side < 2; ++side) {
+        float sx = side ? -1.f : 1.f;
+        glm::vec3 at, axis;
+        if (wheeledKind(kind)) {   // ten to two on the rim
+            glm::vec3 r = glm::vec3(sx * 0.866f, 0, 0) + up * 0.5f;
+            at = kWheelC + r * kWheelRad;
+            axis = glm::normalize(glm::cross(kWheelN, r));
+        } else { at = kStick[side] + glm::vec3(0, 0.07f, 0); axis = glm::vec3(0, 1, 0); }
+        a.reach(S, side, at, axis);
+        a.grip(S, side, 1.f);
+    }
+}
+int controlsModel(int kind) {
+    static int ids[2] = {-1, -1};
+    int w = wheeledKind(kind) ? 0 : 1;
+    if (ids[w] >= 0) return ids[w];
+    std::vector<float> v; std::vector<uint32_t> ix;
+    if (!w) {
+        glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) - kWheelN * glm::dot(kWheelN, glm::vec3(0, 1, 0))), right(1, 0, 0);
+        const int segs = 18;
+        for (int k = 0; k < segs; ++k) {   // the rim
+            float an = 6.2831853f * (k + 0.5f) / segs;
+            glm::vec3 radial = right * std::sin(an) + up * std::cos(an), tan = glm::cross(kWheelN, radial);
+            glm::mat3 r(tan, kWheelN, radial);
+            boxInto(v, ix, kWheelC + radial * kWheelRad, {kWheelRad * 3.1416f / segs + 0.004f, 0.014f, 0.015f}, r);
+        }
+        glm::mat3 r(right, kWheelN, up);
+        boxInto(v, ix, kWheelC, {0.05f, 0.03f, 0.05f}, r);                                             // hub
+        for (int k = 0; k < 3; ++k) {                                                                     // spokes
+            float an = 6.2831853f * k / 3 + 3.1416f;
+            glm::vec3 radial = right * std::sin(an) + up * std::cos(an);
+            boxInto(v, ix, kWheelC + radial * kWheelRad * 0.5f, {0.012f, 0.01f, kWheelRad * 0.5f}, glm::mat3(glm::cross(kWheelN, radial), kWheelN, radial));
+        }
+        boxInto(v, ix, kWheelC - kWheelN * 0.16f, {0.035f, 0.14f, 0.035f}, r);                          // column
+    } else {
+        glm::mat3 I(1.f);
+        for (int side = 0; side < 2; ++side) {
+            glm::vec3 b = kStick[side];
+            boxInto(v, ix, b - glm::vec3(0, 0.05f, 0), {0.07f, 0.04f, 0.11f}, I);                       // pod on the armrest
+            boxInto(v, ix, b + glm::vec3(0, 0.04f, 0), {0.012f, 0.06f, 0.012f}, I);                    // stick
+            boxInto(v, ix, b + glm::vec3(0, 0.1f, 0), {0.022f, 0.045f, 0.025f}, I);                    // grip
+        }
+    }
+    return ids[w] = R->meshModel(w ? "code_joysticks" : "code_steering", v, ix);
+}
+
+void animatePerson(Person& p, const char* body, anim::Act act, int seed, float dt, bool seated = false, int seatKind = -1) {
     if (p.ch < 0) return;
     glm::vec3 f = phys::characterFeet(p.ch);
     float sp = dt > 0 && p.drawn ? glm::length(glm::vec2(f.x - p.lastFeet.x, f.z - p.lastFeet.z)) / dt : 0.f;
@@ -2162,6 +2224,7 @@ void animatePerson(Person& p, const char* body, anim::Act act, int seed, float d
         if (cn == "pick_swing") holdTool(p, *S, 1, f);
         else if (cn == "shovel_toss" || cn == "gather") holdTool(p, *S, 0, f);
     }
+    if (seated && seatKind >= 0) holdControls(p, *S, seatKind);
     p.an.finish(*S);
 }
 
@@ -2171,6 +2234,11 @@ void editorTick(float dt) {
 
 glm::vec3 machinePos(int i) { return i >= 0 && i < (int)g_m.size() ? g_m[i].pos() : glm::vec3(0); }
 
+glm::vec3 playerSeatView() {
+    if (g_player.vehicle < 0 || g_player.vehicle >= (int)g_m.size()) return g_player.ch >= 0 ? phys::characterFeet(g_player.ch) : glm::vec3(0);
+    const Machine& mc = g_m[g_player.vehicle];
+    return glm::vec3(mc.cabM * Tr(glm::vec3(g_seat[(int)mc.kind])) * glm::vec4(0, 0.4f, 0, 1));
+}
 glm::vec3 personFeet(int i) {
     Person& p = i >= 0 && i < (int)g_npc.size() ? g_npc[i].p : g_player;
     return p.ch >= 0 ? phys::characterFeet(p.ch) : glm::vec3(0);
@@ -2180,17 +2248,19 @@ void animatePeople(float dt) {
     for (size_t i = 0; i < g_helpers.size(); ++i)
         animatePerson(g_helpers[i].p, g_helpers[i].female ? "worker_orange_f" : "worker_orange", anim::Act::Auto, 31 + (int)i * 7, dt);
     bool pv = g_player.vehicle >= 0;
-    animatePerson(g_player, "worker", pv ? anim::Act::Sit : (g_player.plot >= 0 || (g_tunWork && g_atDig && g_archT < 0.f)) ? anim::Act::Dig : (g_coreT >= 0.f || (g_tunWork && g_archT >= 0.f)) ? anim::Act::Inspect : anim::Act::Auto, 7, dt, pv);
+    animatePerson(g_player, "worker", pv ? anim::Act::Sit : (g_player.plot >= 0 || (g_tunWork && g_atDig && g_archT < 0.f)) ? anim::Act::Dig : (g_coreT >= 0.f || (g_tunWork && g_archT >= 0.f)) ? anim::Act::Inspect : anim::Act::Auto, 7, dt, pv,
+                  pv ? (int)g_m[g_player.vehicle].kind : -1);
     for (size_t i = 0; i < g_npc.size(); ++i) {
         Npc& n = g_npc[i];
         bool sv = n.machine >= 0;
-        animatePerson(n.p, n.female ? "worker_orange_f" : "worker_orange", sv ? anim::Act::Sit : npcAct(n), (int)i * 5 + 1, dt, sv);
+        animatePerson(n.p, n.female ? "worker_orange_f" : "worker_orange", sv ? anim::Act::Sit : npcAct(n), (int)i * 5 + 1, dt, sv, sv ? (int)g_m[n.machine].kind : -1);
     }
     for (size_t a = 1; a < g_accts.size(); ++a) {
         auto& ac = g_accts[a];
         if (!ac.here || !ac.online || ac.peer.ch < 0) continue;
         bool sv = ac.peer.vehicle >= 0;
-        animatePerson(ac.peer, "worker", sv ? anim::Act::Sit : ac.peer.plot >= 0 ? anim::Act::Dig : anim::Act::Auto, (int)a * 3 + 2, dt, sv);
+        bool okV = sv && ac.peer.vehicle < (int)g_m.size();
+        animatePerson(ac.peer, "worker", sv ? anim::Act::Sit : ac.peer.plot >= 0 ? anim::Act::Dig : anim::Act::Auto, (int)a * 3 + 2, dt, sv, okV ? (int)g_m[ac.peer.vehicle].kind : -1);
     }
     if (!Terrain::kOpenLand) return;
     for (auto& b : g_barrows) {   // whoever pushes a barrow has both hands on its grips
@@ -2266,6 +2336,7 @@ void draw(float time) {
             glm::mat4 hm = attach("Head");
             R->draw(R->model(body + "__" + kHairModel[lk.hair]), hm, hm, hc, 0.f, -kHairLumRef[lk.hair]);
         }
+        if (seatIn >= 0) R->draw(controlsModel((int)g_m[seatIn].kind), m, p.prevM, glm::vec4(0.09f, 0.09f, 0.1f, 2.f), 0.f);
         if (p.toolKind >= 0) {
             glm::mat4 tm = m * p.tool;
             R->draw(R->model(p.toolKind ? "pickaxe" : "shovel"), tm, tm, glm::vec4(1), 0.3f);

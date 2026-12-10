@@ -67,7 +67,7 @@
     const site = tuning()?.ui?.iconSet === 'classic' ? 'classic' : 'hd';
     return iconChoiceAllowed() && opts.iconSet !== 'site' ? opts.iconSet : site;
   };
-  const engineReady = () => !!(window.quarryCmd && window.Module?.calledRun);
+  const engineReady = () => !!window.quarryCmd && typeof window.Module?._qc_command === 'function';
   const sendEngine = (o) => { if (o.cmd && engineReady()) try { quarryCmd(`opt ${o.cmd} ${typeof opts[o.k] === 'boolean' ? +opts[o.k] : opts[o.k]}`); } catch (e) {} };
   const applyPage = () => {
     const r = document.documentElement, st = r.style, c = r.classList;

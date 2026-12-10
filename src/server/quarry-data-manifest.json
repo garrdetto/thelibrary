@@ -390,11 +390,11 @@
    "size": 5592424
   },
   "models/worker.qanim": {
-   "sha": "782268e3e375825fdabf4f4353fc7854cd86e746c7143027ec2f81efbc6f752a",
-   "size": 1390128
+   "sha": "ff2d42fa73cb53b04d2b991dbba5b7b621e8b333df925095c9fbead3ce41196e",
+   "size": 1621744
   },
   "models/worker.qmesh": {
-   "sha": "bd8979dd6d193861cb1f861411e9e1326c17c3fcb0cbe9fdeddda7559ee0f589",
+   "sha": "9dd4fba337bea94becc72cc8d769e0c9d59705e323e1b1a3859a84120fdcac0d",
    "size": 2291436
   },
   "models/worker__hair_long.qmesh": {
@@ -474,11 +474,11 @@
    "size": 5592424
   },
   "models/worker_orange.qanim": {
-   "sha": "627d92164bf467014aeb4e789c7e2a090a7122d5ae6fe3189a349201c8284edd",
-   "size": 1390128
+   "sha": "ec833a4d1f3a0b6399d0ee9efcfec52c41ac49246e4227fd74731851b1ac30b8",
+   "size": 1621744
   },
   "models/worker_orange.qmesh": {
-   "sha": "b0a3876c7cb92966affa1fa105f0fd98eff3a50ba71ac6936348e2d89f4dd761",
+   "sha": "5cec350f07c1abb6af224de48972026643b4b46aa7c3525f97bbee38256b5a97",
    "size": 3294640
   },
   "models/worker_orange__hair_long.qmesh": {
@@ -554,11 +554,11 @@
    "size": 2796224
   },
   "models/worker_orange_f.qanim": {
-   "sha": "00a5685b808a8f0879c233c84dd0da426efc5c3afb85fbc2eecfe08c6cef4e7d",
-   "size": 1390128
+   "sha": "39f8688e018608ab7f903efc755fc43e35a75e7047e467f375cdbc2c04b75482",
+   "size": 1621744
   },
   "models/worker_orange_f.qmesh": {
-   "sha": "fdf988ee45366dddf6b68716d7397780c0df5a94f617a8c13b3c98021f69de92",
+   "sha": "6ace8f62e889ed350a937a56c6622ea318d7550859efb3f5ffd78d2b2225485a",
    "size": 2243948
   },
   "models/worker_orange_f__hair_long.qmesh": {
