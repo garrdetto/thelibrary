@@ -93,6 +93,9 @@ void mix(Pose& a, const Pose& b, float w) {
 
 // ---------------------------------------------------------------- animator
 
+static constexpr float kSitWindow = 0.85f, kSitPeriod = 7.f;
+static float sitTime(float t) { return kSitWindow * 0.5f * (1.f - std::cos(6.2831853f * std::fmod(t, kSitPeriod) / kSitPeriod)); }
+
 static const char* clipFor(Act a, int step, int seed) {
     switch (a) {
         case Act::Dig: return step % 3 == 2 ? "shovel_toss" : "pick_swing";   // two strikes to loosen, then clear it
@@ -151,6 +154,9 @@ void Animator::update(const Set& s, float dt, float groundSpeed) {
         if (speed > 0.05f) phase = std::fmod(phase + rate * dt, 1.f);
     }
     idleT += dt;
+    // the library's sit clip leans forward onto the knees for most of its length: a seated operator only
+    // plays its upright opening, swaying slowly back and forth through it
+    const int sitClip = s.clip("sit");
     // choose the clip: moving always walks / runs; standing still plays the action
     int want = -1;
     const char* name = speed > 0.45f ? nullptr : clipFor(act, step, seed);
@@ -165,7 +171,8 @@ void Animator::update(const Set& s, float dt, float groundSpeed) {
     if (cur >= 0) {
         const Clip& c = s.clips[cur];
         t += dt;
-        if (t >= c.duration()) {
+        if (cur == sitClip) t = std::fmod(t, kSitPeriod);
+        else if (t >= c.duration()) {
             ++step;
             int next = s.clip(clipFor(act, step, seed) ? clipFor(act, step, seed) : "idle");
             if (act == Act::Auto) next = -1;
@@ -179,9 +186,9 @@ void Animator::update(const Set& s, float dt, float groundSpeed) {
     if (from >= 0 && from < (int)s.clips.size()) fromT = std::min(fromT + dt, s.clips[from].duration());
 
     // evaluate
-    evalClip(s, cur, t, pa);
+    evalClip(s, cur, cur >= 0 && cur == sitClip ? sitTime(t) : t, pa);
     if (fade < 1 && from != -2) {
-        evalClip(s, from, fromT, pc);
+        evalClip(s, from, from == sitClip ? sitTime(fromT) : fromT, pc);
         float w = glm::smoothstep(0.f, 1.f, fade);
         mix(pc, pa, w); std::swap(pa, pc);
     }

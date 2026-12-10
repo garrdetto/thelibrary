@@ -2160,6 +2160,12 @@ void holdControls(Person& p, const anim::Set& S, int kind) {
     if (!rg.built || rg.hips < 0) return;
     glm::vec3 h = a.jointPos(rg.hips), shift(0.f - h.x, 0, -0.05f - h.z);
     for (auto& g : a.global) g[3] += glm::vec4(shift, 0);
+    if (rg.arm[0] >= 0 && rg.arm[1] >= 0)
+        for (int it = 0; it < 2; ++it) {   // sit up: never more than about 11 degrees forward of the hips
+            glm::vec3 d = (a.jointPos(rg.arm[0]) + a.jointPos(rg.arm[1])) * 0.5f - a.jointPos(rg.hips);
+            float lean = std::atan2(d.z, d.y);
+            if (lean > 0.2f) a.lean(S, 0.2f - lean);
+        }
     glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) - kWheelN * glm::dot(kWheelN, glm::vec3(0, 1, 0)));
     for (int side = 0; side < 2; ++side) {
         float sx = side ? -1.f : 1.f;
@@ -2277,6 +2283,7 @@ void animatePeople(float dt) {
     }
 }
 
+bool g_hideCab = false;
 void draw(float time) {
     (void)time;
     const auto& skinTint = kCosmetics[g_prog.skin].tint;
@@ -2292,7 +2299,8 @@ void draw(float time) {
         } else { cur[0] = m.xform(); ids[0] = m.model; }
         glm::vec4 tint = m.owner == PLAYER ? skinTint : glm::vec4(1);
         tint.a = 2.f;   // painted bodywork: keeps 15 % gloss (gloss rule, mesh.wgsl)
-        for (int i = 0; i < n; ++i) R->draw(ids[i], cur[i], m.havePrev ? m.prev[i] : cur[i], tint, m.dirt);
+        bool hide = g_hideCab && &m - g_m.data() == g_player.vehicle;
+        for (int i = 0; i < n && !hide; ++i) R->draw(ids[i], cur[i], m.havePrev ? m.prev[i] : cur[i], tint, m.dirt);
         for (int i = 0; i < n; ++i) m.prev[i] = cur[i];
         m.havePrev = true;
         m.cabM = m.kind == VK::Excavator ? cur[1] : cur[0];
@@ -2604,6 +2612,8 @@ void command(const char* cmd) {
         g_trip.stage = T_TIPPING; g_barrows[0].tip = 0; g_tipHold = -1.f;
     } else if (float th; std::sscanf(cmd, "tiphold %f", &th) == 1 && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
         g_tipHold = th;   // test: freeze the tipping barrow at th seconds (negative lets it run)
+    } else if (int hc; std::sscanf(cmd, "hidecab %d", &hc) == 1 && EM_ASM_INT({ return location.search.indexOf('offscreen') >= 0; })) {
+        g_hideCab = hc != 0;   // test: leave the player's machine out of the picture to see the operator's hands
     } else if (char on[16]; std::sscanf(cmd, "opt %15s %f", on, &g_optValue) == 2) {
         CamOpts& o = g_camOpt;
         float fv = g_optValue;
