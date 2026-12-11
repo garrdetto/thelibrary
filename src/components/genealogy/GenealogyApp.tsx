@@ -1,10 +1,50 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { LoaderCircle, Plus, Search, Trash2, UserPlus } from 'lucide-react'
 import { displayName, lifespan } from '../../lib/genealogy/types'
 import { useTree, type TreeApi } from './useTree'
 import { PersonEditor } from './PersonEditor'
 import { PersonPanel } from './PersonPanel'
 import { ReviewQueue } from './ReviewQueue'
+import { Explorer } from './tabs/Explorer'
+
+const TABS = [
+  { id: 'explorer', label: 'Explorer' },
+  { id: 'people', label: 'People' },
+] as const
+
+type TabId = typeof TABS[number]['id']
+
+function tabFromHash(): TabId {
+  if (typeof window === 'undefined') return 'explorer'
+  const id = window.location.hash.slice(1)
+  return TABS.find(tab => tab.id === id)?.id ?? 'explorer'
+}
+
+function useHashTab() {
+  const [tab, setTab] = useState<TabId>('explorer')
+  useEffect(() => {
+    const sync = () => setTab(tabFromHash())
+    sync()
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+  const go = (id: TabId) => { if (window.location.hash !== `#${id}`) window.history.pushState(null, '', `#${id}`); setTab(id) }
+  return [tab, go] as const
+}
+
+function Tabs({ tab, go }: { tab: TabId; go: (id: TabId) => void }) {
+  const move = (event: KeyboardEvent, index: number) => {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    event.preventDefault()
+    const next = TABS[(index + step + TABS.length) % TABS.length]
+    go(next.id)
+    document.getElementById(`gn-tab-${next.id}`)?.focus()
+  }
+  return <div className="gn-tabs" role="tablist" aria-label="Genealogy views">
+    {TABS.map((item, index) => <button key={item.id} id={`gn-tab-${item.id}`} type="button" role="tab" aria-selected={tab === item.id} aria-controls={`gn-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1} className={tab === item.id ? 'is-active' : ''} onClick={() => go(item.id)} onKeyDown={event => move(event, index)}>{item.label}</button>)}
+  </div>
+}
 
 function NewTree({ api }: { api: TreeApi }) {
   const [name, setName] = useState('')
@@ -28,10 +68,10 @@ function TreeBar({ api }: { api: TreeApi }) {
   </div>
 }
 
-function People({ api }: { api: TreeApi }) {
+function People({ api, initial }: { api: TreeApi; initial: string | null }) {
   const snapshot = api.snapshot!
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string | null>(snapshot.tree.rootPersonId)
+  const [selected, setSelected] = useState<string | null>(initial ?? snapshot.tree.rootPersonId)
   const [adding, setAdding] = useState(false)
   useEffect(() => { if (selected && !api.personById.has(selected)) setSelected(snapshot.tree.rootPersonId) }, [api.personById, selected, snapshot.tree.rootPersonId])
   const list = useMemo(() => {
@@ -66,6 +106,9 @@ function People({ api }: { api: TreeApi }) {
 
 export default function GenealogyApp() {
   const api = useTree()
+  const [tab, go] = useHashTab()
+  const [peopleFocus, setPeopleFocus] = useState<string | null>(null)
+  const showPeople = (id: string) => { setPeopleFocus(id); go('people') }
   return <div className="gn-app">
     <TreeBar api={api}/>
     {api.notice && <p className="gn-error" role="alert">{api.notice} <button type="button" className="gn-link" onClick={() => api.setNotice(null)}>Dismiss</button></p>}
@@ -73,6 +116,8 @@ export default function GenealogyApp() {
     {api.status.state === 'loading' && <div className="gn-gate" role="status"><LoaderCircle size={22} className="spin" aria-hidden/><p>Loading your trees…</p></div>}
     {api.status.state === 'error' && <div className="gn-gate" role="alert"><h2>Could not load your trees</h2><p>{api.status.message}</p><button type="button" className="gn-button" onClick={() => void api.reload()}>Try again</button></div>}
     {api.status.state === 'ready' && !api.snapshot && <div className="gn-empty"><h2>No trees yet</h2><p>Create a tree above to start your research.</p></div>}
-    {api.status.state === 'ready' && api.snapshot && <People api={api}/>}
+    {api.status.state === 'ready' && api.snapshot && api.snapshot.persons.length > 0 && <Tabs tab={tab} go={go}/>}
+    {api.status.state === 'ready' && api.snapshot && (api.snapshot.persons.length === 0 || tab === 'people') && <div id="gn-panel-people" role="tabpanel" aria-labelledby="gn-tab-people"><People key={peopleFocus ?? 'list'} api={api} initial={peopleFocus}/></div>}
+    {api.status.state === 'ready' && api.snapshot && api.snapshot.persons.length > 0 && tab === 'explorer' && <div id="gn-panel-explorer" role="tabpanel" aria-labelledby="gn-tab-explorer"><Explorer key={api.snapshot.tree.id} api={api} onShowPeople={showPeople}/></div>}
   </div>
 }
