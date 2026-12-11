@@ -210,3 +210,46 @@ test('the plant follows the owner economy', async () => {
   assert.equal(buy(l, 'cone', 2, eco), null)
   assert.equal(rate(l, eco), 6)
 })
+
+test('quarry world keeps terrain bricks queued when a save fails, and accepts a batch that overdraws the rate budget', async () => {
+  const { deflateRawSync } = await import('node:zlib')
+  const { QuarryWorld } = await import('../src/server/quarry-world')
+  const saved = new Map<number, number>()
+  let failNext = false
+  const statement = (sql: string, args: unknown[] = []) => ({
+    sql, args,
+    bind: (...a: unknown[]) => statement(sql, a),
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({}),
+  })
+  const DB = {
+    prepare: (sql: string) => statement(sql),
+    batch: async (list: Array<{ sql: string; args: unknown[] }>) => {
+      if (failNext) { failNext = false; throw new Error('D1 unavailable') }
+      for (const s of list) if (s.sql.startsWith('INSERT INTO quarry_bricks')) saved.set(s.args[0] as number, s.args[2] as number)
+      return []
+    },
+  }
+  const world = new QuarryWorld({ blockConcurrencyWhile: (f: () => Promise<void>) => f() } as never, { DB } as never)
+  const w = world as unknown as {
+    loaded: Promise<void>; dirtyBricks: Set<number>; bricks: Map<number, Uint8Array>; flushTimer: ReturnType<typeof setTimeout> | null
+    flush(): Promise<void>; onBricks(player: unknown, packet: Uint8Array): Promise<void>
+  }
+  await w.loaded
+  const record = new Uint8Array(1028)
+  new DataView(record.buffer).setUint32(0, 4242, true)
+  record[4] = 7
+  const player = { key: 'u:1', tokens: 0.5, refilled: Date.now(), socket: { send() {} } }
+  await w.onBricks(player, new Uint8Array(deflateRawSync(record)))
+  assert.equal(w.bricks.get(4242)?.[0], 7, 'a batch is applied while any budget is left')
+  assert.ok(w.dirtyBricks.has(4242))
+  if (w.flushTimer) { clearTimeout(w.flushTimer); w.flushTimer = null }
+  failNext = true
+  await w.flush()
+  assert.ok(w.dirtyBricks.has(4242), 'a failed save keeps the brick for the next flush')
+  if (w.flushTimer) { clearTimeout(w.flushTimer); w.flushTimer = null }
+  await w.flush()
+  assert.ok(saved.has(4242), 'the retry saves it')
+  assert.equal(w.dirtyBricks.size, 0)
+})

@@ -31,7 +31,7 @@
     if (document.hidden && !bgWorker && window.Module?._qc_bg_tick && window.QOpts?.get('keepWorking') !== false) {
       try {
         bgWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'], { type: 'text/javascript' })));
-        bgWorker.onmessage = () => { if (document.hidden) window.Module._qc_bg_tick(); };
+        bgWorker.onmessage = () => { if (document.hidden) { window.Module._qc_bg_tick(); window.QSite?.flushBricks?.(); } };
       } catch (e) { bgWorker = null; }
     } else if (!document.hidden && bgWorker) { bgWorker.terminate(); bgWorker = null; }
   };

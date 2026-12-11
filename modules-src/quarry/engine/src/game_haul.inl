@@ -147,6 +147,13 @@ void fetchBarrowThenDig(glm::vec3 target, glm::vec3 fwd) {
     g_trip.stage = T_TO_BARROW;
     goalTo(A_WALK, b.pos - flatDir(b.pos - phys::characterFeet(g_player.ch)) * 0.9f, b.pos);
 }
+// start digging at `target`: anywhere on the map, bringing the worker's own barrow along when it was left elsewhere
+void digAt(glm::vec3 target, glm::vec3 fwd) {
+    const Barrow* b = Terrain::kOpenLand && !g_barrows.empty() ? &g_barrows[0] : nullptr;
+    if (b && b->carrier != 0 && hdist(b->pos, target) > 3.5f && !g_prog.gate("skid_loader")) { fetchBarrowThenDig(target, fwd); return; }
+    goalTo(A_DIG, target - fwd * 1.05f, target);
+    g_goal.face = fwd;
+}
 void resumeDigAfterTrip() {
     if (!g_trip.resume) return;
     glm::vec3 t = g_trip.digTarget;

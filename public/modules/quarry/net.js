@@ -155,18 +155,40 @@
     const d = Module.ccall('qc_net_state', 'string', [], []);
     ws.send(JSON.stringify({ t: 's', d }));
   }
-  async function sendBricks() {
-    if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 4e6) return;
-    const n = Module.ccall('qc_bricks_take', 'number', ['number'], [96]);
-    if (!n) return;
-    const p = Module.ccall('qc_bricks_buf', 'number', [], []);
-    const bytes = Module.HEAPU8.slice(p, p + n * 1028);
-    // compressed, then base64 in a text frame: some proxies drop binary frames sent by the browser
-    const z = new Uint8Array(await deflate(bytes));
-    let bin = '';
-    for (let i = 0; i < z.length; i += 0x8000) bin += String.fromCharCode.apply(null, z.subarray(i, i + 0x8000));
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'b', d: btoa(bin) }));
+  // terrain edits go out in order, at most BRICK_RATE a second (the server allows 1,500), and a backlog drains as fast as
+  // that allows, so a hidden tab or a closing page doesn't leave edits behind
+  const BRICK_RATE = 1200;
+  let brickHold = '', brickBusy = false, brickTokens = BRICK_RATE, brickAt = performance.now();
+  async function sendBricks(rounds = 1) {
+    if (brickBusy) return;
+    brickBusy = true;
+    try {
+      for (let r = 0; r < rounds; r++) {
+        if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 4e6) return;
+        const now = performance.now();
+        brickTokens = Math.min(BRICK_RATE * 2, brickTokens + (now - brickAt) / 1000 * BRICK_RATE);
+        brickAt = now;
+        if (brickHold) { ws.send(brickHold); brickHold = ''; continue; }
+        const want = Math.min(256, Math.floor(brickTokens));
+        if (want < 1) return;
+        const n = Module.ccall('qc_bricks_take', 'number', ['number'], [want]);
+        if (!n) return;
+        brickTokens -= n;
+        const p = Module.ccall('qc_bricks_buf', 'number', [], []);
+        const bytes = Module.HEAPU8.slice(p, p + n * 1028);
+        // compressed, then base64 in a text frame: some proxies drop binary frames sent by the browser
+        const z = new Uint8Array(await deflate(bytes));
+        let bin = '';
+        for (let i = 0; i < z.length; i += 0x8000) bin += String.fromCharCode.apply(null, z.subarray(i, i + 0x8000));
+        const msg = JSON.stringify({ t: 'b', d: btoa(bin) });
+        if (ws && ws.readyState === 1) ws.send(msg);
+        else { brickHold = msg; return; }
+      }
+    } finally { brickBusy = false; }
   }
+  const flushBricks = () => { sendBricks(8).catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushBricks(); });
+  addEventListener('pagehide', flushBricks);
 
   function connect() {
     if (!onSite) return;
@@ -188,7 +210,7 @@
       retry = Math.min(retry * 2, 30000);
     };
     if (!stateTimer) stateTimer = setInterval(sendState, 100);
-    if (!brickTimer) brickTimer = setInterval(() => { sendBricks().catch(() => {}); }, 200);
+    if (!brickTimer) brickTimer = setInterval(() => { sendBricks(3).catch(() => {}); }, 200);
   }
 
   // site chat: one line of text to everyone on site; false when the link is down
@@ -211,7 +233,7 @@
   setInterval(() => { while (unsent.length && send(unsent[0])) unsent.shift(); }, 3000);
 
   window.QSite = {
-    onSite, profile, store, loadProfile, connect, sendChat, deliver,
+    onSite, profile, store, loadProfile, connect, sendChat, deliver, flushBricks,
     sell: () => send({ t: 'sell' }),
     buy: (u, lvl) => send({ t: 'buy', u, lvl }),
     company: (op, args = {}) => send({ t: 'co', op, ...args }),
