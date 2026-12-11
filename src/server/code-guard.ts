@@ -36,7 +36,7 @@ export function looksLikeCode(text: string) {
 export const NO_CODE_MESSAGE: Record<'chat' | 'image' | 'lyrics' | 'voice', string> = {
   chat: 'This chat doesn\'t write code, scripts or programs. Ask about anything else, including how to use your browser, DevTools, or inspect and change elements on a page.',
   image: 'The Image Studio only makes and edits pictures. It does not take or produce code, scripts or markup.',
-  lyrics: 'The Lyric Studio only writes song lyrics. It does not take or produce code, scripts or markup.',
+  lyrics: 'LyricLord only writes song lyrics. It does not take or produce code, scripts or markup.',
   voice: 'The Voice Generator only designs voices and reads text aloud. It does not take code, scripts or markup.',
 }
 

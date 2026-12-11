@@ -11,7 +11,7 @@ import { SlotWallet } from './SlotWallet'
 
 export type Account = { id: string; username: string; pages: string[]; grants: string[]; radar: boolean; isAdmin: boolean; isOwner: boolean; needsPassword: boolean; createdAt: number }
 
-const studioLabels: Record<(typeof studioGrants)[number], string> = { chat: 'AI chat', image: 'Image studio', lyrics: 'Lyric studio', voice: 'Voice generator' }
+const studioLabels: Record<(typeof studioGrants)[number], string> = { chat: 'AI chat', image: 'Image studio', lyrics: 'LyricLord', voice: 'Voice generator' }
 const moduleTitles = new Map<string, string>(learningModules.map(item => [item.id, item.title]))
 
 function startingGrants(account: Account) {
