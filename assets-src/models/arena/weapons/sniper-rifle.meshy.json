@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "settings": {
+    "prompt": "futuristic sci-fi long-range sniper rifle, very long fluted barrel with large angular muzzle brake, large telescopic scope with lens caps, gunmetal grey and dark charcoal armored panels, bipod folded under barrel, box magazine, bolt housing details, hard-surface game asset, side view",
+    "target": "furniture",
+    "negative": "floor, background, text, logos",
+    "aiModel": "latest",
+    "polycount": 20000,
+    "texturePrompt": "",
+    "rig": false,
+    "height": null
+  },
+  "tasks": {
+    "preview": {
+      "id": "01a24e8c-de71-70a0-9666-d336951fc1c3",
+      "status": "SUCCEEDED",
+      "startedAt": "2026-12-07T03:29:47.084Z",
+      "credits": 20
+    },
+    "refine": {
+      "id": "01a24e8d-a03b-778b-bb17-4b123a373724",
+      "status": "SUCCEEDED",
+      "startedAt": "2026-12-07T03:30:34.247Z",
+      "credits": 10
+    }
+  },
+  "credits": 30,
+  "files": [
+    "assets-src/models/arena/weapons/sniper-rifle.glb"
+  ],
+  "createdAt": "2026-12-07T03:29:44.103Z",
+  "clips": [],
+  "cleanup": "generic (Blender 5.3.0)",
+  "updatedAt": "2026-12-07T03:30:58.112Z"
+}

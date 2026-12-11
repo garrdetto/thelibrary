@@ -17,6 +17,12 @@ on:
         default: github
         type: choice
         options: [github, laptop]
+      account:
+        description: Which Claude account runs it (main uses ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, or the laptop's sign-in; second uses CLAUDE_CODE_OAUTH_TOKEN_2)
+        required: false
+        default: main
+        type: choice
+        options: [main, second]
 
 permissions:
   contents: write
@@ -75,8 +81,10 @@ jobs:
           pnpm install --no-frozen-lockfile
           npm install -g @anthropic-ai/claude-code
 
-      # On GitHub, Claude uses the API key (or subscription token) secret. On the
-      # laptop it uses the Claude account signed in there instead (`claude` → /login).
+      # The main account: on GitHub the API key (or subscription token) secret, on the
+      # laptop the Claude account signed in there (`claude` → /login). The second
+      # account (picked in the admin chat) uses the CLAUDE_CODE_OAUTH_TOKEN_2 secret
+      # everywhere; run.mjs swaps it in and fails clearly when it is missing.
       # GH_TOKEN lets Claude use git and gh (pull requests, branches, checks, merging);
       # run.mjs hands it to git through a credential helper so nothing is saved to disk.
       - name: Ask Claude
@@ -84,6 +92,8 @@ jobs:
           GH_TOKEN: ${{ secrets.CLAUDE_GITHUB_TOKEN || github.token }}
           ANTHROPIC_API_KEY: ${{ runner.environment != 'self-hosted' && secrets.ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ runner.environment != 'self-hosted' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+          SITE_CHANGES_ACCOUNT: ${{ inputs.account || 'main' }}
           SITE_CHANGES_LOCAL_LOGIN: ${{ runner.environment == 'self-hosted' && '1' || '' }}
           SITE_CHANGES_MODEL: ${{ vars.SITE_CHANGES_MODEL }}
           # 3D models: scripts/meshy-generate.mjs reads these. MESHY_MAX_CREDITS caps one model's estimate.

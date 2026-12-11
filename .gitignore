@@ -19,7 +19,6 @@ public/modules/shorttrack.html
 public/modules/party.html
 public/modules/pingpong.html
 public/modules/angler.html
-public/modules/bushleague.html
 public/modules/county.html
 .e2e/
 public/modules/hood.html
@@ -35,6 +34,7 @@ public/modules/railsetup/
 public/modules/modollaz.html
 public/modules/trucksim.html
 public/modules/takeflight.html
+public/modules/homebuilder.html
 __pycache__/
 .meshy-cache/
 
@@ -54,3 +54,10 @@ data/*.toml
 data/*.tmp
 data/*.lock
 axiom-session/
+modules-src/quarry/third_party/
+modules-src/quarry/build/
+modules-src/quarry/web/quarry.js
+modules-src/quarry/web/quarry.wasm
+modules-src/quarry/web/data/
+
+.homebuilder-build/

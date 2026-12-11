@@ -1,0 +1,2 @@
+modules-src/homebuilder/wasm/homebuilder.mjs -text
+modules-src/homebuilder/wasm/homebuilder.wasm binary

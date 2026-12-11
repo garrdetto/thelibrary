@@ -75,7 +75,7 @@ export function leanPayload(payload: RadarPayload, fullFor: number, tokenLimit =
 
 function slimLive(live: { at: number; tokens: Record<string, RadarLiveFigures> } | undefined) {
   if (!live) return live
-  return { at: live.at, tokens: Object.fromEntries(Object.entries(live.tokens).map(([mint, figures]) => [mint, { ...figures, scoreLedger: undefined, scoreTrail: undefined }])) }
+  return { at: live.at, tokens: Object.fromEntries(Object.entries(live.tokens).map(([mint, figures]) => [mint, { ...figures, scoreLedger: undefined, scoreTrail: undefined, momentum: figures.momentum ? { ...figures.momentum, positives: [], penalties: [] } : figures.momentum, axiomScore: figures.axiomScore ? { ...figures.axiomScore, parts: [] } : figures.axiomScore }])) }
 }
 
 const detailCache = new Map<string, { at: number; detail: RadarTokenDetail }>()
@@ -96,7 +96,7 @@ function collectDetails(payload: RadarPayload, historyLimit: number) {
   const details: Record<string, RadarTokenDetail> = {}
   for (const token of payload.tokens) {
     const detail = detailCache.get(token.mint)?.detail
-    if (detail) details[token.mint] = { ...detail, history: thin(detail.history, historyLimit), live: thin(detail.live, 90), token: { ...detail.token, history: thin(detail.token.history, 45), spark: { fast: [], slow: [] } } }
+    if (detail) details[token.mint] = { ...detail, history: thin(detail.history, historyLimit), live: thin(detail.live, 90), axiomChart: detail.axiomChart ? thin(detail.axiomChart, historyLimit) : undefined, token: { ...detail.token, history: thin(detail.token.history, 45), spark: { fast: [], slow: [] } } }
   }
   return details
 }

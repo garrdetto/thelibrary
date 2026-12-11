@@ -1,6 +1,6 @@
 # the library
 
-TanStack Start / React 19 site on Cloudflare Workers ("the library"): learning modules (3D modules built from `modules-src/`, single-file modules in `public/modules/`, and React views such as Thrill Park and Lens Creator), creative studios (AI chat, images, lyrics, voices), accounts and the admin console, plus owner-only tools (Axiom Radar, GSPro Analyzer). Live multiplayer for pool, racing, Thrill Park and Vector Arena runs on the Node service in `server/` (Railway); other online rooms use Durable Objects or PeerJS. The initial route must render this product, never a starter demo.
+TanStack Start / React 19 site on Cloudflare Workers ("the library"): learning modules (3D modules built from `modules-src/`, single-file modules in `public/modules/`, and React views such as Thrill Park and Lens Creator), creative studios (AI chat, images, lyrics, voices), accounts and the admin console, plus owner-only tools (Axiom Radar, GSPro Analyzer, Genealogy). Live multiplayer for pool, racing, Thrill Park and Vector Arena runs on the Node service in `server/` (Railway); other online rooms use Durable Objects or PeerJS. The initial route must render this product, never a starter demo.
 
 ## Keeping these instructions small
 
@@ -22,6 +22,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Racing (Max Secure Circuit, Oval Speedway) and pool | `src/components/Racing.tsx`, `server/racing-engine.mjs` | `docs/agents/racing.md` |
 | Music player and radio | `src/components/music/` | `docs/agents/music.md` |
 | GSPro Analyzer | `src/components/gspro/`, `src/lib/gspro/` | `docs/agents/gspro.md` |
+| Genealogy (owner switch, admin only) | `src/components/genealogy/`, `src/lib/genealogy/`, `src/server/genealogy/` | `docs/agents/genealogy.md` |
 | Lens Creator | `src/components/LensCreator.tsx`, `src/lib/lens-*.ts` | `docs/agents/lens.md` |
 | Life Sim and the Montello builder | `modules-src/foxlake/`, `modules-src/tello/`, `src/components/world/` | `docs/agents/modules/lifesim.md` |
 | Rack & Reel | `modules-src/rackreel/` | `docs/agents/modules/rackreel.md` |
@@ -30,7 +31,6 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Short Track Showdown | `modules-src/shorttrack/` | `docs/agents/modules/shorttrack.md` |
 | Darts | `modules-src/darts/` | `docs/agents/modules/darts.md` |
 | The Hood | `modules-src/hood/` | `docs/agents/modules/hood.md` |
-| Bush League Baseball | `modules-src/bushleague/` | `docs/agents/modules/bushleague.md` |
 | Demo Derby | `modules-src/demoderby/` | `docs/agents/modules/demoderby.md` |
 | Fairway Nine | `modules-src/fairway/` | `docs/agents/modules/fairway.md` |
 | Northwoods Angler | `modules-src/angler/` | `docs/agents/modules/angler.md` |
@@ -38,9 +38,11 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Kestrel County | `modules-src/county/` | `docs/agents/modules/county.md` |
 | Pro Skater AI | `modules-src/proskater/` | `docs/agents/modules/proskater.md` |
 | Bridge Builder | `modules-src/bridge/` | `docs/agents/modules/bridge.md` |
+| Home Builder (C++/WebGPU engine) | `modules-src/homebuilder/`, `ARCHITECTURE_PLAN.md` | `docs/agents/modules/homebuilder.md` |
 | Straight Rail Setup Lab | `modules-src/railsetup/` | `docs/agents/modules/railsetup.md` |
 | Take Flight (career flight simulator) | `modules-src/takeflight/` | `docs/agents/modules/takeflight.md` |
 | Truck Simulator | `modules-src/trucksim/`, `src/server/routes/trucksim.ts` | `docs/agents/modules/trucksim.md` |
+| Quarry Works | `modules-src/quarry/`, `src/server/quarry-world.ts`, `src/server/routes/quarry.ts` | `docs/agents/modules/quarry.md` |
 | Sun Vault, Beanstalk Bounty, Mo' Dollaz | `modules-src/sunvault/`, `beanstalk/`, `modollaz/` | `docs/agents/modules/slots.md` |
 
 The 3D code index is `docs/ENGINE-MAP.md`; the shared 3D engine is `engine/`.
@@ -76,7 +78,7 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 
 ## Platform rules
 
-- All AI runs server-side. The studios (AI chat, Image Studio, Lyric Studio) run on Gemini with the `GEMINI_API_KEY` Worker secret through `src/server/studio-ai.ts`: chat and lyrics are written by `gemini-3-flash-preview`, which also vets every image request and writes its render instruction before `gemini-3.1-flash-image` draws it. With no Google key set, the studios run on OpenAI instead (`OPENAI_API_KEY`, see `docs/agents/studios.md`). Claude (`ANTHROPIC_API_KEY`) is used only by the Short Track paint designer and the site-change runs. The Voice Generator uses ElevenLabs with the `ELEVENLABS_API_KEY` Worker secret. Studios never accept or produce code (see `src/server/code-guard.ts`); each studio is only for what its name says. The rest of the site uses Gemini with the Gemini API key secret, and Meshy 3D generation (admin only) with `MESHY_API_KEY`. Text uses `gemini-3-flash-preview`; images use `gemini-3.1-flash-image`; songs use Lyria (`lyria-3.5`, `lyria-3-clip-preview`). Song Maker exception: its free mode needs no key; `public/modules/songmaker-synth.js` builds the instrumental in the browser with Web Audio, and `write` falls back to the keyless Pollinations text API, then to the offline template writer in `src/server/keyless-lyrics.ts`. Never expose environment values or provider errors.
+- All AI runs server-side. The studios (AI chat, Image Studio, LyricLord) run on Gemini with the `GEMINI_API_KEY` Worker secret through `src/server/studio-ai.ts`: chat and lyrics are written by `gemini-3-flash-preview`, which also vets every image request and writes its render instruction before `gemini-3.1-flash-image` draws it. With no Google key set, the studios run on OpenAI instead (`OPENAI_API_KEY`, see `docs/agents/studios.md`). Claude (`ANTHROPIC_API_KEY`) is used only by the Short Track paint designer and the site-change runs. The Voice Generator uses ElevenLabs with the `ELEVENLABS_API_KEY` Worker secret. Studios never accept or produce code (see `src/server/code-guard.ts`); each studio is only for what its name says. The rest of the site uses Gemini with the Gemini API key secret, and Meshy 3D generation (admin only) with `MESHY_API_KEY`. Text uses `gemini-3-flash-preview`; images use `gemini-3.1-flash-image`; songs use Lyria (`lyria-3.5`, `lyria-3-clip-preview`). Song Maker exception: its free mode needs no key; `public/modules/songmaker-synth.js` builds the instrumental in the browser with Web Audio, and `write` falls back to the keyless Pollinations text API, then to the offline template writer in `src/server/keyless-lyrics.ts`. Never expose environment values or provider errors.
 - Use D1 for structured records and KV for binary data. Never use local files, browser storage, or in-memory persistence for data that must persist.
 - Axiom Radar exception: the self-hosted tracker and paper-trading bot keep their working data in SQLite on the owner's machine (`data/`); do not move other features onto it.
 - Schema changes go in a new numbered file in `migrations/` and are applied with `wrangler d1 migrations apply thelibrary-db --remote`.
@@ -94,8 +96,8 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 ## Studio rules
 
 - Never claim chat includes live browsing or personal document retrieval.
-- No code in any studio: chat, images and lyrics refuse requests for code, scripts, commands or markup, reject inputs that contain code, and discard any output that looks like code. Each studio stays on its own purpose (chat converses, Image Studio makes and edits pictures, Lyric Studio writes lyrics).
-- Lyrics are written in plain, literal, logical everyday language: no metaphors, similes, personification, invented phrases or forced rhymes; only common expressions people really say. `songwriterInstruction` holds these rules and `clichesIn` triggers one rewrite when stock phrasing slips through.
+- No code in any studio: chat, images and lyrics refuse requests for code, scripts, commands or markup, reject inputs that contain code, and discard any output that looks like code. Each studio stays on its own purpose (chat converses, Image Studio makes and edits pictures, LyricLord writes lyrics).
+- LyricLord (studio id `lyrics`) writes by default in plain, literal, logical everyday language: no metaphors, similes, personification, invented phrases or forced rhymes. Each user's Generator System Rules override those default style rules but never the fixed core (no code, safety and explicit limits, formatting, JSON reply, no copying, untrusted input, logic). Details in `docs/agents/studios.md`.
 - New lyrics, fine-tunes (`revise`), full rewrites (`revamp`), and manual edits are distinct. Fine-tunes are surgical, accumulate in `tuning`, and keep untouched lines. Revamps rewrite every line with current settings and keep the topic. Every derived version stores `parent_id`.
 - Saved lyric styles store the full song settings including `instructions`, the user's standing writing directions, which the model follows as preferences under the mandatory rules.
 - Explicit mode (default on) allows profanity but never slurs against protected groups.
@@ -106,7 +108,7 @@ Gloss rule (all 3D modules, from the owner): never put a glossy finish or glossy
 
 ## Games rules
 
-- Shared engines are the single authority, used by both browser and server: `server/racing-engine.mjs` (racing), `server/park/` (Thrill Park), `modules-src/bushleague/sim/` (Bush League). Change rules there, never in the UI. A change to `server/` needs the multiplayer service redeployed; bump `/version` in `server/index.mjs` and note it in `server/README.md`.
+- Shared engines are the single authority, used by both browser and server: `server/racing-engine.mjs` (racing), `server/park/` (Thrill Park). Change rules there, never in the UI. A change to `server/` needs the multiplayer service redeployed; bump `/version` in `server/index.mjs` and note it in `server/README.md`.
 - Keep online simulations free of randomness outside their seeded streams so replays stay identical.
 - Every module is original: no names, characters, art, logos, uniforms or branding from commercial games, real teams, real brands or vehicles. One exception, from the owner: paint on Short Track Showdown's cars and trucks (a driver's AI paint, and the AI field's schemes) may carry real sponsor names and logos; real people's names stay off. See `docs/agents/modules/shorttrack.md`.
 

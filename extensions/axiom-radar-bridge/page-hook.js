@@ -14,6 +14,23 @@
   const pulseFields = ['pairAddress', 'tokenAddress', 'tokenName', 'tokenTicker', 'createdAt', 'marketCap', 'volume', 'liquidityNative', 'numHolders', 'userCount', 'numTxns', 'numBuys', 'numSells', 'buyVolume', 'totalFees', 'bondingCurvePercent', 'top10HoldersPercent', 'devHoldsPercent', 'devSold', 'snipersHoldPercent', 'insidersHoldPercent', 'bundlersHoldPercent', 'freshWalletsHoldPercent', 'proTradersHoldPercent', 'devMigrationCount', 'devCreationCount', 'kolCount', 'dexPaid', 'twitter', 'telegram', 'website']
   let usdPerSol = null
   let pulseChangedAt = 0
+  let hotMints = new Set()
+  let hotTimer = null
+  let hotSentAt = 0
+  const hotGapMs = 250
+  /** Sends the rows of the tracker's top momentum coins as soon as Axiom changes them, at most every 250 ms. */
+  const postHot = () => {
+    hotTimer = null
+    hotSentAt = Date.now()
+    if (!usdPerSol || !hotMints.size) return
+    const rows = []
+    for (const [column, table] of Object.entries(pulseTables)) for (const row of table.values()) if (hotMints.has(row.tokenAddress)) rows.push({ ...row, column })
+    if (rows.length) window.postMessage({ source: 'axiom-radar-bridge-hot', usdPerSol, rows: rows.slice(0, 10), at: hotSentAt }, window.location.origin)
+  }
+  const scheduleHot = () => {
+    if (hotTimer) return
+    hotTimer = setTimeout(postHot, Math.max(0, hotGapMs - (Date.now() - hotSentAt)))
+  }
   const keepFields = item => {
     const row = {}
     for (const key of pulseFields) {
@@ -94,8 +111,14 @@
     const table = Object.hasOwn(pulseTables, message.table) ? pulseTables[message.table] : null
     if (!table) return applyListOperations(message)
     if (!Array.isArray(message.operations)) return
+    let hotTouched = false
     for (const op of message.operations) {
       if (!op || typeof op !== 'object') continue
+      if (hotMints.size && !hotTouched) {
+        const pair = op.pairAddress ?? op.item?.pairAddress
+        const row = pair ? table.get(pair) : null
+        if ((row && hotMints.has(row.tokenAddress)) || (op.item && hotMints.has(op.item.tokenAddress))) hotTouched = true
+      }
       if (Array.isArray(op.items)) {
         table.clear()
         for (const item of op.items) if (item?.pairAddress) table.set(item.pairAddress, keepFields(item))
@@ -104,6 +127,7 @@
       else if (op.pairAddress && op.set && table.has(op.pairAddress)) Object.assign(table.get(op.pairAddress), keepFields(op.set))
     }
     pulseChangedAt = Date.now()
+    if (hotTouched) scheduleHot()
   }
   const digest = new Map()
   const describe = (value, depth = 0) => {
@@ -281,6 +305,7 @@
   window.addEventListener('message', event => {
     if (event.source !== window || event.data?.source !== 'axiom-radar-bridge-poll' || !Array.isArray(event.data.mints)) return
     pollMints = event.data.mints.filter(mint => typeof mint === 'string' && address.test(mint)).slice(0, 60)
+    hotMints = new Set((Array.isArray(event.data.hot) ? event.data.hot : []).filter(mint => typeof mint === 'string' && address.test(mint)).slice(0, 10))
     for (const mint of pollPlan.keys()) if (!pollMints.includes(mint)) pollPlan.delete(mint)
   })
   const pollOnce = async () => {
@@ -309,7 +334,7 @@
       const times = Array.isArray(rows) ? rows.map(row => Date.parse(row?.createdAt)).filter(Number.isFinite) : []
       const fresh = times.filter(at => at > due.plan.newest).length
       const share = times.length ? fresh / times.length : 0
-      const wait = !due.plan.newest ? 8000 : share >= 0.5 ? 2500 : fresh >= 5 ? 5000 : fresh > 0 ? 10000 : 25000
+      const wait = hotMints.has(due.mint) ? 1500 : !due.plan.newest ? 8000 : share >= 0.5 ? 2500 : fresh >= 5 ? 5000 : fresh > 0 ? 10000 : 25000
       pollPlan.set(due.mint, { dueAt: Date.now() + wait, newest: Math.max(due.plan.newest, ...times, 0) })
       if (fresh || !due.plan.newest) shareApi(url, response.status, body, true)
     } catch {

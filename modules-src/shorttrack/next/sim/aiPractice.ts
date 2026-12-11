@@ -84,9 +84,9 @@ export function aiPractice(def: TrackDef, model: VehicleModel, diff: Difficulty,
     } else if (phase === 'none' && timed()) {
       lap0 = c.lastLap as number
       if (!aim) phase = 'done'
-      else if (aim <= Math.min(lap, lap0)) {
-        share = 1
-        drive(1)
+      else if (aim <= Math.min(lap, lap0) || aim >= Math.max(lap, lap0)) {
+        share = aim <= Math.min(lap, lap0) ? 1 : 0
+        drive(share)
         L.band = true
         c.lapTgt = aim
         c.paceCk = null
@@ -121,15 +121,16 @@ export function aiPractice(def: TrackDef, model: VehicleModel, diff: Difficulty,
 /**
  * Hands practice to the race: every AI car the host runs gets the level's share of what practice found, moved by the
  * car's own lap target (each car aims a little off its level's lap), and the pace trim. From then on the cars step up
- * by `aiLearn.ts` instead of being held to a lap time, never past `floor` (s; Hard's 10th fastest record lap).
+ * by `aiLearn.ts` instead of being held to a lap time, never past `floor` (s). With `hold` (Hard with record laps) each car
+ * is still held to its own lap target by `aiPace` all race, and stepping up moves that target, never past `floor`.
  */
-export function adoptPractice(w: World, r: AiPracticeResult, floor = 0): number {
+export function adoptPractice(w: World, r: AiPracticeResult, floor = 0, hold = false): number {
   const span = Math.max(SPAN_MIN, r.lap0 - r.lap)
   let n = 0
   for (const c of w.cars.values()) {
     if (!c.ai || !c.local || c.isPace || c.isPlayer || c.learn) continue
     const own = r.target && c.lapTgt ? (r.target - c.lapTgt) / span : 0
-    c.learn = raceLearner(r.found, clamp(r.share + own, 0, 1), span, AI_LEARN[r.diff].chase, floor)
+    c.learn = raceLearner(r.found, clamp(r.share + own, 0, 1), span, AI_LEARN[r.diff].chase, floor, (hold || !!c.lapHold) && c.lapTgt > 0)
     c.paceK = r.paceK
     aiPaceApply(c)
     n++

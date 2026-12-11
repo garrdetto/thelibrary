@@ -1,3 +1,5 @@
+import { startMomentumEngine } from './momentum/engine.js'
+import { startActionBuyers } from './action-buyers.js'
 import { startAdvice } from './advice.js'
 import { startAxiomCollector } from './axiom-collector.js'
 import { startExplosions } from './bursts.js'
@@ -77,6 +79,8 @@ const tasks = [
   startEarlyLog(database, controller.signal),
   startAdvice(database, controller.signal),
   startSelfCheck(database, controller.signal),
+  startMomentumEngine(database, controller.signal),
+  startActionBuyers(database, controller.signal),
   runLoop('maintenance', 60 * 60_000, async () => {
     const removed = pruneSnapshots(database)
     database.pragma('wal_checkpoint(PASSIVE)')

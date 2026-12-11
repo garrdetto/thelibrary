@@ -188,7 +188,6 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((strict["entry.signal"], normal["entry.signal"], loose["entry.signal"]), ("buy", "any", "any"))
         self.assertGreater(strict["entry.min_liquidity_usd"], normal["entry.min_liquidity_usd"])
         self.assertGreater(normal["entry.min_liquidity_usd"], loose["entry.min_liquidity_usd"])
-        self.assertLess(strict["entry.max_failed_checks"], loose["entry.max_failed_checks"])
         coin = Coin.from_token(token(signal="watch"))
         self.assertIsNotNone(strategy.entry_block(coin, strict, 0))
         self.assertIsNone(strategy.entry_block(coin, normal, 0))
@@ -304,7 +303,7 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(self.block(safety={"level": "risky"}), "safety is risky")
         self.assertIn("warning", self.block(alerts=["Liquidity fell 40% in 1m"]) or "")
         self.assertIn("already up", self.block(priceChange={"m1": 5, "m5": 400}) or "")
-        self.assertIn("failed quality checks", self.block(quality={"score": 90, "checks": [{"status": "fail"}, {"status": "fail"}]}) or "")
+        self.assertIsNone(self.block(quality={"score": 10, "checks": [{"status": "fail"}, {"status": "fail"}]}))
         self.assertIn("old", strategy.entry_block(Coin.from_token(token()), self.s, 400) or "")
 
     def test_learned_rules_only_apply_when_turned_on(self) -> None:
@@ -369,7 +368,7 @@ class StrategyTests(unittest.TestCase):
 
 
 class ModeTests(unittest.TestCase):
-    """Score mode and quality mode each decide when to buy and when to sell."""
+    """Each mode decides when to buy and when to sell; quality is not a mode."""
 
     def setUp(self) -> None:
         self.s = pinned()
@@ -381,17 +380,14 @@ class ModeTests(unittest.TestCase):
         signal = strategy.exit_signal(held, Coin.from_token(token(**changes)), self.s, 60_000)
         return None if signal is None else signal.reason
 
-    def test_quality_mode_buys_on_quality_not_score(self) -> None:
+    def test_quality_is_not_a_buy_mode(self) -> None:
         self.assertIn("score 40 under 70", self.block(score=40) or "")
-        self.s["mode.pick_by"] = "quality"
-        self.assertIsNone(self.block(score=40))
-        self.assertIn("quality score 60 under 70", self.block(quality={"score": 60, "checks": []}) or "")
-        self.assertEqual(self.block(quality={"score": None, "checks": []}), "no quality score yet")
+        self.assertNotIn("quality", strategy.MODES)
+        self.assertEqual(rules.expand(dials.normalize({"buy.pick_by": "quality"}))["mode.pick_by"], "score")
 
     def test_bet_size_follows_the_mode_number(self) -> None:
-        self.s["mode.pick_by"] = "quality"
-        weak, _ = strategy.position_size(Coin.from_token(token(score=100, quality={"score": 70, "checks": []})), self.s, 1000, 1000, 0)
-        strong, _ = strategy.position_size(Coin.from_token(token(score=0, quality={"score": 100, "checks": []})), self.s, 1000, 1000, 0)
+        weak, _ = strategy.position_size(Coin.from_token(token(score=70)), self.s, 1000, 1000, 0)
+        strong, _ = strategy.position_size(Coin.from_token(token(score=100)), self.s, 1000, 1000, 0)
         self.assertAlmostEqual(weak, 15)
         self.assertAlmostEqual(strong, 45)
 
@@ -405,8 +401,6 @@ class ModeTests(unittest.TestCase):
         self.assertIsNone(self.block(3))
         self.s["mode.score_trend"] = "any"
         self.assertIsNone(self.block(-30))
-        self.s["mode.pick_by"] = "quality"
-        self.assertEqual(self.block(-10), "quality score fell 10 in the last minute")
 
     def test_score_mode_sells(self) -> None:
         self.assertIsNone(self.fired(position(peak_mode=85.0), score=80))
@@ -416,24 +410,16 @@ class ModeTests(unittest.TestCase):
         self.s["mode.score_sell_below"] = 0
         self.assertIsNone(self.fired(position(peak_mode=90.0), score=10))
 
-    def test_quality_mode_sells(self) -> None:
-        self.s["mode.pick_by"] = "quality"
-        held = position(peak_mode=95.0, entry={"mode": "quality", "failedLabels": ["Fees"]})
-        self.assertIsNone(self.fired(held, score=5, quality={"score": 90, "checks": [{"label": "Fees", "status": "fail"}]}))
-        self.assertEqual(self.fired(held, quality={"score": 40, "checks": []}), "Quality score fell to 40, under 50")
-        self.assertEqual(self.fired(held, quality={"score": 75, "checks": []}), "Quality score fell 20 points from its best of 95")
-        bundled = {"score": 90, "checks": [{"label": "Fees", "status": "fail"}, {"label": "Bundlers", "status": "fail"}]}
-        self.assertEqual(self.fired(held, quality=bundled), "Quality check failed: Bundlers")
-        self.s["mode.quality_sell_on_new_fail"] = False
-        self.assertIsNone(self.fired(held, quality=bundled))
-
     def test_a_position_keeps_the_mode_it_was_bought_in(self) -> None:
-        held = position(peak_mode=90.0, entry={"mode": "quality"})
-        self.assertIsNone(self.fired(held, score=5, quality={"score": 90, "checks": []}))
-        self.s["mode.pick_by"] = "quality"
+        held = position(peak_mode=90.0, entry={"mode": "dex"})
+        self.assertIsNone(self.fired(held, score=5, priceUsd=1, dex={"score": 90}))
+        self.s["mode.pick_by"] = "dex"
         old = position(peak_mode=90.0, entry={"mode": "score"})
-        self.assertEqual(self.fired(old, score=45, quality={"score": 90, "checks": []}), "Score fell to 45, under 50")
+        self.assertEqual(self.fired(old, score=45, dex={"score": 90}), "Score fell to 45, under 50")
 
+    def test_a_position_bought_on_quality_now_follows_the_score(self) -> None:
+        held = position(peak_mode=90.0, entry={"mode": "quality"})
+        self.assertEqual(self.fired(held, score=45, quality={"score": 90, "checks": []}), "Score fell to 45, under 50")
 
     def test_dex_mode_buys_on_the_dexscreener_score(self) -> None:
         self.s["mode.pick_by"] = "dex"
@@ -465,15 +451,6 @@ class ModeTests(unittest.TestCase):
 
 
 class EngineModeTests(unittest.TestCase):
-    def test_quality_mode_buys_by_quality_and_remembers_its_mode(self) -> None:
-        bot = Harness(**{"mode.pick_by": "quality", "risk.max_open_positions": 1})
-        bot.pull(token("Low", score=99, quality={"score": 75, "checks": []}), token("High", score=10, quality={"score": 95, "checks": []}))
-        self.assertEqual([held.mint for held in bot.engine.positions], ["High"])
-        held = bot.engine.positions[0]
-        self.assertEqual(held.entry["mode"], "quality")
-        self.assertEqual(held.peak_mode, 95)
-        bot.close()
-
     def test_score_trend_comes_from_the_bots_own_pulls(self) -> None:
         bot = Harness(**{"mode.score_trend": "rising", "entry.confirm_pulls": 1})
         bot.pull(token(score=80))

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "multiplier": 1.3,
+  "vests": [
+    { "id": "safety-yellow", "name": "Safety Yellow", "color": "#ccf21a", "level": 0, "lockTrim": null },
+    { "id": "safety-orange", "name": "Safety Orange", "color": "#ff6a13", "level": 6, "lockTrim": null },
+    { "id": "quarry-green", "name": "Quarry Green", "color": "#3f8f3a", "level": 15, "lockTrim": null },
+    { "id": "blaster-red", "name": "Blaster Red", "color": "#c8281e", "level": 25, "lockTrim": null },
+    { "id": "surveyor-blue", "name": "Surveyor Blue", "color": "#2f6fd0", "level": 35, "lockTrim": null },
+    { "id": "night-shift", "name": "Night Shift Black", "color": "#232427", "level": 50, "lockTrim": "lime" },
+    { "id": "pit-boss", "name": "Pit Boss Gold", "color": "#d9a21b", "level": 100, "lockTrim": "black" }
+  ],
+  "trims": [
+    { "id": "silver", "name": "Silver reflective", "color": "#c8cbcf", "level": 0, "onlyWith": [] },
+    { "id": "lime", "name": "Lime reflective", "color": "#b6f23a", "level": 10, "onlyWith": [] },
+    { "id": "orange", "name": "Orange reflective", "color": "#ff8a2a", "level": 20, "onlyWith": [] },
+    { "id": "black", "name": "Black", "color": "#1c1c1e", "level": 100, "onlyWith": ["pit-boss"] }
+  ]
+}

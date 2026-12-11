@@ -1,14 +1,7 @@
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import type { Scene } from '@babylonjs/core/scene'
-import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
-import type { ArenaMap } from '../scene/Arena'
-import type { ArenaMaterials } from '../scene/Materials'
-import type { FirstPersonPlayer } from '../player/FirstPerson'
-import type { WeaponSystem } from '../weapons/WeaponSystem'
+import type { ArenaEngine, ArenaEventRecord } from '../wasm/Arena'
 import type { Hud } from '../ui/Hud'
 import type { Banner } from '../ui/Banner'
 import type { Results } from '../ui/Results'
-import type { TrackerContact } from '../net/RemotePlayers'
 
 export type PlayModeId = 'open' | 'duel' | 'squads' | 'range' | 'horde' | 'practice'
 
@@ -18,14 +11,7 @@ export interface ModeRequest {
 }
 
 export interface ModeContext {
-  engine: Engine
-  scene: Scene
-  canvas: HTMLCanvasElement
-  materials: ArenaMaterials
-  shadows: ShadowGenerator
-  arena: ArenaMap
-  player: FirstPersonPlayer
-  weapons: WeaponSystem
+  arena: ArenaEngine
   hud: Hud
   banner: Banner
   results: Results
@@ -38,7 +24,7 @@ export interface ModeContext {
 export interface ActiveMode {
   readonly id: PlayModeId
   update(dt: number): void
-  contacts(): TrackerContact[]
+  event(event: ArenaEventRecord): void
   team(): 0 | 1 | null
   hostCode?(): Promise<string | null>
   dispose(): void

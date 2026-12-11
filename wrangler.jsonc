@@ -22,9 +22,9 @@
       { "name": "MAPLE_WORLD", "class_name": "MapleStreetWorld" },
       { "name": "FOX_LAKE_WORLD", "class_name": "FoxLakeWorld" },
       { "name": "ANGLER_LAKE", "class_name": "AnglerLake" },
-      { "name": "BUSHLEAGUE_MATCH", "class_name": "BushLeagueMatch" },
       { "name": "HOOD_LOT", "class_name": "HoodLot" },
-      { "name": "DARTS_ROOM", "class_name": "DartsRoom" }
+      { "name": "DARTS_ROOM", "class_name": "DartsRoom" },
+      { "name": "QUARRY_WORLD", "class_name": "QuarryWorld" }
     ]
   },
   "migrations": [
@@ -33,7 +33,9 @@
     { "tag": "bushleague-match-v1", "new_sqlite_classes": ["BushLeagueMatch"] },
     { "tag": "hood-lot-v1", "new_sqlite_classes": ["HoodLot"] },
     { "tag": "darts-room-v1", "new_sqlite_classes": ["DartsRoom"] },
-    { "tag": "foxlake-world-v1", "new_sqlite_classes": ["FoxLakeWorld"] }
+    { "tag": "foxlake-world-v1", "new_sqlite_classes": ["FoxLakeWorld"] },
+    { "tag": "quarry-world-v1", "new_sqlite_classes": ["QuarryWorld"] },
+    { "tag": "bushleague-match-v2", "deleted_classes": ["BushLeagueMatch"] }
   ],
   "previews": {
     "d1_databases": [

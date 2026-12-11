@@ -1,4 +1,5 @@
-import type { WeaponReadout } from '../weapons/WeaponSystem'
+import { WEAPONS } from '../../../../server/arena/weapons.mjs'
+import type { Readout } from '../wasm/Arena'
 import { ARENA_MAX_HEALTH } from '../../../../server/arena/protocol.mjs'
 
 const FEED_LIMIT = 4
@@ -21,13 +22,17 @@ export class Hud {
   private readonly feed = element('killfeed')
   private readonly crosshair = element('crosshair')
   private readonly reserve = element('weapon-reserve')
+  private readonly grenades = element('grenade-count')
+  private readonly scopeLabel = document.querySelector<HTMLElement>('#scope span')
+  private lastGrenades = -1
+  private lastScope = ''
   private lastAmmo = ''
   private lastReserve = ''
   private lastHealth = -1
   private hitTimer = 0
   private damageTimer = 0
 
-  weapon(readout: WeaponReadout): void {
+  weapon(readout: Readout): void {
     if (this.weaponName && this.weaponName.textContent !== readout.name) this.weaponName.textContent = readout.name
     const ammo = readout.reloading ? 'Reloading' : String(readout.ammo)
     if (this.ammo && ammo !== this.lastAmmo) {
@@ -47,6 +52,19 @@ export class Hud {
     }
     if (this.reload) this.reload.style.transform = `scaleX(${readout.reloading ? readout.reloadProgress : 0})`
     if (this.crosshair) this.crosshair.style.setProperty('--gap', `${Math.round(4 + readout.spread * 260)}px`)
+    if (this.grenades && readout.grenades !== this.lastGrenades) {
+      this.grenades.textContent = String(readout.grenades)
+      this.lastGrenades = readout.grenades
+    }
+    const spec = WEAPONS[readout.id]
+    const level = spec.zoom2 > spec.zoom && readout.zoom > (spec.zoom + spec.zoom2) / 2 ? spec.zoom2 : spec.zoom
+    const scope = readout.scoped ? `${level}×` : ''
+    if (scope !== this.lastScope) {
+      this.lastScope = scope
+      if (scope && this.scopeLabel) this.scopeLabel.textContent = scope
+      document.body.classList.toggle('scoped', Boolean(scope))
+      document.body.classList.toggle('sniper', readout.scoped === 2)
+    }
   }
 
   setHealth(value: number): void {

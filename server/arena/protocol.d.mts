@@ -9,7 +9,7 @@ export declare const ARENA_RESPAWN_MS: number
 export declare const ARENA_COUNTDOWN_MS: number
 export declare const ARENA_INTERMISSION_MS: number
 export declare const ARENA_CODE_PATTERN: RegExp
-export type ArenaAction = 'idle' | 'firing' | 'reloading' | 'switching'
+export type ArenaAction = 'idle' | 'firing' | 'reloading' | 'switching' | 'throwing'
 export declare const ARENA_ACTIONS: readonly ArenaAction[]
 export type ArenaModeId = 'open' | 'duel' | 'squads'
 export interface ArenaModeSpec {
@@ -55,6 +55,10 @@ export declare const ArenaEvent: Readonly<{
   death: 'arena:death'
   respawn: 'arena:respawn'
   match: 'arena:match'
+  throw: 'arena:throw'
+  thrown: 'arena:thrown'
+  blast: 'arena:blast'
+  blasted: 'arena:blasted'
 }>
 
 export interface ArenaSpawn {
@@ -108,6 +112,7 @@ export interface ArenaShootRequest {
   direction: { x: number; y: number; z: number }
   end: { x: number; y: number; z: number }
   hit?: string | null
+  color?: number
 }
 
 export interface ArenaShot {
@@ -115,12 +120,36 @@ export interface ArenaShot {
   weapon: WeaponId
   origin: { x: number; y: number; z: number }
   end: { x: number; y: number; z: number }
+  color: number | null
+  hit: boolean
 }
+
+export interface ArenaThrowRequest {
+  id: number
+  origin: { x: number; y: number; z: number }
+  velocity: { x: number; y: number; z: number }
+}
+
+export interface ArenaThrown extends ArenaThrowRequest {
+  thrower: string
+  fuse: number
+}
+
+export interface ArenaBlastRequest {
+  id: number
+  position: { x: number; y: number; z: number }
+}
+
+export interface ArenaBlasted extends ArenaBlastRequest {
+  thrower: string
+}
+
+export type ArenaDamageSource = WeaponId | 'grenade'
 
 export interface ArenaDamage {
   target: string
   attacker: string
-  weapon: WeaponId
+  weapon: ArenaDamageSource
   amount: number
   health: number
   headshot: boolean
@@ -129,7 +158,7 @@ export interface ArenaDamage {
 export interface ArenaDeath {
   id: string
   by: string
-  weapon: WeaponId
+  weapon: ArenaDamageSource
 }
 
 export interface ArenaRespawn extends ArenaSpawn {

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Home Builder · the library</title>
+    <style>
+      :root{--ink:#e9eef4;--ink-dim:rgba(233,238,244,.7);--panel:rgba(10,16,24,.72);--line:rgba(233,238,244,.18);--accent:#e8a55a;--focus:#ffd28a}
+      html,body{margin:0;height:100%;background:#0f141c;color:var(--ink);overflow:hidden;font-family:'TL Fox Dollar',"Segoe UI",system-ui,sans-serif}
+      #stage{position:relative;width:100%;height:100%}
+      #stage canvas#view{display:block;width:100%;height:100%;outline:none;touch-action:none}
+      .panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+      #hud{left:16px;top:16px;max-width:min(340px,calc(100vw - 32px));padding:12px 14px}
+      #hud h1{margin:0;font-size:16px;font-weight:600;letter-spacing:.04em}
+      #hud h1 span{color:var(--accent);font-weight:500;font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-left:8px}
+      #engine-status{margin:6px 0 0;font-size:12px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+      #controls{right:16px;bottom:16px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:flex-end;max-width:min(720px,calc(100vw - 32px));box-sizing:border-box}
+      .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-dim);min-width:120px}
+      .field input[type=range]{width:140px;accent-color:var(--accent)}
+      .field input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+      .hint{flex-basis:100%;margin:0;font-size:11px;color:var(--ink-dim)}
+      button,select{font:inherit;font-size:13px;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+      button:hover,select:hover{background:rgba(255,255,255,.14)}
+      button:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+      select option{color:#111}
+      #loading{inset:0;display:none;place-items:center;font-size:13px;letter-spacing:.2em;text-transform:uppercase;background:#0f141c}
+      body.loading #loading{display:grid}
+      #error{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#0f141c}
+      #error[hidden]{display:none}
+      #error div{max-width:440px;text-align:center}
+      #error h2{margin:0 0 8px;font-size:18px}
+      #error p{margin:0;color:var(--ink-dim);line-height:1.5}
+      @media (max-width:560px){#controls{left:16px;right:16px}}
+    </style>
+  </head>
+  <body class="loading">
+    <div id="stage">
+      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Arrow keys orbit, plus and minus zoom."></canvas>
+      <section id="hud" class="panel" aria-live="polite">
+        <h1>Home Builder <span>Materials lab</span></h1>
+        <p id="engine-status">Starting the engine…</p>
+      </section>
+      <section id="controls" class="panel" aria-label="View controls">
+        <label class="field"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38"/></label>
+        <label class="field"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50"/></label>
+        <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0"/></label>
+        <label class="field"><span>Graphics</span>
+          <select id="quality">
+            <option value="low">Low</option>
+            <option value="high">High</option>
+            <option value="ultra">Ultra (4K)</option>
+          </select>
+        </label>
+        <p class="hint">Drag to orbit · right-drag or Shift-drag to pan · scroll or pinch to zoom · arrow keys and +/− work too</p>
+      </section>
+      <div id="loading" role="status">Loading the engine…</div>
+      <div id="error" role="alert" hidden><div><h2>Something went wrong</h2><p></p></div></div>
+    </div>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>

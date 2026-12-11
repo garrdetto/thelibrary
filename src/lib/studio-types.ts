@@ -28,4 +28,5 @@ export type Creation = {
   stylePrompt: string | null
   createdAt: string
 }
-export type LyricPreset = { id: string; name: string; settings: SongSettings }
+export type LyricPreset = { id: string; name: string; settings: SongSettings; rules?: string }
+export type RuleProposal = { text: string; reason: string; conflict: string }

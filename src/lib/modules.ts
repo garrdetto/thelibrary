@@ -12,7 +12,6 @@ export const embeddedModules = [
   { id: 'fairway', title: 'Fairway Nine', src: '/modules/fairway.html' },
   { id: 'darts', title: 'Darts', src: '/modules/darts.html' },
   { id: 'demoderby', title: 'Demo Derby', src: '/modules/demoderby.html' },
-  { id: 'bushleague', title: 'Bush League Baseball', src: '/modules/bushleague.html' },
   { id: 'angler', title: 'Northwoods Angler', src: '/modules/angler.html' },
   { id: 'rackreel', title: 'Rack & Reel', src: '/modules/rackreel.html' },
   { id: 'proskater', title: 'Pro Skater AI', src: '/modules/proskater.html' },
@@ -44,6 +43,8 @@ export const embeddedModules = [
   { id: 'modollaz', title: "Mo' Dollaz", src: '/modules/modollaz.html' },
   { id: 'bridge', title: 'Bridge Builder', src: '/modules/bridge.html' },
   { id: 'railsetup', title: 'Straight Rail Setup Lab', src: '/modules/railsetup.html' },
+  { id: 'quarry', title: 'Quarry Works', src: '/modules/quarry/index.html' },
+  { id: 'homebuilder', title: 'Home Builder', src: '/modules/homebuilder.html' },
 ] as const
 
 export type EmbeddedModuleId = typeof embeddedModules[number]['id']
@@ -90,7 +91,6 @@ export const learningModules: LearningModule[] = [
   { id: 'rackreel', title: 'Rack & Reel', subject: 'Wildlife biology & probability', group: 'Precision', summary: 'Fish, drive the trails and hunt whitetails and bear in northern Wisconsin.', modes: ['Solo', 'Party', '3D'], image: '/images/modules/rackreel.webp', accent: '#c99b5a' },
   { id: 'hood', title: 'The Hood', subject: 'Needs, planning & neighborhoods', group: 'Strategy', summary: 'Move onto a shared street, build and furnish a house and care for your residents.', modes: ['Shared street', 'Practice lot', '3D'], image: '/images/modules/hood.webp', accent: '#e8a33c' },
   { id: 'demoderby', title: 'Demo Derby', subject: 'Momentum & impact', group: 'Physics', summary: 'Paint a 1970s wagon or sedan and be the last car moving at the county fair.', modes: ['Solo', '3D'], image: '/images/modules/demoderby.webp', accent: '#ff8c2a' },
-  { id: 'bushleague', title: 'Bush League Baseball', subject: 'Pitch physics & probability', group: 'Physics', summary: 'Call pitches, time swings and play full innings with 32 original clubs.', modes: ['Solo', 'Watch', '3D'], image: '/images/modules/bushleague.webp', accent: '#e8b23a' },
   { id: 'proskater', title: 'Pro Skater AI', subject: 'Momentum & rotation', group: 'Physics', summary: 'Pump ramps, flip, grab and grind across three parks with story chapters.', modes: ['Story', 'Blitz', 'Showdown', 'Free skate', '3D'], image: '/images/modules/proskater.webp', accent: '#ff7a1a', mobile: true },
   { id: 'botwreck', title: 'BotWreck 3D', subject: 'Engineering', group: 'Physics', summary: 'Pick a robot frame and test impact force in a 3D crash lab.', modes: ['Solo', '3D'], image: '/images/modules/botwreck.webp', accent: '#ff5a36' },
   { id: 'pool', title: '8-Ball Pool', subject: 'Geometry', group: 'Math', summary: 'Angles, spin and shot planning in 8-ball and 9-ball.', modes: ['Practice', 'Live 1v1'], image: '/images/modules/pool.webp', accent: '#2fd6a3', mobile: true },
@@ -124,6 +124,8 @@ export const learningModules: LearningModule[] = [
   { id: 'hotdog', title: 'Corner Cart', subject: 'Supply, demand & pricing', group: 'Strategy', summary: 'Run a hot-dog cart for thirty days and grow your cash.', modes: ['Solo'], image: '/images/modules/hotdog.webp', accent: '#ff7a3d' },
   { id: 'bridge', title: 'Bridge Builder', subject: 'Trusses, tension & compression', group: 'Physics', summary: 'Lay road and beams joined flat, at 45° or at 90°, then send cars, buses, tankers and crane trucks across 100 levels.', modes: ['Solo', '100 levels'], image: '/images/modules/bridge.webp', accent: '#ff9f1c', mobile: true },
   { id: 'railsetup', title: 'Straight Rail Setup Lab', subject: 'Chassis setup & suspension geometry', group: 'Physics', summary: 'Set springs, bars, scales and ride heights on a short-track chassis, watch roll, load transfer, roll centers and the A-arm and 3-link geometry in 3D, then test the setup on track.', modes: ['Solo', '3D', 'Plots'], image: '/images/modules/railsetup.webp', accent: '#d9480f', mobile: true },
+  { id: 'quarry', title: 'Quarry Works', subject: 'Geology, physics & site engineering', group: 'Physics', summary: 'Run excavators, haul trucks, dozers and drills in one shared open-pit quarry: dig, grade haul roads, drill and blast, and stock the yard with your crew.', modes: ['Shared world', '3D', 'WebGPU'], image: '/images/modules/quarry.webp', accent: '#e8a33a' },
+  { id: 'homebuilder', title: 'Home Builder', subject: 'Architecture, design & building', group: 'Creative', summary: 'Design and build a house on its land, inside and out, then walk through it and mow the lawn. In development: the 4K WebGPU engine is starting up.', modes: ['Solo', '3D', 'WebGPU'], image: '/images/modules/homebuilder.webp', accent: '#e8a55a' },
   { id: 'pingpong', title: 'Spin Rally', subject: 'Spin & the Magnus effect', group: 'Physics', summary: 'Table tennis where topspin, backspin and sidespin really curve the ball.', modes: ['Solo vs CPU', '2 on 1 screen', 'Online room'], image: '/images/modules/pingpong.webp', accent: '#ff5a36' },
   { id: 'arena', title: 'Vector Arena', subject: 'Gravity, collisions & level design', group: 'Physics', summary: 'A symmetrical sci-fi arena with 1v1 duels, 2v2 squads, a scored training range and Rolling Siege, where wheelchair raiders with bats never stop coming.', modes: ['Solo', 'Online', '3D'], image: '/images/modules/arena.webp', accent: '#38e1ff' },
   { id: 'party', title: 'Skill Party', subject: 'Reaction, aim & recall', group: 'Precision', summary: 'Skill contests for up to four players with a running scoreboard.', modes: ['Solo vs CPU', '2–4 on 1 screen', 'Online room'], image: '/images/modules/party.webp', accent: '#ffcf4a', mobile: true },

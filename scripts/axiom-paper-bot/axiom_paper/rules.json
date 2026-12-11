@@ -13,7 +13,7 @@
   {
    "id": "mode",
    "label": "Pick coins by",
-   "caption": "Score, quality, DexScreener or a blend, each with its own buy and sell rules"
+   "caption": "Score, DexScreener or a blend, each with its own buy and sell rules"
   },
   {
    "id": "entry",
@@ -111,10 +111,6 @@
      "Score: the Radar's live runner score"
     ],
     [
-     "quality",
-     "Quality: the holder checklist score"
-    ],
-    [
      "dex",
      "DexScreener: price movement over 5s to 5m with liquidity and volume"
     ],
@@ -179,67 +175,6 @@
    "unit": "points",
    "label": "Score mode: sell when the score falls from its best",
    "help": "Points below the best score seen since buying. 0 turns this off."
-  },
-  {
-   "key": "mode.quality_buy_at",
-   "type": "number",
-   "default": 70,
-   "min": 0,
-   "max": 100,
-   "step": 5,
-   "unit": "",
-   "label": "Quality mode: buy at a quality score of",
-   "help": "Holder quality from the Pulse checklist. Coins with no quality score are skipped."
-  },
-  {
-   "key": "mode.quality_trend",
-   "type": "choice",
-   "default": "steady",
-   "choices": [
-    [
-     "rising",
-     "Climbing over the last minute"
-    ],
-    [
-     "steady",
-     "Not falling over the last minute"
-    ],
-    [
-     "any",
-     "Going either way"
-    ]
-   ],
-   "label": "Quality mode: buy while quality is",
-   "help": "Read from the bot's own pulls over the last minute."
-  },
-  {
-   "key": "mode.quality_sell_below",
-   "type": "number",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "step": 5,
-   "unit": "",
-   "label": "Quality mode: sell when quality falls below",
-   "help": "0 turns this off."
-  },
-  {
-   "key": "mode.quality_drop_points",
-   "type": "number",
-   "default": 20,
-   "min": 0,
-   "max": 100,
-   "step": 5,
-   "unit": "points",
-   "label": "Quality mode: sell when quality falls from its best",
-   "help": "Points below the best quality score seen since buying. 0 turns this off."
-  },
-  {
-   "key": "mode.quality_sell_on_new_fail",
-   "type": "toggle",
-   "default": true,
-   "label": "Quality mode: sell when a check fails",
-   "help": "Sell when a checklist item that passed at the buy now fails, such as top 10, dev or bundlers."
   },
   {
    "key": "mode.dex_buy_at",
@@ -613,17 +548,6 @@
    ],
    "label": "Riskiest safety rating allowed",
    "help": "The RugCheck rating on the Radar."
-  },
-  {
-   "key": "entry.max_failed_checks",
-   "type": "number",
-   "default": 1,
-   "min": 0,
-   "max": 12,
-   "step": 1,
-   "unit": "checks",
-   "label": "Most failed quality checks",
-   "help": "Top 10, dev, snipers, insiders, bundlers, fees, dev record, holders, authorities."
   },
   {
    "key": "entry.skip_warnings",

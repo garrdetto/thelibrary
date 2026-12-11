@@ -1,6 +1,6 @@
 import { ARENA_CODE_PATTERN } from '../../../../server/arena/protocol.mjs'
 import type { ModeRequest, PlayModeId } from '../modes/types'
-import { clampSensitivity, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity, type ArenaGraphics } from './Settings'
+import { MAX_TRACERS, TRACER_PRESETS, clampSensitivity, colorHex, loadGraphics, loadSensitivity, loadTracers, saveGraphics, saveSensitivity, saveTracers, type ArenaGraphics } from './Settings'
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -29,7 +29,9 @@ export class Menu {
     private readonly pick: (request: ModeRequest) => void,
     private readonly sensitivity: (scale: number) => void,
     private readonly closed: () => void,
+    private readonly tracers: (colors: number[]) => void = () => {},
   ) {
+    this.setupTracers()
     const initial = loadSensitivity()
     this.showSensitivity(initial)
     this.sensitivity(initial)
@@ -68,6 +70,58 @@ export class Menu {
       this.hide()
       this.closed()
     })
+  }
+
+  private setupTracers(): void {
+    const count = document.getElementById('menu-tracer-count') as HTMLSelectElement | null
+    const pickers = [0, 1, 2].map(index => document.getElementById(`menu-tracer-${index}`) as HTMLInputElement | null)
+    const presets = document.getElementById('menu-tracer-presets')
+    const saved = loadTracers()
+    const colors = [0, 1, 2].map(index => saved[index] ?? TRACER_PRESETS[index + 1].color)
+    let active = 0
+    const apply = (save: boolean) => {
+      const amount = Math.min(MAX_TRACERS, Math.max(0, Number(count?.value ?? 0)))
+      pickers.forEach((picker, index) => {
+        if (!picker) return
+        picker.value = colorHex(colors[index])
+        picker.disabled = index >= amount
+        picker.closest('label')?.classList.toggle('off', index >= amount)
+      })
+      const list = colors.slice(0, amount)
+      if (save) saveTracers(list)
+      this.tracers(list)
+    }
+    if (count) count.value = String(saved.length)
+    pickers.forEach((picker, index) => {
+      picker?.addEventListener('focus', () => { active = index })
+      picker?.addEventListener('input', () => {
+        active = index
+        colors[index] = Number.parseInt(picker.value.slice(1), 16)
+        apply(true)
+      })
+    })
+    count?.addEventListener('change', () => apply(true))
+    if (presets) {
+      presets.replaceChildren(...TRACER_PRESETS.map(preset => {
+        const swatch = document.createElement('button')
+        swatch.type = 'button'
+        swatch.className = 'swatch'
+        swatch.title = preset.name
+        swatch.setAttribute('aria-label', `Use ${preset.name} for the selected tracer`)
+        swatch.style.setProperty('--swatch', colorHex(preset.color))
+        swatch.addEventListener('click', () => {
+          const amount = Number(count?.value ?? 0)
+          if (count && amount === 0) count.value = '1'
+          const limit = Math.max(1, Number(count?.value ?? 1))
+          const slot = Math.min(active, limit - 1)
+          colors[slot] = preset.color
+          active = (slot + 1) % limit
+          apply(true)
+        })
+        return swatch
+      }))
+    }
+    apply(false)
   }
 
   private showSensitivity(value: number): void {

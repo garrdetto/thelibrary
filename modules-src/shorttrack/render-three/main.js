@@ -194,8 +194,9 @@ let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('nigh
 function aiBaseline(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
   let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);
   return l.length>=3?l.reduce((a,b)=>a+b,0)/l.length/1000:null;}
-// Hard races between the track's 10th and 20th fastest Time Attack laps of all time (hardBand in sim/race.ts): each car's
-// lap target is drawn in that band, practice aims at its quick end, and no car chases a quicker driver past it.
+// Hard laps within 0.2 s of the average of the track's top 20 Time Attack laps (hardBand in sim/race.ts): each car's lap
+// target is drawn between that average and 0.2 s under it (traffic only costs time), practice aims at the middle of that,
+// every car is held to its target through the race and none chases a quicker driver past the quick end of the window.
 function aiHardBand(){const pick=list=>(list||[]).slice(0,20).map(r=>r.milliseconds).filter(ms=>ms>=TRACK.minLap);
   let l=pick(REC.lists['time-attack']);if(l.length<3)l=pick(REC.classicAttack);return hardBand(l);}
 function aiBand(diff){return diff==='hard'?aiHardBand():null;}
@@ -1820,7 +1821,7 @@ function holdTick(now){
 function startAiPractice(){
   AIP=null;if(WORLD.model!=='next'||LAB||DIRT||!NET.host)return;
   const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return;
-  const diff=settings.diff||'medium',base=aiBaseline(),band=aiBand(diff),target=band?band.fast:base?base*AI_LEVELS[diff].pace:null;
+  const diff=settings.diff||'medium',base=aiBaseline(),band=aiBand(diff),target=band?band.aim:base?base*AI_LEVELS[diff].pace:null;
   const key=[TRACK_ID,diff,target?target.toFixed(3):'-',ai.stockCar,ai.fl,ai.fw,TT.isTesting()?JSON.stringify(CFG):''].join('|'),done=AIP_DONE.get(key);
   if(done){fieldAdopt(done);return;}
   AIP={key,job:aiPractice(WORLD.def,'next',diff,target,{cfg:{...CFG},stockCar:ai.stockCar,fl:ai.fl,fw:ai.fw})};
@@ -1832,7 +1833,7 @@ function aiPracticeFrame(){
 // With ?autopilot=1 (a demo: the AI drives the player's car too) that car runs on as much of the practice as a car may race on, so
 // there is a quick driver for the field to go after.
 function fieldAdopt(r){
-  const band=aiBand(r.diff);adoptPractice(WORLD,r,band?band.fast:0);
+  const band=aiBand(r.diff);adoptPractice(WORLD,r,band?band.fast:0,!!band);
   if(AUTOPILOT&&player&&!player.learn){const A=AI_LEVELS.hard;Object.assign(player,{skill:A.sk[0],aiDecel:A.dc,passD:A.pass,laneCD:A.lc,aggr:A.ag});player.learn=raceLearner(r.found,1,1,0);}
 }
 // What the field has learned, for the running order box: how much of its practice it is racing on.

@@ -10,7 +10,7 @@
       #stage{position:relative;width:100%;height:100%}
       #stage canvas#view{display:block;width:100%;height:100%;outline:none;touch-action:none}
       .hud{position:absolute;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-      #hud{left:16px;top:14px}
+      #hud{left:16px;top:14px;max-width:min(300px,calc(50vw - 200px))}
       #hud h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.22em;text-transform:uppercase}
       #hud p{margin:4px 0 0;font-size:12px;opacity:.8}
       body.locked #hud p{display:none}
@@ -88,12 +88,23 @@
       .settings input[type=range]{flex:1;min-width:160px;accent-color:#7fd8ff}
       .settings select{font:inherit;background:rgba(10,20,34,.9);color:inherit;border:1px solid var(--hud-dim);padding:4px 8px}
       .settings output{min-width:5ch;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+      #grenades{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;margin-top:4px;opacity:.9}
+      #grenades b{font-size:15px;font-variant-numeric:tabular-nums}
+      .tracers{gap:10px}
+      .tracers .picks{display:flex;gap:8px;align-items:center}
+      .tracers .picks label{display:flex;gap:4px;align-items:center;font-size:11px;letter-spacing:.1em}
+      .tracers .picks label.off{opacity:.35}
+      .tracers input[type=color]{width:34px;height:26px;padding:0;border:1px solid var(--hud-dim);background:none;cursor:pointer}
+      .tracers input[type=color]:disabled{cursor:not-allowed}
+      #menu-tracer-presets{display:flex;gap:6px;flex-wrap:wrap;flex-basis:100%}
+      .card button.swatch{width:22px;height:22px;padding:0;border:1px solid rgba(255,255,255,.4);background:var(--swatch);box-shadow:0 0 8px var(--swatch);border-radius:50%}
       #weapon-reserve{display:block;font-size:12px;letter-spacing:.08em;opacity:.85;margin-top:2px;font-variant-numeric:tabular-nums}
       #scope{inset:0;opacity:0;background:radial-gradient(circle at 50% 50%,transparent 0 min(34vh,34vw),rgba(4,10,16,.82) calc(min(34vh,34vw) + 2px))}
       #scope::before{content:"";position:absolute;left:50%;top:50%;width:calc(min(34vh,34vw) * 2);height:calc(min(34vh,34vw) * 2);transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 0 2px rgba(207,230,255,.55),inset 0 0 40px rgba(0,0,0,.45)}
       #scope::after{content:"";position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);background:linear-gradient(var(--hud),var(--hud)) center/2px 100% no-repeat,linear-gradient(var(--hud),var(--hud)) center/100% 2px no-repeat;opacity:.85}
       #scope span{position:absolute;left:50%;top:calc(50% + min(34vh,34vw) - 30px);transform:translateX(-50%);font-size:12px;letter-spacing:.2em}
       body.scoped #scope{opacity:1}
+      body.sniper #scope::after{width:120px;height:120px;background:linear-gradient(var(--hud),var(--hud)) center/1px 100% no-repeat,linear-gradient(var(--hud),var(--hud)) center/100% 1px no-repeat,radial-gradient(circle,#ff5a4a 0 2px,transparent 2.5px)}
       body.scoped #crosshair{opacity:0}
       .panel{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:rgba(6,14,24,.62);backdrop-filter:blur(3px);overflow:auto;z-index:5}
       .panel[hidden]{display:none}
@@ -135,9 +146,9 @@
 </head>
   <body class="loading">
     <div id="stage">
-      <div id="hud" class="hud"><h1>Vector Arena</h1><p>WASD move · Mouse look · Space jump · Shift sprint</p><p>Click fire · Hold right-click to zoom the Battle Rifle 2× · 1 / 2, Q or wheel switch · R reload · Esc or M menu</p></div>
+      <div id="hud" class="hud"><h1>Vector Arena</h1><p>WASD move · Mouse look · Space jump · Shift sprint</p><p>Click fire · Right-click aim or scope · 1–4, Q or wheel switch · G grenade · R reload · Esc or M menu</p><p>Scoped sniper: wheel toggles 5× / 10×</p></div>
       <div id="vitals" class="hud"><div class="label"><span>Health</span><span id="health-text">100</span></div><div class="bar"><div id="health-fill"></div></div></div>
-      <div id="arsenal" class="hud"><div id="weapon-name">Assault Rifle</div><div id="weapon-ammo">32</div><span id="weapon-reserve" hidden></span><div id="weapon-rounds" aria-hidden="true"></div><div class="bar"><div id="weapon-reload"></div></div><small>1 Assault Rifle · 2 Battle Rifle (right-click zoom)</small></div>
+      <div id="arsenal" class="hud"><div id="weapon-name">Assault Rifle</div><div id="weapon-ammo">32</div><span id="weapon-reserve" hidden></span><div id="weapon-rounds" aria-hidden="true"></div><div class="bar"><div id="weapon-reload"></div></div><span id="grenades"><b id="grenade-count">0</b> grenades · G</span><small>1 Assault Rifle · 2 Battle Rifle · 3 Sidearm · 4 Sniper Rifle</small></div>
       <canvas id="tracker" class="hud" aria-label="Motion tracker" role="img"></canvas>
       <div id="killfeed" class="hud" aria-live="polite"></div>
       <div id="status" class="hud" aria-live="polite"></div>
@@ -152,16 +163,17 @@
       <div id="prompt" class="hud"><span>Click the arena to look around · Esc opens the menu<button type="button" id="prompt-modes">Modes</button></span></div>
       <div id="menu" class="panel" role="dialog" aria-modal="true" aria-labelledby="menu-title" hidden>
         <div class="card">
-          <div class="menu-top"><div><h2 id="menu-title">Vector Arena</h2><p class="lead">Pick a mode. Hold right-click with the Battle Rifle to zoom 2× and keep firing.</p></div><button type="button" class="ghost" id="menu-close" hidden>Back</button></div>
+          <div class="menu-top"><div><h2 id="menu-title">Vector Arena</h2><p class="lead">Pick a mode. Four weapons (Assault Rifle, Battle Rifle, Sidearm, Sniper Rifle) and frag grenades. Right-click aims; the Battle Rifle and Sniper Rifle scope in.</p></div><button type="button" class="ghost" id="menu-close" hidden>Back</button></div>
           <div class="settings"><label for="menu-sensitivity">Mouse sensitivity</label><input type="range" id="menu-sensitivity" min="0.2" max="3" step="0.05" value="1"/><output id="menu-sensitivity-value" for="menu-sensitivity">1.00×</output></div>
-          <div class="settings"><label for="menu-graphics">Graphics</label><select id="menu-graphics"><option value="low">Low</option><option value="high">High</option></select></div>
+          <div class="settings"><label for="menu-graphics">Graphics</label><select id="menu-graphics"><option value="low">Low</option><option value="high">High</option><option value="ultra">Ultra (4K)</option></select></div>
+          <div class="settings tracers"><label for="menu-tracer-count">Tracers</label><select id="menu-tracer-count" aria-label="Number of custom tracer colours"><option value="0">Classic</option><option value="1">1 colour</option><option value="2">2 colours</option><option value="3">3 colours (alternate)</option></select><div class="picks"><label>1 <input type="color" id="menu-tracer-0" aria-label="Tracer colour 1"/></label><label>2 <input type="color" id="menu-tracer-1" aria-label="Tracer colour 2"/></label><label>3 <input type="color" id="menu-tracer-2" aria-label="Tracer colour 3"/></label></div><div id="menu-tracer-presets" aria-label="Neon presets"></div></div>
           <div class="modes">
             <section class="mode"><span class="tag">Online · 2 players</span><h3>1v1 Duel</h3><p>One on one, first to 5 eliminations or the most after five minutes. Your K/D ratio and accuracy are kept in the 1v1 record book under the arena.</p><div class="row"><button type="button" data-mode="duel">Find a duel</button><button type="button" class="ghost" data-mode="duel" data-action="host">Private code</button></div></section>
             <section class="mode"><span class="tag">Online · 4 players</span><h3>2v2 Squads</h3><p>Two blue against two red, first team to 5 eliminations or the most after seven minutes.</p><div class="row"><button type="button" data-mode="squads">Find a squad</button><button type="button" class="ghost" data-mode="squads" data-action="host">Private code</button></div></section>
             <section class="mode"><span class="tag">Online · up to 8</span><h3>Open Battle</h3><p>Drop-in blue against red with no clock and no score limit.</p><div class="row"><button type="button" data-mode="open">Join</button></div></section>
             <section class="mode"><span class="tag">Solo · leaderboard</span><h3>Training Range</h3><p>Sixty seconds of pop-up targets across the arena. Fast drops, headshots, long shots and streaks score more. High scores are listed under the arena.</p><div class="row"><button type="button" data-mode="range">Start the range</button></div></section>
-            <section class="mode siege"><span class="tag">Solo · leaderboard</span><h3>Rolling Siege</h3><p>2,000 rounds. Bat-swinging raiders in wheelchairs roll in from every gate, more and faster every second. Two body bursts or one head burst melts one. Nobody lasts past two minutes.</p><div class="row"><button type="button" data-mode="horde">Hold the line</button></div></section>
-            <section class="mode"><span class="tag">Solo</span><h3>Free Practice</h3><p>Walk the arena alone and try both rifles.</p><div class="row"><button type="button" class="ghost" data-mode="practice">Practice</button></div></section>
+            <section class="mode siege"><span class="tag">Solo · leaderboard</span><h3>Rolling Siege</h3><p>2,000 rounds and two grenades. Bat-swinging raiders in wheelchairs roll in from every gate, more and faster every second. Two body bursts or one head burst melts one. Nobody lasts past two minutes.</p><div class="row"><button type="button" data-mode="horde">Hold the line</button></div></section>
+            <section class="mode"><span class="tag">Solo</span><h3>Free Practice</h3><p>Walk the arena alone and try all four weapons. Grenades come back every few seconds.</p><div class="row"><button type="button" class="ghost" data-mode="practice">Practice</button></div></section>
           </div>
           <div class="join"><label for="menu-code">Have a code?</label><input id="menu-code" maxlength="6" autocomplete="off" spellcheck="false" aria-describedby="menu-code-error"/><button type="button" id="menu-join">Join match</button><small id="menu-code-error" aria-live="polite"></small></div>
         </div>

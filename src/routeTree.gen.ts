@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AxiomRadarRouteImport } from './routes/axiom-radar'
+import { Route as GenealogyRouteImport } from './routes/genealogy'
 import { Route as GsproRouteImport } from './routes/gspro'
 import { Route as RailsetupRouteImport } from './routes/railsetup'
 import { Route as AdminAxiomRadarRouteImport } from './routes/admin.axiom-radar'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const AxiomRadarRoute = AxiomRadarRouteImport.update({
   id: '/axiom-radar',
   path: '/axiom-radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenealogyRoute = GenealogyRouteImport.update({
+  id: '/genealogy',
+  path: '/genealogy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GsproRoute = GsproRouteImport.update({
@@ -50,6 +56,7 @@ const AdminGsproRoute = AdminGsproRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/railsetup': typeof RailsetupRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/railsetup': typeof RailsetupRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/railsetup': typeof RailsetupRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/axiom-radar'
+    | '/genealogy'
     | '/gspro'
     | '/railsetup'
     | '/admin/axiom-radar'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/axiom-radar'
+    | '/genealogy'
     | '/gspro'
     | '/railsetup'
     | '/admin/axiom-radar'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/axiom-radar'
+    | '/genealogy'
     | '/gspro'
     | '/railsetup'
     | '/admin/axiom-radar'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AxiomRadarRoute: typeof AxiomRadarRoute
+  GenealogyRoute: typeof GenealogyRoute
   GsproRoute: typeof GsproRoute
   RailsetupRoute: typeof RailsetupRoute
   AdminAxiomRadarRoute: typeof AdminAxiomRadarRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/axiom-radar'
       fullPath: '/axiom-radar'
       preLoaderRoute: typeof AxiomRadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/genealogy': {
+      id: '/genealogy'
+      path: '/genealogy'
+      fullPath: '/genealogy'
+      preLoaderRoute: typeof GenealogyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/gspro': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AxiomRadarRoute: AxiomRadarRoute,
+  GenealogyRoute: GenealogyRoute,
   GsproRoute: GsproRoute,
   RailsetupRoute: RailsetupRoute,
   AdminAxiomRadarRoute: AdminAxiomRadarRoute,

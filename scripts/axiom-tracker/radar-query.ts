@@ -24,6 +24,8 @@ import { earlyStart, stretchAboveLow, withEarlyGate } from './early-start.js'
 import { earlyState } from './early-state.js'
 import { axiomListsOf } from './axiom-lists.js'
 import { axiomScore } from './axiom-score.js'
+import { momentumChart, momentumFor, noteMomentumAuthorities } from './momentum/engine.js'
+import { actionBuyersFor } from './action-buyers.js'
 import { pulseFeedSeen } from './pulse-feed.js'
 
 const detailWindowMs = 6 * 60 * 60 * 1000
@@ -441,6 +443,7 @@ function buildToken(database: TrackerDatabase, token: TokenRow, snapshots: Snaps
     minuteChange: live.priceChange.m1,
   })
   const axiom = axiomScore(token.mint, now)
+  noteMomentumAuthorities(token.mint, safety.mintAuthority, safety.freezeAuthority)
   const runnerInput: Parameters<typeof scoreRunner>[0] = {
     now,
     marketCap,
@@ -526,6 +529,8 @@ function buildToken(database: TrackerDatabase, token: TokenRow, snapshots: Snaps
     score: axiom?.score ?? 0,
     runnerScore: runner.score,
     axiomScore: axiom,
+    momentum: momentumFor(token.mint),
+    actionBuyers: actionBuyersFor(token.mint),
     scoreCuts: runner.cuts,
     scoreParts: runner.parts,
     botClimb,
@@ -758,7 +763,25 @@ export function buildTokenDetail(database: TrackerDatabase, mint: string, now = 
     history: toHistory(downsample(all, 360)),
     live: (marketTicks.get(mint) ?? []).map(tick => ({ t: tick.t, price: tick.price, viewers: tick.viewers })),
     entries: [...holders, ...buyers],
+    axiomChart: thinPoints(momentumChart(mint, 10 * 60_000, now), 600),
   }
+}
+
+/** At most about `limit` chart points, always keeping the newest; each kept point carries the volume of the points dropped before it. */
+function thinPoints<T extends { volume: number }>(points: T[], limit: number) {
+  if (points.length <= limit) return points
+  const step = points.length / limit
+  const kept: T[] = []
+  let carried = 0
+  let nextAt = 0
+  points.forEach((point, index) => {
+    carried += point.volume
+    if (index < nextAt && index !== points.length - 1) return
+    kept.push({ ...point, volume: carried })
+    carried = 0
+    nextAt = index + step
+  })
+  return kept
 }
 
 export { radarThresholds }

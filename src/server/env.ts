@@ -36,9 +36,13 @@ export type Env = {
   MAPLE_WORLD?: DurableObjectNamespace
   FOX_LAKE_WORLD?: DurableObjectNamespace
   ANGLER_LAKE?: DurableObjectNamespace
-  BUSHLEAGUE_MATCH?: DurableObjectNamespace
   HOOD_LOT?: DurableObjectNamespace
   DARTS_ROOM?: DurableObjectNamespace
+  QUARRY_WORLD?: DurableObjectNamespace
+  /** Genealogy research loop, one instance per tree. */
+  GENEALOGY_RESEARCH?: DurableObjectNamespace
+  /** Optional GeoNames account name; without it genealogy places stay unmapped. */
+  GEONAMES_USERNAME?: string
   ADMIN_PASSWORD?: string
   GEMINI_API_KEY?: string
   /** `vertex` (Vertex AI express mode) or `studio` (Google AI Studio); unset picks Vertex for keys starting with AQ. */

@@ -58,12 +58,47 @@ function pm2Path() {
   return local && existsSync(local) ? local : null
 }
 
-function pm2(args) {
+function pm2(args, timeout = 90_000) {
   const script = pm2Path()
   return new Promise(done => {
     if (!script) return done({ ok: false, output: 'PM2 is not installed (npm install -g pm2)' })
-    execFile(process.execPath, [script, ...args], { cwd: root, windowsHide: true, timeout: 90_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => done({ ok: !error, output: `${stdout}${stderr}` }))
+    execFile(process.execPath, [script, ...args], { cwd: root, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => done({ ok: !error, output: `${stdout}${stderr}` }))
   })
+}
+
+/** How long PM2 gets to answer a `jlist` before it counts as hung (it answers in about a second when healthy). */
+export const pm2AnswerMs = 20_000
+
+/**
+ * Command lines of the processes a hung PM2 leaves behind: its own daemon and the apps it ran (tracker, paper bot and its
+ * console). Stopping them all before bringing PM2 back keeps a second tracker from locking the database next to an orphan.
+ */
+export const pm2LeftoverPattern = /pm2[\\/]lib[\\/](Daemon|ProcessContainer\w*)\.js|scripts[\\/]axiom-tracker[\\/]index\.ts|axiom-paper-bot[\\/](run\.py|axiom_paper)/i
+
+/** True when a `jlist` answer is a list; a hung PM2 times out with nothing. */
+export const pm2Answered = (result) => result.ok && /\[/.test(result.output)
+
+/** The process ids to stop when PM2 hangs: leftovers by command line, never the guard itself. */
+export function leftoverIds(processes) {
+  return processes.filter(item => pm2LeftoverPattern.test(item.commandLine) && !/watchdog\.mjs/i.test(item.commandLine)).map(item => item.id)
+}
+
+function processList() {
+  const script = 'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
+  return new Promise(done => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 60_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    if (error) return done([])
+    done(String(stdout).split(/\r?\n/).map(line => { const tab = line.indexOf('\t'); return { id: Number(line.slice(0, tab)), commandLine: line.slice(tab + 1) } }).filter(item => Number.isInteger(item.id) && item.id > 0))
+  }))
+}
+
+/** Stops a hung PM2 and the apps it left running, then brings the saved apps back on a fresh PM2. */
+async function repairPm2() {
+  const ids = leftoverIds(await processList())
+  for (const id of ids) { try { process.kill(id) } catch { } }
+  const restored = await pm2(['resurrect'])
+  const after = parseApps((await pm2(['jlist'])).output)
+  const started = after.some(app => app.name === trackerName) ? restored : await pm2(['start', 'ecosystem.axiom.config.js'])
+  return started.ok ? `PM2 was not answering; stopped ${ids.length} stuck process${ids.length === 1 ? '' : 'es'} and brought the apps back` : `failed: PM2 was not answering and could not be brought back: ${started.output.slice(-300)}`
 }
 
 function trackerPort() {
@@ -93,6 +128,7 @@ function log(message) {
 }
 
 async function perform(step) {
+  if (step === 'repair-pm2') return repairPm2()
   if (step === 'resurrect') {
     const restored = await pm2(['resurrect'])
     const after = parseApps((await pm2(['jlist'])).output)
@@ -104,8 +140,9 @@ async function perform(step) {
     return started.ok ? 'started' : `failed: ${started.output.slice(-300)}`
   }
   if (step === 'restart-tracker') {
-    const restarted = await pm2(['restart', trackerName])
-    return restarted.ok ? 'restarted' : `failed: ${restarted.output.slice(-300)}`
+    const restarted = await pm2(['restart', trackerName], 60_000)
+    if (restarted.ok) return 'restarted'
+    return pm2Answered(await pm2(['jlist'], pm2AnswerMs)) ? `failed: ${restarted.output.slice(-300)}` : repairPm2()
   }
   if (step === 'open-pulse') {
     const opened = await openPulse()
@@ -114,14 +151,15 @@ async function perform(step) {
   return ''
 }
 
-const stepNames = { 'resurrect': 'Brought back PM2', 'start-tracker': 'Started the tracker', 'restart-tracker': 'Restarted the tracker', 'open-pulse': 'Opened Axiom Pulse' }
+const stepNames = { 'repair-pm2': 'Repaired PM2', 'resurrect': 'Brought back PM2', 'start-tracker': 'Started the tracker', 'restart-tracker': 'Restarted the tracker', 'open-pulse': 'Opened Axiom Pulse' }
 
 /** Runs one command from the site, reporting it as running first so a crash part-way never repeats it. */
 async function runCommand(settings, command, state) {
   state.handled = command.id
   writeFileSync(statePath, JSON.stringify(state))
   await syncHost(settings, { result: { id: command.id, status: 'running', output: null } }).catch(() => { })
-  const steps = commandSteps(command, parseApps((await pm2(['jlist'])).output), trackerName)
+  const listed = command.action === 'open-pulse' ? null : await pm2(['jlist'], pm2AnswerMs)
+  const steps = listed && !pm2Answered(listed) ? ['repair-pm2', ...(command.openPulse ? ['open-pulse'] : [])] : commandSteps(command, parseApps(listed?.output ?? ''), trackerName)
   const lines = []
   let ok = true
   for (const step of steps) {
@@ -182,14 +220,19 @@ async function run() {
   if (lockHeld()) return
   writeFileSync(lockPath, String(process.pid))
   const previous = readState()
-  const listed = await pm2(['jlist'])
+  const listed = await pm2(['jlist'], pm2AnswerMs)
   const apps = parseApps(listed.output)
   const probeAnswered = await probe()
-  const plan = planAction({ apps, probeAnswered, strikes: Number(previous.strikes) || 0 })
+  const silentRuns = pm2Answered(listed) ? 0 : (Number(previous.pm2Silent) || 0) + 1
+  const plan = !silentRuns
+    ? planAction({ apps, probeAnswered, strikes: Number(previous.strikes) || 0 })
+    : silentRuns >= strikesBeforeRestart
+      ? { action: 'repair-pm2', strikes: 0, reason: `PM2 did not answer on ${silentRuns} checks in a row` }
+      : { action: 'none', strikes: Number(previous.strikes) || 0, reason: 'PM2 did not answer; checking again next time' }
   const outcome = plan.action === 'none' ? '' : await perform(plan.action)
   if (plan.action !== 'none') log(`${plan.reason}: ${outcome}`)
   const lastAction = plan.action === 'none' ? previous.lastAction ?? null : { at: Date.now(), reason: plan.reason, outcome }
-  const state = { at: Date.now(), strikes: plan.strikes, reason: plan.reason, lastAction, handled: previous.handled ?? null }
+  const state = { at: Date.now(), strikes: plan.strikes, pm2Silent: plan.action === 'repair-pm2' ? 0 : silentRuns, reason: plan.reason, lastAction, handled: previous.handled ?? null }
   writeFileSync(statePath, JSON.stringify(state))
   const now = plan.action === 'none' ? apps : parseApps((await pm2(['jlist'])).output)
   try {

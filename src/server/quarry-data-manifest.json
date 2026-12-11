@@ -1,0 +1,757 @@
+{
+ "prefix": "quarry-data/",
+ "files": {
+  "models/boulder.qmesh": {
+   "sha": "6fa52859b9e1296c64ebb73b90641d2314ab43a25e3134d9e71ab17f2172a4af",
+   "size": 1202412
+  },
+  "models/boulder_albedo.qtx": {
+   "sha": "eb659a28522b43058cdeb9cbd6dafa5daae8add87deb98499d37dd28db845a46",
+   "size": 5592424
+  },
+  "models/boulder_arm.qtx": {
+   "sha": "c3b1fca955f21297982056a9f514343ca10f691ff1ea8227d3752f04d10bc627",
+   "size": 2796224
+  },
+  "models/boulder_normal.qtx": {
+   "sha": "f05855c2aa044ace1d16a010aa0353ee63d0c6550f26f95c2f85f62678cbcebf",
+   "size": 5592424
+  },
+  "models/bulldozer.qmesh": {
+   "sha": "86276c768fcfcaed10f84dbcb2db1213bc25c43ab4421c5a0684b58f724d1160",
+   "size": 4022220
+  },
+  "models/bulldozer_albedo.qtx": {
+   "sha": "92d403685b3f797f9a9317790fd8ceb134afae40b33d316917bc24827c46d317",
+   "size": 5592424
+  },
+  "models/bulldozer_arm.qtx": {
+   "sha": "3824e6627a7809576461e45c1bfb663b462c8bd6d6cbc0d9054637b2ee8ba8dd",
+   "size": 2796224
+  },
+  "models/bulldozer_normal.qtx": {
+   "sha": "713b9381e0fd8900e65f4972f70195072b53ff5c71dd1bef27a4835de1ac1d67",
+   "size": 5592424
+  },
+  "models/dispatch_kiosk.qmesh": {
+   "sha": "927c6ced592419d7d51894090d2083a1bdeeb1ec9f746fa7b956f06071ef874e",
+   "size": 2342940
+  },
+  "models/dispatch_kiosk_albedo.qtx": {
+   "sha": "ec2182c8236f1fd7e5da561c7d73b4194569fe33bed278bbdcd210c518a09972",
+   "size": 5592424
+  },
+  "models/dispatch_kiosk_arm.qtx": {
+   "sha": "058d7b0cf37858d75fce0a5e30da7e1179034d3f036823d0c0d2cf6d12db9480",
+   "size": 2796224
+  },
+  "models/dispatch_kiosk_normal.qtx": {
+   "sha": "f78a5d9d0f92c111c90bb282a313587e0f8c7222e92a02970ec314697c2a32ce",
+   "size": 5592424
+  },
+  "models/drill_rig.qmesh": {
+   "sha": "b1f2448a0c9f0582f70262d578421726bcda1ee128754f682d1099fd645d03dd",
+   "size": 4568556
+  },
+  "models/drill_rig_albedo.qtx": {
+   "sha": "2aebcda11b475ada5eda6d9987199df72c3a66cf8444a05fb8dfb6431561d0fa",
+   "size": 5592424
+  },
+  "models/drill_rig_arm.qtx": {
+   "sha": "7dda3a9851bfe7f29a0fb89abe359e0575e92d7c2427763e507bd4554a6ba210",
+   "size": 2796224
+  },
+  "models/drill_rig_normal.qtx": {
+   "sha": "e55f696f3db20e93a3bff6e341f9cbc74ea076971357f5f5d561640e3becf4f5",
+   "size": 5592424
+  },
+  "models/excavator_boom.qmesh": {
+   "sha": "7fa89e77bf27e84c1d8b3b4addfa578d1f4fe845f4ce15b184c446f5c27dbc95",
+   "size": 1542156
+  },
+  "models/excavator_boom_albedo.qtx": {
+   "sha": "ff8ffe9d305e44997aed51c0bb48c8502220a2b40b2e01f19ac670c944144b28",
+   "size": 5592424
+  },
+  "models/excavator_boom_arm.qtx": {
+   "sha": "b4dd76494d75e0f0320a5aa7c74d20c7c62d1ac9c12feb91631fe97667391889",
+   "size": 2796224
+  },
+  "models/excavator_boom_normal.qtx": {
+   "sha": "e8502368f1916fa697dc11066e681439f24f262a7532a2261354cebba6eb3daf",
+   "size": 5592424
+  },
+  "models/excavator_bucket.qmesh": {
+   "sha": "f03e5c3a223e746e344ae5eadc4031003f768f569c5681176ab258a07c92cbb5",
+   "size": 1154880
+  },
+  "models/excavator_bucket_albedo.qtx": {
+   "sha": "d0430af595630166e34fb935676e703d9fd870a7d0892921cce898324da67a47",
+   "size": 5592424
+  },
+  "models/excavator_bucket_arm.qtx": {
+   "sha": "14d24a835e7784aa97b84322bb21831a1a23f09bdc64a0b3dd662b7a4a859ff6",
+   "size": 2796224
+  },
+  "models/excavator_bucket_normal.qtx": {
+   "sha": "bc17c37f791a69a7c93a6e5c000a86c32da9f392114c58e630620f9fa4ded4f7",
+   "size": 5592424
+  },
+  "models/excavator_house.qmesh": {
+   "sha": "1d10d1ed2512873b660b42297d189eb0db8519cb4d485ff8cb7cbebc93c931e0",
+   "size": 5259660
+  },
+  "models/excavator_house_albedo.qtx": {
+   "sha": "c90d2b6c217782d479bf9a4988c40fbe5589055cf0879f69aec8cc26aa603136",
+   "size": 5592424
+  },
+  "models/excavator_house_arm.qtx": {
+   "sha": "894cacfb9fef9e44079a8c438be1d0cacf82fd75b91697da47d5ea61847ee591",
+   "size": 2796224
+  },
+  "models/excavator_house_normal.qtx": {
+   "sha": "4aafb6bf80a25fcf65f80cdccda8220d667b93f6522beecb4fe151dc69678fb8",
+   "size": 5592424
+  },
+  "models/excavator_stick.qmesh": {
+   "sha": "ec827a798b088519dda56719850fe4a2e2fda032847115343540ed628558a17d",
+   "size": 1130652
+  },
+  "models/excavator_stick_albedo.qtx": {
+   "sha": "f5fdaf2bed7f0b950a6936a24d3890478d1a14d7f297a9eba302dd02d30a508d",
+   "size": 5592424
+  },
+  "models/excavator_stick_arm.qtx": {
+   "sha": "3a385983463f698ed517ccdf5ea6e679922db9d8831322ca8df644608af3ba53",
+   "size": 2796224
+  },
+  "models/excavator_stick_normal.qtx": {
+   "sha": "80bf9b119782679afeb5e89db3aebec17fde09d4866575a75a9e8e2180f512f8",
+   "size": 5592424
+  },
+  "models/excavator_tracks.qmesh": {
+   "sha": "52a76cccd9cb2da89aee90c04f173ba7790297770be8fe04f2e61e63b39fb5a3",
+   "size": 4156632
+  },
+  "models/excavator_tracks_albedo.qtx": {
+   "sha": "c90d2b6c217782d479bf9a4988c40fbe5589055cf0879f69aec8cc26aa603136",
+   "size": 5592424
+  },
+  "models/excavator_tracks_arm.qtx": {
+   "sha": "894cacfb9fef9e44079a8c438be1d0cacf82fd75b91697da47d5ea61847ee591",
+   "size": 2796224
+  },
+  "models/excavator_tracks_normal.qtx": {
+   "sha": "4aafb6bf80a25fcf65f80cdccda8220d667b93f6522beecb4fe151dc69678fb8",
+   "size": 5592424
+  },
+  "models/excavator_upper.qmesh": {
+   "sha": "971e010426ecfab41b2a76693a391275e70460f073f367f1b86b439b2ef7c986",
+   "size": 1367568
+  },
+  "models/excavator_upper_albedo.qtx": {
+   "sha": "c90d2b6c217782d479bf9a4988c40fbe5589055cf0879f69aec8cc26aa603136",
+   "size": 5592424
+  },
+  "models/excavator_upper_arm.qtx": {
+   "sha": "894cacfb9fef9e44079a8c438be1d0cacf82fd75b91697da47d5ea61847ee591",
+   "size": 2796224
+  },
+  "models/excavator_upper_normal.qtx": {
+   "sha": "4aafb6bf80a25fcf65f80cdccda8220d667b93f6522beecb4fe151dc69678fb8",
+   "size": 5592424
+  },
+  "models/fuel_tank.qmesh": {
+   "sha": "43b5818d0926b5a6935f0a831dab2854929897a249d0dd78ec67c11bd58703bc",
+   "size": 2753124
+  },
+  "models/fuel_tank_albedo.qtx": {
+   "sha": "601e26a518e34773b01509c8641b205c3ac753e721b0bc944495557a3b910dcc",
+   "size": 5592424
+  },
+  "models/fuel_tank_arm.qtx": {
+   "sha": "0c7f439bf29b2ce34d375efb1326e4c6b78433b6f19b64c0f7495ee24142c2dc",
+   "size": 2796224
+  },
+  "models/fuel_tank_normal.qtx": {
+   "sha": "85c612cdacca8ecac91d6d3753f2e027d81fbfa199eb5b883aa13c3c75b36ad0",
+   "size": 5592424
+  },
+  "models/hair_long.qmesh": {
+   "sha": "0233e8b6b35516346330740318d0412bde8482b2fa36476ec47cbc8be5ecef86",
+   "size": 959292
+  },
+  "models/hair_long_albedo.qtx": {
+   "sha": "42d45f4a0729e72368e715cbc29634fff518734bcb80fb7658249e6851641f30",
+   "size": 5592424
+  },
+  "models/hair_long_arm.qtx": {
+   "sha": "38e43623a1df4276cce661ad90f449ad6f397ff242d3de6ce282642d733cdae5",
+   "size": 2796224
+  },
+  "models/hair_long_normal.qtx": {
+   "sha": "c2669714ef2144e73f403a836501356186347adaf8633e4aa19ad21cd77e7039",
+   "size": 5592424
+  },
+  "models/hair_mullet.qmesh": {
+   "sha": "4940fe7efd783b77eaee92ae6c751580a8ae09502e3bccee0bd0bfd72eb88049",
+   "size": 1233192
+  },
+  "models/hair_mullet_albedo.qtx": {
+   "sha": "bdbf99ad6a128ddaf161c9b749de077f3ebbe7840517fd4b9f86c78aa20bafd9",
+   "size": 5592424
+  },
+  "models/hair_mullet_arm.qtx": {
+   "sha": "27f414c3454d14debf8acbf566e32f230ad73c5436d46bbcea890dd467fb73db",
+   "size": 2796224
+  },
+  "models/hair_mullet_normal.qtx": {
+   "sha": "892d33d90c449c1f6b895f78e0f027f522f5bcb1519e6b01c6bf99713dd56670",
+   "size": 5592424
+  },
+  "models/hair_ponytail.qmesh": {
+   "sha": "8c7de7bbe71636de8e70d3c5aaa801887e8085ce7afae3a412cdcc26c5b9af60",
+   "size": 1157268
+  },
+  "models/hair_ponytail_albedo.qtx": {
+   "sha": "c81f3a5b23164f2d9c9d026c74f9c0b7a5bc75567cf677b603839317e027c82b",
+   "size": 5592424
+  },
+  "models/hair_ponytail_arm.qtx": {
+   "sha": "6d56b7a86d375759d1d1c975108575f990efa695e19678650424c702e073856a",
+   "size": 2796224
+  },
+  "models/hair_ponytail_normal.qtx": {
+   "sha": "9d2f6067ed718a9612b803f49778946e70d0bd9e50381fc0179aa6e268f13c08",
+   "size": 5592424
+  },
+  "models/hair_short.qmesh": {
+   "sha": "ebbf4bcfd3620dbafc0787e14fba0b559377431e6c51263f4c27e3771313de31",
+   "size": 1048476
+  },
+  "models/hair_short_albedo.qtx": {
+   "sha": "dcca31a1c01310b074692a7fe61bc37ebe71a504b0e2d245823378ccd7610530",
+   "size": 5592424
+  },
+  "models/hair_short_arm.qtx": {
+   "sha": "26cdd03ff272d72b888789c061c02ab496cc1904ab553fa930c0f7cd65c69d0c",
+   "size": 2796224
+  },
+  "models/hair_short_normal.qtx": {
+   "sha": "ac40e0827464fdefacbf662d58200f34c5df60038b982dd74147ad498f46c7c1",
+   "size": 5592424
+  },
+  "models/haul_truck.qmesh": {
+   "sha": "2de70e467a16b26a0c4fbf9b9651bb84d4365116b40172de7022ac8cdd274d9d",
+   "size": 4711836
+  },
+  "models/haul_truck_albedo.qtx": {
+   "sha": "3cfee52fde36cb5e352c2c92f9d90ce69fb47bc1f551fdf35d1c8babd8819c5b",
+   "size": 5592424
+  },
+  "models/haul_truck_arm.qtx": {
+   "sha": "a30b96de1f2007dab3f4779202285f475c29a47ef502e5859a8f44fda07616cb",
+   "size": 2796224
+  },
+  "models/haul_truck_normal.qtx": {
+   "sha": "ad1bef0194d8f15b515b1ccc6fb3da0f40095679e1d5f3974b794145a8e5c1dc",
+   "size": 5592424
+  },
+  "models/light_pole.qmesh": {
+   "sha": "f6a241456bac0a8e872bc744f9b62457f51ddee4faff3e67b5a218bef0a3a2be",
+   "size": 621264
+  },
+  "models/light_pole_albedo.qtx": {
+   "sha": "08d65c4891a61725f5d0120a33fbe3fe657817df3982ae98f0e834df04cbb834",
+   "size": 5592424
+  },
+  "models/light_pole_arm.qtx": {
+   "sha": "5a01d8cf1c67883ba053e56b8200432f864d6173c82834dd4a0b7f0cc06efa42",
+   "size": 2796224
+  },
+  "models/light_pole_normal.qtx": {
+   "sha": "d43712f4f69b467866e15251a4dec865b67ec16b4b9d0588a86071b808bb08ee",
+   "size": 5592424
+  },
+  "models/models.json": {
+   "sha": "115b59d295439052eef4bee8e643f6f46cec364fdd37dca9848e6f0d87d24140",
+   "size": 10742
+  },
+  "models/pickaxe.qmesh": {
+   "sha": "73250955c65d2788b3c4f845da7938f52d54ca2a2c1fa5b6d49fb71b900ee77a",
+   "size": 337788
+  },
+  "models/pickaxe_albedo.qtx": {
+   "sha": "26309124c24165c3ff48c3321e44d56f2c1d63091f807e5285df48947396df12",
+   "size": 5592424
+  },
+  "models/pickaxe_arm.qtx": {
+   "sha": "7255c960832497c46c1e74e20dd0c3cc73d34321516b48ababbbf7bbea48b469",
+   "size": 2796224
+  },
+  "models/pickaxe_normal.qtx": {
+   "sha": "886e620056e0a5c1e5dcf348816ca80f2a3fc869b395ea7684324423df1b0826",
+   "size": 5592424
+  },
+  "models/shovel.qmesh": {
+   "sha": "ce00886daa7acd72422fbe7952c162f637e712f083c600f904a928bcdf499aa0",
+   "size": 339612
+  },
+  "models/shovel_albedo.qtx": {
+   "sha": "83cac00c63fd6789b3cbf733b86681410bb2a20c035f2feebce5b5fa83aff3d8",
+   "size": 5592424
+  },
+  "models/shovel_arm.qtx": {
+   "sha": "44abfb5e633fd8d090024f0f50fa66142da7dbd4deee5d06387167e7fc2d6d03",
+   "size": 2796224
+  },
+  "models/shovel_normal.qtx": {
+   "sha": "272edae19412f7fadf396f4d8e3cd1eae0666ee267b99bff029d5cf6cb9d9788",
+   "size": 5592424
+  },
+  "models/site_office.qmesh": {
+   "sha": "ad3e7fe53a2ada5c3e15e60465a11b0afd9268f97e0f62748109303b471759aa",
+   "size": 2177724
+  },
+  "models/site_office_albedo.qtx": {
+   "sha": "05c5ca75fd3c662f3bd7aeaa3ff6f6f82e6ee99664a91aa3ca082e47351b1ed4",
+   "size": 5592424
+  },
+  "models/site_office_arm.qtx": {
+   "sha": "2c4655e6f161c2dc42eb628d42c7ee12367eabef06a9bd2cb17e568ac176ed5e",
+   "size": 2796224
+  },
+  "models/site_office_normal.qtx": {
+   "sha": "11c9178019fdb35916a0dee07feaac6663020d93af100d781d9ddf04716061d9",
+   "size": 5592424
+  },
+  "models/wash_bay.qmesh": {
+   "sha": "d63ae03a70fb4d375a54fe0f9b5ee50579119a831cc633e40f5c3ee9f1d8005a",
+   "size": 4204140
+  },
+  "models/wash_bay_albedo.qtx": {
+   "sha": "03860ca71380c518564298dc6145e82e69ca893f33e7d91d04a3822731f416a7",
+   "size": 5592424
+  },
+  "models/wash_bay_arm.qtx": {
+   "sha": "5f081ecd1c95e0ea47cbabf9dd9bc4ddb8db29ac42d8f64acee5817d95f49a39",
+   "size": 2796224
+  },
+  "models/wash_bay_normal.qtx": {
+   "sha": "8eb798e2d927d4f50a6c32cd97e822d52c9a50d4fc03b0a38e3b7e4052e947eb",
+   "size": 5592424
+  },
+  "models/wheel_loader.qmesh": {
+   "sha": "c6aa35f735ee2c7738c8454c7bc032fe0c16a5a216c59a36d421a607c70202da",
+   "size": 3855996
+  },
+  "models/wheel_loader_albedo.qtx": {
+   "sha": "49859e6d9b9dd955bd9cc1a2fdf4fe571bf8072e3bbef480e8fcded5a276026e",
+   "size": 5592424
+  },
+  "models/wheel_loader_arm.qtx": {
+   "sha": "df46439376672c12d8b07fa726cce1019e566b16e132f068af1e50ec337e5bbe",
+   "size": 2796224
+  },
+  "models/wheel_loader_normal.qtx": {
+   "sha": "2f3212c7400610bc9d7290ee5b560984c0b943081323a51ddfe46873465dbb92",
+   "size": 5592424
+  },
+  "models/wheel_stop.qmesh": {
+   "sha": "72879b2673804cd076fd7189774c7b283ce3d285eec4f47c9848679081b15507",
+   "size": 203196
+  },
+  "models/wheel_stop_albedo.qtx": {
+   "sha": "306b68eafb432796f4b7bb1a5661705773490a3662a5f58907e850eb95e571d9",
+   "size": 5592424
+  },
+  "models/wheel_stop_arm.qtx": {
+   "sha": "d60e38ec603da8a703af5157baeff6cd35981d4f1d74263bdeebacbd16215e7c",
+   "size": 2796224
+  },
+  "models/wheel_stop_normal.qtx": {
+   "sha": "7118db30ac639a23bb62551542d5fc58908279acce47d8be0912da3b704bc48b",
+   "size": 5592424
+  },
+  "models/wheelbarrow.qmesh": {
+   "sha": "501d7b3d160b73285a733478cdb151025483cbfbb5472151a1aefef1fe9533a7",
+   "size": 774684
+  },
+  "models/wheelbarrow_albedo.qtx": {
+   "sha": "56462f02fd1f034dec001c50e152bc46b44653d179341a87da18e72df408af57",
+   "size": 5592424
+  },
+  "models/wheelbarrow_arm.qtx": {
+   "sha": "e91eb64fa6da7ee108ca21396a3b898ec99a46f3396297ebc84ed64971a2c56a",
+   "size": 2796224
+  },
+  "models/wheelbarrow_normal.qtx": {
+   "sha": "e80968c74fd38640720a10ac2b98cc9af31662d34df3d7a0b94357eb971bde0c",
+   "size": 5592424
+  },
+  "models/worker.qanim": {
+   "sha": "ff2d42fa73cb53b04d2b991dbba5b7b621e8b333df925095c9fbead3ce41196e",
+   "size": 1621744
+  },
+  "models/worker.qmesh": {
+   "sha": "9dd4fba337bea94becc72cc8d769e0c9d59705e323e1b1a3859a84120fdcac0d",
+   "size": 2291436
+  },
+  "models/worker__hair_long.qmesh": {
+   "sha": "30b980ced57e1a36754c68bbbfa262a7fb878e8286e0f18901c37e41a5220634",
+   "size": 702936
+  },
+  "models/worker__hair_long_albedo.qtx": {
+   "sha": "42d45f4a0729e72368e715cbc29634fff518734bcb80fb7658249e6851641f30",
+   "size": 5592424
+  },
+  "models/worker__hair_long_arm.qtx": {
+   "sha": "38e43623a1df4276cce661ad90f449ad6f397ff242d3de6ce282642d733cdae5",
+   "size": 2796224
+  },
+  "models/worker__hair_long_normal.qtx": {
+   "sha": "c2669714ef2144e73f403a836501356186347adaf8633e4aa19ad21cd77e7039",
+   "size": 5592424
+  },
+  "models/worker__hair_mullet.qmesh": {
+   "sha": "2108e56673ca9d86906ffd431c7ebc959fe3f20998b07c2f3729f0160f83651e",
+   "size": 436560
+  },
+  "models/worker__hair_mullet_albedo.qtx": {
+   "sha": "bdbf99ad6a128ddaf161c9b749de077f3ebbe7840517fd4b9f86c78aa20bafd9",
+   "size": 5592424
+  },
+  "models/worker__hair_mullet_arm.qtx": {
+   "sha": "27f414c3454d14debf8acbf566e32f230ad73c5436d46bbcea890dd467fb73db",
+   "size": 2796224
+  },
+  "models/worker__hair_mullet_normal.qtx": {
+   "sha": "892d33d90c449c1f6b895f78e0f027f522f5bcb1519e6b01c6bf99713dd56670",
+   "size": 5592424
+  },
+  "models/worker__hair_ponytail.qmesh": {
+   "sha": "c6200879c248a12dbaa40be5f615c3513b6aaff0d3abec47ca98897ac898b4a1",
+   "size": 602112
+  },
+  "models/worker__hair_ponytail_albedo.qtx": {
+   "sha": "c81f3a5b23164f2d9c9d026c74f9c0b7a5bc75567cf677b603839317e027c82b",
+   "size": 5592424
+  },
+  "models/worker__hair_ponytail_arm.qtx": {
+   "sha": "6d56b7a86d375759d1d1c975108575f990efa695e19678650424c702e073856a",
+   "size": 2796224
+  },
+  "models/worker__hair_ponytail_normal.qtx": {
+   "sha": "9d2f6067ed718a9612b803f49778946e70d0bd9e50381fc0179aa6e268f13c08",
+   "size": 5592424
+  },
+  "models/worker__hair_short.qmesh": {
+   "sha": "e2f15e5766468b715bac1b0cf629304dae0b4c989c1144f28488658c0d298c58",
+   "size": 58620
+  },
+  "models/worker__hair_short_albedo.qtx": {
+   "sha": "dcca31a1c01310b074692a7fe61bc37ebe71a504b0e2d245823378ccd7610530",
+   "size": 5592424
+  },
+  "models/worker__hair_short_arm.qtx": {
+   "sha": "26cdd03ff272d72b888789c061c02ab496cc1904ab553fa930c0f7cd65c69d0c",
+   "size": 2796224
+  },
+  "models/worker__hair_short_normal.qtx": {
+   "sha": "ac40e0827464fdefacbf662d58200f34c5df60038b982dd74147ad498f46c7c1",
+   "size": 5592424
+  },
+  "models/worker_albedo.qtx": {
+   "sha": "bbfd50af0528472127bcf7a994c5e19c18773260813b1f2e98329d715260aa18",
+   "size": 5592424
+  },
+  "models/worker_arm.qtx": {
+   "sha": "be2e259dac1a9921031eed1fde00551e492e3357fc7fcf2b01fc0aa57c445f57",
+   "size": 2796224
+  },
+  "models/worker_normal.qtx": {
+   "sha": "ac4fb423c7cc26e7f182de24d864557e6da51b6d5f372f36a39753d7ecf4b7eb",
+   "size": 5592424
+  },
+  "models/worker_orange.qanim": {
+   "sha": "ec833a4d1f3a0b6399d0ee9efcfec52c41ac49246e4227fd74731851b1ac30b8",
+   "size": 1621744
+  },
+  "models/worker_orange.qmesh": {
+   "sha": "5cec350f07c1abb6af224de48972026643b4b46aa7c3525f97bbee38256b5a97",
+   "size": 3294640
+  },
+  "models/worker_orange__hair_long.qmesh": {
+   "sha": "928e7a994ee74db80070629ee7614e9d0b7cc000b57f134cc5b422ded88a4c3d",
+   "size": 618528
+  },
+  "models/worker_orange__hair_long_albedo.qtx": {
+   "sha": "42d45f4a0729e72368e715cbc29634fff518734bcb80fb7658249e6851641f30",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_long_arm.qtx": {
+   "sha": "38e43623a1df4276cce661ad90f449ad6f397ff242d3de6ce282642d733cdae5",
+   "size": 2796224
+  },
+  "models/worker_orange__hair_long_normal.qtx": {
+   "sha": "c2669714ef2144e73f403a836501356186347adaf8633e4aa19ad21cd77e7039",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_mullet.qmesh": {
+   "sha": "dc75a076339a6518c0bdc0255cee397df674795aa92fae4d67204e67cc1481c6",
+   "size": 415032
+  },
+  "models/worker_orange__hair_mullet_albedo.qtx": {
+   "sha": "bdbf99ad6a128ddaf161c9b749de077f3ebbe7840517fd4b9f86c78aa20bafd9",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_mullet_arm.qtx": {
+   "sha": "27f414c3454d14debf8acbf566e32f230ad73c5436d46bbcea890dd467fb73db",
+   "size": 2796224
+  },
+  "models/worker_orange__hair_mullet_normal.qtx": {
+   "sha": "892d33d90c449c1f6b895f78e0f027f522f5bcb1519e6b01c6bf99713dd56670",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_ponytail.qmesh": {
+   "sha": "e3853ae17404076a6c93cbd0e183c760ef253703c54edd56db4cca10086d4efd",
+   "size": 547128
+  },
+  "models/worker_orange__hair_ponytail_albedo.qtx": {
+   "sha": "c81f3a5b23164f2d9c9d026c74f9c0b7a5bc75567cf677b603839317e027c82b",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_ponytail_arm.qtx": {
+   "sha": "6d56b7a86d375759d1d1c975108575f990efa695e19678650424c702e073856a",
+   "size": 2796224
+  },
+  "models/worker_orange__hair_ponytail_normal.qtx": {
+   "sha": "9d2f6067ed718a9612b803f49778946e70d0bd9e50381fc0179aa6e268f13c08",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_short.qmesh": {
+   "sha": "62ee434ee155777775f1f0b33356f7cd4e39a4b1214f270f265088d98ce9bbcc",
+   "size": 40236
+  },
+  "models/worker_orange__hair_short_albedo.qtx": {
+   "sha": "dcca31a1c01310b074692a7fe61bc37ebe71a504b0e2d245823378ccd7610530",
+   "size": 5592424
+  },
+  "models/worker_orange__hair_short_arm.qtx": {
+   "sha": "26cdd03ff272d72b888789c061c02ab496cc1904ab553fa930c0f7cd65c69d0c",
+   "size": 2796224
+  },
+  "models/worker_orange__hair_short_normal.qtx": {
+   "sha": "ac40e0827464fdefacbf662d58200f34c5df60038b982dd74147ad498f46c7c1",
+   "size": 5592424
+  },
+  "models/worker_orange_albedo.qtx": {
+   "sha": "f432108db59ce7df5e9432b58053fc651a5950e6e86bc57a3f2230d35e0955cf",
+   "size": 5592424
+  },
+  "models/worker_orange_arm.qtx": {
+   "sha": "f92f968198ad0051cb6b6480d12d783e5adcba43c6b08578062acb501b337536",
+   "size": 2796224
+  },
+  "models/worker_orange_f.qanim": {
+   "sha": "39f8688e018608ab7f903efc755fc43e35a75e7047e467f375cdbc2c04b75482",
+   "size": 1621744
+  },
+  "models/worker_orange_f.qmesh": {
+   "sha": "6ace8f62e889ed350a937a56c6622ea318d7550859efb3f5ffd78d2b2225485a",
+   "size": 2243948
+  },
+  "models/worker_orange_f__hair_long.qmesh": {
+   "sha": "75ca58b570c32d90ed454fe4dc4674818a9cdbe6bf5388f07052f47631c37291",
+   "size": 771444
+  },
+  "models/worker_orange_f__hair_long_albedo.qtx": {
+   "sha": "42d45f4a0729e72368e715cbc29634fff518734bcb80fb7658249e6851641f30",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_long_arm.qtx": {
+   "sha": "38e43623a1df4276cce661ad90f449ad6f397ff242d3de6ce282642d733cdae5",
+   "size": 2796224
+  },
+  "models/worker_orange_f__hair_long_normal.qtx": {
+   "sha": "c2669714ef2144e73f403a836501356186347adaf8633e4aa19ad21cd77e7039",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_mullet.qmesh": {
+   "sha": "84ab3350e62d0fcfc68c5c7dd193ed61d3b972d24e0a0cde55eaf9cb6be12c13",
+   "size": 432180
+  },
+  "models/worker_orange_f__hair_mullet_albedo.qtx": {
+   "sha": "bdbf99ad6a128ddaf161c9b749de077f3ebbe7840517fd4b9f86c78aa20bafd9",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_mullet_arm.qtx": {
+   "sha": "27f414c3454d14debf8acbf566e32f230ad73c5436d46bbcea890dd467fb73db",
+   "size": 2796224
+  },
+  "models/worker_orange_f__hair_mullet_normal.qtx": {
+   "sha": "892d33d90c449c1f6b895f78e0f027f522f5bcb1519e6b01c6bf99713dd56670",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_ponytail.qmesh": {
+   "sha": "08c1867de01d1dd9fd4d6b1eaade4d80e41dea3ef7cf5590fadf68fe024e36af",
+   "size": 634752
+  },
+  "models/worker_orange_f__hair_ponytail_albedo.qtx": {
+   "sha": "c81f3a5b23164f2d9c9d026c74f9c0b7a5bc75567cf677b603839317e027c82b",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_ponytail_arm.qtx": {
+   "sha": "6d56b7a86d375759d1d1c975108575f990efa695e19678650424c702e073856a",
+   "size": 2796224
+  },
+  "models/worker_orange_f__hair_ponytail_normal.qtx": {
+   "sha": "9d2f6067ed718a9612b803f49778946e70d0bd9e50381fc0179aa6e268f13c08",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_short.qmesh": {
+   "sha": "fffcf232ef60e87ce5bb403eba2b65004da4e2fffbed42fd071cdbd5dc00a415",
+   "size": 52104
+  },
+  "models/worker_orange_f__hair_short_albedo.qtx": {
+   "sha": "dcca31a1c01310b074692a7fe61bc37ebe71a504b0e2d245823378ccd7610530",
+   "size": 5592424
+  },
+  "models/worker_orange_f__hair_short_arm.qtx": {
+   "sha": "26cdd03ff272d72b888789c061c02ab496cc1904ab553fa930c0f7cd65c69d0c",
+   "size": 2796224
+  },
+  "models/worker_orange_f__hair_short_normal.qtx": {
+   "sha": "ac40e0827464fdefacbf662d58200f34c5df60038b982dd74147ad498f46c7c1",
+   "size": 5592424
+  },
+  "models/worker_orange_f_albedo.qtx": {
+   "sha": "490fed377c9c92f46f65fad47bc0ef7f6482f808409b991f1c861beb1395b181",
+   "size": 5592424
+  },
+  "models/worker_orange_f_arm.qtx": {
+   "sha": "a7fc01a917fd24cdfc458a1e208e3055547573477dc7934186d2cf6e5b064603",
+   "size": 2796224
+  },
+  "models/worker_orange_f_normal.qtx": {
+   "sha": "22606e1ec7b1aca65da0a41eacc38d41adabfb5109d7690ec709eb4484a7936c",
+   "size": 5592424
+  },
+  "models/worker_orange_normal.qtx": {
+   "sha": "c8939ec49139aa5a8ace04b6e33ab548d71e8ef9e5c6b88030aab2f6ae9ca3a8",
+   "size": 5592424
+  },
+  "outfits.json": {
+   "sha": "34dddcce2873e34f7356aedd13af1dce51cc6ddfef99824b811957b226708781",
+   "size": 1219
+  },
+  "parts.json": {
+   "sha": "5e1240a7c25882a24e6a231b8b640d443fd34f27d6de29dfe987c4397c57c90e",
+   "size": 868
+  },
+  "sky.qtx.p0": {
+   "sha": "d2a0ee42f29f6774da87498bfc7210e73173c88afbfe752ed79c304d32433e41",
+   "size": 20971520
+  },
+  "sky.qtx.p1": {
+   "sha": "cd601454408647ee4a562977ed218eaf74490583ecb1b62db21006d5638c99c3",
+   "size": 20971520
+  },
+  "sky.qtx.p2": {
+   "sha": "679cddfb99ffdeac71d6152c3e48cdfbfb70a275ddfd8fee7380d70a3c66ad76",
+   "size": 2796056
+  },
+  "terrain_albedo_2048.qtx.p0": {
+   "sha": "bc7cd65f7c364fe9f1a031ac8e7ce08593920566c6aa2aa40a122d6d6151097f",
+   "size": 20971520
+  },
+  "terrain_albedo_2048.qtx.p1": {
+   "sha": "5a7b3853669188724b8593cdd5b0df25930a860ed27280cd0862a06bdfa97a6d",
+   "size": 12582904
+  },
+  "terrain_albedo_4096.qtx.p0": {
+   "sha": "31ac3d2ff12b7a9a42210441afd41a4e7977df390cfaf5fdffca76a0eb27d0de",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p1": {
+   "sha": "8da92b2348fafc2e7d4251e09452131b3c0a9b8f26923b7592c1c4c14606dea0",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p2": {
+   "sha": "ba1c0c7af43088c25db4026743969132814f4a7dc26d9eae567270ee6d8d861b",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p3": {
+   "sha": "cab2c98cb4876e1bec66a17b532d203b7df533ac4ddcd0ead705503d567517ed",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p4": {
+   "sha": "417e181c5657d01103a764697c08a55c0efc6873221f24649432264d8e525d14",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p5": {
+   "sha": "6ac2dd4e29bec7d2b3e2e59a9c8c7fe00b3ef078b2c69cc784739c01a3b3bf8c",
+   "size": 20971520
+  },
+  "terrain_albedo_4096.qtx.p6": {
+   "sha": "235378812c7a55cd756d96f56d55092a5e7da9b86560a694a102d2faf5a89b13",
+   "size": 8388600
+  },
+  "terrain_arm_2048.qtx": {
+   "sha": "3ec85197e4f9bb8248b9fe8b14eb961dd37ffc6986aa682ce376743923648930",
+   "size": 16777224
+  },
+  "terrain_arm_4096.qtx.p0": {
+   "sha": "f7a2e371679c7f83a6310573d3982b4ef9c8a4c28ad461c317c3655355f5bba0",
+   "size": 20971520
+  },
+  "terrain_arm_4096.qtx.p1": {
+   "sha": "2ebe7f1cea409ccb1f81531496f2e319912485ec9f63004cd1e89a13d69b83e2",
+   "size": 20971520
+  },
+  "terrain_arm_4096.qtx.p2": {
+   "sha": "abba89bde4fcab7bf480211fae042836a0f47787bb1074cdbe5f21c0859fa63b",
+   "size": 20971520
+  },
+  "terrain_arm_4096.qtx.p3": {
+   "sha": "aed96c40925f7ab8c705a14a648b44cc38c4a958a5674896625832bef4c99b5b",
+   "size": 4194312
+  },
+  "terrain_normal_2048.qtx.p0": {
+   "sha": "cda950bfc800e176e4efe89fb659770840f5670d75b24e6250bbc245e526551d",
+   "size": 20971520
+  },
+  "terrain_normal_2048.qtx.p1": {
+   "sha": "6d8ab70bc9862c8a678488c0d64376e5bc998a37afcb1b39ce22bbff434ee617",
+   "size": 12582904
+  },
+  "terrain_normal_4096.qtx.p0": {
+   "sha": "897f5a53e8bff262a9a3fd2cd7bc83d08bb111ff9453a8be5abd42243e73cb30",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p1": {
+   "sha": "96b0f8a3041fc0bcc8cc8b61d1dc5e011010aa52c181a5fddb8f933a17bf7135",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p2": {
+   "sha": "2141e01f4c261bf7e7e58ccafba75da66dcea7a12f5e08688c46f29eca385850",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p3": {
+   "sha": "e3ebefd392a65b491d03475f78bc0fa1d42a9f2128894a60a7386341ef82d655",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p4": {
+   "sha": "2a7319ad5fe1a9f783e064d9b10ee1efe7a63594a6ccae526a8e34959975c4b6",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p5": {
+   "sha": "8e1afb4dec03baf85a04773ade4be44aa793a1393a35b6e9609c8fe714400191",
+   "size": 20971520
+  },
+  "terrain_normal_4096.qtx.p6": {
+   "sha": "3fd163ddc716438de40eb15d160c3ae8e2177e7b52a3d14bf84a071a9c30b940",
+   "size": 8388600
+  }
+ }
+}

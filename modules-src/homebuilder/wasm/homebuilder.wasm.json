@@ -1,0 +1,9 @@
+{
+  "emscripten": "7.0.1",
+  "source": "3e559afca6b3f67bae22f5b6304450bdfb9ccfcec2905581331f5e3e8c145e47",
+  "outputs": {
+    "homebuilder.mjs": "561d17b1f25750ee4900d5716b4bf7ac22629f4685b9d07b1c0baa5c4218c83f",
+    "homebuilder.wasm": "306148d9eff610ec51918d3991c79e0575c5b7f7ccea349f11c549138cacb0ab"
+  },
+  "wasmBytes": 129229
+}

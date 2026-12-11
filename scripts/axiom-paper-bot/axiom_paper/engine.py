@@ -448,7 +448,7 @@ class Engine:
             self.learner.watch(self.coins, values, self.rules[f"mode.{mode}_buy_at"], self.rules["exit.take_profit_pct"], self.rules["exit.stop_loss_pct"], self.rules["exit.max_hold_minutes"], read_at, markets)
 
     def _remember_readings(self, read_at: int) -> None:
-        """Each coin's score and quality on recent pulls, so the bot can tell which way they are moving."""
+        """Each coin's score on recent pulls, so the bot can tell which way they are moving."""
         kept: dict[str, list[tuple[int, dict[str, float | None]]]] = {}
         markets: dict[str, list[tuple[int, float | None, float | None]]] = {}
         for mint, coin in self.coins.items():
@@ -657,7 +657,7 @@ class Engine:
             guard = self.buy_guard(self.account())
         self.streaks = {mint: count for mint, count in self.streaks.items() if mint in self.coins}
         self.buy_block = guard
-        self.candidates = [{"mint": coin.mint, "symbol": coin.symbol, "score": round(coin.score), "dex": None if coin.dex_score is None else round(coin.dex_score), "quality": None if coin.quality is None else round(coin.quality), "reason": reason} for coin, reason in considered[:8]]
+        self.candidates = [{"mint": coin.mint, "symbol": coin.symbol, "score": round(coin.score), "dex": None if coin.dex_score is None else round(coin.dex_score), "reason": reason} for coin, reason in considered[:8]]
 
     def _buy(self, coin: Coin, now: int) -> str | None:
         """Buy the coin. Returns why not when the bet is refused."""
@@ -697,7 +697,7 @@ class Engine:
         )
         self.ledger.record_buy(position, fill, now)
         self.positions.append(position)
-        self.ledger.event(now, "buy", f"Bought {coin.symbol}: {both(size, rate)} in {mode} mode at score {coin.score:.0f}{'' if coin.quality is None else f', quality {coin.quality:.0f}'} (size set by {limit}, price impact {fill.impact_pct:.1f}%, network fee {small_sol(network.total)}, {network.source})")
+        self.ledger.event(now, "buy", f"Bought {coin.symbol}: {both(size, rate)} in {mode} mode at score {coin.score:.0f} (size set by {limit}, price impact {fill.impact_pct:.1f}%, network fee {small_sol(network.total)}, {network.source})")
         self._after_trade()
         return None
 

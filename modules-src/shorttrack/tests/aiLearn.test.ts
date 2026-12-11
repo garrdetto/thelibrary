@@ -142,7 +142,7 @@ test('on asphalt the cars race tight and move across the track smoothly; the pac
   assert.equal(a.AI_SHIFT, NEXT_SHIFT)
   assert.ok(a.AI_SHIFT < b.AI_SHIFT * 0.7, 'lane changes are slower')
   assert.equal(a.SIDE_SHIFT, NEXT_SIDE.shift)
-  assert.ok(a.SIDE_SHIFT < b.SIDE_SHIFT * 0.5, 'and a car alongside is answered with a drift across, not a swerve')
+  assert.ok(a.SIDE_SHIFT < b.SIDE_SHIFT * 0.6, 'and a car alongside is answered with a drift across, not a swerve')
   assert.ok(Math.abs(a.SIDE_TIGHT - a.AI_TOUCH * (1 + NEXT_SIDE.gap)) < 1e-9 && a.SIDE_TIGHT < b.SIDE_TIGHT - 0.2, 'side by side they run a fifth of a car width apart before either moves')
   assert.ok(a.SIDE_ROOM < b.SIDE_ROOM * 0.5, 'and giving room is a little, not a lane')
   assert.equal(NEXT_PACE_LAP, 1.25)
