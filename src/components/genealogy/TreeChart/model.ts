@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { KinGraph, relationshipsFrom, type Relation } from '../../../lib/genealogy/kinship'
 import { computeLayout, type Layout, type LayoutView } from '../../../lib/genealogy/layout'
 import type { Person, TreeSnapshot } from '../../../lib/genealogy/types'
+import { personVerification } from '../../../lib/genealogy/verify'
 import type { CardData } from '../PersonCard'
 
 export function personNames(person: Person) {
@@ -38,12 +39,15 @@ export function useCardData(snapshot: TreeSnapshot, relations: Map<string, Relat
       if (event.sourceId) sources.set(event.personId, (sources.get(event.personId) ?? new Set()).add(event.sourceId))
     }
     for (const item of snapshot.evidence) sources.set(item.subjectId, (sources.get(item.subjectId) ?? new Set()).add(item.sourceId))
+    const conflicts = new Map<string, number>()
+    for (const item of snapshot.conflicts ?? []) conflicts.set(item.personId, (conflicts.get(item.personId) ?? 0) + 1)
     const data = new Map<string, CardData>()
     for (const person of snapshot.persons) {
       const names = personNames(person)
       data.set(person.id, {
         person, ...names, city: cityOf.get(person.id) ?? null, relation: relations.get(person.id)?.label ?? 'Not connected', sources: sources.get(person.id)?.size ?? 0,
-        confidence: person.status === 'confirmed' ? 'High' : 'Medium', photoUrl: photoUrl(snapshot.tree.id, person),
+        verification: personVerification(person.status, conflicts.get(person.id) ?? 0), conflicts: conflicts.get(person.id) ?? 0,
+        research: snapshot.research?.[person.id] ?? null, photoUrl: photoUrl(snapshot.tree.id, person),
       })
     }
     return data

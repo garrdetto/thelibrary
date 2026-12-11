@@ -43,22 +43,28 @@ export type WikiTreePerson = {
   url: string | null
 }
 
+/** WikiTree privacy levels below 50 (Public) keep the profile's dates and family private; their full birth date is never kept. */
+export const WIKITREE_PUBLIC_PRIVACY = 50
+
 const text = (value: string | undefined) => value && value.trim() && value !== 'Unknown' ? value.trim() : null
 const realDate = (value: string | undefined) => value && !/^0000/.test(value) ? value : null
 
 /**
  * Normalizes a WikiTree profile as returned, privacy level and all: hidden fields stay missing and are never asked for
- * again. Living profiles keep whatever WikiTree shares publicly; places are cut to city level.
+ * again. A full birth date is kept only for a public profile of someone with a recorded death; everyone else keeps the
+ * year alone. Places are cut to city level.
  */
 export function normalizePerson(raw: RawWikiTreePerson): WikiTreePerson {
   const living = raw.IsLiving === 1
+  const privateProfile = raw.Privacy != null && raw.Privacy < WIKITREE_PUBLIC_PRIVACY
   const surname = text(raw.LastNameAtBirth)
   const current = text(raw.LastNameCurrent)
   const sex: Sex = raw.Gender === 'Male' ? 'M' : raw.Gender === 'Female' ? 'F' : 'U'
   const base = { id: raw.Id, key: raw.Name ?? null, given: text(raw.FirstName), middle: text(raw.MiddleName), surname, marriedSurname: current && current !== surname ? current : null, sex, living, url: raw.Name ? `https://www.wikitree.com/wiki/${encodeURIComponent(raw.Name)}` : null }
   return {
     ...base,
-    birthYear: yearOf(realDate(raw.BirthDate)), deathYear: yearOf(realDate(raw.DeathDate)), birthDate: realDate(raw.BirthDate), deathDate: realDate(raw.DeathDate),
+    birthYear: yearOf(realDate(raw.BirthDate)), deathYear: yearOf(realDate(raw.DeathDate)),
+    birthDate: living || privateProfile || !realDate(raw.DeathDate) ? null : realDate(raw.BirthDate), deathDate: realDate(raw.DeathDate),
     birthPlace: splitLocation(raw.BirthLocation), deathPlace: splitLocation(raw.DeathLocation), fatherId: raw.Father || null, motherId: raw.Mother || null,
   }
 }
@@ -86,26 +92,49 @@ export async function getRelatives(context: SourceContext, key: string | number)
   return { person: raw ? normalizePerson(raw) : null, parents: list(raw?.Parents), spouses: list(raw?.Spouses), children: list(raw?.Children), siblings: list(raw?.Siblings), rawKey }
 }
 
-export type WikiTreeQuery = { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearSpread?: number; livingOnly?: boolean; limit?: number }
+export type WikiTreeQuery = { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearSpread?: number; livingOnly?: boolean; limit?: number; start?: number }
 
 export const WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR = 1940
+export const WIKITREE_PAGE = 100
+export const WIKITREE_MAX_RESULTS = 500
 
 export class WikiTreeRefused extends Error {}
 
+type SearchAnswer = [{ status?: number | string; total?: number | string; matches?: RawWikiTreePerson[] }]
+const refusedAnswer = (data: SearchAnswer) => typeof data[0]?.status === 'string' && !!data[0].status && !data[0].matches
+
 /**
- * WikiTree's own person search (public profiles only). WikiTree refuses birth years after 1940 from anyone not signed
- * in, so those are left out of the request and callers filter by year themselves; any other refusal is thrown.
+ * WikiTree's own person search (public profiles only). WikiTree refuses birth and death years after 1940 from anyone
+ * not signed in, so those are left out of the request and callers filter by year themselves; any other refusal is
+ * thrown, and never cached. `start` pages through the results, `limit` at most 100 a page.
  */
 export async function searchPerson(context: SourceContext, query: WikiTreeQuery) {
-  const params: Record<string, string | number> = { action: 'searchPerson', LastName: query.lastName, lastNameMatch: 'all', limit: Math.min(query.limit ?? 10, 100), fields: FIELDS }
+  const params: Record<string, string | number> = { action: 'searchPerson', LastName: query.lastName, lastNameMatch: 'all', limit: Math.max(1, Math.min(query.limit ?? 10, WIKITREE_PAGE)), fields: FIELDS }
   if (query.firstName) params.FirstName = query.firstName
   if (query.livingOnly) params.isLiving = 1
-  const birthSearchable = query.birthYear != null && query.birthYear <= WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR
+  const datable = (value: number | null | undefined) => value != null && value <= WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR
+  const birthSearchable = datable(query.birthYear)
+  const deathSearchable = datable(query.deathYear)
   if (birthSearchable) params.BirthDate = query.birthYear!
-  if (query.deathYear) params.DeathDate = query.deathYear
-  if ((birthSearchable || query.deathYear) && query.yearSpread) { params.dateSpread = Math.min(Math.max(query.yearSpread, 1), 20); params.dateInclude = 'both' }
-  const { data, rawKey } = await fetchJson<[{ status?: number | string; matches?: RawWikiTreePerson[] }]>(context, 'wikitree', url(params))
+  if (deathSearchable) params.DeathDate = query.deathYear!
+  if ((birthSearchable || deathSearchable) && query.yearSpread) { params.dateSpread = Math.min(Math.max(query.yearSpread, 1), 20); params.dateInclude = 'both' }
+  if (query.start) params.start = query.start
+  const { data, rawKey } = await fetchJson<SearchAnswer>(context, 'wikitree', url(params), answer => !refusedAnswer(answer))
   const status = data[0]?.status
-  if (typeof status === 'string' && status && !data[0]?.matches) throw new WikiTreeRefused(status)
-  return { people: (data[0]?.matches ?? []).filter(raw => raw.Id || raw.Name).map(normalizePerson), rawKey, birthYearSent: birthSearchable }
+  if (refusedAnswer(data)) throw new WikiTreeRefused(String(status))
+  const matches = data[0]?.matches ?? []
+  return { people: matches.filter(raw => raw.Id || raw.Name).map(normalizePerson), rawKey, birthYearSent: birthSearchable, deathYearSent: deathSearchable, total: Number(data[0]?.total ?? matches.length) || matches.length }
+}
+
+/** Every page of a search, up to `max` profiles (WikiTree pages by 100). */
+export async function searchAll(context: SourceContext, query: Omit<WikiTreeQuery, 'start' | 'limit'>, max = WIKITREE_MAX_RESULTS) {
+  const first = await searchPerson(context, { ...query, limit: WIKITREE_PAGE })
+  const people = [...first.people]
+  const total = Math.min(first.total, max)
+  for (let start = WIKITREE_PAGE; start < total && people.length < max; start += WIKITREE_PAGE) {
+    const page = await searchPerson(context, { ...query, limit: WIKITREE_PAGE, start })
+    if (!page.people.length) break
+    people.push(...page.people)
+  }
+  return { ...first, people: people.slice(0, max), total: first.total }
 }

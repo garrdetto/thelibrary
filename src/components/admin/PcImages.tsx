@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Download, LoaderCircle, Monitor, RotateCcw, Send, Trash2, X } from 'lucide-react'
-import { pcImageAspects, pcImageEngineLabels, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcImageStatusLabels, type PcImageAspect, type PcImageEngine, type PcImageJob, type PcImagesView } from '@/lib/pc-images'
+import { pcImageAspects, pcImageEngineLabels, pcImageEngines, pcWorkerEngineLabel, pcImageMaxCount, pcImagePromptMax, pcImageStatusLabels, type PcImageAspect, type PcImageEngine, type PcImageJob, type PcImagesView } from '@/lib/pc-images'
 
 const POLL_MS = 4000
 
@@ -29,8 +29,8 @@ function hostState(view: PcImagesView) {
   if (!view.checkedInAt) return { tone: 'bad', label: 'Not connected yet', hint: 'Your PC has never checked in. Run the one-time setup on the PC (below) and it connects within a few seconds.' }
   if (!view.online) return { tone: 'bad', label: 'PC offline', hint: `Your PC last checked in ${ago(view.now - view.checkedInAt)}. It may be asleep or off. Requests wait here and start as soon as it is back.` }
   if (!view.report?.claude) return { tone: 'bad', label: 'Claude Code not found', hint: 'Your PC is connected but could not find Claude Code. Install it or sign in on the PC.' }
-  if (view.report.busy) return { tone: 'good', label: 'Working', hint: 'Your PC is making a picture right now.' }
-  return { tone: 'good', label: 'Connected', hint: `Your PC is ready: ${view.report.engines.map(engine => pcImageEngineLabels[engine].label).join(', ') || 'no picture tools found'}. The Image Studio can send pictures here too (Make it with → My PC).` }
+  if (view.report.busy) return { tone: 'good', label: 'Working', hint: 'Your PC is working on a request right now.' }
+  return { tone: 'good', label: 'Connected', hint: `Your PC is ready: ${view.report.engines.map(pcWorkerEngineLabel).join(', ') || 'no picture tools found'}. The Image Studio can send pictures here too (Make it with → My PC).` }
 }
 
 export default function PcImages() {

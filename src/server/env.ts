@@ -45,6 +45,8 @@ export type Env = {
   GEONAMES_USERNAME?: string
   ADMIN_PASSWORD?: string
   GEMINI_API_KEY?: string
+  /** Optional Brave Search API key for the genealogy server search fallback (header X-Subscription-Token). */
+  BRAVE_SEARCH_API_KEY?: string
   /** `vertex` (Vertex AI express mode) or `studio` (Google AI Studio); unset picks Vertex for keys starting with AQ. */
   GEMINI_BACKEND?: string
   /** OpenAI key the studios use when no Gemini key is set (an sk- key saved as GEMINI_API_KEY works too). */

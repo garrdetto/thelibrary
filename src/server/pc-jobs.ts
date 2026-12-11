@@ -11,36 +11,71 @@ export type PcPaintLink = { userId: string; layout: SkinLayoutId }
 /** The PC worker version that knows paint jobs; older workers are only handed pictures. */
 export const pcPaintWorkerVersion = [1, 2, 0] as const
 
-export function workerPaints(version: string | null | undefined) {
+/** The PC worker version that knows genealogy research jobs (kind `genealogy`); older workers are never handed one. */
+export const pcResearchWorkerVersion = [1, 3, 0] as const
+
+function atLeast(version: string | null | undefined, wanted: readonly number[]) {
   const parts = String(version ?? '').split('.').map(part => Number.parseInt(part, 10))
   for (let index = 0; index < 3; index++) {
     const have = Number.isFinite(parts[index]) ? parts[index] : 0
-    if (have !== pcPaintWorkerVersion[index]) return have > pcPaintWorkerVersion[index]
+    if (have !== wanted[index]) return have > wanted[index]
   }
   return true
 }
 
-let tablesReady: Promise<unknown> | null = null
+export function workerPaints(version: string | null | undefined) {
+  return atLeast(version, pcPaintWorkerVersion)
+}
 
-/** Creates the PC picture tables on first use (migrations 0054 to 0056 hold the same schema) and adds columns older tables lack. */
-export function ensurePcTables(env: Env) {
-  tablesReady ??= (async () => {
+export function workerResearches(version: string | null | undefined) {
+  return atLeast(version, pcResearchWorkerVersion)
+}
+
+/** Genealogy research jobs waiting on the PC; capped apart from pictures so a big tree never blocks the Image Studio. */
+export const PC_GENEALOGY_CAP = 200
+
+/** The bridge state key that pauses genealogy dispatch after a ChatGPT usage limit; its value is the epoch ms it lifts. */
+export const GENEALOGY_PAUSE_KEY = 'genealogy-pause'
+
+const tablesReady = new WeakMap<object, Promise<unknown>>()
+
+/** Creates the PC picture tables on first use (migrations 0054 to 0056 and 0063 hold the same schema) and adds columns older tables lack. */
+export function ensurePcTables(env: Pick<Env, 'DB'>) {
+  const pending = tablesReady.get(env.DB)
+  if (pending) return pending
+  const created = (async () => {
     await env.DB.batch([
-      env.DB.prepare("CREATE TABLE IF NOT EXISTS pc_image_jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, aspect TEXT NOT NULL, engine TEXT NOT NULL DEFAULT 'claude', count INTEGER NOT NULL, status TEXT NOT NULL, note TEXT, error TEXT, images TEXT NOT NULL DEFAULT '[]', cost_usd REAL, host TEXT, created_at INTEGER NOT NULL, started_at INTEGER, heartbeat_at INTEGER, finished_at INTEGER, studio TEXT, source_key TEXT, kind TEXT, paint TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS pc_image_jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, aspect TEXT NOT NULL, engine TEXT NOT NULL DEFAULT 'claude', count INTEGER NOT NULL, status TEXT NOT NULL, note TEXT, error TEXT, images TEXT NOT NULL DEFAULT '[]', cost_usd REAL, host TEXT, created_at INTEGER NOT NULL, started_at INTEGER, heartbeat_at INTEGER, finished_at INTEGER, studio TEXT, source_key TEXT, kind TEXT, paint TEXT, research TEXT)"),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS pc_image_jobs_status_idx ON pc_image_jobs (status, created_at)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS pc_bridge_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
     ])
     const { results } = await env.DB.prepare('PRAGMA table_info(pc_image_jobs)').all<{ name: string }>()
     const have = new Set(results.map(column => column.name))
-    for (const column of ['studio', 'source_key', 'kind', 'paint']) if (!have.has(column)) await env.DB.prepare(`ALTER TABLE pc_image_jobs ADD COLUMN ${column} TEXT`).run()
-  })().catch(error => { tablesReady = null; throw error })
-  return tablesReady
+    for (const column of ['studio', 'source_key', 'kind', 'paint', 'research']) if (!have.has(column)) await env.DB.prepare(`ALTER TABLE pc_image_jobs ADD COLUMN ${column} TEXT`).run()
+  })().catch(error => { tablesReady.delete(env.DB); throw error })
+  tablesReady.set(env.DB, created)
+  return created
 }
 
-export async function waitingPcJobs(env: Env) {
+export async function waitingPcJobs(env: Pick<Env, 'DB'>) {
   await ensurePcTables(env)
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running')").first<{ n: number }>()
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running') AND IFNULL(kind, '') <> 'genealogy'").first<{ n: number }>()
   return row?.n ?? 0
+}
+
+export async function waitingGenealogyJobs(env: Pick<Env, 'DB'>) {
+  await ensurePcTables(env)
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running') AND kind = 'genealogy'").first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+/** Queues one genealogy research job (search or person) for the PC; the research JSON carries the request, the gen job it resumes and its priority. */
+export async function queuePcResearch(env: Pick<Env, 'DB'>, research: { request: unknown; genJobId: string | null; treeId: string | null; priority: 0 | 1; cacheKey: string }) {
+  await ensurePcTables(env)
+  const id = crypto.randomUUID()
+  await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at, kind, research) VALUES (?, 'Genealogy research', '1:1', 'genealogy', 0, 'queued', ?, 'genealogy', ?)")
+    .bind(id, Date.now(), JSON.stringify(research)).run()
+  return id
 }
 
 /** Queues a picture for the owner's PC and returns its id. */

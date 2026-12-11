@@ -4,6 +4,7 @@ import { lowestCommonAncestors } from '../../../lib/genealogy/kinship'
 import { computeLayout } from '../../../lib/genealogy/layout'
 import { filterRows, KIN_TYPES, relativeRows, type Confidence, type KinType, type RelativeFilter } from '../../../lib/genealogy/relatives'
 import { lifespan } from '../../../lib/genealogy/types'
+import { VERIFICATION_LABELS } from '../../../lib/genealogy/verify'
 import { TreeChart } from '../TreeChart/TreeChart'
 import { personNames, useCardData, useGraph, useRelations } from '../TreeChart/model'
 import type { TreeApi } from '../useTree'
@@ -59,7 +60,7 @@ export function Relatives({ api, onPivot }: { api: TreeApi; onPivot: (id: string
         <label className="gn-field narrow"><span>Born from</span><input value={form.bornFrom} onChange={set('bornFrom')} inputMode="numeric" placeholder="1800"/></label>
         <label className="gn-field narrow"><span>Born to</span><input value={form.bornTo} onChange={set('bornTo')} inputMode="numeric" placeholder="1900"/></label>
         <label className="gn-field narrow"><span>Status</span><select value={form.status} onChange={set('status')}><option value="">Anyone</option><option value="deceased">Deceased</option><option value="living">Living</option></select></label>
-        <label className="gn-field narrow"><span>Confidence</span><select value={form.minConfidence} onChange={set('minConfidence')}><option value="">Any</option><option value="Medium">Medium or better</option><option value="High">High only</option></select></label>
+        <label className="gn-field narrow"><span>Path confidence</span><select value={form.minConfidence} onChange={set('minConfidence')}><option value="">Any</option><option value="Medium">Medium or better</option><option value="High">High only</option></select></label>
       </div>
       <p className="gn-muted small">Generation counts down from the home person: parents are −1, children +1. There is no distance filter here.</p>
     </fieldset>
@@ -67,7 +68,7 @@ export function Relatives({ api, onPivot }: { api: TreeApi; onPivot: (id: string
     {visible.length === 0 ? <div className="gn-empty"><p>{rows.length ? 'Nobody matches these filters.' : 'No relatives are connected to the home person yet.'}</p></div>
       : <div className="gn-table-wrap">
         <table className="gn-table">
-          <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Life</th><th scope="col">Side</th><th scope="col">Gen.</th><th scope="col">Bridge ancestor</th><th scope="col">Confidence</th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Life</th><th scope="col">Side</th><th scope="col">Gen.</th><th scope="col">Bridge ancestor</th><th scope="col">Verification</th><th scope="col">Path confidence</th></tr></thead>
           <tbody>
             {visible.slice(0, limit).map(row => <tr key={row.person.id} className={row.person.id === selected ? 'is-active' : ''}>
               <th scope="row"><button type="button" className="gn-link" onClick={() => setSelected(row.person.id)}>{personNames(row.person).name}</button></th>
@@ -76,6 +77,7 @@ export function Relatives({ api, onPivot }: { api: TreeApi; onPivot: (id: string
               <td>{SIDE_LABEL[row.side]}</td>
               <td>{-row.relation.generation > 0 ? `−${-row.relation.generation}` : row.relation.generation > 0 ? `+${row.relation.generation}` : '0'}</td>
               <td>{bridges.get(row.person.id) ?? '—'}</td>
+              <td>{cards.get(row.person.id) && <span className={`gn-badge ${cards.get(row.person.id)!.verification}`}>{VERIFICATION_LABELS[cards.get(row.person.id)!.verification]}</span>}</td>
               <td><span className={`gn-badge ${row.confidence.toLowerCase()}`}>{row.confidence}</span></td>
             </tr>)}
           </tbody>

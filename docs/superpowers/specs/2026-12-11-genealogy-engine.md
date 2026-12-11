@@ -172,3 +172,15 @@ Calibrate in phase 2 with about 300 labeled pairs from public WikiTree profiles 
 ## Out of scope
 
 People-search or contact data of any kind, automated photo collection, social media, general web search, DNA matching, and write-back to any external site.
+
+## Addendum, 2026-12-11: single-phase rewrite (PC bridge research)
+
+This addendum replaces the earlier search and research sections where they disagree. Current behaviour is documented in `docs/agents/genealogy.md`, "One search builds the tree" and "PC bridge research".
+
+- **Search form.** One form for anyone, living or deceased, by name, life years with ranges, city-level birthplace and up to 10 known relatives. `find-online` answers `{matches, note, bridgeJobId, bridgeOnline}`: WikiTree at once, a PC search job queued (even while the PC is offline), and server web search when the PC cannot research. The page polls the PC job every 3 s for up to 10 minutes, paused while hidden. "Build tree" accepts a WikiTree key or `bridge:<jobId>:<i>`.
+- **Display.** A living person shows the birth year only; a possible minor (living and born under 18 years ago, or with no birth year and a parent born under 50 years ago) shows only "Living", is never researched, and is exported as a name only.
+- **Research.** Person research runs on the owner's PC through Codex with live web search (worker 1.3.0, Codex 0.172.0 or later), with an hourly budget, a 200-job cap and a pause on usage limits. Answers are checked against a contract, the source policy (no people-search, social or login-walled sites) and the domains Codex actually opened, on the PC and again on the server.
+- **Verification.** Verified needs two independent sources or the cross-check; generation gaps and third parents are checked; disagreements go to a conflict queue instead of being merged. Cards show Verified / Candidate / Conflict and the research status.
+- **Addresses** are never displayed, stored, exported or logged.
+- **Deferred:** DPLA, NARA, Trove, DigitalNZ and Europeana (no API keys yet). The Bing Web Search API is not used (retired in 2025).
+- **Decisions taken for privacy** (listed in the pull request): possible minors are never sent out; grandparent and step relationships from research are not placed; a subject match under 0.6 adds nothing; Brave runs only with a model to read its results; the search jobs are tracked by the PC job rather than a separate gen job kind.

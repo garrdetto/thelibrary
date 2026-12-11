@@ -36,13 +36,14 @@ export class TokenBucket {
   }
 }
 
-/** Rates at about 80% of each published limit: WikiTree 200 a minute, loc.gov 20 a minute for search and 150 for text, GeoNames 1,000 an hour (free account). */
+/** Rates at about 80% of each published limit: WikiTree 200 a minute, loc.gov 20 a minute for search and 150 for text, GeoNames 1,000 an hour (free account), Brave 1 a second (free plan). */
 export const RATES = {
   wikitree: { perMinute: 160, burst: 10 },
   locgov: { perMinute: 16, burst: 2 },
   loctext: { perMinute: 120, burst: 5 },
   wikidata: { perMinute: 30, burst: 3 },
   geonames: { perMinute: 13, burst: 2 },
+  brave: { perMinute: 48, burst: 1 },
 } as const
 
 export type Provider = keyof typeof RATES
@@ -53,9 +54,16 @@ export function makeLimiters(clock: () => number = Date.now) {
   return Object.fromEntries(Object.entries(RATES).map(([name, rate]) => [name, new TokenBucket(rate.perMinute, rate.burst, clock)])) as Record<Provider, TokenBucket>
 }
 
-/** Thrown when a source asks us to slow down; the job is retried later without counting as a failed attempt. */
-export class RateLimited extends Error {
-  constructor(readonly provider: Provider, readonly waitMs: number) {
-    super(`${provider} rate limit`)
+/** Thrown when a job must wait (a rate limit or a spent budget); it is retried later without counting as a failed attempt. */
+export class Deferred extends Error {
+  constructor(readonly waitMs: number, message = 'deferred') {
+    super(message)
+  }
+}
+
+/** Thrown when a source asks us to slow down. */
+export class RateLimited extends Deferred {
+  constructor(readonly provider: Provider, waitMs: number) {
+    super(waitMs, `${provider} rate limit`)
   }
 }

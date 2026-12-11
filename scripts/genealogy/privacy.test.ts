@@ -38,17 +38,33 @@ test('rule 2: living people are researched like everyone else', async () => {
   assert.deepEqual(rows.map(row => row.person_id), [living, unknown, deceased].sort())
 })
 
-test('rule 3: records about living people are kept, at city level', async () => {
+test('rule 3: records about living people are kept at city level, with no residence, full birth date or contact detail', async () => {
   const placeholder = toLivingPlaceholder({ given: 'Mary', middle: 'A', surname: 'Smith', sex: 'F', relationship: 'daughter', sourceId: 'src_1', city: 'Madison', photoUrl: 'https://x/y.jpg' })
   assert.deepEqual(Object.keys(placeholder).sort(), ['given', 'middle', 'relationship', 'sex', 'sourceId', 'surname'])
   const { env, tree } = await seeded()
   const living = await createPerson(env, tree.id, { sex: 'F', birthYear: 1970, names: [{ kind: 'birth', given: 'Mary', surname: 'Smith' }] }, YEAR)
   const source = await addSource(env, { provider: 'locgov', externalId: 'obit-1', title: 'Obituary' })
-  assert.ok(await addEvent(env, tree.id, living, { kind: 'residence', year: 1999, place: { city: '12 Elm Street', state: 'Wisconsin' }, detail: 'teacher', sourceId: source }, YEAR))
+  assert.equal(await addEvent(env, tree.id, living, { kind: 'residence', year: 1999, place: { city: 'Madison', state: 'Wisconsin' }, detail: 'teacher', sourceId: source }, YEAR), null)
+  assert.ok(await addEvent(env, tree.id, living, { kind: 'birth', year: 1970, dateText: '12 March 1970', place: { city: '12 Elm Street', state: 'Wisconsin' }, detail: 'call 608-555-0142', sourceId: source }, YEAR))
   const place = env.DB.raw.prepare('SELECT city, state FROM gen_places').get() as { city: string | null; state: string | null }
   assert.deepEqual({ ...place }, { city: null, state: 'Wisconsin' })
   const snapshot = await treeSnapshot(env, await requireTree(env, 'u-owner', tree.id))
-  assert.equal(snapshot.events.filter(event => event.personId === living).length, 1)
+  const events = snapshot.events.filter(event => event.personId === living)
+  assert.deepEqual(events.map(event => event.kind), ['birth'])
+  assert.equal(events[0].dateText, null)
+  assert.ok(!JSON.stringify(snapshot).includes('555-0142'))
+})
+
+test('rule 3b: someone who turns out to be living loses residences and full birth dates already stored', async () => {
+  const { env, tree } = await seeded()
+  const person = await createPerson(env, tree.id, { sex: 'M', birthYear: 1880, deathYear: 1950, names: [{ kind: 'birth', given: 'Carl', surname: 'Smith' }] }, YEAR)
+  await addEvent(env, tree.id, person, { kind: 'residence', year: 1900, place: { city: 'Madison', state: 'Wisconsin' } }, YEAR)
+  await addEvent(env, tree.id, person, { kind: 'birth', year: 1880, dateText: '2 May 1880' }, YEAR)
+  env.DB.raw.prepare('UPDATE gen_persons SET birth_year = 1970, death_year = NULL WHERE id = ?').run(person)
+  env.DB.raw.prepare("DELETE FROM gen_events WHERE person_id = ? AND kind = 'death'").run(person)
+  await refreshLiving(env, person, YEAR)
+  const rows = env.DB.raw.prepare('SELECT kind, date_text FROM gen_events WHERE person_id = ?').all(person) as { kind: string; date_text: string | null }[]
+  assert.deepEqual(rows.map(row => ({ ...row })), [{ kind: 'birth', date_text: null }])
 })
 
 test('rule 4: living people get summaries but never pictures', async () => {

@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { ExternalLink, ImagePlus, Search, Trash2, X } from 'lucide-react'
 import type { Person, Source } from '../../lib/genealogy/types'
 import { lifespan } from '../../lib/genealogy/types'
+import { RESEARCH_STATUS_LABELS, VERIFICATION_LABELS, personVerification } from '../../lib/genealogy/verify'
 import { eventLabel } from './PersonEditor'
 import { NO_PHOTO_URL } from './PersonCard'
 import { personNames, photoUrl } from './TreeChart/model'
 import { placeLabel } from './PersonPanel'
 import type { TreeApi } from './useTree'
 
-const PROVIDERS: Record<Source['provider'], string> = { wikitree: 'WikiTree', locgov: 'Library of Congress', wikidata: 'Wikidata', user: 'Added by you' }
+const PROVIDERS: Record<Source['provider'], string> = { wikitree: 'WikiTree', locgov: 'Library of Congress', wikidata: 'Wikidata', user: 'Added by you', bridge: 'Found by PC research', gemini: 'Found by Gemini web search', brave: 'Found by Brave web search' }
+const FIELD_LABELS: Record<string, string> = { identity: 'Identifies this person', link: 'Supports a family link' }
+const fieldLabel = (field: string) => FIELD_LABELS[field] ?? (field.startsWith('named-as-') ? `Names them as ${field.slice(9).replace('-', ' ')}` : field.startsWith('conflict-') ? `Disagrees about ${field.slice(9)}` : field)
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 /** The side drawer for one person: every record and source behind their card, and their photo. */
@@ -32,10 +35,13 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
   }, [snapshot, events, person.id])
   const evidenceBySource = useMemo(() => {
     const map = new Map<string, string[]>()
-    for (const item of snapshot.evidence) if (item.subjectId === person.id) map.set(item.sourceId, [...(map.get(item.sourceId) ?? []), `${item.field}: ${item.value}`])
+    for (const item of snapshot.evidence) if (item.subjectId === person.id) map.set(item.sourceId, [...(map.get(item.sourceId) ?? []), `${fieldLabel(item.field)}: ${item.value}`])
     return map
   }, [snapshot, person.id])
   const { name, maiden } = personNames(person)
+  const openConflicts = (snapshot.conflicts ?? []).filter(item => item.personId === person.id).length
+  const verification = personVerification(person.status, openConflicts)
+  const research = snapshot.research?.[person.id]
   const src = photoUrl(snapshot.tree.id, person)
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
@@ -64,6 +70,7 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
         <h2 id="gn-drawer-title">{name}</h2>
         {maiden && <p className="gn-muted">born {maiden}</p>}
         <p className="gn-muted">{lifespan(person)} · {relation}</p>
+        <p className="gn-inline-badges"><span className={`gn-badge ${verification}`}>{VERIFICATION_LABELS[verification]}</span>{research && <span className="gn-badge">{RESEARCH_STATUS_LABELS[research]}</span>}{openConflicts > 0 && <span className="gn-muted small"> {openConflicts} {openConflicts === 1 ? 'conflict' : 'conflicts'} in review</span>}</p>
       </div>
       <button ref={closeRef} type="button" className="gn-icon" onClick={onClose} aria-label="Close sources"><X size={16}/></button>
     </header>
@@ -98,6 +105,8 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
         {sources.length ? <ul className="gn-drawer-list">{sources.map(source => <li key={source.id}>
           <span className="gn-tag">{PROVIDERS[source.provider]}</span>{' '}
           {source.url ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title ?? source.url}<ExternalLink size={12} aria-label="(opens in a new tab)"/></a> : source.title ?? 'Untitled source'}
+          {(source.publisher || source.sourceType || source.publishedYear) && <p className="gn-muted small">{[source.publisher, source.sourceType?.replace('-', ' '), source.publishedYear].filter(Boolean).join(' · ')}</p>}
+          {source.excerpt && <blockquote className="small">{source.excerpt}</blockquote>}
           {source.citation && <p className="gn-muted small">{source.citation}</p>}
           {evidenceBySource.get(source.id)?.map(line => <p key={line} className="small">{line}</p>)}
         </li>)}</ul> : <p className="gn-muted">No sources yet.</p>}

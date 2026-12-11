@@ -1,0 +1,11 @@
+ALTER TABLE pc_image_jobs ADD COLUMN research TEXT;
+CREATE TABLE IF NOT EXISTS gen_records (id TEXT PRIMARY KEY, path TEXT NOT NULL, url TEXT NOT NULL, host TEXT NOT NULL, publisher TEXT NOT NULL, source_type TEXT NOT NULL, title TEXT, published_year INTEGER, excerpt TEXT, retrieved_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS gen_records_url ON gen_records(url);
+CREATE TABLE IF NOT EXISTS gen_conflicts (id TEXT PRIMARY KEY, tree_id TEXT NOT NULL, person_id TEXT NOT NULL, other_id TEXT, field TEXT NOT NULL, detail TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open','resolved','dismissed')), created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS gen_conflicts_tree ON gen_conflicts(tree_id, status);
+CREATE TABLE gen_jobs_v2 (id TEXT PRIMARY KEY, tree_id TEXT NOT NULL, person_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','running','waiting','done','failed')), attempts INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL, last_error TEXT);
+INSERT INTO gen_jobs_v2 (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) SELECT id, tree_id, person_id, kind, status, attempts, next_run_at, last_error FROM gen_jobs;
+DROP TABLE gen_jobs;
+ALTER TABLE gen_jobs_v2 RENAME TO gen_jobs;
+CREATE INDEX IF NOT EXISTS gen_jobs_next ON gen_jobs(status, next_run_at);
+CREATE INDEX IF NOT EXISTS gen_jobs_person ON gen_jobs(person_id);
