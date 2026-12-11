@@ -1,14 +1,23 @@
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { LoaderCircle, Plus, Search, Trash2, UserPlus } from 'lucide-react'
 import { displayName, lifespan } from '../../lib/genealogy/types'
 import { useTree, type TreeApi } from './useTree'
 import { PersonEditor } from './PersonEditor'
 import { PersonPanel } from './PersonPanel'
 import { ReviewQueue } from './ReviewQueue'
-import { Explorer } from './tabs/Explorer'
+import { Explorer, type ExplorerRequest } from './tabs/Explorer'
+import { Related } from './tabs/Related'
+import { Relatives } from './tabs/Relatives'
+import { Timeline } from './tabs/Timeline'
+
+const MigrationMap = lazy(() => import('./tabs/MigrationMap').then(module => ({ default: module.MigrationMap })))
 
 const TABS = [
   { id: 'explorer', label: 'Explorer' },
+  { id: 'related', label: 'How related' },
+  { id: 'relatives', label: 'Relatives' },
+  { id: 'map', label: 'Map' },
+  { id: 'timeline', label: 'Timeline' },
   { id: 'people', label: 'People' },
 ] as const
 
@@ -110,6 +119,10 @@ export default function GenealogyApp() {
   const [tab, go] = useHashTab()
   const [peopleFocus, setPeopleFocus] = useState<string | null>(null)
   const showPeople = (id: string) => { setPeopleFocus(id); go('people') }
+  const [request, setRequest] = useState<ExplorerRequest | null>(null)
+  const explore = (id: string, open: boolean) => { setRequest(current => ({ id, open, n: (current?.n ?? 0) + 1 })); go('explorer') }
+  const ready = api.status.state === 'ready' && !!api.snapshot && api.snapshot.persons.length > 0
+  const panel = (id: string, child: ReactNode) => <div id={`gn-panel-${id}`} role="tabpanel" aria-labelledby={`gn-tab-${id}`}>{child}</div>
   return <div className="gn-app">
     <TreeBar api={api}/>
     {api.notice && <p className="gn-error" role="alert">{api.notice} <button type="button" className="gn-link" onClick={() => api.setNotice(null)}>Dismiss</button></p>}
@@ -119,6 +132,10 @@ export default function GenealogyApp() {
     {api.status.state === 'ready' && !api.snapshot && <div className="gn-empty"><h2>No trees yet</h2><p>Create a tree above to start your research.</p></div>}
     {api.status.state === 'ready' && api.snapshot && api.snapshot.persons.length > 0 && <Tabs tab={tab} go={go}/>}
     {api.status.state === 'ready' && api.snapshot && (api.snapshot.persons.length === 0 || tab === 'people') && <div id="gn-panel-people" role="tabpanel" aria-labelledby="gn-tab-people"><People key={peopleFocus ?? 'list'} api={api} initial={peopleFocus}/></div>}
-    {api.status.state === 'ready' && api.snapshot && api.snapshot.persons.length > 0 && tab === 'explorer' && <div id="gn-panel-explorer" role="tabpanel" aria-labelledby="gn-tab-explorer"><Explorer key={api.snapshot.tree.id} api={api} onShowPeople={showPeople}/></div>}
+    {ready && tab === 'explorer' && panel('explorer', <Explorer key={api.snapshot!.tree.id} api={api} onShowPeople={showPeople} request={request}/>)}
+    {ready && tab === 'related' && panel('related', <Related key={api.snapshot!.tree.id} api={api}/>)}
+    {ready && tab === 'relatives' && panel('relatives', <Relatives key={api.snapshot!.tree.id} api={api} onPivot={id => explore(id, false)}/>)}
+    {ready && tab === 'map' && panel('map', <Suspense fallback={<div className="gn-gate" role="status"><LoaderCircle size={20} className="spin" aria-hidden/><p>Loading the map…</p></div>}><MigrationMap key={api.snapshot!.tree.id} api={api}/></Suspense>)}
+    {ready && tab === 'timeline' && panel('timeline', <Timeline key={api.snapshot!.tree.id} api={api} onOpen={id => explore(id, true)}/>)}
   </div>
 }
