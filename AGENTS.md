@@ -1,6 +1,6 @@
 # the library
 
-TanStack Start / React 19 site on Cloudflare Workers ("the library"): learning modules (3D modules built from `modules-src/`, single-file modules in `public/modules/`, and React views such as Thrill Park and Lens Creator), creative studios (AI chat, images, lyrics, voices), accounts and the admin console, plus owner-only tools (Axiom Radar, GSPro Analyzer). Live multiplayer for pool, racing, Thrill Park and Vector Arena runs on the Node service in `server/` (Railway); other online rooms use Durable Objects or PeerJS. The initial route must render this product, never a starter demo.
+TanStack Start / React 19 site on Cloudflare Workers ("the library"): learning modules (3D modules built from `modules-src/`, single-file modules in `public/modules/`, and React views such as Thrill Park and Lens Creator), creative studios (AI chat, images, lyrics, voices), accounts and the admin console, plus owner-only tools (Axiom Radar, GSPro Analyzer, Genealogy). Live multiplayer for pool, racing, Thrill Park and Vector Arena runs on the Node service in `server/` (Railway); other online rooms use Durable Objects or PeerJS. The initial route must render this product, never a starter demo.
 
 ## Keeping these instructions small
 
@@ -22,6 +22,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Racing (Max Secure Circuit, Oval Speedway) and pool | `src/components/Racing.tsx`, `server/racing-engine.mjs` | `docs/agents/racing.md` |
 | Music player and radio | `src/components/music/` | `docs/agents/music.md` |
 | GSPro Analyzer | `src/components/gspro/`, `src/lib/gspro/` | `docs/agents/gspro.md` |
+| Genealogy (owner switch, admin only) | `src/components/genealogy/`, `src/lib/genealogy/`, `src/server/genealogy/` | `docs/agents/genealogy.md` |
 | Lens Creator | `src/components/LensCreator.tsx`, `src/lib/lens-*.ts` | `docs/agents/lens.md` |
 | Life Sim and the Montello builder | `modules-src/foxlake/`, `modules-src/tello/`, `src/components/world/` | `docs/agents/modules/lifesim.md` |
 | Rack & Reel | `modules-src/rackreel/` | `docs/agents/modules/rackreel.md` |
