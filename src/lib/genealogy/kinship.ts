@@ -80,17 +80,6 @@ function* moves(graph: KinGraph, state: State, maxGen: number): Generator<[Link,
 
 const keyOf = (node: string, mode: Mode, m: number) => `${node}|${mode}|${m}`
 
-function pathOf(state: State): KinPath {
-  const nodes: string[] = []
-  const steps: Step[] = []
-  const edges: { id: string; confidence: number }[] = []
-  for (let cursor: State | null = state; cursor; cursor = cursor.prev) {
-    nodes.push(cursor.node)
-    if (cursor.step && cursor.edge) { steps.push(cursor.step); edges.push({ id: cursor.edge.edgeId, confidence: cursor.edge.confidence }) }
-  }
-  return { nodes: nodes.reverse(), steps: steps.reverse(), edges: edges.reverse() }
-}
-
 export function segmentsOf(steps: readonly Step[]): Segment[] {
   const segments: Segment[] = [{ u: 0, d: 0 }]
   for (const step of steps) {

@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import type { Env } from '../env.js'
-import { HttpError, json, readJson, requireSameOrigin } from '../http.js'
+import { binary, HttpError, json, readJson, requireSameOrigin } from '../http.js'
 import { currentUser } from '../auth.js'
 import { genealogyEnabled, genealogyViewer, notFound, setGenealogyEnabled } from '../genealogy/flag.js'
 import { addEvent, addSource, createPerson, createTree, deleteEdge, deleteEvent, deletePerson, deleteTree, insertEdge, listTrees, renameTree, requirePerson, requireTree, setEdgeStatus, setRoot, treeSnapshot, updatePerson } from '../genealogy/store.js'
 import { EVENT_KINDS, NAME_KINDS } from '../../lib/genealogy/types.js'
 import { looksLikeStreetAddress } from '../../lib/genealogy/living.js'
 import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
+import { expandAround } from '../genealogy/expand.js'
 
 const bodyLimit = 64_000
 const id = z.string().min(3).max(40).regex(/^[a-z]+_[a-z0-9]+$/)
@@ -47,6 +48,8 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('scan-duplicates'), treeId: id }),
   z.object({ action: z.literal('merge-persons'), treeId: id, keepId: id, dropId: id }),
   z.object({ action: z.literal('resolve-match'), treeId: id, matchId: id, status: z.literal('rejected') }),
+  z.object({ action: z.literal('expand'), treeId: id, personId: id }),
+  z.object({ action: z.literal('remove-photo'), treeId: id, personId: id }),
 ])
 export type GenealogyAction = z.input<typeof action>
 
@@ -113,8 +116,47 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
       if (!result.meta.changes) throw new HttpError(404, 'Not found.')
       break
     }
+    case 'expand': {
+      const queued = await expandAround(env, tree.id, input.personId)
+      return json({ queued, jobs: (await treeSnapshot(env, tree)).jobs })
+    }
+    case 'remove-photo': {
+      await requirePerson(env, tree.id, input.personId)
+      await env.FILES.delete(photoKey(input.personId))
+      await env.DB.prepare('UPDATE gen_persons SET photo_key = NULL WHERE id = ?').bind(input.personId).run()
+      break
+    }
   }
   return json({ warnings, message, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
+}
+
+const photoTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
+const photoLimit = 2_000_000
+const photoKey = (personId: string) => `genealogy-photo/${personId}`
+
+/** A photo the admin uploads by hand (the engine never fetches images). Stored in KV, served only through this check. */
+async function photo(request: Request, env: Env, ownerId: string, url: URL) {
+  const treeId = id.parse(url.searchParams.get('tree'))
+  const personId = id.parse(url.searchParams.get('person'))
+  await requireTree(env, ownerId, treeId)
+  const person = await requirePerson(env, treeId, personId)
+  if (request.method === 'GET') {
+    if (!person.photo_key) return notFound()
+    const stored = await env.FILES.getWithMetadata<{ type?: string }>(person.photo_key, 'arrayBuffer')
+    if (!stored.value) return notFound()
+    const type = photoTypes.find(item => item === stored.metadata?.type) ?? 'image/jpeg'
+    return binary(stored.value, type, { 'Content-Security-Policy': "default-src 'none'; sandbox" })
+  }
+  const type = photoTypes.find(item => item === request.headers.get('content-type'))
+  if (!type) throw new HttpError(415, 'Upload a JPEG, PNG or WebP picture.')
+  if (Number(request.headers.get('content-length')) > photoLimit) throw new HttpError(413, 'Pictures must be under 2 MB.')
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  if (bytes.byteLength > photoLimit) throw new HttpError(413, 'Pictures must be under 2 MB.')
+  const magic = type === 'image/png' ? bytes[0] === 0x89 && bytes[1] === 0x50 : type === 'image/jpeg' ? bytes[0] === 0xff && bytes[1] === 0xd8 : bytes[8] === 0x57 && bytes[9] === 0x45
+  if (!magic) throw new HttpError(415, 'That file is not a picture.')
+  await env.FILES.put(photoKey(personId), bytes, { metadata: { type } })
+  await env.DB.prepare('UPDATE gen_persons SET photo_key = ?, updated_at = ? WHERE id = ?').bind(photoKey(personId), Date.now(), personId).run()
+  return json({ ok: true })
 }
 
 /** /api/genealogy and /api/genealogy/*: a plain 404 unless the flag is on and the viewer is an administrator. */
@@ -126,6 +168,7 @@ export async function genealogy(request: Request, env: Env) {
   if (request.method === 'GET') {
     if (path === '/api/genealogy/access') return json({ ok: true, username: viewer.username, isOwner: viewer.isOwner })
     if (path === '/api/genealogy/trees') return json({ trees: await listTrees(env, viewer.id) })
+    if (path === '/api/genealogy/photo') return photo(request, env, viewer.id, url)
     if (path === '/api/genealogy/tree') {
       const treeId = id.parse(url.searchParams.get('id'))
       return json({ snapshot: await treeSnapshot(env, await requireTree(env, viewer.id, treeId)) })
@@ -135,6 +178,7 @@ export async function genealogy(request: Request, env: Env) {
   if (request.method !== 'POST') return notFound()
   requireSameOrigin(request)
   if (path === '/api/genealogy/action') return handleAction(request, env, viewer.id)
+  if (path === '/api/genealogy/photo') return photo(request, env, viewer.id, url)
   return notFound()
 }
 
