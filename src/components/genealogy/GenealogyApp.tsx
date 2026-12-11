@@ -62,7 +62,8 @@ function TreeBar({ api }: { api: TreeApi }) {
     {trees.length > 0 && <label className="gn-field"><span>Tree</span>
       <select value={snapshot?.tree.id ?? ''} onChange={event => api.selectTree(event.target.value)}>{trees.map(tree => <option key={tree.id} value={tree.id}>{tree.name}</option>)}</select>
     </label>}
-    {snapshot && <span className="gn-muted gn-count">{snapshot.persons.length} people · {snapshot.jobs.queued + snapshot.jobs.running} research jobs waiting</span>}
+    {snapshot && <span className="gn-muted gn-count" aria-live="polite">{snapshot.persons.length} people · {snapshot.jobs.queued + snapshot.jobs.running ? `research running: ${snapshot.jobs.queued + snapshot.jobs.running} steps left` : 'research idle'}{snapshot.jobs.failed ? ` · ${snapshot.jobs.failed} failed` : ''}</span>}
+    {snapshot && snapshot.jobs.failed > 0 && <button type="button" className="gn-link" disabled={api.busy} onClick={() => void api.act({ action: 'retry-research', treeId: snapshot.tree.id })}>Retry failed research</button>}
     {snapshot && <button type="button" className="gn-icon" aria-label={`Delete the tree ${snapshot.tree.name}`} onClick={() => { if (window.confirm(`Delete the tree "${snapshot.tree.name}" and everyone in it? This cannot be undone.`)) void api.act({ action: 'delete-tree', treeId: snapshot.tree.id }) }}><Trash2 size={15}/></button>}
     <NewTree api={api}/>
   </div>

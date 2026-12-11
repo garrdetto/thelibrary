@@ -8,6 +8,10 @@ import { EVENT_KINDS, NAME_KINDS } from '../../lib/genealogy/types.js'
 import { looksLikeStreetAddress } from '../../lib/genealogy/living.js'
 import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
 import { expandAround } from '../genealogy/expand.js'
+import { enqueueResearch } from '../genealogy/jobs.js'
+import { kickResearch } from '../genealogy/research-do.js'
+import { seedFromWikiTree } from '../genealogy/research.js'
+import { makeLimiters, RateLimited } from '../genealogy/limiter.js'
 
 const bodyLimit = 64_000
 const id = z.string().min(3).max(40).regex(/^[a-z]+_[a-z0-9]+$/)
@@ -50,7 +54,12 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('resolve-match'), treeId: id, matchId: id, status: z.literal('rejected') }),
   z.object({ action: z.literal('expand'), treeId: id, personId: id }),
   z.object({ action: z.literal('remove-photo'), treeId: id, personId: id }),
+  z.object({ action: z.literal('research'), treeId: id, personId: id }),
+  z.object({ action: z.literal('retry-research'), treeId: id }),
+  z.object({ action: z.literal('seed-search'), treeId: id, lastName: z.string().trim().min(1).max(60), firstName: shortText(60), birthYear: year, yearRange: z.number().int().min(0).max(20).optional() }),
 ])
+
+const researchActions = new Set(['add-person', 'update-person', 'add-event', 'add-relationship', 'expand', 'research', 'retry-research', 'seed-search'])
 export type GenealogyAction = z.input<typeof action>
 
 async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spouse', personId: string, otherId: string) {
@@ -70,6 +79,12 @@ async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spou
 
 async function handleAction(request: Request, env: Env, ownerId: string) {
   const input = action.parse(await readJson(request, bodyLimit))
+  const response = await runAction(env, ownerId, input)
+  if (researchActions.has(input.action) && 'treeId' in input) await kickResearch(env, input.treeId)
+  return response
+}
+
+async function runAction(env: Env, ownerId: string, input: z.infer<typeof action>) {
   if (input.action === 'create-tree') return json({ tree: await createTree(env, ownerId, input.name) })
   const tree = await requireTree(env, ownerId, input.treeId)
   let warnings: string[] = []
@@ -92,9 +107,10 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
         }
       }
       if (!tree.rootPersonId) await setRoot(env, tree.id, personId)
+      await enqueueResearch(env, tree.id, personId)
       return json({ personId, warnings, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
     }
-    case 'update-person': await updatePerson(env, tree.id, input.personId, { ...input.person, status: 'confirmed' }); break
+    case 'update-person': await updatePerson(env, tree.id, input.personId, { ...input.person, status: 'confirmed' }); await enqueueResearch(env, tree.id, input.personId); break
     case 'delete-person': await deletePerson(env, tree.id, input.personId); break
     case 'add-relationship': warnings = await relate(env, tree.id, input.kind, input.personId, input.otherId); break
     case 'set-edge-status': await setEdgeStatus(env, tree.id, input.edgeId, input.status); break
@@ -119,6 +135,27 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
     case 'expand': {
       const queued = await expandAround(env, tree.id, input.personId)
       return json({ queued, jobs: (await treeSnapshot(env, tree)).jobs })
+    }
+    case 'research': {
+      await requirePerson(env, tree.id, input.personId)
+      const queued = await enqueueResearch(env, tree.id, input.personId)
+      message = queued ? `Queued ${queued} research ${queued === 1 ? 'step' : 'steps'}.` : 'Nothing new to research for this person (research runs on deceased people only).'
+      break
+    }
+    case 'retry-research': {
+      const result = await env.DB.prepare("UPDATE gen_jobs SET status = 'queued', attempts = 0, next_run_at = ?, last_error = NULL WHERE tree_id = ? AND status = 'failed'").bind(Date.now(), tree.id).run()
+      message = result.meta.changes ? `Retrying ${result.meta.changes} research ${result.meta.changes === 1 ? 'step' : 'steps'}.` : 'No failed research to retry.'
+      break
+    }
+    case 'seed-search': {
+      try {
+        const result = await seedFromWikiTree(env, { context: { fetch: (url, init) => fetch(url, init), limiters: makeLimiters(), kv: env.FILES } }, tree.id, input)
+        message = result.added.length ? `Added ${result.added.length} deceased ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but none new and deceased.' : 'WikiTree had no public matches.'
+      } catch (error) {
+        if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')
+        throw new HttpError(502, 'WikiTree could not be reached. Try again later.')
+      }
+      break
     }
     case 'remove-photo': {
       await requirePerson(env, tree.id, input.personId)

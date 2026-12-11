@@ -9,6 +9,7 @@ export { AnglerLake } from './server/angler-lake'
 export { HoodLot } from './server/hood-lot'
 export { DartsRoom } from './server/darts-room'
 export { QuarryWorld } from './server/quarry-world'
+export { GenealogyResearch } from './server/genealogy/research-do'
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
