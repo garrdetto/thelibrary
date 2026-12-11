@@ -74,6 +74,13 @@ export function useTree() {
     }
   }, [snapshot])
 
+  const pending = snapshot ? snapshot.jobs.queued + snapshot.jobs.running : 0
+  useEffect(() => {
+    if (!pending) return
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [pending, refresh])
+
   const personById = useMemo(() => new Map<string, Person>((snapshot?.persons ?? []).map(person => [person.id, person])), [snapshot])
 
   return { status, snapshot, busy, notice, setNotice, info, setInfo, selectTree, act, refresh, reload: load, personById }

@@ -80,7 +80,7 @@ export function Explorer({ api, onShowPeople }: { api: TreeApi; onShowPeople: (i
   const isHome = snapshot.tree.rootPersonId === rootId
 
   return <div className="gn-explorer">
-    <PersonSearch snapshot={snapshot} onPick={pivot}/>
+    <PersonSearch snapshot={snapshot} onPick={pivot} busy={api.busy} onSeed={query => void api.act({ action: 'seed-search', treeId: snapshot.tree.id, ...query })}/>
     <div className="gn-explorer-bar">
       <div className="gn-segmented" role="radiogroup" aria-label="Which relatives to show">
         {VIEWS.map(item => <button key={item.id} type="button" role="radio" aria-checked={view === item.id} className={view === item.id ? 'is-active' : ''} onClick={() => setView(item.id)}>{item.label}</button>)}

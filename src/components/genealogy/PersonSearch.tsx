@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Search } from 'lucide-react'
+import { Globe, Search } from 'lucide-react'
 import { searchPersons, type PersonHit, type PersonQuery } from '../../lib/genealogy/search'
 import { lifespan, type TreeSnapshot } from '../../lib/genealogy/types'
 import { personNames } from './TreeChart/model'
@@ -7,7 +7,7 @@ import { personNames } from './TreeChart/model'
 const empty = { lastName: '', firstName: '', middleInitial: '', birthYear: '', yearRange: '2', city: '', state: '', radiusMiles: '' }
 
 /** Finds someone in the tree to pivot to. Last name is required; the rest narrows the list. */
-export function PersonSearch({ snapshot, onPick }: { snapshot: TreeSnapshot; onPick: (id: string) => void }) {
+export function PersonSearch({ snapshot, onPick, onSeed, busy = false }: { snapshot: TreeSnapshot; onPick: (id: string) => void; onSeed?: (query: { lastName: string; firstName: string | null; birthYear: number | null; yearRange: number }) => void; busy?: boolean }) {
   const [form, setForm] = useState(empty)
   const [hits, setHits] = useState<PersonHit[] | null>(null)
   const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => setForm(current => ({ ...current, [key]: event.target.value }))
@@ -37,6 +37,7 @@ export function PersonSearch({ snapshot, onPick }: { snapshot: TreeSnapshot; onP
       <label className="gn-field narrow"><span>State</span><input value={form.state} onChange={set('state')} maxLength={40} autoComplete="off"/></label>
       <label className="gn-field narrow"><span>Within miles</span><input value={form.radiusMiles} onChange={set('radiusMiles')} inputMode="numeric" placeholder="25" disabled={!form.city}/></label>
       <button type="submit" className="gn-button" disabled={!form.lastName.trim()}><Search size={14}/>Find</button>
+      {onSeed && <button type="button" className="gn-button ghost" disabled={busy || !form.lastName.trim()} title="Adds deceased public WikiTree matches as candidates and queues research" onClick={() => { const year = Number.parseInt(form.birthYear, 10); onSeed({ lastName: form.lastName.trim(), firstName: form.firstName.trim() || null, birthYear: Number.isFinite(year) ? year : null, yearRange: Number.parseInt(form.yearRange, 10) || 0 }) }}><Globe size={14}/>Search WikiTree</button>}
     </div>
     {hits && <div className="gn-psearch-results" aria-live="polite">
       <p className="gn-muted small">{hits.length === 50 ? 'Showing the best 50 matches.' : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`} <button type="button" className="gn-link" onClick={() => setHits(null)}>Clear</button></p>

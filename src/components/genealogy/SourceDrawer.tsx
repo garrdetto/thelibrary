@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { ExternalLink, ImagePlus, Trash2, X } from 'lucide-react'
+import { ExternalLink, ImagePlus, Search, Trash2, X } from 'lucide-react'
 import type { Person, Source } from '../../lib/genealogy/types'
 import { lifespan } from '../../lib/genealogy/types'
 import { eventLabel } from './PersonEditor'
@@ -103,7 +103,10 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
           {evidenceBySource.get(source.id)?.map(line => <p key={line} className="small">{line}</p>)}
         </li>)}</ul> : <p className="gn-muted">No sources yet.</p>}
       </section>
-      <button type="button" className="gn-button ghost" onClick={() => onShowPeople(person.id)}>Edit in People</button>
+      <div className="gn-inline">
+        {!person.living && <button type="button" className="gn-button" disabled={api.busy} onClick={() => void api.act({ action: 'research', treeId: snapshot.tree.id, personId: person.id })}><Search size={14}/>Research this person</button>}
+        <button type="button" className="gn-button ghost" onClick={() => onShowPeople(person.id)}>Edit in People</button>
+      </div>
     </div>
   </aside>
 }
