@@ -36,13 +36,13 @@ export class TokenBucket {
   }
 }
 
-/** Rates: WikiTree allows 200 a minute (we use 160); loc.gov 20 a minute for search and 150 for text (we use 80%). */
+/** Rates at about 80% of each published limit: WikiTree 200 a minute, loc.gov 20 a minute for search and 150 for text, GeoNames 1,000 an hour (free account). */
 export const RATES = {
   wikitree: { perMinute: 160, burst: 10 },
   locgov: { perMinute: 16, burst: 2 },
   loctext: { perMinute: 120, burst: 5 },
   wikidata: { perMinute: 30, burst: 3 },
-  geonames: { perMinute: 30, burst: 3 },
+  geonames: { perMinute: 13, burst: 2 },
 } as const
 
 export type Provider = keyof typeof RATES
