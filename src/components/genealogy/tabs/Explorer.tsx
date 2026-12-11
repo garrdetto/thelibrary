@@ -55,7 +55,7 @@ export function Explorer({ api, onShowPeople, request }: { api: TreeApi; onShowP
     setRootId(id)
     setFocusId(id)
     const person = api.personById.get(id)
-    if (person && !person.living && !expanded.current.has(id)) {
+    if (person && !expanded.current.has(id)) {
       expanded.current.add(id)
       void api.act({ action: 'expand', treeId: snapshot.tree.id, personId: id })
     }
@@ -104,7 +104,7 @@ export function Explorer({ api, onShowPeople, request }: { api: TreeApi; onShowP
           <button type="button" onClick={() => void runExport('png2')} disabled={!!exporting}>Picture (PNG, 2x)</button>
           <button type="button" onClick={() => void runExport('png4')} disabled={!!exporting}>Picture (PNG, 4x)</button>
           <hr/>
-          <label className="gn-check"><input type="checkbox" checked={includeLiving} onChange={event => setIncludeLiving(event.target.checked)}/>Include living people as name-only placeholders</label>
+          <label className="gn-check"><input type="checkbox" checked={includeLiving} onChange={event => setIncludeLiving(event.target.checked)}/>Include living people</label>
           <button type="button" onClick={() => void runExport('gedcom')} disabled={!!exporting}>Family file (GEDCOM)</button>
           {exporting && <p className="gn-muted small" role="status"><LoaderCircle size={12} className="spin" aria-hidden/> Preparing…</p>}
         </div>

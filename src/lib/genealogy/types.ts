@@ -131,7 +131,7 @@ export function primarySurname(person: Pick<Person, 'names'>) {
 }
 
 export function lifespan(person: Pick<Person, 'birthYear' | 'deathYear' | 'living' | 'birthYearEst'>) {
-  if (person.living) return 'Living'
+  if (person.living) return person.birthYear == null ? 'Living' : `${person.birthYearEst ? 'c. ' : ''}${person.birthYear}–living`
   const born = person.birthYear == null ? '?' : `${person.birthYearEst ? 'c. ' : ''}${person.birthYear}`
   const died = person.deathYear == null ? '?' : String(person.deathYear)
   return `${born}–${died}`

@@ -36,7 +36,7 @@ function toPerson(row: PersonRow, names: PersonName[]): Person {
   const living = row.living === 1
   return {
     id: row.id, treeId: row.tree_id, sex: row.sex ?? 'U', birthYear: row.birth_year, birthYearEst: row.birth_year_est === 1,
-    deathYear: row.death_year, living, status: row.status, knownFor: living ? null : row.known_for, photoKey: row.photo_key, names,
+    deathYear: row.death_year, living, status: row.status, knownFor: row.known_for, photoKey: living ? null : row.photo_key, names,
   }
 }
 
@@ -106,12 +106,12 @@ async function eventKinds(env: Db, personId: string) {
   return results
 }
 
-/** Recomputes `living` from the person's years and events (isLiving is the only judge) and clears known_for when living. */
+/** Recomputes `living` from the person's years and events (isLiving is the only judge). */
 export async function refreshLiving(env: Db, personId: string, currentYear = currentYearNow()) {
   const row = await env.DB.prepare('SELECT birth_year, death_year FROM gen_persons WHERE id = ?').bind(personId).first<{ birth_year: number | null; death_year: number | null }>()
   if (!row) return null
   const living = isLiving({ birthYear: row.birth_year, deathYear: row.death_year }, await eventKinds(env, personId), currentYear)
-  if (living) await env.DB.prepare('UPDATE gen_persons SET known_for = NULL, living = 1, updated_at = ? WHERE id = ?').bind(Date.now(), personId).run()
+  if (living) await env.DB.prepare('UPDATE gen_persons SET living = 1, updated_at = ? WHERE id = ?').bind(Date.now(), personId).run()
   else await env.DB.prepare('UPDATE gen_persons SET living = 0, updated_at = ? WHERE id = ?').bind(Date.now(), personId).run()
   return living
 }
@@ -159,11 +159,9 @@ export async function deletePerson(env: Db, treeId: string, personId: string) {
   ])
 }
 
-/** known_for is written only for deceased people; the D1 trigger rejects it for living rows as a backstop. */
 export async function setKnownFor(env: Db, personId: string, text: string | null) {
-  const row = await env.DB.prepare('SELECT living FROM gen_persons WHERE id = ?').bind(personId).first<{ living: number }>()
+  const row = await env.DB.prepare('SELECT id FROM gen_persons WHERE id = ?').bind(personId).first<{ id: string }>()
   if (!row) throw new HttpError(404, 'Not found.')
-  if (row.living === 1 && text !== null) throw new HttpError(409, 'Living people have no summary.')
   await env.DB.prepare('UPDATE gen_persons SET known_for = ?, updated_at = ? WHERE id = ?').bind(text, Date.now(), personId).run()
 }
 
@@ -198,25 +196,12 @@ export async function addSource(env: Db, input: SourceInput) {
 
 export type EventInput = { kind: EventKind; year?: number | null; dateText?: string | null; place?: PlaceFields | null; detail?: string | null; sourceId?: string | null }
 
-async function sourceProvider(env: Db, sourceId: string | null | undefined) {
-  if (!sourceId) return null
-  const row = await env.DB.prepare('SELECT provider FROM gen_sources WHERE id = ?').bind(sourceId).first<{ provider: SourceProvider }>()
-  return row?.provider ?? null
-}
 
-/**
- * Adds an event. Details about living people from automated sources are discarded here (and rejected by the D1
- * trigger as a backstop); only facts the admin types in themselves are kept for living people.
- */
+/** Adds an event for anyone, living or deceased. Places are kept at city level (findOrCreatePlace). */
 export async function addEvent(env: Db, treeId: string, personId: string, input: EventInput, currentYear = currentYearNow()) {
   const person = await requirePerson(env, treeId, personId)
-  const provider = await sourceProvider(env, input.sourceId)
-  if (person.living === 1 && provider && provider !== 'user' && input.kind !== 'death') return null
   const placeId = input.place ? await findOrCreatePlace(env, input.place) : null
   const id = newId('ev')
-  if (person.living === 1 && input.kind === 'death' && provider && provider !== 'user') {
-    await env.DB.prepare('UPDATE gen_persons SET living = 0 WHERE id = ?').bind(personId).run()
-  }
   await env.DB.prepare('INSERT INTO gen_events (id, person_id, kind, year, date_text, place_id, detail, source_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, personId, input.kind, input.year ?? null, clean(input.dateText, 40), placeId, clean(input.detail, 400), input.sourceId ?? null).run()
   if (input.kind === 'death' && input.year != null && person.death_year == null) await env.DB.prepare('UPDATE gen_persons SET death_year = ? WHERE id = ?').bind(input.year, personId).run()
@@ -295,7 +280,6 @@ export async function treeSnapshot(env: Db, tree: Tree): Promise<TreeSnapshot> {
     env.DB.prepare('SELECT * FROM gen_match_queue WHERE tree_id = ? AND status = \'open\' ORDER BY score DESC LIMIT 200').bind(id).all<MatchRow>(),
     env.DB.prepare('SELECT status, COUNT(*) AS n FROM gen_jobs WHERE tree_id = ? GROUP BY status').bind(id).all<{ status: string; n: number }>(),
   ])
-  const livingIds = new Set(persons.filter(person => person.living).map(person => person.id))
   const jobCounts = { queued: 0, running: 0, done: 0, failed: 0 }
   for (const row of jobs.results) if (row.status in jobCounts) jobCounts[row.status as keyof typeof jobCounts] = Number(row.n)
   return {
@@ -305,7 +289,7 @@ export async function treeSnapshot(env: Db, tree: Tree): Promise<TreeSnapshot> {
     events: events.results.map(toEvent),
     places: places.results.map(toPlace),
     sources: sources.results.map(toSource),
-    evidence: evidence.results.map(toEvidence).filter(item => !livingIds.has(item.subjectId) || item.field === 'name' || item.field === 'relationship'),
+    evidence: evidence.results.map(toEvidence),
     matches: matches.results.map(toMatch),
     jobs: jobCounts,
   }

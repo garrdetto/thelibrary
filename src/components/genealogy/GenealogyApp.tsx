@@ -97,7 +97,7 @@ function People({ api, initial }: { api: TreeApi; initial: string | null }) {
   if (!snapshot.persons.length) return <div className="gn-stack">
     <StartSearch api={api}/>
     <div className="gn-empty">
-    <p>Or add the first person by hand. Research runs on deceased relatives only.</p>
+    <p>Or add the first person by hand. Research runs on everyone in the tree, living or deceased.</p>
     <button type="button" className="gn-button ghost" onClick={() => setAdding(true)}><UserPlus size={14}/>Add the first person</button>
     {adding && <PersonEditor busy={api.busy} onClose={() => setAdding(false)} onSave={async payload => { const result = await api.act({ action: 'add-person', treeId: snapshot.tree.id, person: payload }); if (result) setAdding(false) }}/>}
     </div>

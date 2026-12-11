@@ -1,6 +1,6 @@
 import type { Env } from '../env.js'
 import { newId } from './store.js'
-import { currentYearNow, isLiving } from '../../lib/genealogy/living.js'
+import { currentYearNow } from '../../lib/genealogy/living.js'
 
 export const JOB_KINDS = ['wikitree-person', 'wikitree-relatives', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions', 'extract', 'summarize', 'geocode'] as const
 export type JobKind = (typeof JOB_KINDS)[number]
@@ -17,17 +17,15 @@ export function backoffAfter(attempts: number) {
   return BACKOFF_MS[Math.min(Math.max(attempts, 1), BACKOFF_MS.length) - 1]
 }
 
-/** Whether a person may be researched: decided by isLiving from their stored years and events, never by the caller. */
-export async function researchable(env: Db, personId: string, currentYear = currentYearNow()) {
-  const row = await env.DB.prepare('SELECT birth_year, death_year FROM gen_persons WHERE id = ?').bind(personId).first<{ birth_year: number | null; death_year: number | null }>()
-  if (!row) return false
-  const { results } = await env.DB.prepare('SELECT kind, year FROM gen_events WHERE person_id = ?').bind(personId).all<{ kind: string; year: number | null }>()
-  return !isLiving({ birthYear: row.birth_year, deathYear: row.death_year }, results, currentYear)
+/** Whether a person may be researched: anyone still in the tree, living or deceased. */
+export async function researchable(env: Db, personId: string, _currentYear = currentYearNow()) {
+  const row = await env.DB.prepare('SELECT id FROM gen_persons WHERE id = ?').bind(personId).first<{ id: string }>()
+  return !!row
 }
 
 /**
- * Queues research jobs for a person. Refuses (returns 0) for anyone isLiving classifies as living, so no job is ever
- * created for a living person. Kinds already queued or running for the person are not duplicated.
+ * Queues research jobs for a person, living or deceased. Kinds already queued or running for the person are not
+ * duplicated.
  */
 export async function enqueueResearch(env: Db, treeId: string, personId: string, kinds: readonly JobKind[] = DEFAULT_RESEARCH, now = Date.now(), currentYear = currentYearNow()) {
   if (!(await researchable(env, personId, currentYear))) return 0

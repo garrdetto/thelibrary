@@ -1,6 +1,6 @@
 import type { Env } from '../env.js'
 
-/** Same statements as migrations/0059_genealogy.sql, run on first use so preview databases work before the migration is applied. */
+/** Same statements as migrations/0059_genealogy.sql (with 0062's dropped living-person triggers), run on first use so preview databases work before the migration is applied. */
 export const GENEALOGY_SCHEMA: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS gen_trees (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, name TEXT NOT NULL, root_person_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS gen_places (id TEXT PRIMARY KEY, city TEXT, county TEXT, state TEXT, country TEXT, lat REAL, lon REAL, geonames_id INTEGER)",
@@ -21,10 +21,10 @@ export const GENEALOGY_SCHEMA: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS gen_events_person ON gen_events(person_id, year)",
   "CREATE INDEX IF NOT EXISTS gen_evidence_subject ON gen_evidence(subject_id)",
   "CREATE INDEX IF NOT EXISTS gen_jobs_next ON gen_jobs(status, next_run_at)",
-  "CREATE TRIGGER IF NOT EXISTS gen_living_no_known_for BEFORE UPDATE OF known_for ON gen_persons WHEN NEW.living = 1 AND NEW.known_for IS NOT NULL BEGIN SELECT RAISE(ABORT, 'living person'); END",
-  "CREATE TRIGGER IF NOT EXISTS gen_living_no_known_for_insert BEFORE INSERT ON gen_persons WHEN NEW.living = 1 AND NEW.known_for IS NOT NULL BEGIN SELECT RAISE(ABORT, 'living person'); END",
-  "CREATE TRIGGER IF NOT EXISTS gen_living_no_known_for_flip BEFORE UPDATE OF living ON gen_persons WHEN NEW.living = 1 AND NEW.known_for IS NOT NULL BEGIN SELECT RAISE(ABORT, 'living person'); END",
-  "CREATE TRIGGER IF NOT EXISTS gen_living_no_events BEFORE INSERT ON gen_events WHEN (SELECT living FROM gen_persons WHERE id = NEW.person_id) = 1 AND NEW.source_id IS NOT NULL AND (SELECT provider FROM gen_sources WHERE id = NEW.source_id) <> 'user' BEGIN SELECT RAISE(ABORT, 'living person'); END",
+  "DROP TRIGGER IF EXISTS gen_living_no_known_for",
+  "DROP TRIGGER IF EXISTS gen_living_no_known_for_insert",
+  "DROP TRIGGER IF EXISTS gen_living_no_known_for_flip",
+  "DROP TRIGGER IF EXISTS gen_living_no_events",
 ]
 
 const ready = new WeakMap<object, Promise<void>>()

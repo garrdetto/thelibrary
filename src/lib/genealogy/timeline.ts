@@ -45,7 +45,7 @@ const nameOf = (person: Person) => {
  */
 export function timeline(snapshot: TreeSnapshot, relations: Map<string, Relation>, graph: KinGraph, history: HistoryEvent[] = HISTORY_CONTEXT) {
   const rootId = snapshot.tree.rootPersonId
-  const persons = new Map(snapshot.persons.filter(person => !person.living).map(person => [person.id, person]))
+  const persons = new Map(snapshot.persons.map(person => [person.id, person]))
   const sources = new Map(snapshot.sources.map(source => [source.id, source]))
   const lanes = new Map<string, Lane>([['close', { id: 'close', label: 'Close family' }]])
   for (const person of persons.values()) {

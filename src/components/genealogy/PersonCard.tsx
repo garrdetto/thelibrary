@@ -71,7 +71,7 @@ export const PersonCard = memo(function PersonCard({ data, x, y, level, root, fo
   }
   const top = -CARD_HEIGHT / 2
   const nameLines = wrap(data.name, 24, 2)
-  const knownLines = person.living ? ['Private'] : wrap(person.knownFor ?? '', 32, 3)
+  const knownLines = wrap(person.knownFor ?? '', 32, 3)
   const nameY = top + 132
   const maidenY = nameY + nameLines.length * 17
   const lifeY = maidenY + (data.maiden ? 15 : 0)
@@ -82,7 +82,7 @@ export const PersonCard = memo(function PersonCard({ data, x, y, level, root, fo
     {data.maiden && <text className="gn-card-sub" x={0} y={maidenY} textAnchor="middle">({data.maiden})</text>}
     <text className="gn-card-sub" x={0} y={lifeY} textAnchor="middle">{lifespan(person)}{data.city ? ` · ${data.city}` : ''}</text>
     <text className="gn-card-rel" x={0} y={lifeY + 17} textAnchor="middle">{data.relation}</text>
-    {knownLines.map((text, i) => <text key={`k${i}`} className={`gn-card-known${person.living ? ' private' : ''}`} x={0} y={lifeY + 36 + i * 14} textAnchor="middle">{text}</text>)}
+    {knownLines.map((text, i) => <text key={`k${i}`} className="gn-card-known" x={0} y={lifeY + 36 + i * 14} textAnchor="middle">{text}</text>)}
     <g transform={`translate(${-CARD_WIDTH / 2 + 12} ${CARD_HEIGHT / 2 - 26})`}>
       <rect width={58} height={18} rx={9} className={`gn-card-badge ${data.confidence.toLowerCase()}`}/>
       <text x={29} y={13} textAnchor="middle" className="gn-card-badge-text">{data.confidence}</text>

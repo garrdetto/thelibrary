@@ -86,7 +86,7 @@ export function PersonEditor({ person, relativeTo, onSave, onClose, busy }: {
       <label className="gn-field"><span>Birth year</span><input inputMode="numeric" value={draft.birthYear} onChange={event => set('birthYear', event.target.value)} maxLength={4} placeholder="1898"/></label>
       <label className="gn-check"><input type="checkbox" checked={draft.birthYearEst} onChange={event => set('birthYearEst', event.target.checked)}/> Birth year is an estimate</label>
       <label className="gn-field"><span>Death year</span><input inputMode="numeric" value={draft.deathYear} onChange={event => set('deathYear', event.target.value)} maxLength={4} placeholder="Leave empty if living"/></label>
-      <p className="gn-hint gn-wide">People with no death record who were born in the last 100 years (or whose birth year is unknown) are treated as living: they are never researched and show as private.</p>
+      <p className="gn-hint gn-wide">People with no death record who were born in the last 100 years (or whose birth year is unknown) are treated as living. Living people are researched like everyone else, but addresses and pictures are never kept.</p>
       {error && <p className="gn-error gn-wide" role="alert">{error}</p>}
       <div className="gn-actions gn-wide"><button type="button" className="gn-button ghost" onClick={onClose}>Cancel</button><button type="submit" className="gn-button" disabled={busy}>{person ? 'Save' : 'Add person'}</button></div>
     </form>

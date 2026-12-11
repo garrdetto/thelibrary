@@ -32,9 +32,9 @@ test('a city and radius in miles match nearby towns, never living people', () =>
   assert.equal(searchPersons(snapshot, { lastName: 'Bauer', city: 'Beaver Dam', state: 'Wisconsin', radiusMiles: 15 }).some(hit => hit.person.living), false)
 })
 
-test('living people can be found by name but not by year or place', () => {
+test('living people can be found by name and by birth year', () => {
   const living = snapshot.persons.find(person => person.living)!
   const surname = living.names[0].surname!
   assert.ok(searchPersons(snapshot, { lastName: surname }).some(hit => hit.person.id === living.id))
-  assert.ok(!searchPersons(snapshot, { lastName: surname, birthYear: living.birthYear, yearRange: 0 }).some(hit => hit.person.id === living.id))
+  if (living.birthYear != null) assert.ok(searchPersons(snapshot, { lastName: surname, birthYear: living.birthYear, yearRange: 0 }).some(hit => hit.person.id === living.id))
 })

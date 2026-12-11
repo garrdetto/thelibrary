@@ -68,7 +68,10 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
       <button ref={closeRef} type="button" className="gn-icon" onClick={onClose} aria-label="Close sources"><X size={16}/></button>
     </header>
     <div className="gn-drawer-body">
-      <section aria-labelledby="gn-drawer-photo">
+      {person.living ? <section aria-labelledby="gn-drawer-photo">
+        <h3 id="gn-drawer-photo">Photo</h3>
+        <p className="gn-muted small">Pictures of living people are not kept.</p>
+      </section> : <section aria-labelledby="gn-drawer-photo">
         <h3 id="gn-drawer-photo">Photo</h3>
         <div className="gn-inline">
           <label className={`gn-button ghost${uploading ? ' is-busy' : ''}`}>
@@ -78,22 +81,18 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
           {person.photoKey && <button type="button" className="gn-button ghost" disabled={api.busy} onClick={() => void api.act({ action: 'remove-photo', treeId: snapshot.tree.id, personId: person.id })}><Trash2 size={14}/>Remove photo</button>}
         </div>
         <p className="gn-muted small">JPEG, PNG or WebP under 2 MB. Photos are only ones you upload; research never downloads pictures.</p>
+      </section>}
+      <section aria-labelledby="gn-drawer-known">
+        <h3 id="gn-drawer-known">Known for</h3>
+        <p>{person.knownFor ?? <span className="gn-muted">Nothing yet. Research adds a short summary from sources.</span>}</p>
       </section>
-      {person.living
-        ? <section><h3>Records</h3><p className="gn-muted">This person may be living, so research is off and only what you entered is kept.</p></section>
-        : <>
-          <section aria-labelledby="gn-drawer-known">
-            <h3 id="gn-drawer-known">Known for</h3>
-            <p>{person.knownFor ?? <span className="gn-muted">Nothing yet. Research adds a short summary from sources.</span>}</p>
-          </section>
-          <section aria-labelledby="gn-drawer-events">
-            <h3 id="gn-drawer-events">Records</h3>
-            {events.length ? <ul className="gn-drawer-list">{events.map(event => <li key={event.id}>
-              <strong>{eventLabel(event.kind)}</strong> {event.dateText ?? event.year ?? 'date unknown'}{placeLabel(snapshot, event.placeId) ? `, ${placeLabel(snapshot, event.placeId)}` : ''}
-              {event.detail && <span className="gn-muted"> — {event.detail}</span>}
-            </li>)}</ul> : <p className="gn-muted">No records yet.</p>}
-          </section>
-        </>}
+      <section aria-labelledby="gn-drawer-events">
+        <h3 id="gn-drawer-events">Records</h3>
+        {events.length ? <ul className="gn-drawer-list">{events.map(event => <li key={event.id}>
+          <strong>{eventLabel(event.kind)}</strong> {event.dateText ?? event.year ?? 'date unknown'}{placeLabel(snapshot, event.placeId) ? `, ${placeLabel(snapshot, event.placeId)}` : ''}
+          {event.detail && <span className="gn-muted"> — {event.detail}</span>}
+        </li>)}</ul> : <p className="gn-muted">No records yet.</p>}
+      </section>
       <section aria-labelledby="gn-drawer-sources">
         <h3 id="gn-drawer-sources">Sources ({sources.length})</h3>
         {sources.length ? <ul className="gn-drawer-list">{sources.map(source => <li key={source.id}>
@@ -104,7 +103,7 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
         </li>)}</ul> : <p className="gn-muted">No sources yet.</p>}
       </section>
       <div className="gn-inline">
-        {!person.living && <button type="button" className="gn-button" disabled={api.busy} onClick={() => void api.act({ action: 'research', treeId: snapshot.tree.id, personId: person.id })}><Search size={14}/>Research this person</button>}
+        <button type="button" className="gn-button" disabled={api.busy} onClick={() => void api.act({ action: 'research', treeId: snapshot.tree.id, personId: person.id })}><Search size={14}/>Research this person</button>
         <button type="button" className="gn-button ghost" onClick={() => onShowPeople(person.id)}>Edit in People</button>
       </div>
     </div>

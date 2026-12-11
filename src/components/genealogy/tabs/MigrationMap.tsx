@@ -96,8 +96,8 @@ export function MigrationMap({ api }: { api: TreeApi }) {
       </svg>
       <figcaption>
         {surnames.length > 0 && <ul className="gn-legend">{surnames.slice(0, 16).map(name => <li key={name}><span style={{ background: surnameColour(name) }} aria-hidden/>{name}</li>)}</ul>}
-        {data.points.length === 0 && <p className="gn-muted">No mapped places yet. {unmapped ? `${unmapped} places have no coordinates; ` : ''}places get coordinates from GeoNames when the site has a GeoNames account set up. Living people are never shown.</p>}
-        {data.points.length > 0 && unmapped > 0 && <p className="gn-muted small">{unmapped} places are not on the map yet (no coordinates). Living people are never shown.</p>}
+        {data.points.length === 0 && <p className="gn-muted">No mapped places yet. {unmapped ? `${unmapped} places have no coordinates; ` : ''}places get coordinates from GeoNames when the site has a GeoNames account set up.</p>}
+        {data.points.length > 0 && unmapped > 0 && <p className="gn-muted small">{unmapped} places are not on the map yet (no coordinates).</p>}
       </figcaption>
     </figure>}
   </div>

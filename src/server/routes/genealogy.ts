@@ -113,7 +113,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     const personId = await onlineCall(() => startFromProfile(env, researchDeps(env), tree.id, input.key)).catch(async error => { await deleteTree(env, tree.id); throw error })
     if (!personId) {
       await deleteTree(env, tree.id)
-      throw new HttpError(404, 'That person could not be loaded from WikiTree, or is living. Pick someone who has died.')
+      throw new HttpError(404, 'That person could not be loaded from WikiTree. Pick another match.')
     }
     await setRoot(env, tree.id, personId)
     return json({ tree: await requireTree(env, ownerId, tree.id), message: 'Research started: the tree fills in by itself while this page is open.' })
@@ -219,12 +219,13 @@ async function photo(request: Request, env: Env, ownerId: string, url: URL) {
   await requireTree(env, ownerId, treeId)
   const person = await requirePerson(env, treeId, personId)
   if (request.method === 'GET') {
-    if (!person.photo_key) return notFound()
+    if (!person.photo_key || person.living === 1) return notFound()
     const stored = await env.FILES.getWithMetadata<{ type?: string }>(person.photo_key, 'arrayBuffer')
     if (!stored.value) return notFound()
     const type = photoTypes.find(item => item === stored.metadata?.type) ?? 'image/jpeg'
     return binary(stored.value, type, { 'Content-Security-Policy': "default-src 'none'; sandbox" })
   }
+  if (person.living === 1) throw new HttpError(409, 'Pictures of living people are not kept.')
   const type = photoTypes.find(item => item === request.headers.get('content-type'))
   if (!type) throw new HttpError(415, 'Upload a JPEG, PNG or WebP picture.')
   if (Number(request.headers.get('content-length')) > photoLimit) throw new HttpError(413, 'Pictures must be under 2 MB.')

@@ -48,8 +48,7 @@ const realDate = (value: string | undefined) => value && !/^0000/.test(value) ? 
 
 /**
  * Normalizes a WikiTree profile as returned, privacy level and all: hidden fields stay missing and are never asked for
- * again. A profile WikiTree marks living (or that has no death date and was born under 100 years ago, decided later by
- * isLiving) keeps only names and sex here.
+ * again. Living profiles keep whatever WikiTree shares publicly; places are cut to city level.
  */
 export function normalizePerson(raw: RawWikiTreePerson): WikiTreePerson {
   const living = raw.IsLiving === 1
@@ -57,7 +56,6 @@ export function normalizePerson(raw: RawWikiTreePerson): WikiTreePerson {
   const current = text(raw.LastNameCurrent)
   const sex: Sex = raw.Gender === 'Male' ? 'M' : raw.Gender === 'Female' ? 'F' : 'U'
   const base = { id: raw.Id, key: raw.Name ?? null, given: text(raw.FirstName), middle: text(raw.MiddleName), surname, marriedSurname: current && current !== surname ? current : null, sex, living, url: raw.Name ? `https://www.wikitree.com/wiki/${encodeURIComponent(raw.Name)}` : null }
-  if (living) return { ...base, birthYear: null, deathYear: null, birthDate: null, deathDate: null, birthPlace: null, deathPlace: null, fatherId: raw.Father || null, motherId: raw.Mother || null }
   return {
     ...base,
     birthYear: yearOf(realDate(raw.BirthDate)), deathYear: yearOf(realDate(raw.DeathDate)), birthDate: realDate(raw.BirthDate), deathDate: realDate(raw.DeathDate),
