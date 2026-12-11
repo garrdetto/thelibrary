@@ -572,19 +572,24 @@ void stampImprints(Machine& m) {
 }
 
 // ------------------------------------------------------------------ plots
+bool plotContains(const Plot& pl, glm::vec3 p) {
+    glm::vec2 d(p.x - pl.org.x, p.z - pl.org.y);
+    float c = std::cos(pl.yaw), s = std::sin(pl.yaw);
+    glm::vec2 l(c * d.x - s * d.y, s * d.x + c * d.y);
+    float h = PLOT_N * 0.5f;
+    return std::fabs(l.x) < h && std::fabs(l.y) < h;
+}
 int plotAt(glm::vec3 p) {
-    for (size_t i = 0; i < g_plots.size(); ++i) {
-        auto& pl = g_plots[i];
-        glm::vec3 c = plotCell(pl, PLOT_N / 2, PLOT_N / 2);
-        if (hdist(c, p) < PLOT_N * 0.75f) return (int)i;
-    }
+    for (int i = (int)g_plots.size() - 1; i >= 0; --i)
+        if (!g_plots[i].done && plotContains(g_plots[i], p)) return i;
     return -1;
 }
-int createPlot(glm::vec3 centre, float yaw) {
+int createPlot(glm::vec3 centre, float yaw, const glm::vec3* surfaceAt = nullptr) {
     Plot pl;
     pl.org = {centre.x, centre.z};
     pl.yaw = yaw;
-    pl.top = T->groundHeight(centre.x, centre.z, centre.y + 10.f) - 0.05f;
+    glm::vec3 s = surfaceAt ? *surfaceAt : centre;
+    pl.top = T->groundHeight(s.x, s.z, std::max(s.y, centre.y) + 10.f) - 0.05f;
     // spoil pile sits beside the plot opposite the exit steps
     glm::vec3 far = plotCell(pl, PLOT_N / 2, PLOT_N - 1);
     glm::vec3 c = plotCell(pl, PLOT_N / 2, PLOT_N / 2);
@@ -660,11 +665,19 @@ bool plotFind(const Plot& pl, int& ci, int& cj) {
         }
     return false;
 }
+// an unfinished plot whose next cell is the clicked spot (so carrying on digs exactly there), else -1
+int plotResumeAt(glm::vec3 p) {
+    for (int i = (int)g_plots.size() - 1; i >= 0; --i) {
+        int ci, cj;
+        if (!g_plots[i].done && plotFind(g_plots[i], ci, cj) && hdist(plotCell(g_plots[i], ci, cj), p) < 1.f) return i;
+    }
+    return -1;
+}
 // a new plot laid out so its first cell is `first`, running away from the digger along `yaw`
 int createPlotAt(glm::vec3 first, float yaw) {
     Plot tmp; tmp.org = {0, 0}; tmp.yaw = yaw;
     glm::vec3 c0 = plotCell(tmp, 0, 0);
-    return createPlot(glm::vec3(first.x - c0.x, first.y, first.z - c0.z), yaw);
+    return createPlot(glm::vec3(first.x - c0.x, first.y, first.z - c0.z), yaw, &first);
 }
 
 // ------------------------------------------------------------------ blasting
@@ -1584,8 +1597,7 @@ void finishCore() {
 }
 
 void startDig(glm::vec3 spot, float yaw) {
-    int ex = plotAt(spot);
-    if (ex >= 0 && g_plots[ex].done) ex = -1;   // finished plots never block: a new one overlaps it, so a dig can grow any shape
+    int ex = plotResumeAt(spot);   // any other spot starts a new plot right there, overlapping older ones, so a dig can grow any shape
     if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) { g_prog.toast("Someone is already digging there", "info"); return; }
     g_player.plot = ex >= 0 ? ex : createPlotAt(spot, yaw);
     g_plots[g_player.plot].worker = PLAYER;
@@ -1692,12 +1704,18 @@ void playerOnFoot(float dt, Camera* camForAim) {
     if (input::pressed('F') && g_tunWork) { stopTunnel(); g_prog.toast("Stopped tunnelling", "info"); }
     else if (input::pressed('F')) {
         if (g_player.plot >= 0) { stopDig(); g_prog.toast("Stopped digging", "info"); }
-        else { g_goal.act = A_NONE; glm::vec3 fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw)); startDig(feet + fw * 1.05f, g_player.yaw); }
+        else { glm::vec3 fw(std::sin(g_player.yaw), 0, std::cos(g_player.yaw)); digAt(feet + fw * 1.05f, fw); }
     }
     int pi = g_player.plot;
     if (pi >= 0) {
         Plot& pl = g_plots[pi];
         bool room = !Terrain::kOpenLand || canStow(kStrokeSlice * 1.25f);
+        if (atDig && !room && !g_barrows.empty() && g_barrows[0].carrier == -1 && !barrowAtDig(0) && !barrowFull(g_barrows[0].load)
+            && g_trip.stage == T_NONE && !g_prog.gate("skid_loader")) {
+            digAt(digCell, g_dig.fwd);
+            g_prog.toast("Fetching your wheelbarrow for the new dig", "info");
+            return;
+        }
         if (atDig && !room) {
             pl.progress = 0;
             g_prompt = barrowFull(g_barrows[0].load) ? "Wheelbarrow full — [H] wheel it to the deposit" + std::string(g_helpers.empty() ? "" : " or wait for a helper's barrow")
@@ -2472,8 +2490,7 @@ void command(const char* cmd) {
                 if (canHire()) opts.push_back({"hire", "Hire a helper (" + std::to_string(g_helpers.size()) + " of " + std::to_string(kMaxHelpers) + ")"});
             }
             if (mi < 0) {
-                int ex = plotAt(h);
-                if (ex >= 0 && g_plots[ex].done) ex = -1;
+                int ex = plotResumeAt(h);
                 if (ex >= 0 && g_plots[ex].worker >= 0 && g_plots[ex].worker != PLAYER) opts.push_back({"!", "Someone is digging this plot"});
                 else opts.push_back({"dig", ex >= 0 ? "Keep digging this plot" : "Dig here (" + std::string(g_prog.currentTool().name) + ")"});
                 opts.push_back({"core", "Take a core sample here (Surveying)"});
@@ -2511,10 +2528,7 @@ void command(const char* cmd) {
         else if (!std::strcmp(id, "dig")) {
             glm::vec3 d(p.x - feet.x, 0, p.z - feet.z);
             glm::vec3 dir = glm::length(d) > 0.05f ? glm::normalize(d) : glm::vec3(std::sin(g_player.yaw), 0, std::cos(g_player.yaw));
-            const Barrow* b = Terrain::kOpenLand && !g_barrows.empty() ? &g_barrows[0] : nullptr;
-            bool fetch = b && b->carrier != 0 && hdist(b->pos, p) > 3.5f && hdist(b->pos, feet) > 1.6f && hdist(b->pos, feet) < 60.f && !g_prog.gate("skid_loader");
-            if (fetch) fetchBarrowThenDig(p, dir);
-            else goalTo(A_DIG, p - dir * 1.05f, p);
+            digAt(p, dir);
         } else if (!std::strncmp(id, "op:", 3)) { int m = std::atoi(id + 3); if (m >= 0 && m < (int)g_m.size()) goalTo(A_OPERATE, g_m[m].pos(), g_m[m].pos(), m); }
         else if (!std::strcmp(id, "kout")) goalTo(A_KIOSK_OUT, g_kiosk, g_kiosk);
         else if (!std::strcmp(id, "kret")) goalTo(A_KIOSK_RETURN, g_kiosk, g_kiosk);

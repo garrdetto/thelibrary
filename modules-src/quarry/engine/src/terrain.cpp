@@ -481,6 +481,7 @@ int Terrain::takeBricks(uint8_t* out, int maxBricks) {
 
 void Terrain::putBrick(int i, const uint8_t* data) {
     if (i < 0 || i >= BX * BY * BZ) return;
+    if (record && i < (int)brickFlag_.size() && brickFlag_[i]) return;
     int bx = i % BX, bz = (i / BX) % BZ, by = i / (BX * BZ);
     const int8_t* sd = (const int8_t*)data;
     const uint8_t* md = data + BS * BS * BS;

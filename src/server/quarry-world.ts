@@ -420,7 +420,7 @@ export class QuarryWorld {
     }
     if (bytes.byteLength === 0 || bytes.byteLength % BRICK_RECORD !== 0) return
     const count = bytes.byteLength / BRICK_RECORD
-    if (count > player.tokens) return
+    if (player.tokens <= 0) return
     player.tokens -= count
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     for (let k = 0; k < count; k++) {
@@ -716,6 +716,8 @@ export class QuarryWorld {
   private async flush() {
     const now = Date.now()
     const statements = []
+    const bricks = [...this.dirtyBricks]
+    const fixtures = [...this.dirtyFixtures]
     for (const idx of this.dirtyBricks) {
       const data = this.bricks.get(idx)
       if (data) statements.push(this.env.DB.prepare('INSERT INTO quarry_bricks (idx, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(idx) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(idx, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), now))
@@ -755,12 +757,19 @@ export class QuarryWorld {
       if (member) statements.push(this.env.DB.prepare('UPDATE quarry_company_members SET contributed = ? WHERE key = ?').bind(member.contributed, key))
     }
     this.dirtyMembers.clear()
+    let failed = false
     for (let start = 0; start < statements.length; start += 50) {
       try {
         await this.env.DB.batch(statements.slice(start, start + 50))
       } catch (error) {
+        failed = true
         console.error('quarry flush failed', error instanceof Error ? error.message : 'unknown')
       }
+    }
+    if (failed) {
+      for (const idx of bricks) this.dirtyBricks.add(idx)
+      for (const key of fixtures) this.dirtyFixtures.add(key)
+      this.scheduleFlush()
     }
   }
 }
