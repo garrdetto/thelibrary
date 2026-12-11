@@ -5,6 +5,7 @@ import { WorkspaceAdmin } from './WorkspaceAdmin'
 import { SiteChanges } from './SiteChanges'
 import { AdminOverview } from './admin/AdminOverview'
 import { LibraryArrange } from './admin/LibraryArrange'
+import { GenealogyFlag } from './admin/GenealogyFlag'
 
 export type StudioId = 'chat' | 'image' | 'lyrics' | 'voice'
 
@@ -156,7 +157,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         <p>{current.blurb}</p>
       </header>
       <div className={`adm-body adm-body-${section}`}>
-        {section === 'overview' && <AdminOverview onOpen={next => open(next)}/>}
+        {section === 'overview' && <><AdminOverview onOpen={next => open(next)}/><GenealogyFlag/></>}
         {section === 'library' && <LibraryArrange/>}
         {studio && children}
         {section === 'people' && <WorkspaceAdmin person={person} onPerson={choosePerson}/>}
