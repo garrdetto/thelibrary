@@ -6,6 +6,7 @@ import { genealogyEnabled, genealogyViewer, notFound, setGenealogyEnabled } from
 import { addEvent, addSource, createPerson, createTree, deleteEdge, deleteEvent, deletePerson, deleteTree, insertEdge, listTrees, renameTree, requirePerson, requireTree, setEdgeStatus, setRoot, treeSnapshot, updatePerson } from '../genealogy/store.js'
 import { EVENT_KINDS, NAME_KINDS } from '../../lib/genealogy/types.js'
 import { looksLikeStreetAddress } from '../../lib/genealogy/living.js'
+import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
 
 const bodyLimit = 64_000
 const id = z.string().min(3).max(40).regex(/^[a-z]+_[a-z0-9]+$/)
@@ -43,6 +44,9 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delete-edge'), treeId: id, edgeId: id }),
   z.object({ action: z.literal('add-event'), treeId: id, personId: id, kind: z.enum(EVENT_KINDS as [typeof EVENT_KINDS[number], ...typeof EVENT_KINDS[number][]]), year, dateText: shortText(40), place: placeInput, detail: shortText(400), source: sourceInput.nullable().optional() }),
   z.object({ action: z.literal('delete-event'), treeId: id, eventId: id }),
+  z.object({ action: z.literal('scan-duplicates'), treeId: id }),
+  z.object({ action: z.literal('merge-persons'), treeId: id, keepId: id, dropId: id }),
+  z.object({ action: z.literal('resolve-match'), treeId: id, matchId: id, status: z.literal('rejected') }),
 ])
 export type GenealogyAction = z.input<typeof action>
 
@@ -50,15 +54,23 @@ async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spou
   if (personId === otherId) throw new HttpError(400, 'A person cannot be related to themselves.')
   await requirePerson(env, treeId, personId)
   await requirePerson(env, treeId, otherId)
-  if (kind === 'spouse') return insertEdge(env, treeId, personId, otherId, 'spouse_of', 1, 'confirmed')
+  if (kind === 'spouse') {
+    const check = await validateLink(env, treeId, 'spouse_of', personId, otherId)
+    await insertEdge(env, treeId, personId, otherId, 'spouse_of', 1, 'confirmed')
+    return check.flags
+  }
   const [parent, child] = kind === 'parent' ? [personId, otherId] : [otherId, personId]
-  return insertEdge(env, treeId, parent, child, 'parent_of', 1, 'confirmed')
+  const check = await validateLink(env, treeId, 'parent_of', parent, child)
+  await insertEdge(env, treeId, parent, child, 'parent_of', 1, 'confirmed')
+  return check.flags
 }
 
 async function handleAction(request: Request, env: Env, ownerId: string) {
   const input = action.parse(await readJson(request, bodyLimit))
   if (input.action === 'create-tree') return json({ tree: await createTree(env, ownerId, input.name) })
   const tree = await requireTree(env, ownerId, input.treeId)
+  let warnings: string[] = []
+  let message: string | null = null
   switch (input.action) {
     case 'rename-tree': await renameTree(env, tree.id, input.name); break
     case 'delete-tree': await deleteTree(env, tree.id); return json({ ok: true })
@@ -68,13 +80,20 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
       break
     case 'add-person': {
       const personId = await createPerson(env, tree.id, { ...input.person, status: 'confirmed' })
-      if (input.relation) await relate(env, tree.id, input.relation.kind, personId, input.relation.personId)
+      if (input.relation) {
+        try {
+          warnings = await relate(env, tree.id, input.relation.kind, personId, input.relation.personId)
+        } catch (error) {
+          await deletePerson(env, tree.id, personId)
+          throw error
+        }
+      }
       if (!tree.rootPersonId) await setRoot(env, tree.id, personId)
-      return json({ personId, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
+      return json({ personId, warnings, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
     }
     case 'update-person': await updatePerson(env, tree.id, input.personId, { ...input.person, status: 'confirmed' }); break
     case 'delete-person': await deletePerson(env, tree.id, input.personId); break
-    case 'add-relationship': await relate(env, tree.id, input.kind, input.personId, input.otherId); break
+    case 'add-relationship': warnings = await relate(env, tree.id, input.kind, input.personId, input.otherId); break
     case 'set-edge-status': await setEdgeStatus(env, tree.id, input.edgeId, input.status); break
     case 'delete-edge': await deleteEdge(env, tree.id, input.edgeId); break
     case 'add-event': {
@@ -83,8 +102,19 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
       break
     }
     case 'delete-event': await deleteEvent(env, tree.id, input.eventId); break
+    case 'scan-duplicates': {
+      const result = await scanDuplicates(env, await treeSnapshot(env, tree))
+      message = result.merged || result.queued ? `Merged ${result.merged} clear ${result.merged === 1 ? 'duplicate' : 'duplicates'}; ${result.queued} to review.` : 'No likely duplicates found.'
+      break
+    }
+    case 'merge-persons': await mergePersons(env, tree.id, input.keepId, input.dropId); break
+    case 'resolve-match': {
+      const result = await env.DB.prepare('UPDATE gen_match_queue SET status = ? WHERE id = ? AND tree_id = ?').bind(input.status, input.matchId, tree.id).run()
+      if (!result.meta.changes) throw new HttpError(404, 'Not found.')
+      break
+    }
   }
-  return json({ snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
+  return json({ warnings, message, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
 }
 
 /** /api/genealogy and /api/genealogy/*: a plain 404 unless the flag is on and the viewer is an administrator. */
