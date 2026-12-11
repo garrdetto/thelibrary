@@ -7,7 +7,7 @@ import { ensureGenealogyTables } from '../../src/server/genealogy/schema'
 import { createPerson, createTree, setRoot } from '../../src/server/genealogy/store'
 import { enqueueResearch, BACKOFF_MS, MAX_ATTEMPTS } from '../../src/server/genealogy/jobs'
 import { makeLimiters, RATES, TokenBucket } from '../../src/server/genealogy/limiter'
-import { runDueJobs, seedFromWikiTree, type ResearchDeps } from '../../src/server/genealogy/research'
+import { findOnline, runDueJobs, seedFromWikiTree, type ResearchDeps } from '../../src/server/genealogy/research'
 import { buildQuery, searchUrl, textWindow } from '../../src/server/genealogy/sources/locgov'
 import { normalizePerson, type RawWikiTreePerson } from '../../src/server/genealogy/sources/wikitree'
 import { spanHolds } from '../../src/server/genealogy/extract'
@@ -230,4 +230,31 @@ test('connector helpers: query windows, living profiles at city level, spans che
   assert.equal(spanHolds('he was a farmer', { value: 'farmer', spanStart: 9, spanEnd: 15 }), true)
   assert.equal(spanHolds('he was a farmer', { value: 'lawyer', spanStart: 9, spanEnd: 15 }), false)
   assert.equal(spanHolds('short', { value: 'x', spanStart: 3, spanEnd: 99 }), false)
+})
+
+test('the first search never sends WikiTree a birth year after 1940 and keeps living profiles with hidden years', async () => {
+  const { env } = await testEnv()
+  const sent: URLSearchParams[] = []
+  const profiles: Partial<RawWikiTreePerson>[] = [
+    { Id: 1, Name: 'Stoegbauer-1', FirstName: 'Josephine', LastNameAtBirth: 'Stoegbauer', BirthDate: '1902-01-30', DeathDate: '1975-11-10', IsLiving: 0 },
+    { Id: 2, Name: 'Stoegbauer-2', LastNameAtBirth: 'Stoegbauer', IsLiving: 1 },
+    { Id: 3, Name: 'Stoegbauer-3', FirstName: 'Anna', LastNameAtBirth: 'Stoegbauer', BirthDate: '1961-04-02', IsLiving: 1 },
+  ]
+  const fetcher = async (url: string) => {
+    const params = new URL(url).searchParams
+    sent.push(params)
+    const body = Number(params.get('BirthDate')) > 1940 ? [{ status: 'Birth dates after 1940 can only be searched within the Watchlists of logged-in members.' }] : [{ status: 0, matches: [...profiles, { index: 9 }] }]
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  }
+  const deps: ResearchDeps = { context: { fetch: fetcher, limiters: makeLimiters(), kv: env.FILES }, model: null, currentYear: YEAR }
+  const result = await findOnline(deps, { lastName: 'Stoegbauer', birthYear: 1960, yearRange: 5 })
+  assert.ok(sent.every(params => params.get('BirthDate') == null))
+  assert.ok(sent.some(params => params.get('isLiving') === '1'))
+  assert.deepEqual(result.matches.map(match => match.key), ['Stoegbauer-3', 'Stoegbauer-2'])
+  assert.equal(result.matches[1].hidden, true)
+  assert.ok(result.note)
+  const old = await findOnline(deps, { lastName: 'Stoegbauer', birthYear: 1900, yearRange: 5 })
+  assert.equal(sent.at(-1)!.get('BirthDate'), '1900')
+  assert.equal(sent.at(-1)!.get('dateSpread'), '5')
+  assert.equal(old.matches[0].key, 'Stoegbauer-1')
 })

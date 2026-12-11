@@ -14,6 +14,7 @@ import { findOnline, runDueJobs, seedFromWikiTree, startFromProfile } from '../g
 import { geminiJson } from '../genealogy/model.js'
 import { ensureGenealogyTables } from '../genealogy/schema.js'
 import { makeLimiters, RateLimited } from '../genealogy/limiter.js'
+import { WikiTreeRefused } from '../genealogy/sources/wikitree.js'
 
 const bodyLimit = 64_000
 const id = z.string().min(3).max(40).regex(/^[a-z]+_[a-z0-9]+$/)
@@ -76,6 +77,7 @@ async function onlineCall<T>(work: () => Promise<T>) {
   } catch (error) {
     if (error instanceof HttpError) throw error
     if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')
+    if (error instanceof WikiTreeRefused) throw new HttpError(422, 'WikiTree would not run that search. Try only the last name, or leave the years out.')
     throw new HttpError(502, 'WikiTree could not be reached. Try again later.')
   }
 }
@@ -107,7 +109,7 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
 
 async function runAction(env: Env, ownerId: string, input: z.infer<typeof action>) {
   if (input.action === 'create-tree') return json({ tree: await createTree(env, ownerId, input.name) })
-  if (input.action === 'find-online') return json({ matches: await onlineCall(() => findOnline(researchDeps(env), input)) })
+  if (input.action === 'find-online') return json(await onlineCall(() => findOnline(researchDeps(env), input)))
   if (input.action === 'build-tree') {
     const tree = await createTree(env, ownerId, input.name)
     const personId = await onlineCall(() => startFromProfile(env, researchDeps(env), tree.id, input.key)).catch(async error => { await deleteTree(env, tree.id); throw error })
