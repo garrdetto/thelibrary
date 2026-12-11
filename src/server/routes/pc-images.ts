@@ -4,12 +4,14 @@ import { json, parseStored, readJson, readText, requireSameOrigin } from '../htt
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
 import { saveStudioPicture, studioItemFor } from './studio.js'
-import { ensurePcTables, queuePcPicture, waitingPcJobs, workerPaints, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
+import { ensurePcTables, GENEALOGY_PAUSE_KEY, queuePcPicture, waitingPcJobs, workerPaints, workerResearches, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
+import { acceptResearch, BRIDGE_RUN_TIMEOUT_MS, readMeta } from '../genealogy/bridge.js'
+import { kickResearch } from '../genealogy/research-do.js'
 import { SKIN_MAX_BYTES, plainLine, saveSkin, type SkinResult } from '../shorttrack-skins.js'
 import { PAINT_REFUSAL } from '../shorttrack-paint.js'
 import type { CustomScheme } from '../../../modules-src/shorttrack/shared/PaintScheme'
 import {
-  pcHostOnlineWindowMs, pcImageAspects, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcJobLost,
+  pcHostOnlineWindowMs, pcImageAspects, pcImageEngines, pcImageMaxCount, pcImagePromptMax, pcJobLost, pcWorkerEngines,
   type PcHostReport, type PcImageEngine, type PcImageFile, type PcImageJob, type PcImagesView,
 } from '../../lib/pc-images.js'
 
@@ -33,6 +35,7 @@ type JobRow = {
   source_key: string | null
   kind: string | null
   paint: string | null
+  research: string | null
 }
 
 /** What a paint job's `note` holds once it is over: the sheet (or the site designer's scheme when the PC could not paint it) and the sentence for the driver. */
@@ -66,7 +69,7 @@ const syncInput = z.object({
     host: text(80),
     version: text(20),
     claude: text(60).nullable(),
-    engines: z.array(z.enum(pcImageEngines)).max(pcImageEngines.length),
+    engines: z.array(z.enum(pcWorkerEngines)).max(pcWorkerEngines.length),
     busy: z.string().uuid().nullable(),
   }).strict(),
   result: z.object({
@@ -77,6 +80,8 @@ const syncInput = z.object({
     costUsd: z.number().finite().min(0).max(100).nullable(),
     images: z.array(z.object({ type: z.enum(imageTypes), data: z.string().max(Math.ceil(maxImageBytes / 3) * 4 + 4) })).max(pcImageMaxCount),
     paint: paintBrief.optional(),
+    research: z.unknown().optional(),
+    usageLimit: z.object({ retryAfterMs: z.number().int().min(0).max(7 * 24 * 3_600_000) }).strict().optional(),
   }).strict().optional(),
   wantJob: z.boolean(),
 }).strict()
@@ -131,7 +136,7 @@ async function hostState(env: Env, now: number) {
 async function view(env: Env): Promise<PcImagesView> {
   const now = Date.now()
   await failLostJobs(env, now)
-  const [host, jobs] = await Promise.all([hostState(env, now), env.DB.prepare('SELECT * FROM pc_image_jobs ORDER BY created_at DESC LIMIT 40').all<JobRow>()])
+  const [host, jobs] = await Promise.all([hostState(env, now), env.DB.prepare("SELECT * FROM pc_image_jobs WHERE IFNULL(kind, '') <> 'genealogy' ORDER BY created_at DESC LIMIT 40").all<JobRow>()])
   return { now, ...host, jobs: jobs.results.map(toJob) }
 }
 
@@ -139,7 +144,7 @@ async function view(env: Env): Promise<PcImagesView> {
 async function oneJob(env: Env, id: string) {
   const now = Date.now()
   await failLostJobs(env, now)
-  const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(id).first<JobRow>()
+  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') <> 'genealogy'").bind(id).first<JobRow>()
   if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
   const link = parseStored<PcStudioLink | null>(row.studio, null)
   const item = row.status === 'done' && link ? await studioItemFor(env, link.userId, link.creationId) : null
@@ -162,7 +167,7 @@ async function ownerAction(request: Request, env: Env) {
     await queuePcPicture(env, { prompt: input.prompt, aspect: input.aspect, engine: input.engine, count: input.count })
     return json(await view(env))
   }
-  const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(input.id).first<JobRow>()
+  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') <> 'genealogy'").bind(input.id).first<JobRow>()
   if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
   if (input.action === 'cancel') {
     await env.DB.prepare("UPDATE pc_image_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued', 'running')").bind(now, input.id).run()
@@ -222,6 +227,12 @@ async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
   if (!row || row.status !== 'running') return
   if (row.kind === 'paint') { await savePaintResult(env, row, result, now); return }
+  if (row.kind === 'genealogy') {
+    await acceptResearch(env, row, { status: result.status, error: result.error, research: result.research, usageLimit: result.usageLimit }, now)
+    const treeId = readMeta(row.research)?.treeId
+    if (treeId && !result.usageLimit) await kickResearch(env, treeId)
+    return
+  }
   const files: PcImageFile[] = []
   let first: { bytes: Uint8Array; type: string } | null = null
   for (const [index, image] of result.images.entries()) {
@@ -241,14 +252,31 @@ async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput
   if (link && first) await saveStudioPicture(env, link, first.bytes, first.type)
 }
 
-/** Hands out the oldest waiting request; paint jobs only go to a worker new enough to paint (`paints`). */
-async function claimNext(env: Env, host: string, now: number, paints: boolean) {
+async function genealogyPaused(env: Env, now: number) {
+  const row = await env.DB.prepare('SELECT value FROM pc_bridge_state WHERE key = ?').bind(GENEALOGY_PAUSE_KEY).first<{ value: string }>()
+  return Number(row?.value ?? 0) > now
+}
+
+/**
+ * Hands out the next waiting request: pictures and paint first, oldest first (paint only to a worker new enough to
+ * paint); then genealogy research, pivoted branches first and then oldest, only to a worker that researches and only
+ * while no usage limit has paused it.
+ */
+async function claimNext(env: Env, host: string, now: number, paints: boolean, researches: boolean) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued'${paints ? '' : " AND kind IS NULL"} ORDER BY created_at LIMIT 1`).first<JobRow>()
+    let next = await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued' AND ${paints ? "(kind IS NULL OR kind = 'paint')" : 'kind IS NULL'} ORDER BY created_at LIMIT 1`).first<JobRow>()
+    if (!next && researches && !(await genealogyPaused(env, now))) {
+      next = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE status = 'queued' AND kind = 'genealogy' ORDER BY IFNULL(json_extract(research, '$.priority'), 0) DESC, created_at LIMIT 1").first<JobRow>()
+    }
     if (!next) return null
     const claimed = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'running', host = ?, started_at = ?, heartbeat_at = ? WHERE id = ? AND status = 'queued'")
       .bind(host, now, now, next.id).run()
     if (!claimed.meta.changes) continue
+    if (next.kind === 'genealogy') {
+      const meta = readMeta(next.research)
+      if (!meta) { await env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', error = 'This research job lost its request.', finished_at = ? WHERE id = ?").bind(now, next.id).run(); continue }
+      return { id: next.id, kind: 'genealogy' as const, prompt: next.prompt, aspect: next.aspect, engine: 'chatgpt' as const, count: 0, source: false, research: meta.request, timeoutMs: BRIDGE_RUN_TIMEOUT_MS }
+    }
     const base = { id: next.id, prompt: next.prompt, aspect: next.aspect, engine: engineOf(next.engine), count: next.count, source: Boolean(next.source_key) }
     if (next.kind !== 'paint') return base
     return { ...base, kind: 'paint' as const, layout: parseStored<PcPaintLink | null>(next.paint, null)?.layout ?? 'car' }
@@ -286,7 +314,8 @@ async function sync(request: Request, env: Env) {
     const current = await env.DB.prepare('SELECT status FROM pc_image_jobs WHERE id = ?').bind(report.busy).first<{ status: string }>()
     keepGoing = current?.status === 'running'
   }
-  const job = wantJob && !report.busy ? await claimNext(env, report.host, now, workerPaints(report.version)) : null
+  const researches = report.engines.includes('genealogy') && workerResearches(report.version)
+  const job = wantJob && !report.busy ? await claimNext(env, report.host, now, workerPaints(report.version), researches) : null
   return json({ ok: true, now, keepGoing, job })
 }
 
@@ -296,7 +325,8 @@ async function sync(request: Request, env: Env) {
  * `?job=<id>` is one request plus, for an Image Studio request that is done, its studio creation.
  * POST `/api/pc-images` (owner, same origin): `{ action: 'create', prompt, aspect, engine, count }`, or `{ action: 'cancel' | 'retry' | 'delete', id }`.
  * `/api/pc-images/sync` (server-to-server, `Authorization: Bearer AXIOM_RADAR_TOKEN`): POST checks the PC worker in, takes finished
- * pictures and hands out the next waiting request; GET `?source=<id>` returns the picture a running request edits.
+ * pictures and genealogy research and hands out the next waiting request; GET `?source=<id>` returns the picture a running request edits.
+ * Genealogy research jobs (kind `genealogy`) never show in the picture list; the genealogy module reads them.
  */
 export async function pcImages(request: Request, env: Env) {
   const url = new URL(request.url)

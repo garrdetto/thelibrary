@@ -78,8 +78,9 @@ try {
 
   await page.waitForTimeout(500)
   await page.screenshot({ path: path.join(root, 'explorer.png') })
-  await page.getByLabel('Last name *').fill('Stoegbauer')
-  await page.getByRole('button', { name: 'Find' }).click()
+  const treeSearch = page.getByRole('search', { name: 'Find a person in this tree' })
+  await treeSearch.getByLabel('Last name *').fill('Stoegbauer')
+  await treeSearch.getByRole('button', { name: 'Find' }).click()
   assert.ok(await page.locator('.gn-psearch-results li').count() > 0)
   await page.locator('.gn-psearch-results li button').first().click()
   assert.equal(await page.locator('.gn-psearch-results').count(), 0)
@@ -103,6 +104,40 @@ try {
     }
     await page.screenshot({ path: path.join(root, `${tab}.png`) })
   }
+  const start = await browser.newPage({ viewport: { width: 1200, height: 1000 } })
+  start.on('console', message => { if (message.type() === 'error' && !/400|Bad Request/.test(message.text())) failures.push(message.text()) })
+  start.on('pageerror', error => failures.push(error.message))
+  let polls = 0
+  const jobId = '00000000-0000-4000-8000-0000000000aa'
+  const candidate = (key: string, name: string, extra: Record<string, unknown>) => ({ key, name, given: name.split(' ')[0], middle: null, surname: 'Quillfeather', sex: 'F', birthYear: 1921, deathYear: 1990, living: false, possibleMinor: false, birthPlace: 'Marrowby, Ohio', deathPlace: null, confidence: 0.7, sourceCount: 1, sourceTypes: ['public-tree'], links: [], paths: ['wikitree'], hidden: false, ...extra })
+  await start.route('**/api/genealogy/**', async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/genealogy/trees') return route.fulfill({ json: { trees: [] } })
+    if (url.pathname === '/api/genealogy/bridge') {
+      polls++
+      return route.fulfill({ json: polls < 2 ? { status: 'running', candidates: [], online: true, researches: true, pausedUntil: null, error: null } : { status: 'done', online: true, researches: true, pausedUntil: null, error: null, candidates: [candidate(`bridge:${jobId}:0`, 'Mia Quillfeather', { birthYear: null, deathYear: null, living: true, possibleMinor: true, birthPlace: null, links: [], paths: ['bridge'] })] } })
+    }
+    if (url.pathname === '/api/genealogy/action') {
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      if (body.action === 'find-online') return route.fulfill({ json: { matches: [candidate('Quillfeather-1', 'Cora Quillfeather', {})], note: null, bridgeJobId: jobId, bridgeOnline: true } })
+    }
+    return route.fulfill({ status: 404, json: { error: 'Not found.' } })
+  })
+  await start.goto(`http://localhost:${port}/`)
+  const form = start.getByRole('search', { name: 'Search public family records' })
+  await form.getByLabel('Last name *').fill('Quillfeather')
+  await form.getByLabel('City or town').fill('14 Larch Lane')
+  await form.getByRole('button', { name: 'Search records' }).click()
+  await form.locator('.gn-field-error').first().waitFor({ timeout: 5000 })
+  assert.match(await form.locator('.gn-field-error').first().innerText(), /City level only/)
+  await form.getByLabel('City or town').fill('Marrowby')
+  await form.getByRole('button', { name: 'Search records' }).click()
+  await start.getByText('Cora Quillfeather').waitFor()
+  await start.getByText('Your PC is searching the web').waitFor()
+  await start.getByText('Mia Quillfeather').waitFor({ timeout: 12_000 })
+  const minorCard = await start.locator('.gn-candidate', { hasText: 'Mia Quillfeather' }).innerText()
+  assert.ok(minorCard.includes('Living') && !/\d{4}|Marrowby/.test(minorCard), minorCard)
+  await start.screenshot({ path: path.join(root, 'start-search.png') })
   assert.deepEqual(failures, [])
   console.log(`ok: ${cards} cards drawn of ${snapshot.persons.length}, pivot ${pivotMs} ms, keyboard path works`)
 } finally {

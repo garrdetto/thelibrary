@@ -5,6 +5,8 @@ import { useTree, type TreeApi } from './useTree'
 import { PersonEditor } from './PersonEditor'
 import { PersonPanel } from './PersonPanel'
 import { ReviewQueue } from './ReviewQueue'
+import { ConflictQueue } from './ConflictQueue'
+import { BridgeBadge } from './BridgeBadge'
 import { StartSearch } from './StartSearch'
 import { Explorer, type ExplorerRequest } from './tabs/Explorer'
 import { Related } from './tabs/Related'
@@ -72,7 +74,8 @@ function TreeBar({ api }: { api: TreeApi }) {
     {trees.length > 0 && <label className="gn-field"><span>Tree</span>
       <select value={snapshot?.tree.id ?? ''} onChange={event => api.selectTree(event.target.value)}>{trees.map(tree => <option key={tree.id} value={tree.id}>{tree.name}</option>)}</select>
     </label>}
-    {snapshot && <span className="gn-muted gn-count" aria-live="polite">{snapshot.persons.length} people · {snapshot.jobs.queued + snapshot.jobs.running ? `researching: ${snapshot.jobs.queued + snapshot.jobs.running} steps left (keep this page open)` : 'research idle'}{snapshot.jobs.failed ? ` · ${snapshot.jobs.failed} failed` : ''}</span>}
+    {snapshot && <span className="gn-muted gn-count" aria-live="polite">{snapshot.persons.length} people · {snapshot.jobs.queued + snapshot.jobs.running ? `researching: ${snapshot.jobs.queued + snapshot.jobs.running} steps left (keep this page open)` : snapshot.jobs.waiting ? 'waiting for your PC' : 'research idle'}{snapshot.jobs.failed ? ` · ${snapshot.jobs.failed} failed` : ''}</span>}
+    {snapshot && <BridgeBadge bridge={snapshot.bridge} jobs={snapshot.jobs}/>}
     {snapshot && snapshot.jobs.failed > 0 && <button type="button" className="gn-link" disabled={api.busy} onClick={() => void api.act({ action: 'retry-research', treeId: snapshot.tree.id })}>Retry failed research</button>}
     {snapshot && <button type="button" className="gn-icon" aria-label={`Delete the tree ${snapshot.tree.name}`} onClick={() => { if (window.confirm(`Delete the tree "${snapshot.tree.name}" and everyone in it? This cannot be undone.`)) void api.act({ action: 'delete-tree', treeId: snapshot.tree.id }) }}><Trash2 size={15}/></button>}
     {snapshot && <details className="gn-menu gn-newtree">
@@ -114,6 +117,7 @@ function People({ api, initial }: { api: TreeApi; initial: string | null }) {
     </aside>
     <div className="gn-stack">
       {person ? <PersonPanel api={api} person={person} onSelect={setSelected}/> : <div className="gn-empty"><p>Choose someone from the list.</p></div>}
+      <ConflictQueue api={api} onSelect={setSelected}/>
       <ReviewQueue api={api} onSelect={setSelected}/>
     </div>
     {adding && <PersonEditor busy={api.busy} onClose={() => setAdding(false)} onSave={async payload => { const result = await api.act({ action: 'add-person', treeId: snapshot.tree.id, person: payload }); if (result) { setAdding(false); if (result.personId) setSelected(result.personId) } }}/>}

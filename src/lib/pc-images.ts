@@ -10,6 +10,15 @@ export const pcImageEngineLabels: Record<PcImageEngine, { label: string; hint: s
   gemini: { label: 'Gemini makes it', hint: 'The Antigravity agent on your PC makes it with Gemini image generation, on your Google plan. Antigravity opens on the PC if it is closed.' },
 }
 
+/** What a PC worker can report it can do: the picture engines plus `genealogy` (ChatGPT web research through Codex, worker 1.3.0 and later). */
+export const pcWorkerEngines = [...pcImageEngines, 'genealogy'] as const
+export type PcWorkerEngine = (typeof pcWorkerEngines)[number]
+
+export function pcWorkerEngineLabel(engine: string) {
+  if (engine === 'genealogy') return 'Genealogy research'
+  return engine in pcImageEngineLabels ? pcImageEngineLabels[engine as PcImageEngine].label : engine
+}
+
 /** How the Image Studio makes a picture: on the site, or on the owner's PC with one of their own subscriptions. */
 export const studioRenderers = ['site', 'pc-chatgpt', 'pc-gemini', 'pc-claude'] as const
 export type StudioRenderer = (typeof studioRenderers)[number]
@@ -51,7 +60,7 @@ export type PcImageJob = {
   finishedAt: number | null
 }
 
-export type PcHostReport = { host: string; version: string; claude: string | null; engines: PcImageEngine[]; busy: string | null }
+export type PcHostReport = { host: string; version: string; claude: string | null; engines: PcWorkerEngine[]; busy: string | null }
 
 export type PcImagesView = {
   now: number

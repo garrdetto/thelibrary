@@ -16,8 +16,9 @@ function gedDate(year: number | null, text: string | null) {
 export type GedcomOptions = { includeLiving?: boolean; now?: Date }
 
 /**
- * GEDCOM 5.5.1 (lineage-linked, UTF-8). Living people are left out unless `includeLiving` is set. Places are city,
- * county, state, country; no addresses or pictures are written.
+ * GEDCOM 5.5.1 (lineage-linked, UTF-8). Living people are left out unless `includeLiving` is set; when included they
+ * keep birth years only and no residence, and a possible minor keeps only the name, family links and "Living". Places
+ * are city, county, state, country; no addresses or pictures are written.
  */
 export function exportGedcom(snapshot: TreeSnapshot, options: GedcomOptions = {}) {
   const included = snapshot.persons.filter(person => !person.living || options.includeLiving)
@@ -84,12 +85,20 @@ export function exportGedcom(snapshot: TreeSnapshot, options: GedcomOptions = {}
   for (const person of included) {
     add(0, `${ids.get(person.id)} INDI`)
     writeName(person)
+    if (person.possibleMinor) {
+      add(1, 'NOTE', 'Living')
+      for (const [key, family] of families) {
+        if (family.husband === person.id || family.wife === person.id) add(1, 'FAMS', familyIds.get(key)!)
+        if (family.children.has(person.id)) add(1, 'FAMC', familyIds.get(key)!)
+      }
+      continue
+    }
     add(1, 'SEX', person.sex)
-    for (const event of snapshot.events.filter(item => item.personId === person.id && item.kind !== 'marriage')) {
+    for (const event of snapshot.events.filter(item => item.personId === person.id && item.kind !== 'marriage' && !(person.living && item.kind === 'residence'))) {
       const tag = TAGS[event.kind]
       add(1, tag, event.kind === 'occupation' ? event.detail : null)
       if (event.kind === 'military') add(2, 'TYPE', 'Military service')
-      const date = gedDate(event.year, event.dateText)
+      const date = gedDate(event.year, person.living ? null : event.dateText)
       if (date) add(2, 'DATE', date)
       const place = event.placeId ? places.get(event.placeId) : null
       if (place) add(2, 'PLAC', place)

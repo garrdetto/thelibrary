@@ -76,3 +76,18 @@ test('GEDCOM 5.5.1 leaves living people out unless asked, and then only their na
   assert.ok(!/BIRT|DEAT|PLAC|NOTE/.test(rootBlock!))
   assert.match(ged, /1 BIRT\r\n2 DATE \d{4}\r\n2 PLAC [^\r]+, USA|1 BIRT\r\n2 DATE \d{4}\r\n2 PLAC [^\r]+, Germany/)
 })
+
+test('GEDCOM with living people: no residence, birth year only; a possible minor keeps only the name, family links and Living', () => {
+  const living = snapshot.persons.find(person => person.living)!
+  const minor = { ...living, id: 'minor-1', possibleMinor: true, birthYear: 2015, knownFor: 'Plays soccer at Marrowby Elementary' }
+  const events = [...snapshot.events,
+    { id: 'ev-res', personId: living.id, kind: 'residence' as const, year: 2020, dateText: null, placeId: snapshot.places[0]?.id ?? null, detail: 'lives on Larch Lane', sourceId: null },
+    { id: 'ev-birth', personId: living.id, kind: 'birth' as const, year: 1962, dateText: '3 Mar 1962', placeId: null, detail: null, sourceId: null },
+    { id: 'ev-minor', personId: 'minor-1', kind: 'birth' as const, year: 2015, dateText: '1 Jan 2015', placeId: null, detail: null, sourceId: null },
+  ]
+  const ged = exportGedcom({ ...snapshot, persons: [...snapshot.persons, minor], events }, { includeLiving: true })
+  assert.ok(!ged.includes('Larch') && !ged.includes('MAR 1962') && !ged.includes('3 MAR'))
+  const block = ged.split('\r\n0 ').find(item => item.includes('INDI') && item.includes('1 NOTE Living'))!
+  assert.ok(block)
+  assert.ok(!/BIRT|SEX|2015|soccer/.test(block), block)
+})

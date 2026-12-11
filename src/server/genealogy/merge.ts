@@ -4,6 +4,7 @@ import { newId, refreshLiving, requirePerson, treeEdges, treePersons } from './s
 import { checkParentLink, checkSpouseLink, createsCycle, matchAction, samePersonScore, type LinkCheck, type PersonRecord } from '../../lib/genealogy/score.js'
 import { displayName, type Edge, type LifeEvent, type Person, type Place, type TreeSnapshot } from '../../lib/genealogy/types.js'
 import { foldName } from '../../lib/genealogy/phonetics.js'
+import { generationCheck } from '../../lib/genealogy/verify.js'
 
 type Db = Pick<Env, 'DB'>
 
@@ -148,6 +149,9 @@ export async function validateLink(env: Db, treeId: string, kind: 'parent_of' | 
     const parentsOf = (id: string) => edges.filter((edge: Edge) => edge.kind === 'parent_of' && edge.status !== 'rejected' && edge.toId === id).map(edge => edge.fromId)
     if (createsCycle(fromId, toId, parentsOf)) check = { ...check, ok: false, rejects: [...check.rejects, 'this would make someone their own ancestor'] }
     if (parentsOf(toId).filter(id => id !== fromId).length >= 2) check = { ...check, ok: false, rejects: [...check.rejects, 'this person already has two parents'] }
+    const childrenOf = (id: string) => edges.filter((edge: Edge) => edge.kind === 'parent_of' && edge.status !== 'rejected' && edge.fromId === id).map(edge => edge.toId)
+    const generations = generationCheck(fromId, toId, parentsOf, childrenOf, id => byId.get(id)?.birthYear ?? null)
+    check = { ...check, ok: check.ok && generations.ok, rejects: [...check.rejects, ...generations.rejects.filter(reason => !reason.startsWith('parent and child'))], flags: [...new Set([...check.flags, ...generations.flags])] }
   } else {
     check = checkSpouseLink(link(from), link(to))
   }

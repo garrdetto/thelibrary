@@ -11,8 +11,9 @@ import {
   parseAgentApi, parseClaudeOutput, parseCodexEvents, pickHub, replyNote,
 } from './image-job.mjs'
 import { PAINT_REFUSAL, briefPrompt, paintPrompt, parseBrief, squareUp } from './paint-job.mjs'
+import { codexSupportsResearch, contract, finalJson, genealogyArgs, parseResearchEvents, researchPrompt, researchTimeoutMs, sanitizeLocal } from './genealogy-job.mjs'
 
-const version = '1.2.0'
+const version = '1.3.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
 const home = join(localAppData, 'pc-bridge')
@@ -79,6 +80,12 @@ function codexEntry() {
     if (existsSync(entry)) codexEntryCache = entry
   } catch {}
   return codexEntryCache
+}
+
+function codexVersion() {
+  const entry = codexEntry()
+  if (!entry) return Promise.resolve(null)
+  return new Promise(done => execFile(process.execPath, [entry, '--version'], { timeout: 30_000, windowsHide: true }, (error, stdout) => done(error ? null : String(stdout).trim().slice(0, 60))))
 }
 
 const languageServer = () => join(antigravityApp, 'resources', 'bin', process.platform === 'win32' ? 'language_server.exe' : 'language_server')
@@ -288,15 +295,50 @@ async function makePaint(job, state, sync) {
   })
 }
 
+/**
+ * A genealogy research job: Codex (ChatGPT) searches the web read-only in its own folder under
+ * %LOCALAPPDATA%\pc-bridge\jobs, deleted as soon as it ends. The answer is checked here (denied or unseen sites dropped,
+ * contact details stripped) before it goes to the site, which checks it again. Only the job id and mode are logged.
+ */
+async function makeResearch(job, sync) {
+  const entry = codexEntry()
+  const base = { id: job.id, note: null, costUsd: null, images: [] }
+  if (!entry) return { ...base, status: 'failed', error: 'Codex is not installed on the PC (npm install -g @openai/codex, then codex login).' }
+  const jobDir = join(home, 'jobs', job.id)
+  await mkdir(jobDir, { recursive: true })
+  await log(`starting research ${job.id} (${job.research?.mode === 'search' ? 'search' : 'person'})`)
+  const onTick = async () => (await sync({ wantJob: false })).keepGoing !== false
+  let result
+  try {
+    await writeFile(join(jobDir, 'schema.json'), JSON.stringify(contract.schema))
+    result = await run(process.execPath, genealogyArgs({ entry, jobDir }), { cwd: jobDir, input: researchPrompt(job.research ?? {}), onTick, timeoutMs: Math.min(Number(job.timeoutMs) || researchTimeoutMs, researchTimeoutMs) })
+  } finally {
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+  }
+  if (result.stopped === 'cancelled') { await log(`research ${job.id} was cancelled on the site`); return null }
+  if (result.stopped === 'timeout') { await log(`research ${job.id} timed out`); return { ...base, status: 'failed', error: 'The research took longer than 8 minutes, so the PC stopped it.' } }
+  const events = parseResearchEvents(result.stdout)
+  if (events.usageLimit) { await log(`research ${job.id} hit the ChatGPT usage limit`); return { ...base, status: 'failed', error: 'ChatGPT usage limit reached.', usageLimit: { retryAfterMs: Math.round(events.retryAfterMs ?? 3_600_000) } } }
+  const research = sanitizeLocal(finalJson(events.final), { seenDomains: events.seenDomains })
+  if (!research) {
+    const signedOut = /login|auth|sign in/i.test(`${events.error ?? ''} ${result.stderr}`)
+    await log(`research ${job.id} returned no usable answer`)
+    return { ...base, status: 'failed', error: signedOut ? 'Codex is not signed in on the PC. Run codex login and sign in with ChatGPT.' : 'The research returned no usable answer.' }
+  }
+  await log(`research ${job.id} finished (${events.searches.length} searches)`)
+  return { ...base, status: 'done', error: null, research }
+}
+
 async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
   if (!settings) { await log(`no AXIOM_RADAR_TOKEN in ${root}\\.env or the environment; stopping`); process.exit(1) }
-  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), lastCheck: Date.now() }
+  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), codex: await codexVersion(), lastCheck: Date.now() }
   const engines = () => [
     state.claude && state.sharp ? 'claude' : null,
     codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) ? 'chatgpt' : null,
     existsSync(languageServer()) && existsSync(join(homedir(), '.gemini', 'oauth_creds.json')) ? 'gemini' : null,
+    codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) && codexSupportsResearch(state.codex) ? 'genealogy' : null,
   ].filter(Boolean)
   await log(`image worker ${version} started (pid ${process.pid}, ${state.claude ?? 'Claude Code not found'}, engines: ${engines().join(', ') || 'none'}, site ${settings.origin})`)
 
@@ -321,7 +363,7 @@ async function main() {
       if (job) {
         state.busy = job.id
         let result = null
-        try { result = job.kind === 'paint' ? await makePaint(job, state, sync) : await makePictures(job, state, settings, sync) }
+        try { result = job.kind === 'genealogy' ? await makeResearch(job, sync) : job.kind === 'paint' ? await makePaint(job, state, sync) : await makePictures(job, state, settings, sync) }
         catch (error) { result = { id: job.id, status: 'failed', note: null, error: `The PC hit an error: ${String(error.message).slice(0, 300)}`, costUsd: null, images: [] }; await log(`${job.id} crashed: ${error.stack ?? error.message}`) }
         state.busy = null
         if (result) {
@@ -337,7 +379,7 @@ async function main() {
       if (failures === 1 || failures % 30 === 0) await log(`site check-in failed (${failures} in a row): ${error.message}`)
     }
     await sleep(failures ? Math.min(60_000, idleMs * 2 ** Math.min(failures, 4)) : idleMs)
-    if (Date.now() - state.lastCheck > 10 * 60_000) { state.lastCheck = Date.now(); state.claude = await claudeVersion() ?? state.claude; codexEntryCache = undefined }
+    if (Date.now() - state.lastCheck > 10 * 60_000) { state.lastCheck = Date.now(); state.claude = await claudeVersion() ?? state.claude; codexEntryCache = undefined; state.codex = await codexVersion() ?? state.codex }
   }
 }
 

@@ -2,7 +2,7 @@ import type { Env } from '../env.js'
 import { ensureGenealogyTables } from './schema.js'
 import { genealogyEnabled } from './flag.js'
 import { makeLimiters, type Provider, type TokenBucket } from './limiter.js'
-import { geminiJson } from './model.js'
+import { researchDeps } from './deps.js'
 import { JOBS_PER_ALARM, runDueJobs } from './research.js'
 
 type AlarmStorage = { getAlarm(): Promise<number | null>; setAlarm(time: number): Promise<void>; get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void> }
@@ -36,8 +36,7 @@ export class GenealogyResearch {
     if (!treeId) return
     if (!(await genealogyEnabled(this.env))) return
     await ensureGenealogyTables(this.env)
-    const model = this.env.GEMINI_API_KEY ? geminiJson(this.env) : null
-    const { ran, nextAt } = await runDueJobs(this.env, { context: { fetch: (input, init) => fetch(input, init), limiters: this.limiters, kv: this.env.FILES }, model, geonamesUser: this.env.GEONAMES_USERNAME }, treeId, JOBS_PER_ALARM)
+    const { ran, nextAt } = await runDueJobs(this.env, researchDeps(this.env, this.limiters), treeId, JOBS_PER_ALARM)
     if (nextAt == null) return
     const now = Date.now()
     await this.state.storage.setAlarm(ran > 0 || nextAt <= now ? now + IDLE_CHECK_MS : nextAt)

@@ -1,0 +1,998 @@
+{
+  "version": 1,
+  "maxBytes": 524288,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": [
+          "search",
+          "person"
+        ]
+      },
+      "subject": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "matchConfidence": {
+                "type": "number"
+              },
+              "identityEvidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "publisher": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sourceType": {
+                      "type": "string",
+                      "enum": [
+                        "obituary",
+                        "funeral-home",
+                        "newspaper",
+                        "grave-memorial",
+                        "vital-index",
+                        "census",
+                        "military",
+                        "immigration",
+                        "church",
+                        "public-tree",
+                        "encyclopedia",
+                        "archive",
+                        "other"
+                      ]
+                    },
+                    "publishedYear": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "excerpt": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "claim": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "title",
+                    "publisher",
+                    "sourceType",
+                    "publishedYear",
+                    "excerpt",
+                    "claim"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "matchConfidence",
+              "identityEvidence"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "given": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "middle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "surname": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maidenName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "otherSurnames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sex": {
+              "type": "string",
+              "enum": [
+                "M",
+                "F",
+                "U"
+              ]
+            },
+            "birthYear": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "birthYearEstimated": {
+              "type": "boolean"
+            },
+            "deathYear": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "living",
+                "deceased",
+                "unknown"
+              ]
+            },
+            "birthPlace": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "county": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "country": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "city",
+                    "county",
+                    "state",
+                    "country"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deathPlace": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "county": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "country": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "city",
+                    "county",
+                    "state",
+                    "country"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "matchConfidence": {
+              "type": "number"
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publisher": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sourceType": {
+                    "type": "string",
+                    "enum": [
+                      "obituary",
+                      "funeral-home",
+                      "newspaper",
+                      "grave-memorial",
+                      "vital-index",
+                      "census",
+                      "military",
+                      "immigration",
+                      "church",
+                      "public-tree",
+                      "encyclopedia",
+                      "archive",
+                      "other"
+                    ]
+                  },
+                  "publishedYear": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "claim": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "title",
+                  "publisher",
+                  "sourceType",
+                  "publishedYear",
+                  "excerpt",
+                  "claim"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "given",
+            "middle",
+            "surname",
+            "maidenName",
+            "otherSurnames",
+            "sex",
+            "birthYear",
+            "birthYearEstimated",
+            "deathYear",
+            "status",
+            "birthPlace",
+            "deathPlace",
+            "matchConfidence",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "relatives": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "given": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "middle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "surname": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maidenName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "otherSurnames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sex": {
+              "type": "string",
+              "enum": [
+                "M",
+                "F",
+                "U"
+              ]
+            },
+            "birthYear": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "birthYearEstimated": {
+              "type": "boolean"
+            },
+            "deathYear": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "living",
+                "deceased",
+                "unknown"
+              ]
+            },
+            "birthPlace": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "county": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "country": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "city",
+                    "county",
+                    "state",
+                    "country"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deathPlace": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "county": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "country": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "city",
+                    "county",
+                    "state",
+                    "country"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "relationship": {
+              "type": "string",
+              "enum": [
+                "parent",
+                "child",
+                "spouse",
+                "sibling",
+                "half-sibling",
+                "step-parent",
+                "step-child",
+                "grandparent",
+                "grandchild"
+              ]
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publisher": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sourceType": {
+                    "type": "string",
+                    "enum": [
+                      "obituary",
+                      "funeral-home",
+                      "newspaper",
+                      "grave-memorial",
+                      "vital-index",
+                      "census",
+                      "military",
+                      "immigration",
+                      "church",
+                      "public-tree",
+                      "encyclopedia",
+                      "archive",
+                      "other"
+                    ]
+                  },
+                  "publishedYear": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "claim": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "title",
+                  "publisher",
+                  "sourceType",
+                  "publishedYear",
+                  "excerpt",
+                  "claim"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "given",
+            "middle",
+            "surname",
+            "maidenName",
+            "otherSurnames",
+            "sex",
+            "birthYear",
+            "birthYearEstimated",
+            "deathYear",
+            "status",
+            "birthPlace",
+            "deathPlace",
+            "relationship",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publisher": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sourceType": {
+                    "type": "string",
+                    "enum": [
+                      "obituary",
+                      "funeral-home",
+                      "newspaper",
+                      "grave-memorial",
+                      "vital-index",
+                      "census",
+                      "military",
+                      "immigration",
+                      "church",
+                      "public-tree",
+                      "encyclopedia",
+                      "archive",
+                      "other"
+                    ]
+                  },
+                  "publishedYear": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "claim": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "title",
+                  "publisher",
+                  "sourceType",
+                  "publishedYear",
+                  "excerpt",
+                  "claim"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "field",
+            "values",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "searchesRun": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "mode",
+      "subject",
+      "candidates",
+      "relatives",
+      "conflicts",
+      "searchesRun"
+    ],
+    "additionalProperties": false
+  },
+  "denylist": [
+    "whitepages.com",
+    "spokeo.com",
+    "truepeoplesearch.com",
+    "fastpeoplesearch.com",
+    "beenverified.com",
+    "radaris.com",
+    "intelius.com",
+    "mylife.com",
+    "peoplefinders.com",
+    "instantcheckmate.com",
+    "peoplelooker.com",
+    "truthfinder.com",
+    "ussearch.com",
+    "zabasearch.com",
+    "411.com",
+    "anywho.com",
+    "addresses.com",
+    "peoplesearchnow.com",
+    "thatsthem.com",
+    "nuwber.com",
+    "clustrmaps.com",
+    "cyberbackgroundchecks.com",
+    "publicrecordsnow.com",
+    "searchpeoplefree.com",
+    "fastbackgroundcheck.com",
+    "peekyou.com",
+    "pipl.com",
+    "smartbackgroundchecks.com",
+    "usphonebook.com",
+    "advancedbackgroundchecks.com",
+    "familytreenow.com",
+    "officialusa.com",
+    "voterrecords.com",
+    "rocketreach.co",
+    "zoominfo.com",
+    "idcrawl.com",
+    "socialcatfish.com",
+    "checkpeople.com",
+    "persopo.com",
+    "locatefamily.com",
+    "peoplebyname.com",
+    "neighborwho.com",
+    "ownerly.com",
+    "veripages.com",
+    "peoplesmart.com",
+    "publicdatausa.com",
+    "privateeye.com",
+    "peoplefinder.com",
+    "searchquarry.com",
+    "infotracer.com",
+    "backgroundcheck.run",
+    "truepeoplefinder.com",
+    "peopleconnect.us",
+    "courtrecords.org",
+    "arrests.org",
+    "mugshots.com",
+    "bustednewspaper.com",
+    "reversephonelookup.com",
+    "callersmart.com",
+    "spydialer.com",
+    "numberguru.com",
+    "fastpeoplesearch.io",
+    "quickpeopletrace.com",
+    "propertyshark.com",
+    "blockshopper.com",
+    "homemetry.com",
+    "rehold.com",
+    "mylocalrecords.com",
+    "sortedbyname.com",
+    "sortedbybirthdate.com",
+    "centeda.com",
+    "cocofinder.com",
+    "facebook.com",
+    "fb.com",
+    "instagram.com",
+    "twitter.com",
+    "x.com",
+    "tiktok.com",
+    "linkedin.com",
+    "pinterest.com",
+    "reddit.com",
+    "youtube.com",
+    "youtu.be",
+    "threads.net",
+    "snapchat.com",
+    "nextdoor.com",
+    "myspace.com",
+    "tumblr.com",
+    "vk.com",
+    "bsky.app",
+    "mastodon.social",
+    "ancestry.com",
+    "ancestry.co.uk",
+    "ancestry.ca",
+    "ancestry.com.au",
+    "ancestry.de",
+    "newspapers.com",
+    "genealogybank.com",
+    "myheritage.com",
+    "findmypast.com",
+    "findmypast.co.uk",
+    "fold3.com",
+    "newspaperarchive.com",
+    "classmates.com",
+    "archives.com",
+    "mooseroots.com"
+  ],
+  "sourceTypes": [
+    "obituary",
+    "funeral-home",
+    "newspaper",
+    "grave-memorial",
+    "vital-index",
+    "census",
+    "military",
+    "immigration",
+    "church",
+    "public-tree",
+    "encyclopedia",
+    "archive",
+    "other"
+  ]
+}

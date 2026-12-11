@@ -80,3 +80,16 @@ export function cityLevelPlace(input: PlaceFields & Record<string, unknown>): Re
   const keep = (value: unknown) => typeof value === 'string' && !looksLikeStreetAddress(value) ? clip(value, 80) : null
   return { city: keep(input.city), county: keep(input.county), state: keep(input.state), country: keep(input.country) }
 }
+
+export const MINOR_YEARS = 18
+export const MINOR_PARENT_YEARS = 50
+
+/**
+ * A living person who may be under 18: born within the last 18 years, or with no birth year and a parent born within
+ * the last 50 years. They show only their name, their relationship and "Living".
+ */
+export function possibleMinor(person: LivingInput & { living: boolean }, parentBirthYears: readonly (number | null | undefined)[], currentYear: number) {
+  if (!person.living) return false
+  if (person.birthYear != null) return currentYear - person.birthYear < MINOR_YEARS
+  return parentBirthYears.some(year => year != null && currentYear - year < MINOR_PARENT_YEARS)
+}

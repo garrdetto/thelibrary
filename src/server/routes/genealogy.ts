@@ -3,15 +3,19 @@ import type { Env } from '../env.js'
 import { binary, HttpError, json, readJson, requireSameOrigin } from '../http.js'
 import { currentUser } from '../auth.js'
 import { genealogyEnabled, genealogyViewer, notFound, setGenealogyEnabled } from '../genealogy/flag.js'
-import { addEvent, addSource, createPerson, createTree, deleteEdge, deleteEvent, deletePerson, deleteTree, insertEdge, listTrees, renameTree, requirePerson, requireTree, setEdgeStatus, setRoot, treeSnapshot, updatePerson } from '../genealogy/store.js'
+import { addEvent, addSource, createPerson, createTree, deleteEdge, deleteEvent, deletePerson, deleteTree, insertEdge, listTrees, renameTree, requirePerson, requireTree, resolveConflict, setEdgeStatus, setRoot, treeSnapshot, updatePerson } from '../genealogy/store.js'
 import { EVENT_KINDS, NAME_KINDS } from '../../lib/genealogy/types.js'
-import { looksLikeStreetAddress } from '../../lib/genealogy/living.js'
+import { currentYearNow, looksLikeStreetAddress } from '../../lib/genealogy/living.js'
+import { hasContact } from '../../lib/genealogy/redact.js'
 import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
 import { expandAround } from '../genealogy/expand.js'
 import { enqueueResearch } from '../genealogy/jobs.js'
 import { kickResearch } from '../genealogy/research-do.js'
-import { findOnline, runDueJobs, seedFromWikiTree, startFromProfile } from '../genealogy/research.js'
-import { geminiJson } from '../genealogy/model.js'
+import { CRAWL_LIMIT, runDueJobs, seedFromWikiTree, startFromProfile } from '../genealogy/research.js'
+import { bridgeStatus, cancelTreeResearch } from '../genealogy/bridge.js'
+import { bridgeSearchView, findEverywhere, searchResearch } from '../genealogy/search.js'
+import { startFromCandidate } from '../genealogy/person-research.js'
+import { researchDeps } from '../genealogy/deps.js'
 import { ensureGenealogyTables } from '../genealogy/schema.js'
 import { makeLimiters, RateLimited } from '../genealogy/limiter.js'
 import { WikiTreeRefused } from '../genealogy/sources/wikitree.js'
@@ -20,7 +24,28 @@ const bodyLimit = 64_000
 const id = z.string().min(3).max(40).regex(/^[a-z]+_[a-z0-9]+$/)
 const shortText = (max: number) => z.string().max(max).transform(value => value.trim()).nullable().optional()
 const year = z.number().int().min(1000).max(2200).nullable().optional()
-const placeText = shortText(80).refine(value => !looksLikeStreetAddress(value ?? null), 'Places are kept at city level: no street addresses.')
+const noContact = (value: string | null | undefined) => !looksLikeStreetAddress(value ?? null) && !hasContact(value ?? null)
+const placeText = shortText(80).refine(noContact, 'Places are kept at city level: no street address, PO box, postcode or unit.')
+const searchName = z.string().trim().max(60).refine(value => !/\d/.test(value) && noContact(value), 'Names only: no numbers or contact details.')
+const searchYear = z.number().int().min(1000).max(2200).nullable().optional()
+const findOnlineInput = z.object({
+  action: z.literal('find-online'),
+  lastName: searchName.pipe(z.string().min(1, 'The last name is required.')),
+  firstName: searchName.nullable().optional(),
+  middleName: searchName.nullable().optional(),
+  otherSurnames: z.array(searchName.pipe(z.string().min(1))).max(6).default([]),
+  sex: z.enum(['M', 'F', 'U']).default('U'),
+  birthYear: searchYear,
+  birthRange: z.number().int().min(0).max(20).default(2),
+  deathYear: searchYear,
+  deathRange: z.number().int().min(0).max(20).default(2),
+  status: z.enum(['living', 'deceased', 'unknown']).default('unknown'),
+  birthPlace: z.object({ city: placeText, county: placeText, state: placeText, country: placeText }).strict().nullable().optional(),
+  relatives: z.array(z.object({ name: z.string().trim().min(1).max(120).refine(noContact, 'Names only: no contact details.'), relationship: z.enum(['parent', 'child', 'spouse', 'sibling', 'grandparent', 'grandchild', 'other']) }).strict()).max(10).default([]),
+}).strict()
+  .refine(value => value.birthYear == null || value.deathYear == null || value.deathYear >= value.birthYear, 'The death year is before the birth year.')
+  .refine(value => value.status !== 'living' || value.deathYear == null, 'Someone living has no death year.')
+const treeKey = z.string().trim().min(3).max(80).regex(/^([\p{L}\p{M}'. _-]+-\d+|bridge:[0-9a-f-]{36}:\d{1,2})$/u)
 
 const nameInput = z.object({ kind: z.enum(NAME_KINDS as [typeof NAME_KINDS[number], ...typeof NAME_KINDS[number][]]), given: shortText(60), middle: shortText(60), surname: shortText(60) })
 const personInput = z.object({
@@ -41,8 +66,7 @@ const sourceInput = z.object({
 
 const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create-tree'), name: z.string().trim().min(1).max(80) }),
-  z.object({ action: z.literal('find-online'), lastName: z.string().trim().min(1).max(60), firstName: shortText(60), birthYear: year, deathYear: year, yearRange: z.number().int().min(0).max(20).optional() }),
-  z.object({ action: z.literal('build-tree'), key: z.string().trim().min(3).max(80).regex(/^[\p{L}\p{M}'. _-]+-\d+$/u), name: z.string().trim().min(1).max(80) }),
+  z.object({ action: z.literal('build-tree'), key: treeKey, name: z.string().trim().min(1).max(80) }),
   z.object({ action: z.literal('run-research'), treeId: id }),
   z.object({ action: z.literal('rename-tree'), treeId: id, name: z.string().trim().min(1).max(80) }),
   z.object({ action: z.literal('delete-tree'), treeId: id }),
@@ -58,6 +82,7 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('scan-duplicates'), treeId: id }),
   z.object({ action: z.literal('merge-persons'), treeId: id, keepId: id, dropId: id }),
   z.object({ action: z.literal('resolve-match'), treeId: id, matchId: id, status: z.literal('rejected') }),
+  z.object({ action: z.literal('resolve-conflict'), treeId: id, conflictId: id, status: z.enum(['resolved', 'dismissed']) }),
   z.object({ action: z.literal('expand'), treeId: id, personId: id }),
   z.object({ action: z.literal('remove-photo'), treeId: id, personId: id }),
   z.object({ action: z.literal('research'), treeId: id, personId: id }),
@@ -68,8 +93,6 @@ const action = z.discriminatedUnion('action', [
 const sharedLimiters = makeLimiters()
 const RUN_BUDGET_MS = 15_000
 const RUN_JOBS = 12
-
-const researchDeps = (env: Env) => ({ context: { fetch: (url: RequestInfo | URL, init?: RequestInit) => fetch(url, init), limiters: sharedLimiters, kv: env.FILES }, model: env.GEMINI_API_KEY ? geminiJson(env) : null, geonamesUser: env.GEONAMES_USERNAME })
 
 async function onlineCall<T>(work: () => Promise<T>) {
   try {
@@ -82,8 +105,8 @@ async function onlineCall<T>(work: () => Promise<T>) {
   }
 }
 
-const researchActions = new Set(['build-tree', 'add-person', 'update-person', 'add-event', 'add-relationship', 'expand', 'research', 'retry-research', 'seed-search'])
-export type GenealogyAction = z.input<typeof action>
+const researchActions = new Set(['resolve-conflict', 'build-tree', 'add-person', 'update-person', 'add-event', 'add-relationship', 'expand', 'research', 'retry-research', 'seed-search'])
+export type GenealogyAction = z.input<typeof action> | z.input<typeof findOnlineInput>
 
 async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spouse', personId: string, otherId: string) {
   if (personId === otherId) throw new HttpError(400, 'A person cannot be related to themselves.')
@@ -101,7 +124,9 @@ async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spou
 }
 
 async function handleAction(request: Request, env: Env, ownerId: string) {
-  const input = action.parse(await readJson(request, bodyLimit))
+  const body = await readJson(request, bodyLimit) as { action?: unknown }
+  if (body && typeof body === 'object' && body.action === 'find-online') return json(await findEverywhere(env, researchDeps(env, sharedLimiters), findOnlineInput.parse(body)))
+  const input = action.parse(body)
   const response = await runAction(env, ownerId, input)
   if (researchActions.has(input.action) && 'treeId' in input) await kickResearch(env, input.treeId)
   return response
@@ -109,13 +134,19 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
 
 async function runAction(env: Env, ownerId: string, input: z.infer<typeof action>) {
   if (input.action === 'create-tree') return json({ tree: await createTree(env, ownerId, input.name) })
-  if (input.action === 'find-online') return json(await onlineCall(() => findOnline(researchDeps(env), input)))
   if (input.action === 'build-tree') {
+    const bridgeKey = /^bridge:([0-9a-f-]{36}):(\d{1,2})$/.exec(input.key)
+    const found = bridgeKey ? await searchResearch(env, bridgeKey[1]) : null
+    if (bridgeKey && !found) throw new HttpError(404, 'That search result has expired. Search again.')
     const tree = await createTree(env, ownerId, input.name)
-    const personId = await onlineCall(() => startFromProfile(env, researchDeps(env), tree.id, input.key)).catch(async error => { await deleteTree(env, tree.id); throw error })
+    const deps = researchDeps(env, sharedLimiters)
+    const start = found && bridgeKey
+      ? startFromCandidate(env, { bridge: deps.bridge, web: deps.web, crawlLimit: CRAWL_LIMIT }, tree.id, found.research, Number(bridgeKey[2]), found.path)
+      : onlineCall(() => startFromProfile(env, deps, tree.id, input.key))
+    const personId = await start.catch(async error => { await deleteTree(env, tree.id); throw error })
     if (!personId) {
       await deleteTree(env, tree.id)
-      throw new HttpError(404, 'That person could not be loaded from WikiTree. Pick another match.')
+      throw new HttpError(404, bridgeKey ? 'That person is no longer in the search results. Pick another match.' : 'That person could not be loaded from WikiTree. Pick another match.')
     }
     await setRoot(env, tree.id, personId)
     return json({ tree: await requireTree(env, ownerId, tree.id), message: 'Research started: the tree fills in by itself while this page is open.' })
@@ -125,7 +156,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
   let message: string | null = null
   switch (input.action) {
     case 'rename-tree': await renameTree(env, tree.id, input.name); break
-    case 'delete-tree': await deleteTree(env, tree.id); return json({ ok: true })
+    case 'delete-tree': await cancelTreeResearch(env, tree.id); await deleteTree(env, tree.id); return json({ ok: true })
     case 'set-root':
       if (input.personId) await requirePerson(env, tree.id, input.personId)
       await setRoot(env, tree.id, input.personId)
@@ -142,7 +173,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
       }
       if (!tree.rootPersonId) await setRoot(env, tree.id, personId)
       await enqueueResearch(env, tree.id, personId)
-      return json({ personId, warnings, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
+      return json({ personId, warnings, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id), await bridgeStatus(env)) })
     }
     case 'update-person': await updatePerson(env, tree.id, input.personId, { ...input.person, status: 'confirmed' }); await enqueueResearch(env, tree.id, input.personId); break
     case 'delete-person': await deletePerson(env, tree.id, input.personId); break
@@ -156,11 +187,12 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     }
     case 'delete-event': await deleteEvent(env, tree.id, input.eventId); break
     case 'scan-duplicates': {
-      const result = await scanDuplicates(env, await treeSnapshot(env, tree))
+      const result = await scanDuplicates(env, await treeSnapshot(env, tree, null, currentYearNow()))
       message = result.merged || result.queued ? `Merged ${result.merged} clear ${result.merged === 1 ? 'duplicate' : 'duplicates'}; ${result.queued} to review.` : 'No likely duplicates found.'
       break
     }
     case 'merge-persons': await mergePersons(env, tree.id, input.keepId, input.dropId); break
+    case 'resolve-conflict': await resolveConflict(env, tree.id, input.conflictId, input.status); break
     case 'resolve-match': {
       const result = await env.DB.prepare('UPDATE gen_match_queue SET status = ? WHERE id = ? AND tree_id = ?').bind(input.status, input.matchId, tree.id).run()
       if (!result.meta.changes) throw new HttpError(404, 'Not found.')
@@ -168,12 +200,12 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     }
     case 'run-research': {
       await ensureGenealogyTables(env)
-      const result = await runDueJobs(env, researchDeps(env), tree.id, RUN_JOBS, RUN_BUDGET_MS)
+      const result = await runDueJobs(env, researchDeps(env, sharedLimiters), tree.id, RUN_JOBS, RUN_BUDGET_MS)
       const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM gen_persons WHERE tree_id = ?').bind(tree.id).first<{ n: number }>()
       const { results } = await env.DB.prepare('SELECT status, COUNT(*) AS n FROM gen_jobs WHERE tree_id = ? GROUP BY status').bind(tree.id).all<{ status: string; n: number }>()
-      const jobs = { queued: 0, running: 0, done: 0, failed: 0 }
+      const jobs = { queued: 0, running: 0, done: 0, failed: 0, waiting: 0 }
       for (const row of results) if (row.status in jobs) jobs[row.status as keyof typeof jobs] = Number(row.n)
-      return json({ ran: result.ran, nextAt: result.nextAt, now: Date.now(), people: Number(count?.n ?? 0), jobs })
+      return json({ ran: result.ran, nextAt: result.nextAt, now: Date.now(), people: Number(count?.n ?? 0), jobs, bridge: await bridgeStatus(env) })
     }
     case 'expand': {
       const queued = await expandAround(env, tree.id, input.personId)
@@ -182,7 +214,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     case 'research': {
       await requirePerson(env, tree.id, input.personId)
       const queued = await enqueueResearch(env, tree.id, input.personId)
-      message = queued ? `Queued ${queued} research ${queued === 1 ? 'step' : 'steps'}.` : 'Nothing new to research for this person (research runs on deceased people only).'
+      message = queued ? `Queued ${queued} research ${queued === 1 ? 'step' : 'steps'}.` : 'Nothing new to research for this person: every step has already run or is waiting.'
       break
     }
     case 'retry-research': {
@@ -192,8 +224,8 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     }
     case 'seed-search': {
       try {
-        const result = await seedFromWikiTree(env, researchDeps(env), tree.id, input)
-        message = result.added.length ? `Added ${result.added.length} deceased ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but none new and deceased.' : 'WikiTree had no public matches.'
+        const result = await seedFromWikiTree(env, researchDeps(env, sharedLimiters), tree.id, input)
+        message = result.added.length ? `Added ${result.added.length} ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but none new to this tree.' : 'WikiTree had no public matches.'
       } catch (error) {
         if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')
         throw new HttpError(502, 'WikiTree could not be reached. Try again later.')
@@ -207,7 +239,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
       break
     }
   }
-  return json({ warnings, message, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id)) })
+  return json({ warnings, message, snapshot: await treeSnapshot(env, await requireTree(env, ownerId, tree.id), await bridgeStatus(env)) })
 }
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -252,7 +284,12 @@ export async function genealogy(request: Request, env: Env) {
     if (path === '/api/genealogy/photo') return photo(request, env, viewer.id, url)
     if (path === '/api/genealogy/tree') {
       const treeId = id.parse(url.searchParams.get('id'))
-      return json({ snapshot: await treeSnapshot(env, await requireTree(env, viewer.id, treeId)) })
+      return json({ snapshot: await treeSnapshot(env, await requireTree(env, viewer.id, treeId), await bridgeStatus(env)) })
+    }
+    if (path === '/api/genealogy/bridge') {
+      const job = z.string().uuid().safeParse(url.searchParams.get('job'))
+      const view = job.success ? await bridgeSearchView(env, job.data) : null
+      return view ? json(view) : notFound()
     }
     return notFound()
   }

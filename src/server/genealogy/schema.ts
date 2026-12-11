@@ -27,12 +27,36 @@ export const GENEALOGY_SCHEMA: readonly string[] = [
   "DROP TRIGGER IF EXISTS gen_living_no_events",
 ]
 
+/** Same statements as migrations/0063_genealogy_bridge.sql (except its pc_image_jobs column, which pc-jobs.ts adds): web records, review conflicts. */
+export const GENEALOGY_BRIDGE_SCHEMA: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS gen_records (id TEXT PRIMARY KEY, path TEXT NOT NULL, url TEXT NOT NULL, host TEXT NOT NULL, publisher TEXT NOT NULL, source_type TEXT NOT NULL, title TEXT, published_year INTEGER, excerpt TEXT, retrieved_at INTEGER NOT NULL)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS gen_records_url ON gen_records(url)",
+  "CREATE TABLE IF NOT EXISTS gen_conflicts (id TEXT PRIMARY KEY, tree_id TEXT NOT NULL, person_id TEXT NOT NULL, other_id TEXT, field TEXT NOT NULL, detail TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open','resolved','dismissed')), created_at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS gen_conflicts_tree ON gen_conflicts(tree_id, status)",
+]
+
+/** gen_jobs gains the `waiting` status (a job parked on the PC). SQLite cannot change a CHECK, so the table is rebuilt with the same columns. */
+export const GEN_JOBS_WAITING_REBUILD: readonly string[] = [
+  "CREATE TABLE gen_jobs_v2 (id TEXT PRIMARY KEY, tree_id TEXT NOT NULL, person_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','running','waiting','done','failed')), attempts INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL, last_error TEXT)",
+  "INSERT INTO gen_jobs_v2 (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) SELECT id, tree_id, person_id, kind, status, attempts, next_run_at, last_error FROM gen_jobs",
+  "DROP TABLE gen_jobs",
+  "ALTER TABLE gen_jobs_v2 RENAME TO gen_jobs",
+  "CREATE INDEX IF NOT EXISTS gen_jobs_next ON gen_jobs(status, next_run_at)",
+  "CREATE INDEX IF NOT EXISTS gen_jobs_person ON gen_jobs(person_id)",
+]
+
 const ready = new WeakMap<object, Promise<void>>()
+
+async function upgrade(env: Pick<Env, 'DB'>) {
+  await env.DB.batch([...GENEALOGY_SCHEMA, ...GENEALOGY_BRIDGE_SCHEMA].map(sql => env.DB.prepare(sql)))
+  const jobs = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gen_jobs'").first<{ sql: string }>()
+  if (jobs && !jobs.sql.includes("'waiting'")) await env.DB.batch(GEN_JOBS_WAITING_REBUILD.map(sql => env.DB.prepare(sql)))
+}
 
 export function ensureGenealogyTables(env: Pick<Env, 'DB'>) {
   let pending = ready.get(env.DB)
   if (!pending) {
-    pending = env.DB.batch(GENEALOGY_SCHEMA.map(sql => env.DB.prepare(sql))).then(() => undefined).catch(error => { ready.delete(env.DB); throw error })
+    pending = upgrade(env).catch(error => { ready.delete(env.DB); throw error })
     ready.set(env.DB, pending)
   }
   return pending

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { handleApi } from '../../src/server/api'
 import { setGenealogyEnabled, genealogyEnabled, GENEALOGY_FLAG_KEY } from '../../src/server/genealogy/flag'
-import { GENEALOGY_SCHEMA } from '../../src/server/genealogy/schema'
+import { GEN_JOBS_WAITING_REBUILD, GENEALOGY_BRIDGE_SCHEMA, GENEALOGY_SCHEMA } from '../../src/server/genealogy/schema'
 import { request, testEnv } from './d1'
 
 const paths = ['/api/genealogy', '/api/genealogy/access', '/api/genealogy/trees', '/api/genealogy/tree?id=tree_abc', '/api/genealogy/anything/else']
@@ -80,8 +80,14 @@ test('non-GET genealogy requests from another origin are refused', async () => {
 })
 
 test('first-use schema matches the migration', () => {
-  const lines = (file: string, prefix: string) => readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8').split('\n').filter(line => line.startsWith(prefix)).map(line => line.replace(/;$/, ''))
+  const lines = (file: string, prefix: string) => readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8').split(/\r?\n/).filter(line => line.startsWith(prefix)).map(line => line.replace(/;$/, ''))
   const created = lines('0059_genealogy.sql', 'CREATE').filter(line => !line.includes('TRIGGER IF NOT EXISTS gen_living_'))
   assert.deepEqual(GENEALOGY_SCHEMA.filter(line => line.startsWith('CREATE')), created)
   assert.deepEqual(GENEALOGY_SCHEMA.filter(line => line.startsWith('DROP')), lines('0062_genealogy_living.sql', 'DROP'))
+})
+
+test('bridge schema and the gen_jobs rebuild match migration 0063', () => {
+  const statements = readFileSync(new URL('../../migrations/0063_genealogy_bridge.sql', import.meta.url), 'utf8').split(/\r?\n/).map(line => line.trim().replace(/;$/, '')).filter(Boolean)
+  assert.equal(statements[0], 'ALTER TABLE pc_image_jobs ADD COLUMN research TEXT')
+  assert.deepEqual(statements.slice(1), [...GENEALOGY_BRIDGE_SCHEMA, ...GEN_JOBS_WAITING_REBUILD])
 })

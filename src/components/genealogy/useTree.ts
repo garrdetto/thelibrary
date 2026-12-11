@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { JobSummary, Person, TreeSnapshot, Tree } from '../../lib/genealogy/types'
+import type { BridgeStatus, JobSummary, Person, TreeSnapshot, Tree } from '../../lib/genealogy/types'
 import { getTree, getTrees, postAction } from './api'
 
 const TREE_PREF = 'genealogy:tree'
 
-type RunResult = { ran: number; nextAt: number | null; now: number; people: number; jobs: JobSummary }
+type RunResult = { ran: number; nextAt: number | null; now: number; people: number; jobs: JobSummary; bridge?: BridgeStatus }
 
 export type TreeState =
   | { state: 'loading' }
@@ -80,7 +80,7 @@ export function useTree() {
   }, [snapshot])
 
   const treeId = snapshot?.tree.id ?? null
-  const pending = snapshot ? snapshot.jobs.queued + snapshot.jobs.running : 0
+  const pending = snapshot ? snapshot.jobs.queued + snapshot.jobs.running + (snapshot.jobs.waiting ?? 0) : 0
   const active = pending > 0
   const peopleRef = useRef(0)
   peopleRef.current = snapshot?.persons.length ?? 0
@@ -103,7 +103,7 @@ export function useTree() {
         if (stopped) return
         const since = Date.now() - lastRefresh
         if (result.nextAt == null || (result.people !== peopleRef.current && since > 3000) || since > 20_000) await reloadTree()
-        else setStatus(current => current.state === 'ready' && current.snapshot?.tree.id === treeId ? { ...current, snapshot: { ...current.snapshot, jobs: result.jobs } } : current)
+        else setStatus(current => current.state === 'ready' && current.snapshot?.tree.id === treeId ? { ...current, snapshot: { ...current.snapshot, jobs: result.jobs, bridge: result.bridge ?? current.snapshot.bridge } } : current)
         if (stopped || result.nextAt == null) return
         timer = window.setTimeout(step, result.ran > 0 ? 250 : Math.min(60_000, Math.max(1000, result.nextAt - result.now)))
       } catch {

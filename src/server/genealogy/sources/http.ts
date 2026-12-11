@@ -1,8 +1,9 @@
 import type { KVNamespace } from '../../env.js'
 import { looksLikeStreetAddress } from '../../../lib/genealogy/living.js'
+import { redactJson } from '../../../lib/genealogy/redact.js'
 import { LOC_BLOCK_MS, RateLimited, type Provider, type TokenBucket } from '../limiter.js'
 
-export const USER_AGENT = 'thelibrary-genealogy/1.0 (private family research; deceased people only)'
+export const USER_AGENT = 'thelibrary-genealogy/1.1 (private family research)'
 export const RAW_TTL_SECONDS = 90 * 24 * 3600
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
@@ -30,9 +31,10 @@ export async function readRaw(kv: KVNamespace, key: string) {
 /**
  * GET a JSON document through the provider's limiter. A cached copy (KV `genealogy/raw/<sha256 of url>`, 90 days) is
  * used when present so repeat research costs no requests. A 429 or an HTML page (loc.gov's CAPTCHA) pauses the
- * provider; loc.gov blocks for an hour, so it pauses that long.
+ * provider; loc.gov blocks for an hour, so it pauses that long. Every string loses contact details (addresses, phone
+ * numbers, emails) before it is cached or returned, and an answer `cacheable` refuses (a source's refusal) is not kept.
  */
-export async function fetchJson<T>(context: SourceContext, provider: Provider, url: string): Promise<{ data: T; rawKey: string }> {
+export async function fetchJson<T>(context: SourceContext, provider: Provider, url: string, cacheable: (data: T) => boolean = () => true): Promise<{ data: T; rawKey: string }> {
   const key = rawKey(await sha256(url))
   const cached = await readRaw(context.kv, key)
   if (cached) return { data: JSON.parse(cached) as T, rawKey: key }
@@ -48,9 +50,8 @@ export async function fetchJson<T>(context: SourceContext, provider: Provider, u
     throw new RateLimited(provider, pause)
   }
   if (!response.ok) throw new Error(`${provider} answered ${response.status}`)
-  const text = await response.text()
-  const data = JSON.parse(text) as T
-  await context.kv.put(key, new TextEncoder().encode(text), { expirationTtl: RAW_TTL_SECONDS })
+  const data = redactJson(JSON.parse(await response.text()) as T)
+  if (cacheable(data)) await context.kv.put(key, new TextEncoder().encode(JSON.stringify(data)), { expirationTtl: RAW_TTL_SECONDS })
   return { data, rawKey: key }
 }
 
