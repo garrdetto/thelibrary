@@ -251,3 +251,12 @@ label.gn-button:focus-within { outline: 2px solid var(--lib-accent); outline-off
   .gn-related-results { grid-template-columns: 1fr; }
   .gn-related-pickers { grid-template-columns: 1fr; }
 }
+
+.gn-start { display: grid; gap: 10px; }
+.gn-start h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; }
+.gn-start > p { margin: 0; }
+.gn-start .gn-psearch-results ul { grid-template-columns: 1fr; max-height: 320px; }
+.gn-start .gn-psearch-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gn-newtree { display: grid; gap: 10px; }
+.gn-newtree > summary { cursor: pointer; }
+.gn-newtree.gn-menu .gn-menu-body { width: min(720px, 92vw); gap: 12px; }

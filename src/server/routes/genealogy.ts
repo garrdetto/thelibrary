@@ -10,7 +10,9 @@ import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.j
 import { expandAround } from '../genealogy/expand.js'
 import { enqueueResearch } from '../genealogy/jobs.js'
 import { kickResearch } from '../genealogy/research-do.js'
-import { seedFromWikiTree } from '../genealogy/research.js'
+import { findOnline, runDueJobs, seedFromWikiTree, startFromProfile } from '../genealogy/research.js'
+import { geminiJson } from '../genealogy/model.js'
+import { ensureGenealogyTables } from '../genealogy/schema.js'
 import { makeLimiters, RateLimited } from '../genealogy/limiter.js'
 
 const bodyLimit = 64_000
@@ -38,6 +40,9 @@ const sourceInput = z.object({
 
 const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create-tree'), name: z.string().trim().min(1).max(80) }),
+  z.object({ action: z.literal('find-online'), lastName: z.string().trim().min(1).max(60), firstName: shortText(60), birthYear: year, deathYear: year, yearRange: z.number().int().min(0).max(20).optional() }),
+  z.object({ action: z.literal('build-tree'), key: z.string().trim().min(3).max(80).regex(/^[\p{L}\p{M}'. _-]+-\d+$/u), name: z.string().trim().min(1).max(80) }),
+  z.object({ action: z.literal('run-research'), treeId: id }),
   z.object({ action: z.literal('rename-tree'), treeId: id, name: z.string().trim().min(1).max(80) }),
   z.object({ action: z.literal('delete-tree'), treeId: id }),
   z.object({ action: z.literal('set-root'), treeId: id, personId: id.nullable() }),
@@ -59,7 +64,23 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('seed-search'), treeId: id, lastName: z.string().trim().min(1).max(60), firstName: shortText(60), birthYear: year, yearRange: z.number().int().min(0).max(20).optional() }),
 ])
 
-const researchActions = new Set(['add-person', 'update-person', 'add-event', 'add-relationship', 'expand', 'research', 'retry-research', 'seed-search'])
+const sharedLimiters = makeLimiters()
+const RUN_BUDGET_MS = 15_000
+const RUN_JOBS = 12
+
+const researchDeps = (env: Env) => ({ context: { fetch: (url: RequestInfo | URL, init?: RequestInit) => fetch(url, init), limiters: sharedLimiters, kv: env.FILES }, model: env.GEMINI_API_KEY ? geminiJson(env) : null, geonamesUser: env.GEONAMES_USERNAME })
+
+async function onlineCall<T>(work: () => Promise<T>) {
+  try {
+    return await work()
+  } catch (error) {
+    if (error instanceof HttpError) throw error
+    if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')
+    throw new HttpError(502, 'WikiTree could not be reached. Try again later.')
+  }
+}
+
+const researchActions = new Set(['build-tree', 'add-person', 'update-person', 'add-event', 'add-relationship', 'expand', 'research', 'retry-research', 'seed-search'])
 export type GenealogyAction = z.input<typeof action>
 
 async function relate(env: Env, treeId: string, kind: 'parent' | 'child' | 'spouse', personId: string, otherId: string) {
@@ -86,6 +107,17 @@ async function handleAction(request: Request, env: Env, ownerId: string) {
 
 async function runAction(env: Env, ownerId: string, input: z.infer<typeof action>) {
   if (input.action === 'create-tree') return json({ tree: await createTree(env, ownerId, input.name) })
+  if (input.action === 'find-online') return json({ matches: await onlineCall(() => findOnline(researchDeps(env), input)) })
+  if (input.action === 'build-tree') {
+    const tree = await createTree(env, ownerId, input.name)
+    const personId = await onlineCall(() => startFromProfile(env, researchDeps(env), tree.id, input.key)).catch(async error => { await deleteTree(env, tree.id); throw error })
+    if (!personId) {
+      await deleteTree(env, tree.id)
+      throw new HttpError(404, 'That person could not be loaded from WikiTree, or is living. Pick someone who has died.')
+    }
+    await setRoot(env, tree.id, personId)
+    return json({ tree: await requireTree(env, ownerId, tree.id), message: 'Research started: the tree fills in by itself while this page is open.' })
+  }
   const tree = await requireTree(env, ownerId, input.treeId)
   let warnings: string[] = []
   let message: string | null = null
@@ -132,6 +164,15 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
       if (!result.meta.changes) throw new HttpError(404, 'Not found.')
       break
     }
+    case 'run-research': {
+      await ensureGenealogyTables(env)
+      const result = await runDueJobs(env, researchDeps(env), tree.id, RUN_JOBS, RUN_BUDGET_MS)
+      const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM gen_persons WHERE tree_id = ?').bind(tree.id).first<{ n: number }>()
+      const { results } = await env.DB.prepare('SELECT status, COUNT(*) AS n FROM gen_jobs WHERE tree_id = ? GROUP BY status').bind(tree.id).all<{ status: string; n: number }>()
+      const jobs = { queued: 0, running: 0, done: 0, failed: 0 }
+      for (const row of results) if (row.status in jobs) jobs[row.status as keyof typeof jobs] = Number(row.n)
+      return json({ ran: result.ran, nextAt: result.nextAt, now: Date.now(), people: Number(count?.n ?? 0), jobs })
+    }
     case 'expand': {
       const queued = await expandAround(env, tree.id, input.personId)
       return json({ queued, jobs: (await treeSnapshot(env, tree)).jobs })
@@ -149,7 +190,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     }
     case 'seed-search': {
       try {
-        const result = await seedFromWikiTree(env, { context: { fetch: (url, init) => fetch(url, init), limiters: makeLimiters(), kv: env.FILES } }, tree.id, input)
+        const result = await seedFromWikiTree(env, researchDeps(env), tree.id, input)
         message = result.added.length ? `Added ${result.added.length} deceased ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but none new and deceased.' : 'WikiTree had no public matches.'
       } catch (error) {
         if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')

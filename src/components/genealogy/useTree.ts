@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Person, TreeSnapshot, Tree } from '../../lib/genealogy/types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { JobSummary, Person, TreeSnapshot, Tree } from '../../lib/genealogy/types'
 import { getTree, getTrees, postAction } from './api'
 
 const TREE_PREF = 'genealogy:tree'
+
+type RunResult = { ran: number; nextAt: number | null; now: number; people: number; jobs: JobSummary }
 
 export type TreeState =
   | { state: 'loading' }
@@ -42,7 +44,7 @@ export function useTree() {
     setNotice(null)
     setInfo(null)
     try {
-      const result = await postAction<{ snapshot?: TreeSnapshot; tree?: Tree; personId?: string; warnings?: string[]; message?: string | null }>(body)
+      const result = await postAction<{ snapshot?: TreeSnapshot; tree?: Tree; personId?: string; warnings?: string[]; message?: string | null; jobs?: JobSummary }>(body)
       const notes = [result.message, ...(result.warnings ?? []).map(warning => `Check this link: ${warning}.`)].filter(Boolean)
       if (notes.length) setInfo(notes.join(' '))
       if (result.tree) {
@@ -54,6 +56,9 @@ export function useTree() {
       } else if (result.snapshot) {
         const next = result.snapshot
         setStatus(current => current.state === 'ready' ? { ...current, snapshot: next, trees: current.trees.map(tree => tree.id === next.tree.id ? next.tree : tree) } : current)
+      } else if (result.jobs) {
+        const jobs = result.jobs
+        setStatus(current => current.state === 'ready' && current.snapshot ? { ...current, snapshot: { ...current.snapshot, jobs } } : current)
       }
       return result
     } catch (error) {
@@ -74,12 +79,40 @@ export function useTree() {
     }
   }, [snapshot])
 
+  const treeId = snapshot?.tree.id ?? null
   const pending = snapshot ? snapshot.jobs.queued + snapshot.jobs.running : 0
+  const active = pending > 0
+  const peopleRef = useRef(0)
+  peopleRef.current = snapshot?.persons.length ?? 0
+
   useEffect(() => {
-    if (!pending) return
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, 15_000)
-    return () => window.clearInterval(timer)
-  }, [pending, refresh])
+    if (!treeId || !active) return
+    let stopped = false
+    let timer: number | undefined
+    let lastRefresh = Date.now()
+    const reloadTree = async () => {
+      lastRefresh = Date.now()
+      const next = await getTree(treeId)
+      if (!stopped) setStatus(current => current.state === 'ready' && current.snapshot?.tree.id === treeId ? { ...current, snapshot: next } : current)
+    }
+    const step = async () => {
+      if (stopped) return
+      if (document.visibilityState !== 'visible') { timer = window.setTimeout(step, 5000); return }
+      try {
+        const result = await postAction<RunResult>({ action: 'run-research', treeId })
+        if (stopped) return
+        const since = Date.now() - lastRefresh
+        if (result.nextAt == null || (result.people !== peopleRef.current && since > 3000) || since > 20_000) await reloadTree()
+        else setStatus(current => current.state === 'ready' && current.snapshot?.tree.id === treeId ? { ...current, snapshot: { ...current.snapshot, jobs: result.jobs } } : current)
+        if (stopped || result.nextAt == null) return
+        timer = window.setTimeout(step, result.ran > 0 ? 250 : Math.min(60_000, Math.max(1000, result.nextAt - result.now)))
+      } catch {
+        if (!stopped) timer = window.setTimeout(step, 30_000)
+      }
+    }
+    timer = window.setTimeout(step, 200)
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [treeId, active])
 
   const personById = useMemo(() => new Map<string, Person>((snapshot?.persons ?? []).map(person => [person.id, person])), [snapshot])
 

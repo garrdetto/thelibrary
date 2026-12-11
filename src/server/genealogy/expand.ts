@@ -3,8 +3,9 @@ import { requirePerson, treeEdges } from './store.js'
 import { enqueueResearch } from './jobs.js'
 
 /**
- * Queues research for a person the tree was pivoted to and their parents, spouses, children and siblings. Living
- * people are skipped by enqueueResearch itself. Kinds already researched are not queued again.
+ * Queues research for a person the tree was pivoted to and their parents, spouses, children and siblings, and moves
+ * their queued research to the front so that branch fills in first. Living people are skipped by enqueueResearch itself.
+ * Kinds already researched are not queued again.
  */
 export async function expandAround(env: Pick<Env, 'DB'>, treeId: string, personId: string) {
   await requirePerson(env, treeId, personId)
@@ -14,7 +15,10 @@ export async function expandAround(env: Pick<Env, 'DB'>, treeId: string, personI
   const children = live.filter(edge => edge.kind === 'parent_of' && edge.fromId === personId).map(edge => edge.toId)
   const spouses = live.filter(edge => edge.kind === 'spouse_of' && (edge.fromId === personId || edge.toId === personId)).map(edge => edge.fromId === personId ? edge.toId : edge.fromId)
   const siblings = live.filter(edge => edge.kind === 'parent_of' && parents.includes(edge.fromId) && edge.toId !== personId).map(edge => edge.toId)
+  const ids = [...new Set([personId, ...parents, ...spouses, ...children, ...siblings])]
   let queued = 0
-  for (const id of new Set([personId, ...parents, ...spouses, ...children, ...siblings])) queued += await enqueueResearch(env, treeId, id)
+  for (const id of ids) queued += await enqueueResearch(env, treeId, id)
+  const front = ids.slice(0, 90)
+  await env.DB.prepare(`UPDATE gen_jobs SET next_run_at = 0 WHERE tree_id = ? AND status = 'queued' AND attempts = 0 AND person_id IN (${front.map(() => '?').join(', ')})`).bind(treeId, ...front).run()
   return queued
 }
