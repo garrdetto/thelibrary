@@ -3,7 +3,7 @@ import { ExternalLink, LoaderCircle, Search, TreePine } from 'lucide-react'
 import { postAction } from './api'
 import type { TreeApi } from './useTree'
 
-type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null }
+type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null; living: boolean; hidden: boolean }
 
 const empty = { lastName: '', firstName: '', birthYear: '', deathYear: '' }
 const yearOf = (value: string) => { const year = Number.parseInt(value, 10); return Number.isFinite(year) ? year : null }
@@ -15,6 +15,7 @@ const yearOf = (value: string) => { const year = Number.parseInt(value, 10); ret
 export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: boolean }) {
   const [form, setForm] = useState(empty)
   const [matches, setMatches] = useState<OnlineMatch[] | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => setForm(current => ({ ...current, [key]: event.target.value }))
@@ -25,9 +26,11 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
     setSearching(true)
     setError(null)
     setMatches(null)
+    setNote(null)
     try {
-      const result = await postAction<{ matches: OnlineMatch[] }>({ action: 'find-online', lastName: form.lastName.trim(), firstName: form.firstName.trim() || null, birthYear: yearOf(form.birthYear), deathYear: yearOf(form.deathYear), yearRange: 5 })
-      setMatches(result.matches)
+      const result = await postAction<{ matches: OnlineMatch[]; note: string | null }>({ action: 'find-online', lastName: form.lastName.trim(), firstName: form.firstName.trim() || null, birthYear: yearOf(form.birthYear), deathYear: yearOf(form.deathYear), yearRange: 5 })
+      setMatches(result.matches ?? [])
+      setNote(result.note ?? null)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The search failed. Try again.')
     } finally {
@@ -56,11 +59,12 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
     </form>
     {error && <p className="gn-error" role="alert">{error}</p>}
     {matches && <div className="gn-psearch-results" aria-live="polite">
+      {note && <p className="gn-muted small">{note}</p>}
       {matches.length === 0 ? <p className="gn-muted">No public record matches. Try only the last name, a different spelling, or leave the years out.</p> : <>
         <p className="gn-muted small">{matches.length} {matches.length === 1 ? 'person' : 'people'} found. Choose the right one to build the tree.</p>
         <ul>{matches.map(match => <li key={match.key}>
           <button type="button" className="gn-button ghost" disabled={api.busy} onClick={() => build(match)}><TreePine size={14} aria-hidden/>Build tree</button>{' '}
-          <strong>{match.name}</strong> <span className="gn-muted">{match.birthYear ?? '?'}–{match.deathYear ?? (match.birthYear != null && new Date().getFullYear() - match.birthYear < 100 ? 'living' : '?')}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
+          <strong>{match.name}</strong> <span className="gn-muted">{match.hidden ? 'living · details private on WikiTree' : <>{match.birthYear ?? '?'}–{match.deathYear ?? (match.living || (match.birthYear != null && new Date().getFullYear() - match.birthYear < 100) ? 'living' : '?')}</>}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
           {match.url && <> <a href={match.url} target="_blank" rel="noreferrer noopener" aria-label={`Open the WikiTree profile of ${match.name}`}><ExternalLink size={12} aria-hidden/></a></>}
         </li>)}</ul>
       </>}

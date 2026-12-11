@@ -11,7 +11,7 @@ import type { PlaceFields } from '../../lib/genealogy/living.js'
 import { addEvent, addEvidence, addSource, createPerson, insertEdge, setKnownFor, setPlaceCoordinates } from './store.js'
 import { validateLink } from './merge.js'
 import { rawKey, sha256, type SourceContext } from './sources/http.js'
-import { getPeople, getRelatives, searchPerson, type WikiTreePerson } from './sources/wikitree.js'
+import { getPeople, getRelatives, searchPerson, WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR, type WikiTreePerson } from './sources/wikitree.js'
 import { buildQuery, pageText, searchNewspapers, textWindow, type LocTemplate } from './sources/locgov.js'
 import { findNotable } from './sources/wikidata.js'
 import { geocode } from './sources/geonames.js'
@@ -96,7 +96,7 @@ async function wikitreePerson(env: Db, deps: ResearchDeps, person: PersonFacts) 
   let profile: WikiTreePerson | undefined
   if (key) profile = (await getPeople(deps.context, [key])).people[0]
   else if (person.surname) {
-    const { people } = await searchPerson(deps.context, { lastName: person.surname, firstName: person.given, birthYear: person.birthYear, deathYear: person.deathYear, limit: 10 })
+    const { people } = await searchPerson(deps.context, { lastName: person.surname, firstName: person.given, birthYear: person.birthYear, deathYear: person.deathYear, limit: 25 })
     const matches = people.filter(candidate => profileMatches(person, candidate))
     if (matches.length === 1) profile = matches[0]
   }
@@ -422,21 +422,42 @@ export async function seedFromWikiTree(env: Db, deps: ResearchDeps, treeId: stri
   return { found: people.length, added }
 }
 
-export type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null }
+export type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null; living: boolean; hidden: boolean }
+
+const folded = (value: string | null | undefined) => (value ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 
 /**
- * Looks a person up on WikiTree for the first search of a new tree: living and deceased public profiles, closest
- * birth year first. Nothing is saved.
+ * Looks a person up on WikiTree for the first search of a new tree: living and deceased public profiles. Profiles
+ * whose known years are too far off are dropped; profiles that hide their years (most living people) are kept after
+ * the year matches. Exact surname and first name come first. Nothing is saved.
  */
 export async function findOnline(deps: ResearchDeps, query: { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearRange?: number }) {
   const range = query.yearRange ?? 5
-  const { people } = await searchPerson(deps.context, { lastName: query.lastName, firstName: query.firstName, birthYear: query.birthYear ?? null, deathYear: query.deathYear ?? null, limit: 50 })
-  const near = (wanted: number | null | undefined, found: number | null) => wanted == null || (found != null && Math.abs(found - wanted) <= range)
-  return people
-    .filter(profile => profile.key && near(query.birthYear, profile.birthYear) && near(query.deathYear, profile.deathYear))
-    .sort((a, b) => query.birthYear == null ? (a.birthYear ?? 9999) - (b.birthYear ?? 9999) : Math.abs((a.birthYear ?? 0) - query.birthYear) - Math.abs((b.birthYear ?? 0) - query.birthYear))
-    .slice(0, 25)
-    .map((profile): OnlineMatch => ({ key: profile.key!, name: [profile.given, profile.middle, profile.surname].filter(Boolean).join(' ') + (profile.marriedSurname ? ` (${profile.marriedSurname})` : ''), birthYear: profile.birthYear, deathYear: profile.deathYear, birthPlace: placeText(profile.birthPlace), deathPlace: placeText(profile.deathPlace), url: profile.url }))
+  const base = { lastName: query.lastName, firstName: query.firstName, birthYear: query.birthYear ?? null, deathYear: query.deathYear ?? null, yearSpread: range, limit: 100 }
+  const recent = query.birthYear != null && query.birthYear > WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR && query.deathYear == null
+  const [general, living] = await Promise.all([searchPerson(deps.context, base), recent ? searchPerson(deps.context, { ...base, livingOnly: true }) : null])
+  const birthYearSent = general.birthYearSent
+  const people = [...new Map([...(living?.people ?? []), ...general.people].map(profile => [profile.key ?? profile.id, profile])).values()]
+  const fits = (wanted: number | null | undefined, found: number | null) => wanted == null || found == null || Math.abs(found - wanted) <= range
+  const yearGap = (profile: WikiTreePerson) => {
+    const gaps = [[query.birthYear, profile.birthYear], [query.deathYear, profile.deathYear]].filter(([wanted]) => wanted != null).map(([wanted, found]) => found == null ? 50 : Math.abs(found - wanted!))
+    return gaps.length ? Math.max(...gaps) : 0
+  }
+  const surname = folded(query.lastName)
+  const given = folded(query.firstName)
+  const rank = (profile: WikiTreePerson) => (folded(profile.surname) === surname || folded(profile.marriedSurname) === surname ? 0 : 100) + (given && !folded(profile.given).startsWith(given) ? 60 : 0) + yearGap(profile)
+  const matches = people
+    .filter(profile => profile.key && fits(query.birthYear, profile.birthYear) && fits(query.deathYear, profile.deathYear))
+    .sort((a, b) => rank(a) - rank(b) || (a.birthYear ?? 9999) - (b.birthYear ?? 9999))
+    .slice(0, 40)
+    .map((profile): OnlineMatch => {
+      const name = [profile.given, profile.middle, profile.surname].filter(Boolean).join(' ') || profile.key!
+      return { key: profile.key!, name: name + (profile.marriedSurname ? ` (${profile.marriedSurname})` : ''), birthYear: profile.birthYear, deathYear: profile.deathYear, birthPlace: placeText(profile.birthPlace), deathPlace: placeText(profile.deathPlace), url: profile.url, living: profile.living, hidden: !profile.given && profile.birthYear == null }
+    })
+  const notes: string[] = []
+  if (query.birthYear != null && !birthYearSent) notes.push(`WikiTree only lets signed-in members search birth years after ${WIKITREE_LAST_SEARCHABLE_BIRTH_YEAR}, so these matches are by name.`)
+  if (matches.some(match => match.hidden)) notes.push('Some living people keep their first name and years private on WikiTree; they show by profile id.')
+  return { matches, note: notes.join(' ') || null }
 }
 
 /**
