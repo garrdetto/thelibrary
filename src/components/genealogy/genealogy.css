@@ -38,6 +38,7 @@
 .gn-muted { color: var(--lib-muted); font-size: 13px; }
 .gn-hint { margin: 0; color: var(--lib-muted); font-size: 12.5px; line-height: 1.5; }
 .gn-error { margin: 0; color: var(--gn-bad); font-size: 13.5px; }
+.gn-info { margin: 0; color: var(--lib-soft); font-size: 13.5px; padding: 8px 12px; border: 1px solid var(--lib-line); border-radius: 10px; background: var(--gn-soft); }
 
 .gn-field { display: grid; gap: 5px; font-size: 12.5px; color: var(--lib-muted); min-width: 0; }
 .gn-field input, .gn-field select, .gn-field textarea, .gn-search input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--lib-line); background: var(--lib-input); color: var(--lib-text); font: inherit; font-size: 14px; }
@@ -79,6 +80,17 @@
 .gn-rel-group li, .gn-events li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; }
 .gn-events li { padding: 6px 0; border-bottom: 1px solid var(--lib-line); }
 .gn-events a { color: var(--lib-strong); }
+
+.gn-stack { display: grid; gap: 16px; min-width: 0; }
+.gn-review { display: grid; gap: 10px; }
+.gn-review-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gn-review-head h3 { margin: 0; font-size: 16px; color: var(--lib-strong); }
+.gn-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.gn-review-list > li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--lib-line); }
+.gn-review-list p { margin: 0; }
+.gn-review-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.gn-review-pair .gn-link { text-decoration: none; text-align: left; }
+.gn-review-side { display: grid; gap: 2px; }
 
 .gn-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, #000 45%, transparent); }
 .gn-dialog { width: min(640px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--gn-card); border: 1px solid var(--lib-line); border-radius: 16px; padding: 16px 18px 18px; box-shadow: 0 30px 60px -30px var(--lib-shadow); }

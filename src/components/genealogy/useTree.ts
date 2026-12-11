@@ -13,6 +13,7 @@ export function useTree() {
   const [status, setStatus] = useState<TreeState>({ state: 'loading' })
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
 
   const load = useCallback(async (preferred?: string | null) => {
     try {
@@ -39,8 +40,11 @@ export function useTree() {
   const act = useCallback(async (body: Record<string, unknown>) => {
     setBusy(true)
     setNotice(null)
+    setInfo(null)
     try {
-      const result = await postAction<{ snapshot?: TreeSnapshot; tree?: Tree; personId?: string }>(body)
+      const result = await postAction<{ snapshot?: TreeSnapshot; tree?: Tree; personId?: string; warnings?: string[]; message?: string | null }>(body)
+      const notes = [result.message, ...(result.warnings ?? []).map(warning => `Check this link: ${warning}.`)].filter(Boolean)
+      if (notes.length) setInfo(notes.join(' '))
       if (result.tree) {
         window.localStorage.setItem(TREE_PREF, result.tree.id)
         await load(result.tree.id)
@@ -72,7 +76,7 @@ export function useTree() {
 
   const personById = useMemo(() => new Map<string, Person>((snapshot?.persons ?? []).map(person => [person.id, person])), [snapshot])
 
-  return { status, snapshot, busy, notice, setNotice, selectTree, act, refresh, reload: load, personById }
+  return { status, snapshot, busy, notice, setNotice, info, setInfo, selectTree, act, refresh, reload: load, personById }
 }
 
 export type TreeApi = ReturnType<typeof useTree>
