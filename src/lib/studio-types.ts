@@ -29,4 +29,5 @@ export type Creation = {
   createdAt: string
 }
 export type ChatConversationSummary = { id: string; title: string; messageCount: number; createdAt: string; updatedAt: string }
-export type LyricPreset = { id: string; name: string; settings: SongSettings }
+export type LyricPreset = { id: string; name: string; settings: SongSettings; rules?: string }
+export type RuleProposal = { text: string; reason: string; conflict: string }

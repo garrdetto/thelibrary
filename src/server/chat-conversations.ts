@@ -9,7 +9,7 @@ const STORED_MESSAGES_MAX = 1_500_000
 
 let tableReady: Promise<unknown> | null = null
 
-/** Migration 0059, also created on first use. */
+/** Migration 0061, also created on first use. */
 export function ensureChatConversations(env: Env) {
   tableReady ??= env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_conversations (

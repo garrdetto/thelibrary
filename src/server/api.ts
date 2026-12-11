@@ -46,7 +46,7 @@ import { worldEdits } from './routes/world-edits'
 import { scoreNotices } from './routes/score-notices'
 import { siteChanges } from './routes/site-changes'
 import { songmaker } from './routes/songmaker'
-import { asset, learning, library, lyricPresets, studio } from './routes/studio'
+import { asset, learning, library, lyricPresets, lyricRules, studio } from './routes/studio'
 import { chatHistory } from './routes/chat-history'
 import { voice } from './routes/voice'
 import { axiomRadar } from './routes/axiom-radar'
@@ -55,6 +55,7 @@ import { axiomHost } from './routes/axiom-host'
 import { pcImages } from './routes/pc-images'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
+import { genealogy, genealogyFlag } from './routes/genealogy'
 
 const routes: Record<string, (request: Request, env: Env) => Promise<Response>> = {
   '/api/pool-account': poolAccount,
@@ -112,11 +113,13 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/asset': asset,
   '/api/learning': learning,
   '/api/lyric-presets': lyricPresets,
+  '/api/lyric-rules': lyricRules,
   '/api/songmaker': songmaker,
   '/api/voice': voice,
   '/api/music': music,
   '/api/gspro': gspro,
   '/api/gspro/ingest': gspro,
+  '/api/genealogy-flag': genealogyFlag,
   '/api/admin/axiom/data': axiomRadar,
   '/api/admin/axiom/stream': axiomRadar,
   '/api/admin/axiom/ingest': axiomRadar,
@@ -133,7 +136,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
 }
 
 export async function handleApi(request: Request, env: Env) {
-  const route = routes[new URL(request.url).pathname]
+  const pathname = new URL(request.url).pathname
+  const route = routes[pathname] ?? (pathname === '/api/genealogy' || pathname.startsWith('/api/genealogy/') ? genealogy : undefined)
   if (!route) return json({ error: 'Not found.' }, 404)
   try {
     return await route(request, env)
