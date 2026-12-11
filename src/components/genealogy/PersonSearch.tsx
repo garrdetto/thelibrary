@@ -41,7 +41,7 @@ export function PersonSearch({ snapshot, onPick, onSeed, busy = false, title = '
     </div>
     {hits && <div className="gn-psearch-results" aria-live="polite">
       <p className="gn-muted small">{hits.length === 50 ? 'Showing the best 50 matches.' : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`} <button type="button" className="gn-link" onClick={() => setHits(null)}>Clear</button></p>
-      {hits.length === 0 ? <p className="gn-muted">Nobody in this tree matches. Try fewer details or a wider year range.</p>
+      {hits.length === 0 ? <p className="gn-muted">Nobody in this tree matches yet. Try fewer details or a wider year range{onSeed ? ', or use Search WikiTree to add matching people from the public records' : ''}.</p>
         : <ul>{hits.map(hit => <li key={hit.person.id}><button type="button" className="gn-link" onClick={() => { setHits(null); onPick(hit.person.id) }}>
           {personNames(hit.person).name}</button> <span className="gn-muted">{lifespan(hit.person)} · {hit.reasons.join(', ')}</span></li>)}</ul>}
     </div>}

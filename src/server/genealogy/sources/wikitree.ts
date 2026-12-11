@@ -86,14 +86,26 @@ export async function getRelatives(context: SourceContext, key: string | number)
   return { person: raw ? normalizePerson(raw) : null, parents: list(raw?.Parents), spouses: list(raw?.Spouses), children: list(raw?.Children), siblings: list(raw?.Siblings), rawKey }
 }
 
-export type WikiTreeQuery = { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; limit?: number }
+export type WikiTreeQuery = { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearSpread?: number; limit?: number; start?: number; living?: boolean }
 
-/** WikiTree's own person search (public profiles only). */
+export const WIKITREE_PAGE = 100
+export const WIKITREE_DATE_CUTOFF = 1940
+
+/**
+ * WikiTree's own person search. Birth and death years after 1940 are refused for visitors who are not signed in to
+ * WikiTree, so those years are left out of the request and the caller narrows the results itself. `living` asks for
+ * living profiles (names may be private: WikiTree still matches them, but hides the first name). `start` pages.
+ */
 export async function searchPerson(context: SourceContext, query: WikiTreeQuery) {
-  const params: Record<string, string | number> = { action: 'searchPerson', LastName: query.lastName, limit: Math.min(query.limit ?? 10, 50), fields: FIELDS }
+  const params: Record<string, string | number> = { action: 'searchPerson', LastName: query.lastName, limit: Math.max(1, Math.min(query.limit ?? 10, WIKITREE_PAGE)), fields: FIELDS }
   if (query.firstName) params.FirstName = query.firstName
-  if (query.birthYear) params.BirthDate = query.birthYear
-  if (query.deathYear) params.DeathDate = query.deathYear
-  const { data, rawKey } = await fetchJson<[{ matches?: RawWikiTreePerson[] }]>(context, 'wikitree', url(params))
-  return { people: (data[0]?.matches ?? []).map(normalizePerson), rawKey }
+  const datable = (year: number | null | undefined) => year != null && year <= WIKITREE_DATE_CUTOFF
+  if (datable(query.birthYear)) params.BirthDate = query.birthYear!
+  if (datable(query.deathYear)) params.DeathDate = query.deathYear!
+  if ((params.BirthDate || params.DeathDate) && query.yearSpread) { params.dateSpread = Math.min(query.yearSpread, 20); params.dateInclude = 'both' }
+  if (query.start) params.start = query.start
+  if (query.living) params.isLiving = 1
+  const { data, rawKey } = await fetchJson<[{ status?: number | string; total?: number; matches?: RawWikiTreePerson[] }]>(context, 'wikitree', url(params))
+  const result = data[0]
+  return { people: (result?.matches ?? []).map(normalizePerson), total: Number(result?.total ?? result?.matches?.length ?? 0), refused: !!result?.status && result.status !== 0, rawKey }
 }

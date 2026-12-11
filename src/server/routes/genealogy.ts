@@ -191,7 +191,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     case 'seed-search': {
       try {
         const result = await seedFromWikiTree(env, researchDeps(env), tree.id, input)
-        message = result.added.length ? `Added ${result.added.length} deceased ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but none new and deceased.' : 'WikiTree had no public matches.'
+        message = result.added.length ? `Added ${result.added.length} ${result.added.length === 1 ? 'person' : 'people'} from WikiTree as candidates; research is queued.` : result.found ? 'WikiTree had matches, but they are already in this tree.' : 'WikiTree had no public matches.'
       } catch (error) {
         if (error instanceof RateLimited) throw new HttpError(429, 'The source asked us to slow down. Try again in a minute.')
         throw new HttpError(502, 'WikiTree could not be reached. Try again later.')

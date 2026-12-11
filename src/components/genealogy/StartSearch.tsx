@@ -3,7 +3,7 @@ import { ExternalLink, LoaderCircle, Search, TreePine } from 'lucide-react'
 import { postAction } from './api'
 import type { TreeApi } from './useTree'
 
-type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null }
+type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null; living?: boolean; hidden?: boolean }
 
 const empty = { lastName: '', firstName: '', birthYear: '', deathYear: '' }
 const yearOf = (value: string) => { const year = Number.parseInt(value, 10); return Number.isFinite(year) ? year : null }
@@ -56,11 +56,11 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
     </form>
     {error && <p className="gn-error" role="alert">{error}</p>}
     {matches && <div className="gn-psearch-results" aria-live="polite">
-      {matches.length === 0 ? <p className="gn-muted">No public record matches. Try only the last name, a different spelling, or leave the years out.</p> : <>
-        <p className="gn-muted small">{matches.length} {matches.length === 1 ? 'person' : 'people'} found. Choose the right one to build the tree.</p>
+      {matches.length === 0 ? <p className="gn-muted">No record matches. Try only the last name, a different spelling, or leave the years out. Many living people have no public profile; if you are not found, search for a parent or grandparent instead and the tree will build down to you.</p> : <>
+        <p className="gn-muted small">{matches.length} {matches.length === 1 ? 'person' : 'people'} found{matches.length >= 500 ? ' (the closest 500; add a first name or year to narrow it)' : ''}. Choose the right one to build the tree. Living people whose details are private are listed after everyone with known years.</p>
         <ul>{matches.map(match => <li key={match.key}>
           <button type="button" className="gn-button ghost" disabled={api.busy} onClick={() => build(match)}><TreePine size={14} aria-hidden/>Build tree</button>{' '}
-          <strong>{match.name}</strong> <span className="gn-muted">{match.birthYear ?? '?'}–{match.deathYear ?? (match.birthYear != null && new Date().getFullYear() - match.birthYear < 100 ? 'living' : '?')}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
+          <strong>{match.name}</strong> <span className="gn-muted">{match.birthYear == null && match.deathYear == null && match.hidden ? `${match.living ? 'living · ' : ''}details private on WikiTree` : <>{match.birthYear ?? '?'}–{match.deathYear ?? (match.living || (match.birthYear != null && new Date().getFullYear() - match.birthYear < 100) ? 'living' : '?')}</>}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
           {match.url && <> <a href={match.url} target="_blank" rel="noreferrer noopener" aria-label={`Open the WikiTree profile of ${match.name}`}><ExternalLink size={12} aria-hidden/></a></>}
         </li>)}</ul>
       </>}

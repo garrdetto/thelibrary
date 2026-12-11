@@ -7,7 +7,7 @@ import { ensureGenealogyTables } from '../../src/server/genealogy/schema'
 import { createPerson, createTree, setRoot } from '../../src/server/genealogy/store'
 import { enqueueResearch, BACKOFF_MS, MAX_ATTEMPTS } from '../../src/server/genealogy/jobs'
 import { makeLimiters, RATES, TokenBucket } from '../../src/server/genealogy/limiter'
-import { runDueJobs, seedFromWikiTree, type ResearchDeps } from '../../src/server/genealogy/research'
+import { findOnline, runDueJobs, seedFromWikiTree, type ResearchDeps } from '../../src/server/genealogy/research'
 import { buildQuery, searchUrl, textWindow } from '../../src/server/genealogy/sources/locgov'
 import { normalizePerson, type RawWikiTreePerson } from '../../src/server/genealogy/sources/wikitree'
 import { spanHolds } from '../../src/server/genealogy/extract'
@@ -230,4 +230,31 @@ test('connector helpers: query windows, living profiles at city level, spans che
   assert.equal(spanHolds('he was a farmer', { value: 'farmer', spanStart: 9, spanEnd: 15 }), true)
   assert.equal(spanHolds('he was a farmer', { value: 'lawyer', spanStart: 9, spanEnd: 15 }), false)
   assert.equal(spanHolds('short', { value: 'x', spanStart: 3, spanEnd: 99 }), false)
+})
+
+test('the first search pages through every WikiTree result, asks for living profiles, and never sends years after 1940', async () => {
+  const { env } = await testEnv()
+  const urls: URL[] = []
+  const profile = (index: number, living = false): RawWikiTreePerson => ({ Id: 500000 + index, Name: `Stone-${500000 + index}`, FirstName: living ? undefined : `Person${index}`, LastNameAtBirth: 'Stone', BirthDate: living ? undefined : `${1800 + (index % 150)}-01-01`, IsLiving: living ? 1 : 0, Privacy: living ? 40 : 60 })
+  const everyone = Array.from({ length: 230 }, (_, index) => profile(index))
+  const living = Array.from({ length: 5 }, (_, index) => profile(1000 + index, true))
+  const fetcher = async (input: string) => {
+    const url = new URL(input)
+    urls.push(url)
+    const params = url.searchParams
+    const birth = Number(params.get('BirthDate') ?? 0)
+    if (birth > 1940) return Response.json([{ status: 'Birth dates after 1940 can only be searched within the Watchlists of logged-in members.' }])
+    const start = Number(params.get('start') ?? 0)
+    const limit = Number(params.get('limit') ?? 10)
+    const pool = params.get('isLiving') === '1' ? living : everyone
+    return Response.json([{ status: 0, total: pool.length, matches: pool.slice(start, start + limit) }])
+  }
+  const deps: ResearchDeps = { context: { fetch: fetcher, limiters: makeLimiters(), kv: env.FILES }, currentYear: YEAR }
+  const all = await findOnline(deps, { lastName: 'Stone' })
+  assert.equal(all.length, 235)
+  assert.equal(all.filter(match => match.living).length, 5)
+  const recent = await findOnline(deps, { lastName: 'Stone', firstName: 'Sam', birthYear: 1975 })
+  assert.ok(urls.every(url => Number(url.searchParams.get('BirthDate') ?? 0) <= 1940))
+  assert.deepEqual(recent.map(match => match.living), [true, true, true, true, true])
+  assert.ok(recent.every(match => match.name === 'Sam Stone' && match.hidden))
 })
