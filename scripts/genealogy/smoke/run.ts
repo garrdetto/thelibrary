@@ -84,6 +84,26 @@ try {
   assert.ok(await page.locator('.gn-psearch-results li').count() > 0)
   await page.locator('.gn-psearch-results li button').first().click()
   assert.equal(await page.locator('.gn-psearch-results').count(), 0)
+  for (const [tab, check] of [['related', 'Find person B'], ['relatives', 'Kinship type'], ['map', 'Map area'], ['timeline', 'Show what was happening']] as const) {
+    await page.getByRole('tab', { name: tab === 'related' ? 'How related' : tab[0].toUpperCase() + tab.slice(1) }).click()
+    await page.locator(`#gn-panel-${tab}`).waitFor()
+    await page.getByText(check).or(page.getByLabel(check)).or(page.getByRole('group', { name: check })).or(page.getByRole('radiogroup', { name: check })).first().waitFor()
+    if (tab === 'map') await page.locator('.gn-map-figure svg').waitFor()
+    if (tab === 'related') {
+      await page.getByRole('search', { name: 'Find person B' }).getByLabel('Last name *').fill('Weber')
+      await page.getByRole('search', { name: 'Find person B' }).getByRole('button', { name: 'Find' }).click()
+      await page.getByRole('search', { name: 'Find person B' }).locator('.gn-psearch-results li button').first().click()
+      await page.getByRole('button', { name: 'Run' }).click()
+      await page.locator('.gn-path-list li, .gn-empty').first().waitFor()
+    }
+    if (tab === 'relatives') {
+      await page.getByRole('button', { name: 'Cousins' }).click()
+      await page.locator('.gn-table tbody tr').first().click()
+      await page.locator('.gn-table tbody tr th button').first().click()
+      await page.locator('.gn-subtree svg').first().waitFor({ timeout: 8000 }).catch(error => { console.log('FAILURES', failures); throw error })
+    }
+    await page.screenshot({ path: path.join(root, `${tab}.png`) })
+  }
   assert.deepEqual(failures, [])
   console.log(`ok: ${cards} cards drawn of ${snapshot.persons.length}, pivot ${pivotMs} ms, keyboard path works`)
 } finally {

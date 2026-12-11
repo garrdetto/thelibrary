@@ -17,7 +17,9 @@ const VIEWS: { id: LayoutView; label: string }[] = [
 type ExportKind = 'svg' | 'png2' | 'png4' | 'gedcom'
 
 /** Tab 1: the swimlane chart centred on a home person, with search, view toggle, the source drawer and exports. */
-export function Explorer({ api, onShowPeople }: { api: TreeApi; onShowPeople: (id: string) => void }) {
+export type ExplorerRequest = { id: string; open: boolean; n: number }
+
+export function Explorer({ api, onShowPeople, request }: { api: TreeApi; onShowPeople: (id: string) => void; request?: ExplorerRequest | null }) {
   const snapshot = api.snapshot!
   const [rootId, setRootId] = useState<string | null>(snapshot.tree.rootPersonId ?? snapshot.persons[0]?.id ?? null)
   const [focusId, setFocusId] = useState<string | null>(rootId)
@@ -58,6 +60,14 @@ export function Explorer({ api, onShowPeople }: { api: TreeApi; onShowPeople: (i
       void api.act({ action: 'expand', treeId: snapshot.tree.id, personId: id })
     }
   }, [api, snapshot.tree.id])
+
+  const handled = useRef(0)
+  useEffect(() => {
+    if (!request || request.n === handled.current || !api.personById.has(request.id)) return
+    handled.current = request.n
+    if (request.id !== rootId) pivot(request.id)
+    if (request.open) setOpenId(request.id)
+  }, [request, api.personById, rootId, pivot])
 
   async function runExport(kind: ExportKind) {
     if (!layout) return

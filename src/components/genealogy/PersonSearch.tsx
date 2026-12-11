@@ -7,7 +7,7 @@ import { personNames } from './TreeChart/model'
 const empty = { lastName: '', firstName: '', middleInitial: '', birthYear: '', yearRange: '2', city: '', state: '', radiusMiles: '' }
 
 /** Finds someone in the tree to pivot to. Last name is required; the rest narrows the list. */
-export function PersonSearch({ snapshot, onPick, onSeed, busy = false }: { snapshot: TreeSnapshot; onPick: (id: string) => void; onSeed?: (query: { lastName: string; firstName: string | null; birthYear: number | null; yearRange: number }) => void; busy?: boolean }) {
+export function PersonSearch({ snapshot, onPick, onSeed, busy = false, title = 'Find a person in this tree' }: { snapshot: TreeSnapshot; onPick: (id: string) => void; title?: string; onSeed?: (query: { lastName: string; firstName: string | null; birthYear: number | null; yearRange: number }) => void; busy?: boolean }) {
   const [form, setForm] = useState(empty)
   const [hits, setHits] = useState<PersonHit[] | null>(null)
   const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => setForm(current => ({ ...current, [key]: event.target.value }))
@@ -26,7 +26,7 @@ export function PersonSearch({ snapshot, onPick, onSeed, busy = false }: { snaps
     if (found.length === 1) { setHits(null); onPick(found[0].person.id) }
   }
 
-  return <form className="gn-psearch" onSubmit={submit} role="search" aria-label="Find a person in this tree">
+  return <form className="gn-psearch" onSubmit={submit} role="search" aria-label={title}>
     <div className="gn-psearch-fields">
       <label className="gn-field"><span>Last name *</span><input required value={form.lastName} onChange={set('lastName')} maxLength={60} autoComplete="off"/></label>
       <label className="gn-field"><span>First name</span><input value={form.firstName} onChange={set('firstName')} maxLength={60} autoComplete="off"/></label>
