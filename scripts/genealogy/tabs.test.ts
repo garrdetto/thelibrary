@@ -24,7 +24,7 @@ test('tab 2: the kinship fixture gives the expected label both ways', () => {
   }
 })
 
-test('tab 3: relatives are typed and filtered; birth-year ranges never match living people', () => {
+test('tab 3: relatives are typed and filtered; birth-year ranges match living people too', () => {
   const rows = relativeRows(snapshot.persons, relations, graph, root)
   assert.ok(rows.length > 400)
   assert.ok(!rows.some(row => row.person.id === root))
@@ -35,7 +35,7 @@ test('tab 3: relatives are typed and filtered; birth-year ranges never match liv
   assert.ok(paternal.length > 0 && maternal.length > 0)
   assert.equal(paternal.filter(row => maternal.includes(row)).length, 0)
   const born = filterRows(rows, { bornFrom: 1900, bornTo: 1960 })
-  assert.ok(born.every(row => !row.person.living && row.person.birthYear! >= 1900 && row.person.birthYear! <= 1960))
+  assert.ok(born.every(row => row.person.birthYear! >= 1900 && row.person.birthYear! <= 1960))
   const living = filterRows(rows, { status: 'living' })
   assert.ok(living.length > 0 && living.every(row => row.person.living))
   const parents = filterRows(rows, { generation: -1 })
@@ -43,11 +43,9 @@ test('tab 3: relatives are typed and filtered; birth-year ranges never match liv
   assert.ok(filterRows(rows, { surname: 'stoeg' }).every(row => row.person.names.some(name => name.surname?.toLowerCase().startsWith('stoeg'))))
 })
 
-test('tab 4: the map slider shows events up to the year, arcs once the person has died, deceased people only', () => {
+test('tab 4: the map slider shows events up to the year, arcs once the person has died', () => {
   const data = mapData(snapshot, relations, graph)
   assert.ok(data.points.length > 0)
-  const living = new Set(snapshot.persons.filter(person => person.living).map(person => person.id))
-  assert.ok(!data.points.some(point => living.has(point.personId)), 'no living people on the map')
   const all = new Set(['paternal', 'maternal', 'other'] as const)
   for (const year of [1850, 1880, 1920, 2026]) {
     const shown = atYear(data, year, all)
@@ -76,8 +74,6 @@ test('tab 5: the timeline has decade bands, lanes by branch, loc.gov excerpts wi
   const band1890 = data.bands.find(band => band.decade === 1890)!
   assert.equal(band1890.excerpts.length, 1)
   assert.equal(band1890.excerpts[0].source.url, 'https://www.loc.gov/resource/x/1890-01-02/ed-1/?sp=3')
-  const living = new Set(snapshot.persons.filter(item => item.living).map(item => item.id))
-  for (const band of data.bands) for (const chips of band.cells.values()) assert.ok(chips.every(chip => !living.has(chip.personId)))
   const regions = treeRegions(snapshot)
   assert.ok(regions.has('US-wisconsin') && regions.has('Germany') && regions.has('Bavaria') && !regions.has('US-bavaria'))
   const band1860 = data.bands.find(band => band.decade === 1860)

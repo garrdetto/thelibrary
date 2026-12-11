@@ -61,7 +61,7 @@ export type RelativeFilter = {
 
 const fold = (text: string) => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-/** The Relatives table filters. There is deliberately no distance filter (privacy rule 8); birth years of living people never match a range. */
+/** The Relatives table filters. There is deliberately no distance filter (privacy rule 8). */
 export function filterRows(rows: readonly RelativeRow[], filter: RelativeFilter) {
   const surname = filter.surname ? fold(filter.surname.trim()) : ''
   return rows.filter(row => {
@@ -70,7 +70,7 @@ export function filterRows(rows: readonly RelativeRow[], filter: RelativeFilter)
     if (filter.side && row.side !== filter.side && row.side !== 'both') return false
     if (filter.generation != null && row.relation.generation !== filter.generation) return false
     if (filter.bornFrom != null || filter.bornTo != null) {
-      if (row.person.living || row.person.birthYear == null) return false
+      if (row.person.birthYear == null) return false
       if (filter.bornFrom != null && row.person.birthYear < filter.bornFrom) return false
       if (filter.bornTo != null && row.person.birthYear > filter.bornTo) return false
     }

@@ -28,47 +28,45 @@ test('rule 1: living means no death record and a birth year unknown or within 10
   assert.equal(isLiving({ birthYear: null }, [{ kind: 'burial', year: 1999 }], YEAR), true)
 })
 
-test('rule 2: no research job is ever created for a living person', async () => {
+test('rule 2: living people are researched like everyone else', async () => {
   const { env, tree } = await seeded()
   const living = await createPerson(env, tree.id, { sex: 'F', birthYear: 1960, names: [{ kind: 'birth', given: 'Ann', surname: 'Stoegbauer' }] }, YEAR)
   const unknown = await createPerson(env, tree.id, { sex: 'M', birthYear: null, names: [{ kind: 'birth', given: 'Joe', surname: 'Stoegbauer' }] }, YEAR)
   const deceased = await createPerson(env, tree.id, { sex: 'M', birthYear: 1880, deathYear: 1950, names: [{ kind: 'birth', given: 'Johann', surname: 'Stoegbauer' }] }, YEAR)
-  assert.equal(await enqueueResearch(env, tree.id, living, undefined, Date.now(), YEAR), 0)
-  assert.equal(await enqueueResearch(env, tree.id, unknown, undefined, Date.now(), YEAR), 0)
-  assert.ok(await enqueueResearch(env, tree.id, deceased, undefined, Date.now(), YEAR) > 0)
-  const rows = env.DB.raw.prepare('SELECT DISTINCT person_id FROM gen_jobs').all() as { person_id: string }[]
-  assert.deepEqual(rows.map(row => row.person_id), [deceased])
+  for (const id of [living, unknown, deceased]) assert.ok(await enqueueResearch(env, tree.id, id, undefined, Date.now(), YEAR) > 0)
+  const rows = env.DB.raw.prepare('SELECT DISTINCT person_id FROM gen_jobs ORDER BY person_id').all() as { person_id: string }[]
+  assert.deepEqual(rows.map(row => row.person_id), [living, unknown, deceased].sort())
 })
 
-test('rule 3: living people keep only names, sex, relationship and source', async () => {
-  const placeholder = toLivingPlaceholder({ given: 'Mary', middle: 'A', surname: 'Smith', sex: 'F', relationship: 'daughter', sourceId: 'src_1', city: 'Madison', birthYear: 1970, occupation: 'teacher', photoUrl: 'https://x/y.jpg', organizations: ['club'] })
+test('rule 3: records about living people are kept, at city level', async () => {
+  const placeholder = toLivingPlaceholder({ given: 'Mary', middle: 'A', surname: 'Smith', sex: 'F', relationship: 'daughter', sourceId: 'src_1', city: 'Madison', photoUrl: 'https://x/y.jpg' })
   assert.deepEqual(Object.keys(placeholder).sort(), ['given', 'middle', 'relationship', 'sex', 'sourceId', 'surname'])
   const { env, tree } = await seeded()
   const living = await createPerson(env, tree.id, { sex: 'F', birthYear: 1970, names: [{ kind: 'birth', given: 'Mary', surname: 'Smith' }] }, YEAR)
   const source = await addSource(env, { provider: 'locgov', externalId: 'obit-1', title: 'Obituary' })
-  const stored = await addEvent(env, tree.id, living, { kind: 'residence', year: 1999, place: { city: 'Madison', state: 'Wisconsin' }, detail: 'teacher', sourceId: source }, YEAR)
-  assert.equal(stored, null)
-  assert.equal((env.DB.raw.prepare('SELECT COUNT(*) AS n FROM gen_events').get() as { n: number }).n, 0)
-  assert.throws(() => env.DB.raw.prepare('INSERT INTO gen_events (id, person_id, kind, year, source_id) VALUES (?, ?, ?, ?, ?)').run('ev_x', living, 'residence', 1999, source), /living person/)
-  const userSource = await addSource(env, { provider: 'user', title: 'Family knowledge' })
-  assert.ok(await addEvent(env, tree.id, living, { kind: 'birth', year: 1970, sourceId: userSource }, YEAR))
+  assert.ok(await addEvent(env, tree.id, living, { kind: 'residence', year: 1999, place: { city: '12 Elm Street', state: 'Wisconsin' }, detail: 'teacher', sourceId: source }, YEAR))
+  const place = env.DB.raw.prepare('SELECT city, state FROM gen_places').get() as { city: string | null; state: string | null }
+  assert.deepEqual({ ...place }, { city: null, state: 'Wisconsin' })
+  const snapshot = await treeSnapshot(env, await requireTree(env, 'u-owner', tree.id))
+  assert.equal(snapshot.events.filter(event => event.personId === living).length, 1)
 })
 
-test('rule 4: known_for is null while living, in code and in the database', async () => {
-  const { env, tree } = await seeded()
+test('rule 4: living people get summaries but never pictures', async () => {
+  const { env, cookies, tree } = await seeded()
+  await setGenealogyEnabled(env, true)
   const living = await createPerson(env, tree.id, { sex: 'M', birthYear: 1955, names: [{ kind: 'birth', given: 'Tom', surname: 'Smith' }] }, YEAR)
-  const deceased = await createPerson(env, tree.id, { sex: 'M', birthYear: 1850, deathYear: 1920, names: [{ kind: 'birth', given: 'Old', surname: 'Smith' }] }, YEAR)
-  await assert.rejects(setKnownFor(env, living, 'Something'), /Living people/)
-  assert.throws(() => env.DB.raw.prepare('UPDATE gen_persons SET known_for = ? WHERE id = ?').run('Leak', living), /living person/)
-  assert.throws(() => env.DB.raw.prepare('INSERT INTO gen_persons (id, tree_id, sex, living, status, known_for, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, 0, 0)').run('p_leak', tree.id, 'M', 'confirmed', 'Leak'), /living person/)
-  await setKnownFor(env, deceased, 'Farmed in Dodge County.')
-  env.DB.raw.prepare('UPDATE gen_persons SET death_year = NULL, birth_year = 1990 WHERE id = ?').run(deceased)
-  assert.throws(() => env.DB.raw.prepare('UPDATE gen_persons SET living = 1 WHERE id = ?').run(deceased), /living person/)
-  await refreshLiving(env, deceased, YEAR)
-  const row = env.DB.raw.prepare('SELECT living, known_for FROM gen_persons WHERE id = ?').get(deceased) as { living: number; known_for: string | null }
-  assert.deepEqual({ ...row }, { living: 1, known_for: null })
+  await setKnownFor(env, living, 'Taught school in Madison.')
+  await refreshLiving(env, living, YEAR)
+  env.DB.raw.prepare('UPDATE gen_persons SET photo_key = ? WHERE id = ?').run('genealogy-photo/x', living)
   const snapshot = await treeSnapshot(env, await requireTree(env, 'u-owner', tree.id))
-  assert.ok(snapshot.persons.filter(person => person.living).every(person => person.knownFor === null))
+  const person = snapshot.persons.find(item => item.id === living)!
+  assert.equal(person.knownFor, 'Taught school in Madison.')
+  assert.equal(person.photoKey, null)
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0])
+  const upload = await handleApi(new Request(`https://thelibrary.test/api/genealogy/photo?tree=${tree.id}&person=${living}`, { method: 'POST', body: png, headers: { cookie: cookies.owner, 'content-type': 'image/png', origin: 'https://thelibrary.test' } }), env)
+  assert.equal(upload.status, 409)
+  const view = await handleApi(new Request(`https://thelibrary.test/api/genealogy/photo?tree=${tree.id}&person=${living}`, { headers: { cookie: cookies.owner } }), env)
+  assert.equal(view.status, 404)
 })
 
 test('rule 7: places are city level only; street addresses are refused or dropped', async () => {

@@ -94,7 +94,7 @@ function harness() {
   return { deps, urls, tick: (ms: number) => { clock += ms }, now: () => clock }
 }
 
-test('a fixture-driven research run over five generations keeps every living-person rule', async () => {
+test('a fixture-driven research run over five generations researches living and deceased people alike', async () => {
   const { env } = await testEnv()
   await ensureGenealogyTables(env)
   const tree = await createTree(env, 'u-owner', 'Lincoln')
@@ -115,19 +115,11 @@ test('a fixture-driven research run over five generations keeps every living-per
   assert.ok(ancestorsDeep.n >= 1, 'research should reach great-great-grandparents')
 
   const living = persons.filter(person => person.living === 1)
-  assert.ok(living.length >= 3, 'the living child, the 1950 profile and the newspaper survivor are placeholders')
-  for (const person of living) {
-    assert.equal(person.birth_year, null, 'rule 3: no dates for living people')
-    assert.equal(person.death_year, null)
-    assert.equal(person.known_for, null, 'rule 4')
-    assert.equal((raw.prepare('SELECT COUNT(*) AS n FROM gen_events WHERE person_id = ?').get(person.id) as { n: number }).n, 0, 'rule 3: no events for living people')
-    assert.equal((raw.prepare('SELECT COUNT(*) AS n FROM gen_jobs WHERE person_id = ?').get(person.id) as { n: number }).n, 0, 'rule 2: no research jobs for living people')
-    const fields = (raw.prepare('SELECT DISTINCT field FROM gen_evidence WHERE subject_id = ?').all(person.id) as { field: string }[]).map(row => row.field)
-    assert.ok(fields.every(field => field === 'profile' || field === 'named-in-notice'), `living evidence ${fields}`)
-  }
+  assert.ok(living.length >= 3, 'the living child, the 1950 profile and the newspaper survivor are in the tree')
+  for (const person of living) assert.ok((raw.prepare('SELECT COUNT(*) AS n FROM gen_jobs WHERE person_id = ?').get(person.id) as { n: number }).n > 0, 'living people are researched too')
   const survivor = raw.prepare("SELECT p.living FROM gen_names n JOIN gen_persons p ON p.id = n.person_id WHERE n.given = 'William' AND n.surname = 'Brow'").get() as { living: number } | undefined
-  assert.equal(survivor?.living, 1, 'a survivor named in a notice is a living placeholder')
-  assert.equal((raw.prepare("SELECT COUNT(*) AS n FROM gen_names WHERE given = 'Recent'").get() as { n: number }).n, 1)
+  assert.equal(survivor?.living, 1, 'a survivor named in a notice is added as living')
+  assert.equal((raw.prepare("SELECT COUNT(*) AS n FROM gen_names WHERE given = 'Recent'").get() as { n: number }).n, 0, 'a child born 1950 to a father born 1778 breaks the parent-age rule now that living people keep their years')
 
   const abeEvents = raw.prepare('SELECT kind FROM gen_events WHERE person_id = ?').all(abe) as { kind: string }[]
   assert.ok(abeEvents.some(event => event.kind === 'birth') && abeEvents.some(event => event.kind === 'death'))
@@ -210,21 +202,19 @@ test('failed jobs back off 30 s, 2 min, 10 min, 1 h, then fail after five attemp
   assert.equal(job().attempts, MAX_ATTEMPTS)
 })
 
-test('seeding from a WikiTree search adds deceased matches only and queues their research', async () => {
+test('seeding from a WikiTree search adds matches and queues their research', async () => {
   const { env } = await testEnv()
   await ensureGenealogyTables(env)
   const tree = await createTree(env, 'u-owner', 'Seed')
   const { deps } = harness()
   deps.context.kv = env.FILES
   const result = await seedFromWikiTree(env, deps, tree.id, { lastName: 'Lincoln' })
-  const names = (env.DB.raw.prepare('SELECT given FROM gen_names').all() as { given: string }[]).map(row => row.given)
   assert.ok(result.added.length > 0)
-  assert.ok(!names.includes('Living') && !names.includes('Recent'), 'living profiles are never seeded')
   const jobs = env.DB.raw.prepare('SELECT DISTINCT person_id FROM gen_jobs').all() as { person_id: string }[]
   assert.equal(jobs.length, result.added.length)
 })
 
-test('connector helpers: query windows, living profiles stripped, spans checked', () => {
+test('connector helpers: query windows, living profiles at city level, spans checked', () => {
   const obituary = buildQuery('obituary', { given: 'Franz', surname: 'Stoegbauer', birthYear: 1880, deathYear: 1950, state: 'Wisconsin' })!
   assert.equal(obituary.q, '"Franz Stoegbauer"')
   assert.equal(obituary.dates, '1950/1951')
@@ -235,8 +225,7 @@ test('connector helpers: query windows, living profiles stripped, spans checked'
   assert.equal(buildQuery('obituary', { given: 'Franz', surname: 'Stoegbauer', birthYear: 1880, deathYear: null }), null)
   const living = normalizePerson(LIVING_CHILD)
   assert.equal(living.living, true)
-  assert.equal(living.birthPlace, null)
-  assert.equal(living.birthYear, null)
+  for (const place of [living.birthPlace, living.deathPlace]) if (place) assert.ok(Object.keys(place).every(key => ['city', 'county', 'state', 'country'].includes(key)))
   assert.equal(textWindow('aaa Abraham Lincoln bbb', ['Abraham Lincoln'])?.includes('Abraham Lincoln'), true)
   assert.equal(spanHolds('he was a farmer', { value: 'farmer', spanStart: 9, spanEnd: 15 }), true)
   assert.equal(spanHolds('he was a farmer', { value: 'lawyer', spanStart: 9, spanEnd: 15 }), false)

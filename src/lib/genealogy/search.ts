@@ -56,12 +56,11 @@ export function searchPersons(snapshot: TreeSnapshot, query: PersonQuery): Perso
     reasons.push(best >= 3 ? 'same last name' : 'last name sounds alike')
     let score = best + (first ? 2 : 0) + (initial ? 1 : 0)
     if (query.birthYear != null) {
-      if (person.living || person.birthYear == null || Math.abs(person.birthYear - query.birthYear) > range) continue
+      if (person.birthYear == null || Math.abs(person.birthYear - query.birthYear) > range) continue
       score += 2 - Math.abs(person.birthYear - query.birthYear) / (range + 1)
       reasons.push(`born ${person.birthYear}`)
     }
     if (city || state) {
-      if (person.living) continue
       const ids = placesOf.get(person.id) ?? []
       const near = ids.some(placeId => {
         const place = places.get(placeId)

@@ -5,8 +5,8 @@ export const summarySchema = z.object({ sentences: z.array(z.object({ text: z.st
 
 export type EvidenceLine = { sourceId: string; field: string; value: string }
 
-const SYSTEM = `Write a short "known for" line about a deceased person for a family tree card: two or three plain sentences.
-Use only the evidence lines given; each sentence must list the sourceIds it relies on. No guesses, no flattery, no living people.
+const SYSTEM = `Write a short "known for" line about a person for a family tree card: two or three plain sentences.
+Use only the evidence lines given; each sentence must list the sourceIds it relies on. No guesses, no flattery, no street addresses, no contact details.
 Return JSON only.`
 
 /**

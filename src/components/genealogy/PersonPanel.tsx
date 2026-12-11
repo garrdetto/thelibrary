@@ -60,14 +60,14 @@ export function PersonPanel({ api, person, onSelect }: { api: TreeApi; person: P
         <h3>{displayName(person)}</h3>
         <p className="gn-muted">{lifespan(person)}{birth?.placeId ? ` · born ${placeLabel(snapshot, birth.placeId)}` : ''}{death?.placeId ? ` · died ${placeLabel(snapshot, death.placeId)}` : ''}</p>
         <p className="gn-tags">
-          {person.living ? <span className="gn-badge private">Living · private</span> : <span className="gn-badge">Deceased</span>}
+          {person.living ? <span className="gn-badge">Living</span> : <span className="gn-badge">Deceased</span>}
           <span className={`gn-badge ${person.status === 'confirmed' ? 'high' : 'medium'}`}>{person.status === 'confirmed' ? 'Confirmed' : 'Candidate'}</span>
           <span className="gn-badge">{sourceCount} {sourceCount === 1 ? 'source' : 'sources'}</span>
           {isRoot && <span className="gn-badge high">Home person</span>}
         </p>
       </div>
     </div>
-    <p className="gn-known">{person.living ? 'Private' : person.knownFor ?? 'No summary yet.'}</p>
+    <p className="gn-known">{person.knownFor ?? 'No summary yet.'}</p>
     <div className="gn-toolbar">
       <button type="button" className="gn-button ghost" onClick={() => setEditing({ kind: 'edit' })}><Pencil size={14}/>Edit</button>
       <button type="button" className="gn-button ghost" onClick={() => setEditing({ kind: 'add' })}><UserPlus size={14}/>Add relative</button>

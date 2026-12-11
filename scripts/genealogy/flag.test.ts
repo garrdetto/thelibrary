@@ -80,6 +80,8 @@ test('non-GET genealogy requests from another origin are refused', async () => {
 })
 
 test('first-use schema matches the migration', () => {
-  const migration = readFileSync(new URL('../../migrations/0059_genealogy.sql', import.meta.url), 'utf8').split('\n').filter(line => line.startsWith('CREATE')).map(line => line.replace(/;$/, ''))
-  assert.deepEqual([...GENEALOGY_SCHEMA], migration)
+  const lines = (file: string, prefix: string) => readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8').split('\n').filter(line => line.startsWith(prefix)).map(line => line.replace(/;$/, ''))
+  const created = lines('0059_genealogy.sql', 'CREATE').filter(line => !line.includes('TRIGGER IF NOT EXISTS gen_living_'))
+  assert.deepEqual(GENEALOGY_SCHEMA.filter(line => line.startsWith('CREATE')), created)
+  assert.deepEqual(GENEALOGY_SCHEMA.filter(line => line.startsWith('DROP')), lines('0062_genealogy_living.sql', 'DROP'))
 })

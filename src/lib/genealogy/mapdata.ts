@@ -26,7 +26,7 @@ export function mapData(snapshot: TreeSnapshot, relations: Map<string, Relation>
   for (const event of snapshot.events) {
     const person = persons.get(event.personId)
     const place = event.placeId ? places.get(event.placeId) : undefined
-    if (!person || person.living || event.year == null || !place || place.lat == null || place.lon == null) continue
+    if (!person || event.year == null || !place || place.lat == null || place.lon == null) continue
     const surname = person.names.find(name => name.kind === 'birth')?.surname ?? person.names[0]?.surname ?? 'Unknown'
     const point: MapPoint = { id: event.id, personId: person.id, kind: event.kind, year: event.year, lat: place.lat, lon: place.lon, surname, place: [place.city, place.state, place.country].filter(Boolean).join(', '), branch: branchOf(person.id) }
     points.push(point)

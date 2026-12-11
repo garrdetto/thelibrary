@@ -16,8 +16,8 @@ function gedDate(year: number | null, text: string | null) {
 export type GedcomOptions = { includeLiving?: boolean; now?: Date }
 
 /**
- * GEDCOM 5.5.1 (lineage-linked, UTF-8). Living people are left out unless `includeLiving` is set, and even then only
- * their names and sex are written. Places are city, county, state, country.
+ * GEDCOM 5.5.1 (lineage-linked, UTF-8). Living people are left out unless `includeLiving` is set. Places are city,
+ * county, state, country; no addresses or pictures are written.
  */
 export function exportGedcom(snapshot: TreeSnapshot, options: GedcomOptions = {}) {
   const included = snapshot.persons.filter(person => !person.living || options.includeLiving)
@@ -85,20 +85,18 @@ export function exportGedcom(snapshot: TreeSnapshot, options: GedcomOptions = {}
     add(0, `${ids.get(person.id)} INDI`)
     writeName(person)
     add(1, 'SEX', person.sex)
-    if (!person.living) {
-      for (const event of snapshot.events.filter(item => item.personId === person.id && item.kind !== 'marriage')) {
-        const tag = TAGS[event.kind]
-        add(1, tag, event.kind === 'occupation' ? event.detail : null)
-        if (event.kind === 'military') add(2, 'TYPE', 'Military service')
-        const date = gedDate(event.year, event.dateText)
-        if (date) add(2, 'DATE', date)
-        const place = event.placeId ? places.get(event.placeId) : null
-        if (place) add(2, 'PLAC', place)
-        if (event.detail && event.kind !== 'occupation') add(2, 'NOTE', event.detail)
-        if (event.sourceId && sourceIds.has(event.sourceId)) add(2, 'SOUR', sourceIds.get(event.sourceId)!)
-      }
-      if (person.knownFor) add(1, 'NOTE', person.knownFor)
+    for (const event of snapshot.events.filter(item => item.personId === person.id && item.kind !== 'marriage')) {
+      const tag = TAGS[event.kind]
+      add(1, tag, event.kind === 'occupation' ? event.detail : null)
+      if (event.kind === 'military') add(2, 'TYPE', 'Military service')
+      const date = gedDate(event.year, event.dateText)
+      if (date) add(2, 'DATE', date)
+      const place = event.placeId ? places.get(event.placeId) : null
+      if (place) add(2, 'PLAC', place)
+      if (event.detail && event.kind !== 'occupation') add(2, 'NOTE', event.detail)
+      if (event.sourceId && sourceIds.has(event.sourceId)) add(2, 'SOUR', sourceIds.get(event.sourceId)!)
     }
+    if (person.knownFor) add(1, 'NOTE', person.knownFor)
     for (const [key, family] of families) {
       if (family.husband === person.id || family.wife === person.id) add(1, 'FAMS', familyIds.get(key)!)
       if (family.children.has(person.id)) add(1, 'FAMC', familyIds.get(key)!)
@@ -116,7 +114,7 @@ export function exportGedcom(snapshot: TreeSnapshot, options: GedcomOptions = {}
     }
     for (const child of family.children) add(1, 'CHIL', ids.get(child)!)
   }
-  const usedSources = new Set(snapshot.events.filter(event => ids.has(event.personId) && !byId.get(event.personId)?.living).map(event => event.sourceId).filter(Boolean))
+  const usedSources = new Set(snapshot.events.filter(event => ids.has(event.personId)).map(event => event.sourceId).filter(Boolean))
   for (const source of snapshot.sources) {
     if (!usedSources.has(source.id)) continue
     add(0, `${sourceIds.get(source.id)} SOUR`)

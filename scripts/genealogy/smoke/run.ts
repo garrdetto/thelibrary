@@ -9,7 +9,7 @@ import { bigTree } from '../fixtures/big-tree'
 /**
  * Browser smoke test for the Explorer tab: serves the real React app with the 500-person fixture behind a fake
  * /api/genealogy, then checks there are no console errors, a pivot re-renders in under 100 ms, the keyboard path works,
- * and living people show no place or "known for" text. Run with `tsx scripts/genealogy/smoke/run.ts`.
+ * and living people show no photo. Run with `tsx scripts/genealogy/smoke/run.ts`.
  */
 const root = path.dirname(fileURLToPath(import.meta.url))
 const snapshot = bigTree(500)
@@ -46,8 +46,7 @@ try {
   for (const living of snapshot.persons.filter(person => person.living).slice(0, 20)) {
     const card = page.locator(`[data-person="${living.id}"]`)
     if (!await card.count()) continue
-    const text = await card.textContent() ?? ''
-    for (const place of snapshot.places) if (place.city) assert.ok(!text.includes(place.city), `living card shows ${place.city}`)
+    assert.ok(!(await card.locator('image').getAttribute('href') ?? '').includes('/api/genealogy/photo'), 'living card shows a photo')
   }
 
   const target = page.locator('.gn-card:not(.is-root)').first()
@@ -58,7 +57,7 @@ try {
   assert.ok(pivotMs < 100, `pivot took ${pivotMs} ms`)
   assert.equal(await page.locator('.gn-card.is-root').getAttribute('data-person'), targetId)
   const targetPerson = snapshot.persons.find(person => person.id === targetId)!
-  if (!targetPerson.living) assert.deepEqual(expandCalls, [targetId])
+  assert.ok(targetPerson && expandCalls.includes(targetId!))
 
   await chart.focus()
   const before = await chart.getAttribute('aria-activedescendant')

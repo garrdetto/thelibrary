@@ -13,7 +13,7 @@ export function Timeline({ api, onOpen }: { api: TreeApi; onOpen: (personId: str
   const data = useMemo(() => timeline(snapshot, relations, graph), [snapshot, relations, graph])
   const [showBackground, setShowBackground] = useState(true)
 
-  if (!data.bands.length) return <div className="gn-empty"><h2>Nothing dated yet</h2><p>Records with years for deceased relatives appear here by decade. Living people are not shown.</p></div>
+  if (!data.bands.length) return <div className="gn-empty"><h2>Nothing dated yet</h2><p>Records with years for relatives appear here by decade.</p></div>
 
   return <div className="gn-timeline">
     <label className="gn-check"><input type="checkbox" checked={showBackground} onChange={event => setShowBackground(event.target.checked)}/>Show what was happening at the time</label>

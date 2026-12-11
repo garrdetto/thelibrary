@@ -9,7 +9,7 @@ const empty = { lastName: '', firstName: '', birthYear: '', deathYear: '' }
 const yearOf = (value: string) => { const year = Number.parseInt(value, 10); return Number.isFinite(year) ? year : null }
 
 /**
- * The one search that builds a whole tree: finds a deceased person in the public records, and picking them creates a
+ * The one search that builds a whole tree: finds a living or deceased person in the public records, and picking them creates a
  * tree with them as the home person. Research then reaches every parent, spouse and child by itself.
  */
 export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: boolean }) {
@@ -43,7 +43,7 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
   return <section className={compact ? 'gn-start compact' : 'gn-start gn-panel'} aria-label="Build a family tree from one search">
     {!compact && <>
       <h2><TreePine size={18} aria-hidden/> Build a family tree from one search</h2>
-      <p className="gn-muted">Search for an ancestor who has died. Pick the right person and the whole tree builds itself: every parent, grandparent, spouse, child and grandchild the public records reach, each one researched on their own (WikiTree profiles, Library of Congress newspapers and Wikidata). Living relatives appear by name only.</p>
+      <p className="gn-muted">Search for anyone, living or deceased. Pick the right person and the whole tree builds itself: every parent, grandparent, spouse, child and grandchild the public records reach, each one researched on their own (WikiTree profiles, Library of Congress newspapers and Wikidata). Places stop at the city; addresses and pictures are never kept.</p>
     </>}
     <form className="gn-psearch" onSubmit={event => void submit(event)} role="search" aria-label="Search public family records">
       <div className="gn-psearch-fields">
@@ -56,11 +56,11 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
     </form>
     {error && <p className="gn-error" role="alert">{error}</p>}
     {matches && <div className="gn-psearch-results" aria-live="polite">
-      {matches.length === 0 ? <p className="gn-muted">No public record of a deceased person matches. Try only the last name, a different spelling, or leave the years out.</p> : <>
+      {matches.length === 0 ? <p className="gn-muted">No public record matches. Try only the last name, a different spelling, or leave the years out.</p> : <>
         <p className="gn-muted small">{matches.length} {matches.length === 1 ? 'person' : 'people'} found. Choose the right one to build the tree.</p>
         <ul>{matches.map(match => <li key={match.key}>
           <button type="button" className="gn-button ghost" disabled={api.busy} onClick={() => build(match)}><TreePine size={14} aria-hidden/>Build tree</button>{' '}
-          <strong>{match.name}</strong> <span className="gn-muted">{match.birthYear ?? '?'}–{match.deathYear ?? '?'}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
+          <strong>{match.name}</strong> <span className="gn-muted">{match.birthYear ?? '?'}–{match.deathYear ?? (match.birthYear != null && new Date().getFullYear() - match.birthYear < 100 ? 'living' : '?')}{match.birthPlace ? ` · born ${match.birthPlace}` : ''}{match.deathPlace ? ` · died ${match.deathPlace}` : ''}</span>
           {match.url && <> <a href={match.url} target="_blank" rel="noreferrer noopener" aria-label={`Open the WikiTree profile of ${match.name}`}><ExternalLink size={12} aria-hidden/></a></>}
         </li>)}</ul>
       </>}

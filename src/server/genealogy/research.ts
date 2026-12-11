@@ -1,5 +1,5 @@
 import type { Env } from '../env.js'
-import { currentYearNow, isLiving } from '../../lib/genealogy/living.js'
+import { currentYearNow } from '../../lib/genealogy/living.js'
 import { foldName, isNameCandidate } from '../../lib/genealogy/phonetics.js'
 import type { EdgeKind, EventKind, Sex } from '../../lib/genealogy/types.js'
 import { backoffAfter, enqueueFollowUp, enqueueResearch, MAX_ATTEMPTS, researchable, type JobKind } from './jobs.js'
@@ -62,19 +62,13 @@ async function queueGeocode(env: Db, deps: ResearchDeps, person: PersonFacts) {
   for (const row of results) await enqueueFollowUp(env, person.treeId, person.id, 'geocode', row.id, deps.now?.(), deps.currentYear)
 }
 
-/** Whether a WikiTree profile counts as living by our rule (not WikiTree's alone): living profiles keep names only. */
-function profileLiving(profile: WikiTreePerson, currentYear: number) {
-  return profile.living || isLiving({ birthYear: profile.birthYear, deathYear: profile.deathYear }, [], currentYear)
-}
-
-/** Records a WikiTree profile against a tree person: the link, and birth and death with their places (deceased only). */
+/** Records a WikiTree profile against a tree person: the link, and birth and death with their places (city level). */
 async function applyProfile(env: Db, deps: ResearchDeps, person: PersonFacts, profile: WikiTreePerson) {
   const currentYear = deps.currentYear ?? currentYearNow()
   if (!profile.key) return
   const sourceId = await addSource(env, { provider: 'wikitree', externalId: profile.key, url: profile.url, title: `WikiTree profile ${profile.key}`, citation: 'WikiTree, the free family tree' })
   const already = await env.DB.prepare('SELECT id FROM gen_evidence WHERE subject_id = ? AND field = \'profile\' AND source_id = ?').bind(person.id, sourceId).first()
   if (!already) await addEvidence(env, { subjectId: person.id, field: 'profile', value: profile.key, sourceId, weight: 1, spanStart: null, spanEnd: null })
-  if (profileLiving(profile, currentYear)) return
   if (profile.birthYear != null && !(await hasEvent(env, person.id, 'birth', sourceId))) {
     await addEvent(env, person.treeId, person.id, { kind: 'birth', year: profile.birthYear, dateText: profile.birthDate, place: profile.birthPlace as PlaceFields | null, sourceId }, currentYear)
     await addEvidence(env, { subjectId: person.id, field: 'birth', value: [profile.birthDate, placeText(profile.birthPlace)].filter(Boolean).join(', '), sourceId, weight: 1, spanStart: null, spanEnd: null })
@@ -87,8 +81,7 @@ async function applyProfile(env: Db, deps: ResearchDeps, person: PersonFacts, pr
 
 const placeText = (place: WikiTreePerson['birthPlace']) => place ? [place.city, place.county, place.state, place.country].filter(Boolean).join(', ') : null
 
-function profileMatches(person: PersonFacts, profile: WikiTreePerson, currentYear: number) {
-  if (profileLiving(profile, currentYear)) return false
+function profileMatches(person: PersonFacts, profile: WikiTreePerson) {
   if (!profile.surname || !person.surname || !(isNameCandidate(profile.surname, person.surname) || (person.marriedSurname && profile.marriedSurname && isNameCandidate(profile.marriedSurname, person.marriedSurname)))) return false
   if (person.given && profile.given && foldName(person.given) !== foldName(profile.given) && !isNameCandidate(person.given, profile.given)) return false
   if (person.sex !== 'U' && profile.sex !== 'U' && person.sex !== profile.sex) return false
@@ -104,7 +97,7 @@ async function wikitreePerson(env: Db, deps: ResearchDeps, person: PersonFacts) 
   if (key) profile = (await getPeople(deps.context, [key])).people[0]
   else if (person.surname) {
     const { people } = await searchPerson(deps.context, { lastName: person.surname, firstName: person.given, birthYear: person.birthYear, deathYear: person.deathYear, limit: 10 })
-    const matches = people.filter(candidate => profileMatches(person, candidate, currentYear))
+    const matches = people.filter(candidate => profileMatches(person, candidate))
     if (matches.length === 1) profile = matches[0]
   }
   if (!profile) return 'no matching public profile'
@@ -117,7 +110,7 @@ async function wikitreePerson(env: Db, deps: ResearchDeps, person: PersonFacts) 
     if (!known) await addEvidence(env, { subjectId: person.id, field: 'notable', value: notable.match.description, sourceId, weight: 1, spanStart: null, spanEnd: null })
   }
   const after = await facts(env, person.id)
-  if (after && !after.living) {
+  if (after) {
     await enqueueResearch(env, person.treeId, person.id, ['wikitree-relatives'], deps.now?.(), currentYear)
     await enqueueFollowUp(env, person.treeId, person.id, 'summarize', null, deps.now?.(), currentYear)
     await queueGeocode(env, deps, after)
@@ -146,15 +139,13 @@ async function findByName(env: Db, ids: string[], name: { given: string | null; 
 }
 
 /**
- * Adds a relative found by a source. Anyone our rule calls living is created as a placeholder: names and sex only, no
- * years, never researched. Links are candidate (dashed) until the admin confirms them, and a link that breaks a rule is
- * skipped rather than saved.
+ * Adds a relative found by a source, living or deceased, with the years the source gives. Links are candidate (dashed)
+ * until the admin confirms them, and a link that breaks a rule is skipped rather than saved.
  */
 async function addRelative(env: Db, deps: ResearchDeps, treeId: string, anchorId: string, relation: 'parent' | 'spouse' | 'child', found: { given: string | null; middle: string | null; surname: string | null; marriedSurname?: string | null; sex: Sex; birthYear: number | null; deathYear: number | null; living: boolean }, confidence: number) {
   const currentYear = deps.currentYear ?? currentYearNow()
-  const living = found.living || isLiving({ birthYear: found.birthYear, deathYear: found.deathYear }, [], currentYear)
   const names = [{ kind: 'birth' as const, given: found.given, middle: found.middle, surname: found.surname }, ...(found.marriedSurname ? [{ kind: 'married' as const, given: found.given, middle: found.middle, surname: found.marriedSurname }] : [])]
-  const id = await createPerson(env, treeId, { sex: found.sex, birthYear: living ? null : found.birthYear, deathYear: living ? null : found.deathYear, status: 'candidate', names }, currentYear)
+  const id = await createPerson(env, treeId, { sex: found.sex, birthYear: found.birthYear, deathYear: found.deathYear, status: 'candidate', names }, currentYear)
   const [from, to, kind]: [string, string, EdgeKind] = relation === 'parent' ? [id, anchorId, 'parent_of'] : relation === 'child' ? [anchorId, id, 'parent_of'] : [anchorId, id, 'spouse_of']
   try {
     await validateLink(env, treeId, kind as 'parent_of' | 'spouse_of', from, to)
@@ -303,6 +294,7 @@ export async function applyExtraction(env: Db, deps: ResearchDeps, person: Perso
     const id = await addRelative(env, deps, person.treeId, person.id, relation, { given: relative.given, middle: relative.middle, surname: relative.surname, sex: 'U', birthYear: null, deathYear: null, living: true }, 0.5)
     if (id) {
       await addEvidence(env, { subjectId: id, field: 'named-in-notice', value: relative.name, sourceId, weight: 0.5, spanStart: relative.span.spanStart, spanEnd: relative.span.spanEnd })
+      await enqueueResearch(env, person.treeId, id, undefined, deps.now?.(), currentYear)
       added++
     }
   }
@@ -337,12 +329,11 @@ async function extract(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, person:
 
 async function summarizeJob(env: Db, deps: ResearchDeps, person: PersonFacts) {
   if (!deps.model) return 'skipped: no AI key'
-  if (person.living) return 'skipped: living'
   const { results } = await env.DB.prepare('SELECT source_id, field, value FROM gen_evidence WHERE subject_id = ? AND field <> \'profile\' ORDER BY weight DESC LIMIT 60').bind(person.id).all<{ source_id: string; field: string; value: string }>()
   const text = await summarize(deps.model, [person.given, person.middle, person.surname].filter(Boolean).join(' '), results.map(row => ({ sourceId: row.source_id, field: row.field, value: row.value })))
   if (!text) return 'nothing to say'
   const still = await facts(env, person.id)
-  if (!still || still.living) return 'skipped: living'
+  if (!still) return 'skipped: removed'
   await setKnownFor(env, person.id, text)
   return 'summarized'
 }
@@ -356,12 +347,12 @@ async function geocodeJob(env: Db, deps: ResearchDeps, placeId: string) {
   return 'mapped'
 }
 
-/** Runs one job. Living people are re-checked first: a job for someone now classified living does nothing. */
+/** Runs one job for a person still in the tree. */
 export async function runJob(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, job: JobRow) {
   const currentYear = deps.currentYear ?? currentYearNow()
   const [kind, payload] = job.kind.split(':') as [JobKind, string | undefined]
   if (kind === 'geocode' && payload) return geocodeJob(env, deps, payload)
-  if (!(await researchable(env, job.person_id, currentYear))) return 'skipped: living'
+  if (!(await researchable(env, job.person_id, currentYear))) return 'skipped: removed'
   const person = await facts(env, job.person_id)
   if (!person) return 'skipped: removed'
   switch (kind) {
@@ -408,14 +399,14 @@ export async function runDueJobs(env: Db & Pick<Env, 'FILES'>, deps: ResearchDep
 
 
 /**
- * Adds WikiTree search matches to a tree as candidates and queues research for them. Profiles our rule calls living
- * are left out entirely: searching never seeds a living person. Profiles already in the tree are skipped.
+ * Adds WikiTree search matches (living or deceased) to a tree as candidates and queues research for them. Profiles
+ * already in the tree are skipped.
  */
 export async function seedFromWikiTree(env: Db, deps: ResearchDeps, treeId: string, query: { lastName: string; firstName?: string | null; birthYear?: number | null; yearRange?: number }) {
   const currentYear = deps.currentYear ?? currentYearNow()
   const { people } = await searchPerson(deps.context, { lastName: query.lastName, firstName: query.firstName, birthYear: query.birthYear ?? null, limit: 25 })
   const range = query.yearRange ?? 2
-  const wanted = people.filter(profile => !profileLiving(profile, currentYear) && profile.key && (query.birthYear == null || (profile.birthYear != null && Math.abs(profile.birthYear - query.birthYear) <= range))).slice(0, 10)
+  const wanted = people.filter(profile => profile.key && (query.birthYear == null || (profile.birthYear != null && Math.abs(profile.birthYear - query.birthYear) <= range))).slice(0, 10)
   const added: string[] = []
   for (const profile of wanted) {
     if (await personForKey(env, treeId, profile.key!)) continue
@@ -434,16 +425,15 @@ export async function seedFromWikiTree(env: Db, deps: ResearchDeps, treeId: stri
 export type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null }
 
 /**
- * Looks a person up on WikiTree for the first search of a new tree. Only deceased public profiles come back (our living
- * rule), closest birth year first. Nothing is saved.
+ * Looks a person up on WikiTree for the first search of a new tree: living and deceased public profiles, closest
+ * birth year first. Nothing is saved.
  */
 export async function findOnline(deps: ResearchDeps, query: { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearRange?: number }) {
-  const currentYear = deps.currentYear ?? currentYearNow()
   const range = query.yearRange ?? 5
   const { people } = await searchPerson(deps.context, { lastName: query.lastName, firstName: query.firstName, birthYear: query.birthYear ?? null, deathYear: query.deathYear ?? null, limit: 50 })
   const near = (wanted: number | null | undefined, found: number | null) => wanted == null || (found != null && Math.abs(found - wanted) <= range)
   return people
-    .filter(profile => profile.key && !profileLiving(profile, currentYear) && near(query.birthYear, profile.birthYear) && near(query.deathYear, profile.deathYear))
+    .filter(profile => profile.key && near(query.birthYear, profile.birthYear) && near(query.deathYear, profile.deathYear))
     .sort((a, b) => query.birthYear == null ? (a.birthYear ?? 9999) - (b.birthYear ?? 9999) : Math.abs((a.birthYear ?? 0) - query.birthYear) - Math.abs((b.birthYear ?? 0) - query.birthYear))
     .slice(0, 25)
     .map((profile): OnlineMatch => ({ key: profile.key!, name: [profile.given, profile.middle, profile.surname].filter(Boolean).join(' ') + (profile.marriedSurname ? ` (${profile.marriedSurname})` : ''), birthYear: profile.birthYear, deathYear: profile.deathYear, birthPlace: placeText(profile.birthPlace), deathPlace: placeText(profile.deathPlace), url: profile.url }))
@@ -451,12 +441,12 @@ export async function findOnline(deps: ResearchDeps, query: { lastName: string; 
 
 /**
  * Starts a tree's home person from one WikiTree profile and queues their research, which then crawls every parent,
- * spouse and child outward (up to CRAWL_LIMIT people). Returns the new person's id, or null for a living or missing profile.
+ * spouse and child outward (up to CRAWL_LIMIT people). Returns the new person's id, or null for a missing profile.
  */
 export async function startFromProfile(env: Db, deps: ResearchDeps, treeId: string, key: string) {
   const currentYear = deps.currentYear ?? currentYearNow()
   const profile = (await getPeople(deps.context, [key])).people[0]
-  if (!profile?.key || profileLiving(profile, currentYear)) return null
+  if (!profile?.key) return null
   const existing = await personForKey(env, treeId, profile.key)
   if (existing) return existing
   const names = [{ kind: 'birth' as const, given: profile.given, middle: profile.middle, surname: profile.surname }, ...(profile.marriedSurname ? [{ kind: 'married' as const, given: profile.given, middle: profile.middle, surname: profile.marriedSurname }] : [])]
