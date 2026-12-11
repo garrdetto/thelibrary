@@ -149,6 +149,12 @@ test('a fixture-driven research run over five generations keeps every living-per
   assert.deepEqual(unfinished, [], 'every job finished')
 })
 
+test('every rate stays under the published limit', () => {
+  const published = { wikitree: 200, locgov: 20, loctext: 150, wikidata: 60, geonames: 1000 / 60 } as const
+  for (const [name, rate] of Object.entries(RATES)) assert.ok(rate.perMinute + rate.burst / 60 <= published[name as keyof typeof published] * 0.85, name)
+  assert.ok(RATES.geonames.perMinute * 60 * 24 < 20_000, 'GeoNames daily limit')
+})
+
 test('the limiter never exceeds its rate in a simulated burst', () => {
   for (const [name, rate] of Object.entries(RATES)) {
     let clock = 0
