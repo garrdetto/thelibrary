@@ -15,6 +15,7 @@ import { clichesIn, echoedIdeas, keptLineShare, normalizeLine, readSong, repeats
 import type { Creation, Message, SongSettings, StudioMode } from '../../lib/studio-types'
 import { rendererEngine, studioRenderers } from '../../lib/pc-images'
 import { queuePcPicture, waitingPcJobs, type PcStudioLink } from '../pc-jobs'
+import { conversationItem, findConversation, saveConversation } from '../chat-conversations'
 
 type CreationRow = {
   id: string; user_id: string; kind: StudioMode; title: string; prompt: string; content: string; messages: string
@@ -205,6 +206,32 @@ function rejectCode(kind: 'chat' | 'image' | 'lyrics', ...texts: (string | undef
   if (texts.some(text => text && looksLikeCode(text))) throw new HttpError(422, NO_CODE_MESSAGE[kind])
 }
 
+/** One AI chat reply. `previousId` names a saved conversation (or, from older pages, a chat creation); the whole conversation is saved after every reply. */
+async function chatTurn(env: Env, user: SessionUser, prompt: string, previousId: string | undefined) {
+  let conversation = previousId ? await findConversation(env, user.id, previousId) : null
+  let earlier: Message[] = []
+  let title = prompt.slice(0, 55)
+  if (conversation) {
+    earlier = parseStored<Message[]>(conversation.messages, [])
+    title = conversation.title
+  } else if (previousId) {
+    const legacy = await findCreation(env, user, previousId)
+    if (!legacy || legacy.kind !== 'chat') return json({ error: 'That chat is no longer saved. Start a new one.' }, 404)
+    earlier = parseStored<Message[]>(legacy.messages, [])
+    title = legacy.title
+  }
+  studioReady(env)
+  const messages: Message[] = [...earlier, { role: 'user', content: prompt }]
+  const result = await askStudio(env, { system: CHAT_SYSTEM, maxTokens: 8000, messages: alternate(messages.slice(-17)) })
+  const content = result.text
+  if (!content && result.refused) return json({ error: 'The assistant can’t help with that one. Try asking another way.' }, 422)
+  if (!content) return json({ error: 'The assistant returned no text. Please try another prompt.' }, 422)
+  if (looksLikeProgram(content)) return json({ error: NO_CODE_MESSAGE.chat }, 422)
+  messages.push({ role: 'assistant', content })
+  conversation = await saveConversation(env, user.id, conversation, title, messages)
+  return json({ item: conversationItem(conversation) })
+}
+
 export async function studio(request: Request, env: Env) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
@@ -213,6 +240,7 @@ export async function studio(request: Request, env: Env) {
   if (!user.pages.includes(body.kind)) return json({ error: 'Access to this studio is required.' }, 403)
   // Chat prompts may quote a console error or an element copied from DevTools, so the chat model applies its own rule.
   if (body.kind !== 'chat') rejectCode(body.kind, body.prompt, body.settings?.instructions, body.settings?.customGenre, body.settings?.artist, body.selection?.replacement, body.rules)
+  if (body.kind === 'chat') return chatTurn(env, user, body.prompt, body.previousId)
   let previous: CreationRow | null = null
   if (body.previousId) {
     previous = await findCreation(env, user, body.previousId)
@@ -370,18 +398,6 @@ ${noCode}`
     await env.FILES.put(imageKey(user, id), painted.bytes, { metadata: { mime: imageMime } })
     const title = (plan.title || body.prompt).trim().slice(0, 55)
     const row = await saveCreation(env, user, { id, kind: 'image', title, prompt: body.prompt, content: imagePrompt, imageMime, parentId: body.action === 'revise' ? previous?.id : null })
-    return json({ item: publicCreation(row) })
-  }
-
-  if (body.kind === 'chat') {
-    const messages: Message[] = [...parseStored<Message[]>(previous?.messages, []), { role: 'user', content: body.prompt }]
-    const result = await askStudio(env, { system: CHAT_SYSTEM, maxTokens: 8000, messages: alternate(messages.slice(-17)) })
-    const content = result.text
-    if (!content && result.refused) return json({ error: 'The assistant can’t help with that one. Try asking another way.' }, 422)
-    if (!content) return json({ error: 'The assistant returned no text. Please try another prompt.' }, 422)
-    if (looksLikeProgram(content)) return json({ error: NO_CODE_MESSAGE.chat }, 422)
-    messages.push({ role: 'assistant', content })
-    const row = await saveCreation(env, user, { kind: 'chat', title: previous?.title || body.prompt.slice(0, 55), prompt: body.prompt, content, messages })
     return json({ item: publicCreation(row) })
   }
 

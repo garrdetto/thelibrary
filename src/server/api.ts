@@ -47,6 +47,7 @@ import { scoreNotices } from './routes/score-notices'
 import { siteChanges } from './routes/site-changes'
 import { songmaker } from './routes/songmaker'
 import { asset, learning, library, lyricPresets, lyricRules, studio } from './routes/studio'
+import { chatHistory } from './routes/chat-history'
 import { voice } from './routes/voice'
 import { axiomRadar } from './routes/axiom-radar'
 import { axiomBot } from './routes/axiom-bot'
@@ -107,6 +108,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/world-edits': worldEdits,
   '/api/score-notices': scoreNotices,
   '/api/studio': studio,
+  '/api/chat-history': chatHistory,
   '/api/library': library,
   '/api/asset': asset,
   '/api/learning': learning,
