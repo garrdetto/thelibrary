@@ -4,7 +4,9 @@ The owner-only family tree research module at `/genealogy`. Build spec: `docs/su
 
 ## Status
 
-All six phases of the spec are built and merged. The switch stays off until the owner turns it on in the admin console Overview. WikiTree, loc.gov and Wikidata need no keys. Map coordinates need the optional `GEONAMES_USERNAME` variable (a free GeoNames account with web services enabled), and obituary extraction and known-for summaries need `GEMINI_API_KEY`.
+All six phases of the spec are built and merged.
+
+The research loop's Durable Object is not deployed yet: the Cloudflare account is at its limit of 500 Durable Object namespaces (code 10067), almost all of them left over from preview builds of old branches (`thelibrary_<branch>_<Class>`), so `wrangler deploy` could not create `GenealogyResearch`. Its binding and migration are left out of `wrangler.jsonc` until the owner deletes stale preview namespaces (Workers & Pages → Durable Objects, or `DELETE /accounts/<id>/workers/durable_objects/namespaces/<id>`). Then put back `{ "name": "GENEALOGY_RESEARCH", "class_name": "GenealogyResearch" }` under `durable_objects.bindings` and `{ "tag": "genealogy-research-v1", "new_sqlite_classes": ["GenealogyResearch"] }` at the end of `migrations`. Until then `kickResearch` does nothing and jobs wait in `gen_jobs`; everything else works. The switch stays off until the owner turns it on in the admin console Overview. WikiTree, loc.gov and Wikidata need no keys. Map coordinates need the optional `GEONAMES_USERNAME` variable (a free GeoNames account with web services enabled), and obituary extraction and known-for summaries need `GEMINI_API_KEY`.
 
 ## Access and the switch
 
