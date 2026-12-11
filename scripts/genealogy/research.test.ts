@@ -145,6 +145,9 @@ test('a fixture-driven research run over five generations keeps every living-per
   assert.equal(urls.filter(url => url.includes('Lincoln-990001') && url.includes('getPeople')).length, 0, 'rule 10: a private living profile is never fetched on its own')
   for (const url of urls.filter(url => url.includes('www.loc.gov/collections'))) assert.ok(new URL(url).searchParams.get('dates'), 'loc.gov queries always carry a date window')
 
+  const confirmed = raw.prepare("SELECT COUNT(*) AS n FROM gen_edges WHERE status = 'confirmed'").get() as { n: number }
+  assert.ok(confirmed.n >= 3, 'links both profiles agree on are confirmed by the cross-check')
+
   const unfinished = raw.prepare("SELECT kind, status FROM gen_jobs WHERE status <> 'done'").all()
   assert.deepEqual(unfinished, [], 'every job finished')
 })

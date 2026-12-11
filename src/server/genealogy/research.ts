@@ -31,6 +31,7 @@ type PersonFacts = { id: string; treeId: string; sex: Sex; birthYear: number | n
 
 export const JOBS_PER_ALARM = 20
 const HITS_PER_QUERY = 3
+export const CRAWL_LIMIT = 3000
 
 async function facts(env: Db, personId: string): Promise<PersonFacts | null> {
   const row = await env.DB.prepare('SELECT id, tree_id, sex, birth_year, death_year, living FROM gen_persons WHERE id = ?').bind(personId).first<{ id: string; tree_id: string; sex: Sex; birth_year: number | null; death_year: number | null; living: number }>()
@@ -174,6 +175,8 @@ async function wikitreeRelatives(env: Db, deps: ResearchDeps, person: PersonFact
   }
   if (!key) return 'no linked profile'
   const found = await getRelatives(deps.context, key)
+  const size = await env.DB.prepare('SELECT COUNT(*) AS n FROM gen_persons WHERE tree_id = ?').bind(person.treeId).first<{ n: number }>()
+  const crawl = Number(size?.n ?? 0) < CRAWL_LIMIT
   let added = 0
   const groups: ['parent' | 'spouse' | 'child', WikiTreePerson[]][] = [['parent', found.parents], ['spouse', found.spouses], ['child', found.children]]
   for (const [relation, list] of groups) {
@@ -182,7 +185,10 @@ async function wikitreeRelatives(env: Db, deps: ResearchDeps, person: PersonFact
       const linked = await personForKey(env, person.treeId, profile.key)
       const current = await relativesOf(env, person.treeId, person.id)
       const pool = relation === 'parent' ? current.parents : relation === 'child' ? current.children : current.spouses
-      if (linked && pool.includes(linked)) continue
+      if (linked && pool.includes(linked)) {
+        await crossConfirm(env, person.treeId, person.id, linked, relation)
+        continue
+      }
       const existing = linked ? await facts(env, linked) : await findByName(env, pool, profile)
       let id = existing?.id ?? null
       if (!id) {
@@ -196,10 +202,22 @@ async function wikitreeRelatives(env: Db, deps: ResearchDeps, person: PersonFact
       const target = await facts(env, id)
       if (!target) continue
       await applyProfile(env, deps, target, profile)
-      await enqueueResearch(env, person.treeId, id, undefined, deps.now?.(), currentYear)
+      if (crawl) await enqueueResearch(env, person.treeId, id, undefined, deps.now?.(), currentYear)
     }
   }
   return `${added} relatives added`
+}
+
+/**
+ * A link both people's own profiles agree on: found from one side, then listed again when the other person was
+ * researched on their own. The link becomes confirmed, and so do both people.
+ */
+async function crossConfirm(env: Db, treeId: string, personId: string, otherId: string, relation: 'parent' | 'spouse' | 'child') {
+  const [from, to] = relation === 'parent' ? [otherId, personId] : [personId, otherId]
+  const kind = relation === 'spouse' ? 'spouse_of' : 'parent_of'
+  const result = await env.DB.prepare('UPDATE gen_edges SET status = \'confirmed\', confidence = MAX(confidence, 0.95) WHERE tree_id = ? AND kind = ? AND status = \'candidate\' AND ((from_id = ? AND to_id = ?) OR (? = \'spouse_of\' AND from_id = ? AND to_id = ?))')
+    .bind(treeId, kind, from, to, kind, to, from).run()
+  if (result.meta.changes) await env.DB.prepare('UPDATE gen_persons SET status = \'confirmed\' WHERE tree_id = ? AND id IN (?, ?) AND status = \'candidate\'').bind(treeId, personId, otherId).run()
 }
 
 function locTemplates(kind: JobKind): LocTemplate[] {
@@ -360,13 +378,14 @@ export async function runJob(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, j
  * Drains up to `limit` due jobs for a tree. Failures back off (30 s, 2 min, 10 min, 1 h, 6 h) and fail for good after
  * five attempts; a rate limit puts the job back without counting an attempt. Returns when the next job is due.
  */
-export async function runDueJobs(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, treeId: string, limit = JOBS_PER_ALARM) {
+export async function runDueJobs(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, treeId: string, limit = JOBS_PER_ALARM, budgetMs = Infinity) {
   const clock = deps.now ?? Date.now
+  const started = Date.now()
   await env.DB.prepare("UPDATE gen_jobs SET status = 'queued' WHERE tree_id = ? AND status = 'running'").bind(treeId).run()
   let ran = 0
-  for (; ran < limit; ran++) {
+  for (; ran < limit && Date.now() - started < budgetMs; ran++) {
     const now = clock()
-    const job = await env.DB.prepare('SELECT id, tree_id, person_id, kind, attempts FROM gen_jobs WHERE tree_id = ? AND status = \'queued\' AND next_run_at <= ? ORDER BY next_run_at, id LIMIT 1').bind(treeId, now).first<JobRow>()
+    const job = await env.DB.prepare('SELECT id, tree_id, person_id, kind, attempts FROM gen_jobs WHERE tree_id = ? AND status = \'queued\' AND next_run_at <= ? ORDER BY kind NOT LIKE \'wikitree-%\', next_run_at, id LIMIT 1').bind(treeId, now).first<JobRow>()
     if (!job) break
     await env.DB.prepare('UPDATE gen_jobs SET status = \'running\' WHERE id = ?').bind(job.id).run()
     try {
@@ -410,4 +429,42 @@ export async function seedFromWikiTree(env: Db, deps: ResearchDeps, treeId: stri
     added.push(id)
   }
   return { found: people.length, added }
+}
+
+export type OnlineMatch = { key: string; name: string; birthYear: number | null; deathYear: number | null; birthPlace: string | null; deathPlace: string | null; url: string | null }
+
+/**
+ * Looks a person up on WikiTree for the first search of a new tree. Only deceased public profiles come back (our living
+ * rule), closest birth year first. Nothing is saved.
+ */
+export async function findOnline(deps: ResearchDeps, query: { lastName: string; firstName?: string | null; birthYear?: number | null; deathYear?: number | null; yearRange?: number }) {
+  const currentYear = deps.currentYear ?? currentYearNow()
+  const range = query.yearRange ?? 5
+  const { people } = await searchPerson(deps.context, { lastName: query.lastName, firstName: query.firstName, birthYear: query.birthYear ?? null, deathYear: query.deathYear ?? null, limit: 50 })
+  const near = (wanted: number | null | undefined, found: number | null) => wanted == null || (found != null && Math.abs(found - wanted) <= range)
+  return people
+    .filter(profile => profile.key && !profileLiving(profile, currentYear) && near(query.birthYear, profile.birthYear) && near(query.deathYear, profile.deathYear))
+    .sort((a, b) => query.birthYear == null ? (a.birthYear ?? 9999) - (b.birthYear ?? 9999) : Math.abs((a.birthYear ?? 0) - query.birthYear) - Math.abs((b.birthYear ?? 0) - query.birthYear))
+    .slice(0, 25)
+    .map((profile): OnlineMatch => ({ key: profile.key!, name: [profile.given, profile.middle, profile.surname].filter(Boolean).join(' ') + (profile.marriedSurname ? ` (${profile.marriedSurname})` : ''), birthYear: profile.birthYear, deathYear: profile.deathYear, birthPlace: placeText(profile.birthPlace), deathPlace: placeText(profile.deathPlace), url: profile.url }))
+}
+
+/**
+ * Starts a tree's home person from one WikiTree profile and queues their research, which then crawls every parent,
+ * spouse and child outward (up to CRAWL_LIMIT people). Returns the new person's id, or null for a living or missing profile.
+ */
+export async function startFromProfile(env: Db, deps: ResearchDeps, treeId: string, key: string) {
+  const currentYear = deps.currentYear ?? currentYearNow()
+  const profile = (await getPeople(deps.context, [key])).people[0]
+  if (!profile?.key || profileLiving(profile, currentYear)) return null
+  const existing = await personForKey(env, treeId, profile.key)
+  if (existing) return existing
+  const names = [{ kind: 'birth' as const, given: profile.given, middle: profile.middle, surname: profile.surname }, ...(profile.marriedSurname ? [{ kind: 'married' as const, given: profile.given, middle: profile.middle, surname: profile.marriedSurname }] : [])]
+  const id = await createPerson(env, treeId, { sex: profile.sex, birthYear: profile.birthYear, deathYear: profile.deathYear, status: 'confirmed', names }, currentYear)
+  const person = await facts(env, id)
+  if (!person) return null
+  await applyProfile(env, deps, person, profile)
+  await enqueueResearch(env, treeId, id, undefined, deps.now?.(), currentYear)
+  await enqueueFollowUp(env, treeId, id, 'summarize', null, deps.now?.(), currentYear)
+  return id
 }
