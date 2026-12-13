@@ -9,7 +9,7 @@ import { currentYearNow, looksLikeStreetAddress } from '../../lib/genealogy/livi
 import { hasContact } from '../../lib/genealogy/redact.js'
 import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
 import { expandAround } from '../genealogy/expand.js'
-import { enqueueResearch, researchLog } from '../genealogy/jobs.js'
+import { enqueueResearch, researchLog, retryUnmatched } from '../genealogy/jobs.js'
 import { kickResearch } from '../genealogy/research-do.js'
 import { CRAWL_LIMIT, runDueJobs, seedFromWikiTree, startFromProfile } from '../genealogy/research.js'
 import { bridgeStatus, cancelTreeResearch } from '../genealogy/bridge.js'
@@ -213,7 +213,7 @@ async function runAction(env: Env, ownerId: string, input: z.infer<typeof action
     }
     case 'research': {
       await requirePerson(env, tree.id, input.personId)
-      const queued = await enqueueResearch(env, tree.id, input.personId)
+      const queued = await retryUnmatched(env, tree.id, [input.personId]) + await enqueueResearch(env, tree.id, input.personId)
       message = queued ? `Queued ${queued} research ${queued === 1 ? 'step' : 'steps'}.` : 'Nothing new to research for this person: every step has already run or is waiting.'
       break
     }
