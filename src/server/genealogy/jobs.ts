@@ -16,6 +16,20 @@ export const DEFAULT_RESEARCH: readonly JobKind[] = ['wikitree-person', 'wikitre
 /** Kinds a pivot may run again when they finished without a match (WikiTree had no profile then, or the PC found no records). */
 export const RETRY_ON_PIVOT: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person']
 
+/**
+ * Puts back the WikiTree and PC research of these people that failed or finished finding nothing (no profile, no
+ * records, no relatives, or records that could not be told apart), so a pivot or "Research this person" asks again.
+ */
+export async function retryUnmatched(env: Db, treeId: string, personIds: readonly string[]) {
+  if (!personIds.length) return 0
+  const kinds = RETRY_ON_PIVOT.map(() => '?').join(', ')
+  const marks = personIds.map(() => '?').join(', ')
+  const result = await env.DB.prepare(`UPDATE gen_jobs SET status = 'queued', attempts = 0, next_run_at = 0, last_error = NULL WHERE tree_id = ? AND kind IN (${kinds}) AND person_id IN (${marks})
+    AND (status = 'failed' OR (status = 'done' AND (last_error LIKE 'no %' OR last_error LIKE '%no records%' OR last_error LIKE '0 relatives checked%' OR last_error LIKE 'records found could not be told apart%')))`)
+    .bind(treeId, ...RETRY_ON_PIVOT, ...personIds).run()
+  return result.meta.changes
+}
+
 type Db = Pick<Env, 'DB'>
 
 /** Wait before the next try after `attempts` failures: 30 s, 2 min, 10 min, 1 h, 6 h. */

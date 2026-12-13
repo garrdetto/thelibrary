@@ -129,3 +129,21 @@ test('a notice\'s own relationship words decide where a survivor goes, and in-la
   ]
   for (const [label, expected] of cases) assert.equal(noticeRelation(label), expected, String(label))
 })
+
+test('"Research this person" asks again when earlier WikiTree or PC research found nothing, and leaves useful results alone', async () => {
+  const { env, tree, cookies } = await setup()
+  const bram = await createPerson(env, tree.id, { sex: 'M', status: 'confirmed', names: [{ kind: 'birth', given: 'Bram', surname: 'Quillfeather' }] }, YEAR)
+  const insert = env.DB.raw.prepare("INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES (?, ?, ?, ?, 'done', 0, 1, ?)")
+  insert.run('job_1', tree.id, bram, 'bridge-person', '0 relatives checked: 0 added, 0 matched, 0 to review, 0 conflicts, 0 refused')
+  insert.run('job_2', tree.id, bram, 'wikitree-person', 'no matching public profile')
+  insert.run('job_3', tree.id, bram, 'wikitree-relatives', '3 relatives added')
+  insert.run('job_4', tree.id, bram, 'locgov-obituary', '0 newspaper pages')
+  const response = await handleApi(request('/api/genealogy/action', { cookie: cookies.owner, origin: 'https://thelibrary.test', body: { action: 'research', treeId: tree.id, personId: bram } }), env)
+  assert.equal(response.status, 200, await response.clone().text())
+  const status = (id: string) => (env.DB.raw.prepare('SELECT status FROM gen_jobs WHERE id = ?').get(id) as { status: string }).status
+  assert.equal(status('job_1'), 'queued', 'empty PC research runs again')
+  assert.equal(status('job_2'), 'queued', 'a missing WikiTree profile is looked up again')
+  assert.equal(status('job_3'), 'done', 'research that found people is kept')
+  assert.equal(status('job_4'), 'done', 'kinds outside the retry list are kept')
+  assert.match((await response.json() as { message: string }).message, /Queued/)
+})

@@ -1,6 +1,6 @@
 import type { Env } from '../env.js'
 import { requirePerson, treeEdges } from './store.js'
-import { enqueueResearch, RETRY_ON_PIVOT } from './jobs.js'
+import { enqueueResearch, retryUnmatched } from './jobs.js'
 import { prioritizePcResearch } from './bridge.js'
 
 /**
@@ -20,9 +20,7 @@ export async function expandAround(env: Pick<Env, 'DB'>, treeId: string, personI
   const ids = [...new Set([personId, ...parents, ...spouses, ...children, ...siblings])]
   const front = ids.slice(0, 90)
   const marks = front.map(() => '?').join(', ')
-  const kinds = RETRY_ON_PIVOT.map(() => '?').join(', ')
-  const retried = await env.DB.prepare(`UPDATE gen_jobs SET status = 'queued', attempts = 0, next_run_at = 0, last_error = NULL WHERE tree_id = ? AND kind IN (${kinds}) AND person_id IN (${marks}) AND (status = 'failed' OR (status = 'done' AND (last_error LIKE 'no %' OR last_error LIKE '%no records%')))`).bind(treeId, ...RETRY_ON_PIVOT, ...front).run()
-  let queued = retried.meta.changes
+  let queued = await retryUnmatched(env, treeId, front)
   for (const id of ids) queued += await enqueueResearch(env, treeId, id)
   await env.DB.prepare(`UPDATE gen_jobs SET next_run_at = 0 WHERE tree_id = ? AND status = 'queued' AND attempts = 0 AND person_id IN (${marks})`).bind(treeId, ...front).run()
   await prioritizePcResearch(env, front)
