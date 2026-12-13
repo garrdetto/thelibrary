@@ -7,6 +7,7 @@ import { eventLabel } from './PersonEditor'
 import { NO_PHOTO_URL } from './PersonCard'
 import { personNames, photoUrl } from './TreeChart/model'
 import { placeLabel } from './PersonPanel'
+import { ResearchLog } from './ResearchLog'
 import type { TreeApi } from './useTree'
 
 const PROVIDERS: Record<Source['provider'], string> = { wikitree: 'WikiTree', locgov: 'Library of Congress', wikidata: 'Wikidata', user: 'Added by you', bridge: 'Found by PC research', gemini: 'Found by Gemini web search', brave: 'Found by Brave web search' }
@@ -111,6 +112,7 @@ export function SourceDrawer({ api, person, relation, onClose, onShowPeople }: {
           {evidenceBySource.get(source.id)?.map(line => <p key={line} className="small">{line}</p>)}
         </li>)}</ul> : <p className="gn-muted">No sources yet.</p>}
       </section>
+      <ResearchLog treeId={snapshot.tree.id} personId={person.id} version={`${snapshot.jobs.queued}-${snapshot.jobs.running}-${snapshot.jobs.waiting ?? 0}-${snapshot.jobs.done}-${snapshot.persons.length}`}/>
       <div className="gn-inline">
         <button type="button" className="gn-button" disabled={api.busy} onClick={() => void api.act({ action: 'research', treeId: snapshot.tree.id, personId: person.id })}><Search size={14}/>Research this person</button>
         <button type="button" className="gn-button ghost" onClick={() => onShowPeople(person.id)}>Edit in People</button>

@@ -7,6 +7,8 @@ export type JobKind = (typeof JOB_KINDS)[number]
 
 export const BACKOFF_MS = [30_000, 120_000, 600_000, 3_600_000, 21_600_000] as const
 export const MAX_ATTEMPTS = 5
+/** How much of a finished job's outcome is kept for the research log. */
+export const OUTCOME_NOTE_MAX = 1_000
 
 /** Every person's own pass: WikiTree, the PC bridge (ChatGPT web research) and loc.gov newspapers. The server engines (`web-person`) run when the PC cannot. */
 export const DEFAULT_RESEARCH: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions']
@@ -49,4 +51,24 @@ export async function enqueueFollowUp(env: Db, treeId: string, personId: string,
   if (existing) return false
   await env.DB.prepare('INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES (?, ?, ?, ?, \'queued\', 0, ?, NULL)').bind(newId('job'), treeId, personId, label, now).run()
   return true
+}
+
+export type ResearchLogEntry = { kind: string; status: string; attempts: number; note: string | null }
+
+const LOG_ORDER = "CASE status WHEN 'running' THEN 0 WHEN 'waiting' THEN 1 WHEN 'queued' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END"
+
+/**
+ * One person's research jobs for the drawer: what ran and what each found. Notes are the job's own outcome; a
+ * failure's raw error is never shown, only that it failed.
+ */
+export async function researchLog(env: Db, treeId: string, personId: string): Promise<ResearchLogEntry[]> {
+  const { results } = await env.DB.prepare(`SELECT kind, status, attempts, last_error FROM gen_jobs WHERE tree_id = ? AND person_id = ? ORDER BY ${LOG_ORDER}, next_run_at DESC LIMIT 60`)
+    .bind(treeId, personId).all<{ kind: string; status: string; attempts: number; last_error: string | null }>()
+  return results.map(row => {
+    const note = row.status === 'done' ? row.last_error
+      : row.status === 'waiting' ? (row.last_error?.startsWith('pc:') ? 'waiting for the PC to answer' : row.last_error)
+        : row.status === 'failed' ? `failed after ${row.attempts} ${row.attempts === 1 ? 'try' : 'tries'}`
+          : row.attempts ? `retrying (try ${row.attempts + 1})` : null
+    return { kind: row.kind.split(':')[0], status: row.status, attempts: row.attempts, note }
+  })
 }
