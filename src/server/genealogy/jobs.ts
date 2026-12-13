@@ -56,10 +56,13 @@ export async function enqueueFollowUp(env: Db, treeId: string, personId: string,
 export type ResearchLogEntry = { kind: string; status: string; attempts: number; note: string | null }
 
 const LOG_ORDER = "CASE status WHEN 'running' THEN 0 WHEN 'waiting' THEN 1 WHEN 'queued' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END"
+const OWN_ERRORS = /^(web search unavailable|model unavailable|the PC answer could not be saved|PC research (did not finish|timed out); server sources used)$/
+
+const reason = (error: string | null) => error && OWN_ERRORS.test(error) ? `: ${error}` : ''
 
 /**
  * One person's research jobs for the drawer: what ran and what each found. Notes are the job's own outcome; a
- * failure's raw error is never shown, only that it failed.
+ * failure shows only the site's own plain reasons (`OWN_ERRORS`), never a raw error.
  */
 export async function researchLog(env: Db, treeId: string, personId: string): Promise<ResearchLogEntry[]> {
   const { results } = await env.DB.prepare(`SELECT kind, status, attempts, last_error FROM gen_jobs WHERE tree_id = ? AND person_id = ? ORDER BY ${LOG_ORDER}, next_run_at DESC LIMIT 60`)
@@ -67,8 +70,8 @@ export async function researchLog(env: Db, treeId: string, personId: string): Pr
   return results.map(row => {
     const note = row.status === 'done' ? row.last_error
       : row.status === 'waiting' ? (row.last_error?.startsWith('pc:') ? 'waiting for the PC to answer' : row.last_error)
-        : row.status === 'failed' ? `failed after ${row.attempts} ${row.attempts === 1 ? 'try' : 'tries'}`
-          : row.attempts ? `retrying (try ${row.attempts + 1})` : null
+        : row.status === 'failed' ? `failed after ${row.attempts} ${row.attempts === 1 ? 'try' : 'tries'}${reason(row.last_error)}`
+          : row.attempts ? `retrying (try ${row.attempts + 1})${reason(row.last_error)}` : null
     return { kind: row.kind.split(':')[0], status: row.status, attempts: row.attempts, note }
   })
 }

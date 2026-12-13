@@ -5,7 +5,8 @@ import { createPerson, createTree, insertEdge, requireTree, setRoot, treeSnapsho
 import { enqueueResearch } from '../../src/server/genealogy/jobs'
 import { makeLimiters } from '../../src/server/genealogy/limiter'
 import { runDueJobs, type ResearchDeps } from '../../src/server/genealogy/research'
-import { bridgeStatus, BRIDGE_HOURLY_KEY, requestBridge } from '../../src/server/genealogy/bridge'
+import { bridgeCacheKey, bridgeStatus, BRIDGE_HOURLY_KEY, requestBridge } from '../../src/server/genealogy/bridge'
+import { sha256 as sha256Hex } from '../../src/server/genealogy/sources/http'
 import { findEverywhere, searchRequest, type SearchForm } from '../../src/server/genealogy/search'
 import { groundedEngine, type WebEngine } from '../../src/server/genealogy/web-research'
 import { sanitizeResearch, type BridgeRequest } from '../../src/lib/genealogy/bridge-schema'
@@ -30,7 +31,7 @@ async function setup() {
 
 type Env = Awaited<ReturnType<typeof setup>>['env']
 
-const report = (version = '1.3.0', engines = ['claude', 'chatgpt', 'genealogy'], busy: string | null = null) => ({ host: 'test-pc', version, claude: null, engines, busy })
+const report = (version = '1.3.1', engines = ['claude', 'chatgpt', 'genealogy'], busy: string | null = null) => ({ host: 'test-pc', version, claude: null, engines, busy })
 
 async function sync(env: Env, body: Record<string, unknown>) {
   const response = await handleApi(new Request(`${ORIGIN}/api/pc-images/sync`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ report: report(), wantJob: true, ...body }) }), env)
@@ -281,6 +282,18 @@ test('a second run of the same research is served from the 30-day cache without 
   assert.equal(again.kind, 'cached')
   const checked = sanitizeResearch(PERSON_ANSWER('Rose'), YEAR)
   assert.ok(checked.ok && again.kind === 'cached' && again.research.relatives.length === checked.research.relatives.length)
+})
+
+test('an answer from a worker on the older prompt is used but never cached, and the cache key carries the prompt version', async () => {
+  const { env } = await setup()
+  const first = await requestBridge(env, { request: personRequest('p_2'), genJobId: null, queueWhenOffline: true, currentYear: YEAR })
+  const id = first.kind === 'queued' ? first.pcJobId : ''
+  await sync(env, { report: report('1.3.0') })
+  await sync(env, { report: report('1.3.0'), result: result(id, { research: PERSON_ANSWER('Rose') }), wantJob: false })
+  assert.equal((env.DB.raw.prepare('SELECT status FROM pc_image_jobs WHERE id = ?').get(id) as { status: string }).status, 'done', 'the answer itself is kept for its job')
+  const again = await requestBridge(env, { request: personRequest('p_2'), genJobId: null, currentYear: YEAR })
+  assert.equal(again.kind, 'queued', 'asked again of the PC instead of served from the cache')
+  assert.notEqual(await bridgeCacheKey(personRequest('p_2')), `genealogy/bridge/${await sha256Hex(JSON.stringify({ mode: 'person', identity: personRequest('p_2').identity, knownRelatives: [], knownSources: [] }))}`, 'old-prompt keys no longer match')
 })
 
 test('a finished PC answer wakes that tree\'s research Durable Object so a closed page still applies it', async () => {
