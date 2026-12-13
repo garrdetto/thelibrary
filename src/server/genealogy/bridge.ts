@@ -31,9 +31,12 @@ export type ResearchMeta = { request: BridgeRequest; genJobId: string | null; tr
 export const readMeta = (value: string | null | undefined) => parseStored<ResearchMeta | null>(value ?? null, null)
 
 /** The KV key of a cached research result: the request without its tree, person and priority, so a repeated question is free. */
+/** Bumped whenever the research prompts change, so answers to an older prompt are not served from the cache. */
+export const RESEARCH_PROMPT_VERSION = 2
+
 export async function bridgeCacheKey(request: BridgeRequest, prefix = 'genealogy/bridge') {
   const { mode, identity, knownRelatives, knownSources } = request
-  return `${prefix}/${await sha256(JSON.stringify({ mode, identity, knownRelatives, knownSources }))}`
+  return `${prefix}/${await sha256(JSON.stringify({ prompt: RESEARCH_PROMPT_VERSION, mode, identity, knownRelatives, knownSources }))}`
 }
 
 async function settingsTable(env: Db) {
@@ -122,9 +125,10 @@ export type ResearchResultInput = { status: 'done' | 'failed'; error: string | n
 /**
  * Takes a genealogy result from the PC. A usage limit pauses genealogy dispatch until it lifts and puts the job back in
  * the queue without counting an attempt. Anything else is checked against the contract and sanitized; a malformed or
- * oversized result fails the job and nothing from it is kept. The sanitized result alone is cached.
+ * oversized result fails the job and nothing from it is kept. The sanitized result alone is cached, and only when it
+ * came from a worker running the current prompt (`cache`).
  */
-export async function acceptResearch(env: DbKv, row: { id: string; research: string | null }, result: ResearchResultInput, now = Date.now(), currentYear = currentYearNow()) {
+export async function acceptResearch(env: DbKv, row: { id: string; research: string | null }, result: ResearchResultInput, now = Date.now(), currentYear = currentYearNow(), cache = true) {
   if (result.usageLimit) {
     const wait = Math.min(Math.max(result.usageLimit.retryAfterMs, USAGE_PAUSE_MIN_MS), USAGE_PAUSE_MAX_MS)
     await env.DB.batch([
@@ -148,7 +152,7 @@ export async function acceptResearch(env: DbKv, row: { id: string; research: str
   const kept: ResearchMeta = { ...meta, result: checked.research, finishedAt: now }
   const saved = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'done', research = ?, note = ?, error = NULL, finished_at = ? WHERE id = ? AND status = 'running'")
     .bind(JSON.stringify(kept), `${checked.research.relatives.length + checked.research.candidates.length} people, ${checked.report.droppedEvidence} sources dropped`, now, row.id).run()
-  if (saved.meta.changes) await writeCache(env, meta.cacheKey, checked.research)
+  if (saved.meta.changes && cache) await writeCache(env, meta.cacheKey, checked.research)
   return 'done'
 }
 

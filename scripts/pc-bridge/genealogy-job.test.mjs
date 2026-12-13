@@ -24,6 +24,14 @@ test('the prompt carries the request only as quoted JSON data, with the rules an
   assert.ok(!prompt.split('\n').some(line => line.startsWith('Ada')), 'the owner words never start a line of their own')
 })
 
+test('person research asks for grandparents, grandchildren and step relatives, and for notices that list the person as a survivor', () => {
+  const prompt = researchPrompt(request)
+  for (const word of ['grandparents', 'grandchildren', 'half-siblings', 'step-parents', 'step-children']) assert.ok(prompt.includes(word), word)
+  assert.match(prompt, /among the survivors/)
+  assert.match(prompt, /never guess the person in between/)
+  for (const relationship of ['grandparent', 'grandchild', 'half-sibling', 'step-parent', 'step-child']) assert.ok(contract.schema.properties.relatives.items.properties.relationship.enum.includes(relationship), `the contract allows ${relationship}`)
+})
+
 test('the Codex command line matches the confirmed flags exactly', () => {
   const args = genealogyArgs({ entry: 'C:/npm/codex.js', jobDir: 'C:/jobs/abc' })
   assert.deepEqual(args, ['C:/npm/codex.js', 'exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--sandbox', 'read-only', '--json', '--output-schema', join('C:/jobs/abc', 'schema.json'), '-c', 'web_search="live"', '-C', 'C:/jobs/abc', '-'])

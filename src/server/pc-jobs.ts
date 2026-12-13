@@ -31,6 +31,13 @@ export function workerResearches(version: string | null | undefined) {
   return atLeast(version, pcResearchWorkerVersion)
 }
 
+/** The first worker whose person research asks for grandparents, grandchildren and survivor notices; only its answers are cached. */
+export const pcResearchPromptVersion = [1, 3, 1] as const
+
+export function workerPromptCurrent(version: string | null | undefined) {
+  return atLeast(version, pcResearchPromptVersion)
+}
+
 /** Genealogy research jobs waiting on the PC; capped apart from pictures so a big tree never blocks the Image Studio. */
 export const PC_GENEALOGY_CAP = 200
 

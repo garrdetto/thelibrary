@@ -4,7 +4,7 @@ import { json, parseStored, readJson, readText, requireSameOrigin } from '../htt
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
 import { saveStudioPicture, studioItemFor } from './studio.js'
-import { ensurePcTables, GENEALOGY_PAUSE_KEY, queuePcPicture, waitingPcJobs, workerPaints, workerResearches, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
+import { ensurePcTables, GENEALOGY_PAUSE_KEY, queuePcPicture, waitingPcJobs, workerPaints, workerPromptCurrent, workerResearches, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
 import { acceptResearch, BRIDGE_RUN_TIMEOUT_MS, readMeta } from '../genealogy/bridge.js'
 import { kickResearch } from '../genealogy/research-do.js'
 import { SKIN_MAX_BYTES, plainLine, saveSkin, type SkinResult } from '../shorttrack-skins.js'
@@ -223,12 +223,12 @@ async function savePaintResult(env: Env, row: JobRow, result: NonNullable<z.infe
     .bind(JSON.stringify(note), result.costUsd, now, row.id).run()
 }
 
-async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number) {
+async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number, workerVersion: string) {
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
   if (!row || row.status !== 'running') return
   if (row.kind === 'paint') { await savePaintResult(env, row, result, now); return }
   if (row.kind === 'genealogy') {
-    await acceptResearch(env, row, { status: result.status, error: result.error, research: result.research, usageLimit: result.usageLimit }, now)
+    await acceptResearch(env, row, { status: result.status, error: result.error, research: result.research, usageLimit: result.usageLimit }, now, undefined, workerPromptCurrent(workerVersion))
     const treeId = readMeta(row.research)?.treeId
     if (treeId && !result.usageLimit) await kickResearch(env, treeId)
     return
@@ -307,7 +307,7 @@ async function sync(request: Request, env: Env) {
   const { report, result, wantJob } = parsed.data
   await env.DB.prepare("INSERT INTO pc_bridge_state (key, value, updated_at) VALUES ('host', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
     .bind(JSON.stringify(report), now).run()
-  if (result) await saveResult(env, result, now)
+  if (result) await saveResult(env, result, now, report.version)
   let keepGoing = true
   if (report.busy && report.busy !== result?.id) {
     await env.DB.prepare("UPDATE pc_image_jobs SET heartbeat_at = ? WHERE id = ? AND status = 'running'").bind(now, report.busy).run()

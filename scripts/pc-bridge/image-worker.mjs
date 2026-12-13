@@ -13,7 +13,7 @@ import {
 import { PAINT_REFUSAL, briefPrompt, paintPrompt, parseBrief, squareUp } from './paint-job.mjs'
 import { codexSupportsResearch, contract, finalJson, genealogyArgs, parseResearchEvents, researchPrompt, researchTimeoutMs, sanitizeLocal } from './genealogy-job.mjs'
 
-const version = '1.3.0'
+const version = '1.3.1'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
 const home = join(localAppData, 'pc-bridge')
@@ -28,6 +28,8 @@ const antigravityApp = process.env.PC_BRIDGE_ANTIGRAVITY ?? join(process.env.USE
 const idleMs = 4_000
 const busyMs = 5_000
 const jobTimeoutMs = 8 * 60_000
+const codeFiles = ['image-worker.mjs', 'image-job.mjs', 'paint-job.mjs', 'genealogy-job.mjs', 'genealogy-contract.json'].map(name => join(root, 'scripts', 'pc-bridge', name))
+const codeStamp = async () => (await Promise.all(codeFiles.map(file => stat(file).then(info => info.mtimeMs, () => 0)))).join(',')
 
 async function log(line) {
   const stamp = new Date().toISOString()
@@ -333,7 +335,7 @@ async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
   if (!settings) { await log(`no AXIOM_RADAR_TOKEN in ${root}\\.env or the environment; stopping`); process.exit(1) }
-  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), codex: await codexVersion(), lastCheck: Date.now() }
+  const state = { busy: null, claude: await claudeVersion(), sharp: await loadSharp(), codex: await codexVersion(), lastCheck: Date.now(), code: await codeStamp(), codeCheck: Date.now() }
   const engines = () => [
     state.claude && state.sharp ? 'claude' : null,
     codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) ? 'chatgpt' : null,
@@ -380,6 +382,10 @@ async function main() {
     }
     await sleep(failures ? Math.min(60_000, idleMs * 2 ** Math.min(failures, 4)) : idleMs)
     if (Date.now() - state.lastCheck > 10 * 60_000) { state.lastCheck = Date.now(); state.claude = await claudeVersion() ?? state.claude; codexEntryCache = undefined; state.codex = await codexVersion() ?? state.codex }
+    if (!state.busy && Date.now() - state.codeCheck > 60_000) {
+      state.codeCheck = Date.now()
+      if (await codeStamp() !== state.code) { await log(`worker files changed on disk; stopping so the scheduled task starts the new version`); process.exit(0) }
+    }
   }
 }
 

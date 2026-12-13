@@ -109,12 +109,13 @@ test('relatives that could sit in more than one place are named in the research 
   assert.match(note, /not placed: half-sibling Wren Hollis \(could not tell which parent a half-sibling shares\)/)
   assert.equal(named(env, 'Wren').length, 0)
 
-  env.DB.raw.prepare("INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES ('job_a', ?, ?, 'bridge-person', 'done', 0, 1, ?), ('job_b', ?, ?, 'locgov-obituary', 'failed', 5, 2, 'D1_ERROR: internal detail')").run(tree.id, bram, note, tree.id, bram)
+  env.DB.raw.prepare("INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES ('job_a', ?, ?, 'bridge-person', 'done', 0, 1, ?), ('job_b', ?, ?, 'locgov-obituary', 'failed', 5, 2, 'D1_ERROR: internal detail'), ('job_c', ?, ?, 'web-person', 'queued', 2, 3, 'model unavailable')").run(tree.id, bram, note, tree.id, bram, tree.id, bram)
   const response = await handleApi(request(`/api/genealogy/research-log?tree=${tree.id}&person=${bram}`, { cookie: cookies.owner }), env)
   assert.equal(response.status, 200)
   const { entries } = await response.json() as { entries: { kind: string; status: string; note: string | null }[] }
   assert.equal(entries.find(entry => entry.kind === 'bridge-person')?.note, note)
   assert.equal(entries.find(entry => entry.kind === 'locgov-obituary')?.note, 'failed after 5 tries', 'a raw error is never shown')
+  assert.equal(entries.find(entry => entry.kind === 'web-person')?.note, 'retrying (try 3): model unavailable', 'the site\'s own plain reason is shown')
   assert.equal((await handleApi(request(`/api/genealogy/research-log?tree=${tree.id}&person=p_missing`, { cookie: cookies.owner }), env)).status, 404)
   assert.equal((await handleApi(request(`/api/genealogy/research-log?tree=${tree.id}&person=${bram}`, { cookie: cookies.member }), env)).status, 404, 'members get a plain 404')
 })
