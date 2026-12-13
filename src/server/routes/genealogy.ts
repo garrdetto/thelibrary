@@ -9,7 +9,7 @@ import { currentYearNow, looksLikeStreetAddress } from '../../lib/genealogy/livi
 import { hasContact } from '../../lib/genealogy/redact.js'
 import { mergePersons, scanDuplicates, validateLink } from '../genealogy/merge.js'
 import { expandAround } from '../genealogy/expand.js'
-import { enqueueResearch } from '../genealogy/jobs.js'
+import { enqueueResearch, researchLog } from '../genealogy/jobs.js'
 import { kickResearch } from '../genealogy/research-do.js'
 import { CRAWL_LIMIT, runDueJobs, seedFromWikiTree, startFromProfile } from '../genealogy/research.js'
 import { bridgeStatus, cancelTreeResearch } from '../genealogy/bridge.js'
@@ -285,6 +285,12 @@ export async function genealogy(request: Request, env: Env) {
     if (path === '/api/genealogy/tree') {
       const treeId = id.parse(url.searchParams.get('id'))
       return json({ snapshot: await treeSnapshot(env, await requireTree(env, viewer.id, treeId), await bridgeStatus(env)) })
+    }
+    if (path === '/api/genealogy/research-log') {
+      const tree = await requireTree(env, viewer.id, id.parse(url.searchParams.get('tree')))
+      const personId = id.parse(url.searchParams.get('person'))
+      await requirePerson(env, tree.id, personId)
+      return json({ entries: await researchLog(env, tree.id, personId) })
     }
     if (path === '/api/genealogy/bridge') {
       const job = z.string().uuid().safeParse(url.searchParams.get('job'))

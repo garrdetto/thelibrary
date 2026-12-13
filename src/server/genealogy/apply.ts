@@ -7,7 +7,8 @@ import { independentCount, type EvidenceRef } from '../../lib/genealogy/source-p
 import { birthYearConflict, linkConfirmed, survivorConflict } from '../../lib/genealogy/verify.js'
 import { displayName, type EdgeKind, type Person, type Sex } from '../../lib/genealogy/types.js'
 import { addConflict, addEvent, addEvidence, createPerson, deletePerson, insertEdge, treeEdges, treePersons } from './store.js'
-import { queueMatch, validateLink } from './merge.js'
+import { mergePersons, queueMatch, validateLink } from './merge.js'
+import { isPlaceholder } from './placement.js'
 
 type Db = Pick<Env, 'DB'>
 
@@ -143,6 +144,13 @@ export async function placeRelative(env: Db, treeId: string, anchorId: string, r
     }
     if (best) targetId = best.id
   }
+  if (!targetId && relation !== 'spouse' && found.given) {
+    const standIn = await placeholderFor(persons, live, byId, anchorId, relation, found, scoreAgainst)
+    if (standIn) {
+      await mergePersons(env, treeId, standIn.keep, standIn.drop)
+      return placeRelative(env, treeId, anchorId, relation, found, evidence, { ...options, linkedId: standIn.linked })
+    }
+  }
   if (!targetId) {
     const named = persons.filter(person => person.id !== anchorId && !pool.includes(person.id) && person.names.some(name => surnames.some(surname => surname && name.surname && isNameCandidate(surname, name.surname))))
     let best: { id: string; score: number; reasons: string[]; action: ReturnType<typeof matchAction> } | null = null
@@ -221,6 +229,31 @@ export async function placeRelative(env: Db, treeId: string, anchorId: string, r
   if (review && created) await queueMatch(env, treeId, { a: targetId, b: review.id, score: review.score, reasons: review.reasons, action: 'review' })
   const confirmed = await confirmIfSupported(env, treeId, edgeId)
   return { personId: targetId, edgeId, outcome: created ? (review ? 'review' : 'added') : 'matched', created, confirmed, reasons }
+}
+
+type ScoreAgainst = (person: Person) => Promise<{ score: number; rejected: boolean }>
+
+/**
+ * A placeholder that turns out to be this anchor or this relative: when a source names a child of the anchor who
+ * already hangs below a placeholder sharing a parent with the anchor (or names a parent of the anchor who shares a
+ * parent with the anchor's placeholder parent), the placeholder is that person. Returns which person keeps the links.
+ */
+async function placeholderFor(persons: Person[], live: { kind: EdgeKind; fromId: string; toId: string }[], byId: Map<string, Person>, anchorId: string, relation: 'parent' | 'child', found: FoundPerson, scoreAgainst: ScoreAgainst) {
+  const parentsOf = (id: string) => live.filter(edge => edge.kind === 'parent_of' && edge.toId === id).map(edge => edge.fromId)
+  const standIns = (id: string) => parentsOf(id).filter(parentId => { const parent = byId.get(parentId); return !!parent && isPlaceholder(parent) })
+  const anchorParents = parentsOf(anchorId)
+  let best: { keep: string; drop: string; linked: string; score: number } | null = null
+  for (const person of persons) {
+    if (person.id === anchorId || !person.names.length || !namesAgree(person, found)) continue
+    const drop = relation === 'child'
+      ? standIns(person.id).find(placeholder => parentsOf(placeholder).some(id => anchorParents.includes(id)))
+      : standIns(anchorId).find(placeholder => parentsOf(placeholder).some(id => parentsOf(person.id).includes(id)))
+    if (!drop) continue
+    const score = await scoreAgainst(person)
+    if (score.rejected || (best && score.score <= best.score)) continue
+    best = relation === 'child' ? { keep: anchorId, drop, linked: person.id, score: score.score } : { keep: person.id, drop, linked: person.id, score: score.score }
+  }
+  return best
 }
 
 /** How many independent sources support a person or link (for badges and tests). */

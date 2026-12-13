@@ -6,6 +6,7 @@ import { personVerification } from '../../../lib/genealogy/verify'
 import type { CardData } from '../PersonCard'
 
 export function personNames(person: Person) {
+  if (!person.names.length) return { name: 'Not yet named', maiden: null }
   const birth = person.names.find(name => name.kind === 'birth') ?? person.names[0]
   const married = person.names.find(name => name.kind === 'married')
   const given = [birth?.given, birth?.middle].filter(Boolean).join(' ')

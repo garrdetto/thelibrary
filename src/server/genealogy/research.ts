@@ -2,7 +2,7 @@ import type { Env } from '../env.js'
 import { currentYearNow } from '../../lib/genealogy/living.js'
 import { foldName, isNameCandidate } from '../../lib/genealogy/phonetics.js'
 import type { EdgeKind, EventKind, Sex } from '../../lib/genealogy/types.js'
-import { backoffAfter, enqueueFollowUp, enqueueResearch, MAX_ATTEMPTS, researchable, type JobKind } from './jobs.js'
+import { backoffAfter, enqueueFollowUp, enqueueResearch, MAX_ATTEMPTS, OUTCOME_NOTE_MAX, researchable, type JobKind } from './jobs.js'
 import { Deferred } from './limiter.js'
 import { extractNotice, type CleanExtraction } from './extract.js'
 import { summarize } from './summaries.js'
@@ -10,6 +10,8 @@ import type { JsonModel } from './model.js'
 import type { PlaceFields } from '../../lib/genealogy/living.js'
 import { addEvent, addEvidence, addSource, createPerson, setKnownFor, setPlaceCoordinates } from './store.js'
 import { confirmIfSupported, placeRelative, type FoundPerson } from './apply.js'
+import { placementsFor, resolvePlaceholders } from './placement.js'
+import type { BridgeRelationship } from '../../lib/genealogy/bridge-schema.js'
 import { bridgePersonJob, resumeWaiting, webPersonJob, type JobOutcome, type PersonFacts } from './person-research.js'
 import type { WebEngine } from './web-research.js'
 import { redactContact } from '../../lib/genealogy/redact.js'
@@ -227,13 +229,24 @@ async function locgov(env: Db, deps: ResearchDeps, person: PersonFacts, kind: Jo
   return `${saved} newspaper pages`
 }
 
-const RELATION_WORDS: [RegExp, 'parent' | 'spouse' | 'child' | null][] = [
-  [/\b(son|daughter|child|children)\b/i, 'child'], [/\b(wife|husband|widow|widower|spouse)\b/i, 'spouse'], [/\b(mother|father|parent)\b/i, 'parent'],
+const RELATION_WORDS: [RegExp, BridgeRelationship | null][] = [
+  [/in[- ]?laws?\b|great[- ]?grand|\b(nephews?|nieces?|cousins?|aunts?|uncles?|friends?)\b/i, null],
+  [/\bgrand(sons?|daughters?|child|children)\b/i, 'grandchild'],
+  [/\bgrand(mothers?|fathers?|parents?)\b/i, 'grandparent'],
+  [/\bstep[- ]?(sons?|daughters?|child|children)\b/i, 'step-child'],
+  [/\bstep[- ]?(mothers?|fathers?|parents?)\b/i, 'step-parent'],
+  [/\bhalf[- ](brothers?|sisters?|siblings?)\b/i, 'half-sibling'],
+  [/\b(brothers?|sisters?|siblings?)\b/i, 'sibling'],
+  [/\b(sons?|daughters?|child|children)\b/i, 'child'],
+  [/\b(wife|husband|widow|widower|spouse)\b/i, 'spouse'],
+  [/\b(mother|father|parents?)\b/i, 'parent'],
 ]
 
-function survivorRelation(label: string | null) {
-  for (const [pattern, relation] of RELATION_WORDS) if (label && pattern.test(label)) return relation
-  return null
+/** The relationship a notice's own words give (son-in-law, grandson, half-sister), or null when they name none or one the tree does not place. */
+export function noticeRelation(label: string | null): BridgeRelationship | null | undefined {
+  if (!label) return undefined
+  for (const [pattern, relation] of RELATION_WORDS) if (pattern.test(label)) return relation
+  return undefined
 }
 
 function parseAge(value: string | undefined) {
@@ -260,15 +273,22 @@ export async function applyExtraction(env: Db, deps: ResearchDeps, person: Perso
   let added = 0
   const year = deathYear ? Number(deathYear) : person.deathYear
   for (const relative of result.relatives) {
-    const relation = relative.relation === 'survivor' ? survivorRelation(relative.label) : relative.relation === 'sibling' ? null : relative.relation
-    if (!relation) continue
+    const worded = noticeRelation(relative.label)
+    const relationship = worded === undefined ? (relative.relation === 'survivor' ? null : relative.relation) : worded
+    if (!relationship) continue
+    const plan = await placementsFor(env, person.treeId, person.id, { relationship, surname: relative.surname, maidenName: null, otherSurnames: [] })
     const evidence = [{ sourceId, field: 'named-in-notice', value: relative.name, weight: 0.5, spanStart: relative.span.spanStart, spanEnd: relative.span.spanEnd }]
-    const placed = await placeRelative(env, person.treeId, person.id, relation, { given: relative.given, middle: relative.middle, surname: relative.surname, sex: 'U', birthYear: null, deathYear: null }, evidence, { confidence: 0.5, currentYear, listedLivingIn: relative.relation === 'survivor' ? year : null })
-    if (placed.created && placed.personId) {
-      await enqueueResearch(env, person.treeId, placed.personId, undefined, deps.now?.(), currentYear)
-      added++
+    let placedId: string | null = null
+    for (const placement of plan.placements) {
+      const placed = await placeRelative(env, person.treeId, placement.anchor, placement.relation, { given: relative.given, middle: relative.middle, surname: relative.surname, sex: 'U', birthYear: null, deathYear: null }, evidence, { confidence: 0.5, currentYear, listedLivingIn: relative.relation === 'survivor' ? year : null, linkedId: placedId })
+      if (placed.personId) placedId = placed.personId
+      if (placed.created && placed.personId) {
+        await enqueueResearch(env, person.treeId, placed.personId, undefined, deps.now?.(), currentYear)
+        added++
+      }
     }
   }
+  await resolvePlaceholders(env, person.treeId)
   return added
 }
 
@@ -364,7 +384,7 @@ export async function runDueJobs(env: Db & Pick<Env, 'FILES'>, deps: ResearchDep
     ran++
     try {
       const outcome = await runJob(env, deps, job)
-      if (typeof outcome === 'string') await env.DB.prepare("UPDATE gen_jobs SET status = 'done', last_error = ? WHERE id = ?").bind(outcome.slice(0, 200), job.id).run()
+      if (typeof outcome === 'string') await env.DB.prepare("UPDATE gen_jobs SET status = 'done', last_error = ? WHERE id = ?").bind(outcome.slice(0, OUTCOME_NOTE_MAX), job.id).run()
       else await env.DB.prepare("UPDATE gen_jobs SET status = 'waiting', next_run_at = ?, last_error = ? WHERE id = ?").bind(outcome.waitUntil, outcome.note.slice(0, 200), job.id).run()
     } catch (error) {
       if (error instanceof Deferred) {

@@ -2,9 +2,10 @@ import type { Env } from '../env.js'
 import { currentYearNow, possibleMinor } from '../../lib/genealogy/living.js'
 import type { BridgeRelative, BridgeRequest, SanitizedEvidence, SanitizedResearch } from '../../lib/genealogy/bridge-schema.js'
 import { addConflict, addEvent, addRecord, createPerson, type RecordInput } from './store.js'
-import { attachEvidence, placeRelative, type FoundEvidence, type FoundPerson, type Relation } from './apply.js'
+import { attachEvidence, placeRelative, type FoundEvidence, type FoundPerson } from './apply.js'
+import { placementsFor, resolvePlaceholders } from './placement.js'
 import { bridgeCacheKey, BRIDGE_WAIT_MS, cancelPcResearch, MAX_PERSON_RUNS, pcResearchJob, personRuns, readCache, readMeta, requestBridge, writeCache } from './bridge.js'
-import { backoffAfter, enqueueResearch } from './jobs.js'
+import { backoffAfter, enqueueResearch, MAX_ATTEMPTS, OUTCOME_NOTE_MAX } from './jobs.js'
 import { Deferred } from './limiter.js'
 import type { WebEngine } from './web-research.js'
 
@@ -76,11 +77,6 @@ function foundFrom(relative: BridgeRelative): FoundPerson {
   }
 }
 
-async function parentsOf(env: Db, personId: string) {
-  const { results } = await env.DB.prepare("SELECT from_id FROM gen_edges WHERE kind = 'parent_of' AND status <> 'rejected' AND to_id = ?").bind(personId).all<{ from_id: string }>()
-  return results.map(row => row.from_id)
-}
-
 async function treeSize(env: Db, treeId: string) {
   const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM gen_persons WHERE tree_id = ?').bind(treeId).first<{ n: number }>()
   return Number(row?.n ?? 0)
@@ -88,31 +84,28 @@ async function treeSize(env: Db, treeId: string) {
 
 /**
  * Saves a person's research from the PC or a server engine through the verification pipeline. Research that cannot
- * tell the person apart from others (low match confidence) adds nothing. Parents, children and spouses are placed
- * directly; siblings go under the person's known parents; half-siblings only when one parent is known; the other
- * relationships are not placed without the people between. New people are researched in turn (breadth first).
+ * tell the person apart from others (low match confidence) adds nothing. Every relationship is placed where
+ * `placementsFor` says, with an unnamed placeholder standing in for a parent or child no source has named yet, and
+ * placeholders are merged into the real person once one is found (`resolvePlaceholders`). The result names every
+ * relative that could not be placed and why. New people are researched in turn (breadth first).
  */
 export async function applyResearch(env: Db, deps: PersonResearchDeps, person: PersonFacts, research: SanitizedResearch, path: RecordInput['path']) {
   const currentYear = deps.currentYear ?? currentYearNow()
   if (research.mode !== 'person') return 'ignored: not person research'
   if (research.subject && research.subject.matchConfidence < SUBJECT_MIN_CONFIDENCE) return 'records found could not be told apart from other people; nothing added'
   if (research.subject?.identityEvidence.length) await attachEvidence(env, person.id, await records(env, path, research.subject.identityEvidence, 'identity'))
-  const counts = { added: 0, matched: 0, review: 0, refused: 0, conflict: 0, skipped: 0 }
+  const counts = { added: 0, matched: 0, review: 0, refused: 0, conflict: 0 }
+  const unplaced: string[] = []
   const crawl = async (id: string | null) => { if (id && (await treeSize(env, person.treeId)) < deps.crawlLimit) await enqueueResearch(env, person.treeId, id, undefined, deps.now?.(), currentYear) }
   for (const relative of research.relatives) {
-    const evidence = await records(env, path, relative.evidence, `named-as-${relative.relationship}`)
     const found = foundFrom(relative)
+    const plan = await placementsFor(env, person.treeId, person.id, relative)
+    if (!plan.placements.length) { unplaced.push(`${relative.relationship} ${[found.given, found.surname].filter(Boolean).join(' ') || 'unnamed'} (${plan.reason ?? 'no place in the tree'})`); continue }
+    const evidence = await records(env, path, relative.evidence, `named-as-${relative.relationship}`)
     const listedLivingIn = relative.status === 'living' ? Math.max(0, ...relative.evidence.map(item => item.publishedYear ?? 0)) || null : null
     const options = { confidence: 0.6, currentYear, listedLivingIn }
-    const placements: { anchor: string; relation: Relation }[] = []
-    if (relative.relationship === 'parent' || relative.relationship === 'child' || relative.relationship === 'spouse') placements.push({ anchor: person.id, relation: relative.relationship })
-    else if (relative.relationship === 'sibling' || relative.relationship === 'half-sibling') {
-      const parents = await parentsOf(env, person.id)
-      if (relative.relationship === 'sibling' ? parents.length : parents.length === 1) for (const parent of parents) placements.push({ anchor: parent, relation: 'child' })
-    }
-    if (!placements.length) { counts.skipped++; continue }
     let placedId: string | null = null
-    for (const placement of placements) {
+    for (const placement of plan.placements) {
       const result = await placeRelative(env, person.treeId, placement.anchor, placement.relation, found, evidence, { ...options, linkedId: placedId })
       counts[result.outcome === 'added' ? 'added' : result.outcome]++
       if (result.personId) placedId = result.personId
@@ -124,7 +117,9 @@ export async function applyResearch(env: Db, deps: PersonResearchDeps, person: P
     await addConflict(env, person.treeId, { personId: person.id, field: conflict.field, values: conflict.values, evidence: evidence.map(item => ({ sourceId: item.sourceId, value: item.value })) })
     counts.conflict++
   }
-  return `${research.relatives.length} relatives checked: ${counts.added} added, ${counts.matched} matched, ${counts.review} to review, ${counts.conflict} conflicts, ${counts.refused} refused`
+  const merged = await resolvePlaceholders(env, person.treeId)
+  const summary = `${research.relatives.length} relatives checked: ${counts.added} added, ${counts.matched} matched, ${counts.review} to review, ${counts.conflict} conflicts, ${counts.refused} refused${merged ? `, ${merged} unnamed ${merged === 1 ? 'link' : 'links'} named` : ''}`
+  return unplaced.length ? `${summary}; not placed: ${unplaced.join('; ')}` : summary
 }
 
 /**
@@ -176,8 +171,14 @@ export async function resumeWaiting(env: Db, deps: PersonResearchDeps, treeId: s
       if (!claimed.meta.changes) continue
       const person = await loadFacts(job.person_id)
       const result = readMeta(pc.research)?.result
-      const note = person && result ? await applyResearch(env, deps, person, result, 'bridge') : 'skipped: removed'
-      await env.DB.prepare("UPDATE gen_jobs SET status = 'done', last_error = ? WHERE id = ?").bind(note.slice(0, 200), job.id).run()
+      try {
+        const note = person && result ? await applyResearch(env, deps, person, result, 'bridge') : 'skipped: removed'
+        await env.DB.prepare("UPDATE gen_jobs SET status = 'done', last_error = ? WHERE id = ?").bind(note.slice(0, OUTCOME_NOTE_MAX), job.id).run()
+      } catch {
+        const attempts = job.attempts + 1
+        await env.DB.prepare("UPDATE gen_jobs SET status = ?, attempts = ?, next_run_at = ?, last_error = ? WHERE id = ?")
+          .bind(attempts >= MAX_ATTEMPTS ? 'failed' : 'queued', attempts, now + backoffAfter(attempts), 'the PC answer could not be saved', job.id).run()
+      }
       resumed++
       continue
     }
