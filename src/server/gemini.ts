@@ -13,11 +13,11 @@ export function geminiBackend(apiKey: string, setting?: string): GeminiBackend {
   return apiKey.trim().startsWith('AQ.') ? 'vertex' : 'studio'
 }
 
-export function gemini(env: Env) {
+export function gemini(env: Env, timeoutMs = 55000) {
   if (!env.GEMINI_API_KEY) throw new HttpError(503, 'AI features are not set up yet. Ask the site owner to add a Gemini API key.')
   const apiKey = env.GEMINI_API_KEY.trim()
   const vertexai = geminiBackend(apiKey, env.GEMINI_BACKEND) === 'vertex'
-  return new GoogleGenAI({ apiKey, vertexai, httpOptions: { timeout: 55000 } })
+  return new GoogleGenAI({ apiKey, vertexai, httpOptions: { timeout: timeoutMs } })
 }
 
 export function base64ToBytes(data: string) {

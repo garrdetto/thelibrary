@@ -2,7 +2,7 @@ import type { Env } from '../env.js'
 import { newId } from './store.js'
 import { currentYearNow } from '../../lib/genealogy/living.js'
 
-export const JOB_KINDS = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions', 'web-person', 'extract', 'summarize', 'geocode'] as const
+export const JOB_KINDS = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions', 'web-person', 'extract', 'summarize', 'geocode', 'read-notice'] as const
 export type JobKind = (typeof JOB_KINDS)[number]
 
 export const BACKOFF_MS = [30_000, 120_000, 600_000, 3_600_000, 21_600_000] as const
@@ -55,6 +55,23 @@ export async function enqueueResearch(env: Db, treeId: string, personId: string,
   if (!fresh.length) return 0
   await env.DB.batch(fresh.map(kind => env.DB.prepare('INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES (?, ?, ?, ?, \'queued\', 0, ?, NULL)').bind(newId('job'), treeId, personId, kind, now)))
   return fresh.length
+}
+
+/**
+ * Queues a read of each notice-type record behind a person's evidence (obituaries, funeral-home notices, grave memorials,
+ * newspaper articles) that has not been read for them yet. A failed read may be queued again.
+ */
+export async function queueNoticeReads(env: Db, treeId: string, personId: string, now = Date.now()) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT r.id FROM gen_evidence e JOIN gen_records r ON r.id = e.source_id WHERE e.subject_id = ? AND r.source_type IN ('obituary', 'funeral-home', 'newspaper', 'grave-memorial') LIMIT 6`).bind(personId).all<{ id: string }>()
+  let queued = 0
+  for (const row of results) {
+    const kind = `read-notice:${row.id}`
+    const existing = await env.DB.prepare("SELECT id FROM gen_jobs WHERE person_id = ? AND kind = ? AND status <> 'failed'").bind(personId, kind).first<{ id: string }>()
+    if (existing) continue
+    await env.DB.prepare("INSERT INTO gen_jobs (id, tree_id, person_id, kind, status, attempts, next_run_at, last_error) VALUES (?, ?, ?, ?, 'queued', 0, ?, NULL)").bind(newId('job'), treeId, personId, kind, now).run()
+    queued++
+  }
+  return queued
 }
 
 /** Queues a follow-up job (extract, summarize, geocode) again even when an earlier one of the same kind finished. */

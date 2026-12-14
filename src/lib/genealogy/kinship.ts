@@ -91,15 +91,21 @@ export function segmentsOf(steps: readonly Step[]): Segment[] {
   return segments
 }
 
-/** For a blood segment with u, d >= 1, whether the two lines meet in one person (half) rather than a couple (full). */
+/**
+ * For a blood segment with u, d >= 1, whether the two lines meet in one person (half) rather than a couple (full): half
+ * only when a known parent on either side is not shared, so siblings whose only recorded parent is the same are siblings.
+ */
 function isHalf(graph: KinGraph, path: KinPath, startIndex: number, segment: Segment) {
   if (segment.u < 1 || segment.d < 1) return false
   const top = startIndex + segment.u
   const left = path.nodes[top - 1]
   const right = path.nodes[top + 1]
   if (left == null || right == null) return false
-  const a = new Set(graph.parentIds(left))
-  return graph.parentIds(right).filter(id => a.has(id)).length < 2
+  const leftParents = graph.parentIds(left)
+  const rightParents = graph.parentIds(right)
+  const a = new Set(leftParents)
+  const shared = rightParents.filter(id => a.has(id)).length
+  return shared < 2 && leftParents.length + rightParents.length - 2 * shared > 0
 }
 
 function halfFlags(graph: KinGraph, path: KinPath, segments: Segment[]) {

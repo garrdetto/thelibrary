@@ -60,6 +60,12 @@ export function Explorer({ api, onShowPeople, request }: { api: TreeApi; onShowP
     }
   }, [api, snapshot.tree.id])
 
+  useEffect(() => {
+    if (!rootId || relations.size > 1 || expanded.current.has(rootId) || !api.personById.has(rootId)) return
+    expanded.current.add(rootId)
+    void api.act({ action: 'expand', treeId: snapshot.tree.id, personId: rootId })
+  }, [api, relations.size, rootId, snapshot.tree.id])
+
   const handled = useRef(0)
   useEffect(() => {
     if (!request || request.n === handled.current || !api.personById.has(request.id)) return

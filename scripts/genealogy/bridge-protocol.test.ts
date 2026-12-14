@@ -61,7 +61,7 @@ test('only a 1.3.0 worker with the genealogy engine is handed research, after pi
   assert.equal(first.job?.id, pivoted)
   assert.equal(first.job?.kind, 'genealogy')
   assert.equal(first.job?.research?.personId, 'p_pivot')
-  assert.equal(first.job?.timeoutMs, 8 * 60_000)
+  assert.equal(first.job?.timeoutMs, 15 * 60_000)
   assert.equal((await sync(env, { report: report('1.3.0', ['genealogy'], pivoted), wantJob: true })).job, null, 'a busy worker gets nothing more')
   const view = await (await handleApi(request('/api/pc-images', { cookie: (await testEnv()).cookies.owner }), env)).json() as { jobs?: { id: string }[] }
   assert.ok(!JSON.stringify(view).includes(older), 'research never shows in the picture list')

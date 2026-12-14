@@ -19,7 +19,7 @@ export const BRIDGE_WAIT_MS = 6 * 3_600_000
 /** How long a person's job waits before asking again while the PC is offline, paused or over its hourly budget. */
 export const PC_RETRY_MS = 30 * 60_000
 /** The worker stops a research run after this long. */
-export const BRIDGE_RUN_TIMEOUT_MS = 8 * 60_000
+export const BRIDGE_RUN_TIMEOUT_MS = 15 * 60_000
 /** At most this many PC research runs per person (a changed record can ask again, up to the limit). */
 export const MAX_PERSON_RUNS = 3
 export const USAGE_PAUSE_MIN_MS = 60_000

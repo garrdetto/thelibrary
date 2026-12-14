@@ -318,7 +318,7 @@ async function makeResearch(job, sync) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
   }
   if (result.stopped === 'cancelled') { await log(`research ${job.id} was cancelled on the site`); return null }
-  if (result.stopped === 'timeout') { await log(`research ${job.id} timed out`); return { ...base, status: 'failed', error: 'The research took longer than 8 minutes, so the PC stopped it.' } }
+  if (result.stopped === 'timeout') { await log(`research ${job.id} timed out`); return { ...base, status: 'failed', error: 'The research took longer than 15 minutes, so the PC stopped it.' } }
   const events = parseResearchEvents(result.stdout)
   if (events.usageLimit) { await log(`research ${job.id} hit the ChatGPT usage limit`); return { ...base, status: 'failed', error: 'ChatGPT usage limit reached.', usageLimit: { retryAfterMs: Math.round(events.retryAfterMs ?? 3_600_000) } } }
   const research = sanitizeLocal(finalJson(events.final), { seenDomains: events.seenDomains })

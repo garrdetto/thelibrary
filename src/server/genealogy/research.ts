@@ -20,6 +20,7 @@ import { getPeople, getRelatives, searchAll, searchPerson, WIKITREE_LAST_SEARCHA
 import { buildQuery, pageText, searchNewspapers, textWindow, type LocTemplate } from './sources/locgov.js'
 import { findNotable } from './sources/wikidata.js'
 import { geocode } from './sources/geonames.js'
+import { readNoticeJob } from './notice-reader.js'
 
 type Db = Pick<Env, 'DB'>
 
@@ -356,12 +357,13 @@ export async function runJob(env: Db & Pick<Env, 'FILES'>, deps: ResearchDeps, j
     case 'locgov-obituary': case 'locgov-marriage': case 'locgov-mentions': return locgov(env, deps, person, kind)
     case 'extract': return payload ? extract(env, deps, person, payload) : 'no source'
     case 'summarize': return summarizeJob(env, deps, person)
+    case 'read-notice': return payload ? readNoticeJob(env, { ...personDeps, model: deps.model, fetch: (url, init) => deps.context.fetch(url, init), loadFacts: id => facts(env, id) }, person, payload) : 'no source'
     default: return 'unknown kind'
   }
 }
 
 /** A running job not finished after this long was lost (the request that ran it ended); it is put back in the queue. */
-export const STALE_RUNNING_MS = 120_000
+export const STALE_RUNNING_MS = 360_000
 
 /**
  * Drains up to `limit` due jobs for a tree. Jobs parked on the PC are checked first. Each job is claimed with a

@@ -5,7 +5,7 @@ import { addConflict, addEvent, addRecord, createPerson, type RecordInput } from
 import { attachEvidence, placeRelative, type FoundEvidence, type FoundPerson } from './apply.js'
 import { placementsFor, resolvePlaceholders } from './placement.js'
 import { bridgeCacheKey, BRIDGE_WAIT_MS, cancelPcResearch, MAX_PERSON_RUNS, pcResearchJob, personRuns, readCache, readMeta, requestBridge, writeCache } from './bridge.js'
-import { backoffAfter, enqueueResearch, MAX_ATTEMPTS, OUTCOME_NOTE_MAX } from './jobs.js'
+import { backoffAfter, enqueueResearch, MAX_ATTEMPTS, OUTCOME_NOTE_MAX, queueNoticeReads } from './jobs.js'
 import { Deferred } from './limiter.js'
 import type { WebEngine } from './web-research.js'
 
@@ -87,17 +87,23 @@ async function treeSize(env: Db, treeId: string) {
  * tell the person apart from others (low match confidence) adds nothing. Every relationship is placed where
  * `placementsFor` says, with an unnamed placeholder standing in for a parent or child no source has named yet, and
  * placeholders are merged into the real person once one is found (`resolvePlaceholders`). The result names every
- * relative that could not be placed and why. New people are researched in turn (breadth first).
+ * relative that could not be placed and why. Nearest relatives are placed first, so a grandparent hangs from the parent the
+ * same answer names rather than from a stand-in. New people are researched in turn (breadth first).
  */
 export async function applyResearch(env: Db, deps: PersonResearchDeps, person: PersonFacts, research: SanitizedResearch, path: RecordInput['path']) {
   const currentYear = deps.currentYear ?? currentYearNow()
   if (research.mode !== 'person') return 'ignored: not person research'
   if (research.subject && research.subject.matchConfidence < SUBJECT_MIN_CONFIDENCE) return 'records found could not be told apart from other people; nothing added'
-  if (research.subject?.identityEvidence.length) await attachEvidence(env, person.id, await records(env, path, research.subject.identityEvidence, 'identity'))
+  if (research.subject?.identityEvidence.length) {
+    await attachEvidence(env, person.id, await records(env, path, research.subject.identityEvidence, 'identity'))
+    await queueNoticeReads(env, person.treeId, person.id, deps.now?.())
+  }
   const counts = { added: 0, matched: 0, review: 0, refused: 0, conflict: 0 }
   const unplaced: string[] = []
   const crawl = async (id: string | null) => { if (id && (await treeSize(env, person.treeId)) < deps.crawlLimit) await enqueueResearch(env, person.treeId, id, undefined, deps.now?.(), currentYear) }
-  for (const relative of research.relatives) {
+  const order = ['spouse', 'parent', 'child', 'sibling', 'half-sibling', 'step-parent', 'step-child', 'grandparent', 'grandchild']
+  const nearestFirst = [...research.relatives].sort((a, b) => order.indexOf(a.relationship) - order.indexOf(b.relationship))
+  for (const relative of nearestFirst) {
     const found = foundFrom(relative)
     const plan = await placementsFor(env, person.treeId, person.id, relative)
     if (!plan.placements.length) { unplaced.push(`${relative.relationship} ${[found.given, found.surname].filter(Boolean).join(' ') || 'unnamed'} (${plan.reason ?? 'no place in the tree'})`); continue }
@@ -255,6 +261,7 @@ export async function startFromCandidate(env: Db, deps: PersonResearchDeps, tree
   const id = await createPerson(env, treeId, { sex: candidate.sex, birthYear: candidate.birthYear, birthYearEst: candidate.birthYearEstimated, deathYear: candidate.deathYear, status: 'confirmed', names }, currentYear)
   const evidence = await records(env, path, candidate.evidence, 'identity')
   await attachEvidence(env, id, evidence)
+  await queueNoticeReads(env, treeId, id, deps.now?.())
   const first = evidence[0]?.sourceId ?? null
   if (candidate.birthYear != null || candidate.birthPlace) await addEvent(env, treeId, id, { kind: 'birth', year: candidate.birthYear, place: candidate.birthPlace, sourceId: first }, currentYear)
   if (candidate.deathYear != null || candidate.deathPlace) await addEvent(env, treeId, id, { kind: 'death', year: candidate.deathYear, place: candidate.deathPlace, sourceId: first }, currentYear)

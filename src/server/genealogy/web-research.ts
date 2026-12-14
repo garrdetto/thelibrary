@@ -4,7 +4,8 @@ import { bridgeJsonSchema, restrictEvidence, sanitizeResearch, type BridgeReques
 import { classifySource, denylistText, publisherOf } from '../../lib/genealogy/source-policy.js'
 import { redactJson } from '../../lib/genealogy/redact.js'
 import { RateLimited } from './limiter.js'
-import type { JsonModel } from './model.js'
+import { logProviderError, type JsonModel } from './model.js'
+import { ThinkingLevel } from '@google/genai'
 import type { SourceContext } from './sources/http.js'
 
 export type WebPath = 'openai' | 'gemini' | 'brave'
@@ -68,18 +69,23 @@ export function readGroundedAnswer(answer: GroundedAnswer, currentYear: number) 
 export function groundedEngine(env: Pick<Env, 'GEMINI_API_KEY'> & Partial<Env>, call?: (request: BridgeRequest) => Promise<GroundedAnswer>): WebEngine | null {
   if (!env.GEMINI_API_KEY && !call) return null
   const ask = call ?? (async (request: BridgeRequest) => {
-    const response = await gemini(env as Env).models.generateContent({
-      model: TEXT_MODEL,
-      contents: [{ role: 'user', parts: [{ text: researchPrompt(request) }] }],
-      config: { tools: [{ googleSearch: {} }], responseMimeType: 'application/json', responseJsonSchema: bridgeJsonSchema(), temperature: 0, maxOutputTokens: 8000 },
-    })
-    return response as unknown as GroundedAnswer
+    const client = gemini(env as Env, 240_000)
+    const contents = [{ role: 'user', parts: [{ text: researchPrompt(request) }] }]
+    const base = { tools: [{ googleSearch: {} }], temperature: 0, maxOutputTokens: 24000, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+    try {
+      return await client.models.generateContent({ model: TEXT_MODEL, contents, config: { ...base, responseMimeType: 'application/json', responseJsonSchema: bridgeJsonSchema() } }) as unknown as GroundedAnswer
+    } catch (error) {
+      logProviderError('gemini-grounded-json', error)
+      const schema = JSON.stringify(bridgeJsonSchema())
+      const plain = [{ role: 'user', parts: [{ text: `${researchPrompt(request)}\n\nReply with one JSON object only, no other text, matching this JSON Schema:\n${schema}` }] }]
+      return await client.models.generateContent({ model: TEXT_MODEL, contents: plain, config: base }) as unknown as GroundedAnswer
+    }
   })
   return {
     path: 'gemini',
     async run(request, currentYear) {
       let answer: GroundedAnswer
-      try { answer = await ask(request) } catch { throw new Error('web search unavailable') }
+      try { answer = await ask(request) } catch (error) { logProviderError('gemini-grounded', error); throw new Error('web search unavailable') }
       return readGroundedAnswer(answer, currentYear)
     },
   }
@@ -144,7 +150,7 @@ export function openAIEngine(env: Pick<Env, 'OPENAI_API_KEY' | 'OPENAI_TEXT_MODE
       }),
       signal: AbortSignal.timeout(240_000),
     })
-    if (!response.ok) throw new Error('web search unavailable')
+    if (!response.ok) { logProviderError('openai-search', new Error(`HTTP ${response.status}: ${(await response.text().catch(() => '')).slice(0, 200)}`)); throw new Error('web search unavailable') }
     return await response.json() as OpenAIAnswer
   })
   return {

@@ -3,14 +3,14 @@ import { mergeCandidates, type SearchCandidate } from '../../lib/genealogy/candi
 import { getFrom } from './api'
 
 export const BRIDGE_POLL_MS = 3_000
-export const BRIDGE_POLL_LIMIT_MS = 10 * 60_000
+export const BRIDGE_POLL_LIMIT_MS = 16 * 60_000
 
 export type BridgePollState = 'idle' | 'waiting' | 'running' | 'done' | 'failed' | 'gave-up' | 'paused-hidden'
 
 type BridgeView = { status: string; candidates: SearchCandidate[]; online: boolean; researches: boolean; pausedUntil: number | null; error: string | null }
 
 /**
- * Polls a PC search job every 3 s for up to 10 minutes and merges its candidates into the list as they arrive.
+ * Polls a PC search job every 3 s for up to 16 minutes and merges its candidates into the list as they arrive.
  * Polling pauses while the page is hidden and picks up again when it is shown.
  */
 export function useBridgeSearch(jobId: string | null, initial: SearchCandidate[], initialOnline: boolean) {
