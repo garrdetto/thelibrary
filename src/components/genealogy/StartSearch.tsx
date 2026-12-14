@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { ExternalLink, LoaderCircle, Plus, Search, TreePine, Trash2, WifiOff } from 'lucide-react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
+import { ExternalLink, LoaderCircle, Search, TreePine, WifiOff, X } from 'lucide-react'
+import { displayName, lifespan } from '../../lib/genealogy/types'
 import { CANDIDATE_PATH_LABELS, candidateYears, type SearchCandidate } from '../../lib/genealogy/candidates'
 import { looksLikeStreetAddress } from '../../lib/genealogy/living'
 import { hasContact } from '../../lib/genealogy/redact'
@@ -17,7 +18,6 @@ export type StartForm = {
 type SearchResult = { matches: SearchCandidate[]; note: string | null; bridgeJobId: string | null; bridgeOnline: boolean }
 
 export const EMPTY_START_FORM: StartForm = { lastName: '', firstName: '', middleName: '', otherSurnames: '', sex: 'U', birthYear: '', birthRange: '2', deathYear: '', deathRange: '2', status: 'unknown', city: '', county: '', state: '', country: '', relatives: [] }
-const RELATIONSHIPS: Relationship[] = ['parent', 'child', 'spouse', 'sibling', 'grandparent', 'grandchild', 'other']
 const SOURCE_TYPE_LABELS: Record<string, string> = { obituary: 'obituary', 'funeral-home': 'funeral home', newspaper: 'newspaper', 'grave-memorial': 'grave memorial', 'vital-index': 'vital records', census: 'census', military: 'military', immigration: 'immigration', church: 'church', 'public-tree': 'public tree', encyclopedia: 'encyclopedia', archive: 'archive', other: 'other' }
 const POLL_LABELS: Record<BridgePollState, string> = {
   idle: '', waiting: 'Waiting for your PC to pick up the search…', running: 'Your PC is searching the web (up to 8 minutes)…', done: 'Your PC finished searching.',
@@ -69,13 +69,16 @@ export function CandidateCard({ candidate, busy, onBuild }: { candidate: SearchC
       <span className="gn-path">Found by {candidate.paths.map(path => CANDIDATE_PATH_LABELS[path]).join(', ')}</span>
       {candidate.links.length > 0 && <ul aria-label={`Sources for ${candidate.name}`}>{candidate.links.map(link => <li key={link.url}><a href={link.url} target="_blank" rel="noreferrer noopener">{link.title}<ExternalLink size={11} aria-label="(opens in a new tab)"/></a></li>)}</ul>}
     </>}
-    <button type="button" className="gn-button ghost" disabled={busy} onClick={() => onBuild(candidate)} aria-label={`Build a tree from ${candidate.name}`}><TreePine size={14} aria-hidden/>Build tree</button>
+    <button type="button" className="gn-button" disabled={busy} onClick={() => onBuild(candidate)} aria-label={`Show the family tree of ${candidate.name}`}><TreePine size={14} aria-hidden/>Show family tree</button>
   </li>
 }
 
-function Results({ api, result, surname }: { api: TreeApi; result: SearchResult; surname: string }) {
+function Results({ api, result, surname, onBuilt }: { api: TreeApi; result: SearchResult; surname: string; onBuilt: () => void }) {
   const poll = useBridgeSearch(result.bridgeJobId, result.matches, result.bridgeOnline)
-  const build = (candidate: SearchCandidate) => void api.act({ action: 'build-tree', key: candidate.key, name: `${candidate.name} – ${surname || candidate.surname || 'Family'} family`.slice(0, 80) })
+  const build = async (candidate: SearchCandidate) => {
+    const done = await api.act({ action: 'build-tree', key: candidate.key, name: `${candidate.name} – ${surname || candidate.surname || 'Family'} family`.slice(0, 80) })
+    if (done) onBuilt()
+  }
   const pending = poll.state === 'waiting' || poll.state === 'running'
   return <div className="gn-psearch-results" aria-live="polite" aria-busy={pending}>
     {result.note && <p className="gn-muted small">{result.note}</p>}
@@ -86,44 +89,78 @@ function Results({ api, result, surname }: { api: TreeApi; result: SearchResult;
       {poll.pausedUntil && poll.pausedUntil > Date.now() ? ` ChatGPT is paused until ${new Date(poll.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}
       {poll.state === 'failed' && poll.error ? ` ${poll.error}` : ''}
     </p>}
-    {poll.candidates.length === 0 ? (!pending && <p className="gn-muted">No public record matches yet. Try only the last name, a different spelling, a wider year range, or leave the place out.</p>) : <>
-      <p className="gn-muted small">{poll.candidates.length} {poll.candidates.length === 1 ? 'person' : 'people'} found. Choose the right one to build the tree.</p>
-      <ul className="gn-candidates">{poll.candidates.map(candidate => <CandidateCard key={candidate.key} candidate={candidate} busy={api.busy} onBuild={build}/>)}</ul>
+    {poll.candidates.length === 0 ? (!pending && <p className="gn-muted">No public record matches yet. Try just the first and last name, another spelling, or leave the place and year out.</p>) : <>
+      <p className="gn-muted small">{poll.candidates.length} {poll.candidates.length === 1 ? 'person' : 'people'} found. Pick the right one to see their whole family tree.</p>
+      <ul className="gn-candidates">{poll.candidates.map(candidate => <CandidateCard key={candidate.key} candidate={candidate} busy={api.busy} onBuild={candidate => void build(candidate)}/>)}</ul>
     </>}
   </div>
 }
 
-type FieldProps = { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }
+const US_STATES = new Set(['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming', 'district of columbia',
+  'al', 'ak', 'az', 'ar', 'ca', 'co', 'ct', 'de', 'fl', 'ga', 'hi', 'id', 'il', 'in', 'ia', 'ks', 'ky', 'la', 'me', 'md', 'ma', 'mi', 'mn', 'ms', 'mo', 'mt', 'ne', 'nv', 'nh', 'nj', 'nm', 'ny', 'nc', 'nd', 'oh', 'ok', 'or', 'pa', 'ri', 'sc', 'sd', 'tn', 'tx', 'ut', 'vt', 'va', 'wa', 'wv', 'wi', 'wy', 'dc'])
+const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v'])
 
-function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: (props: FieldProps) => ReactNode }) {
-  return <div className="gn-field"><label htmlFor={id}>{label}</label>
-    {children({ id, 'aria-invalid': !!error, 'aria-describedby': error ? `${id}-error` : undefined })}
-    {error && <p id={`${id}-error`} className="gn-field-error">{error}</p>}
-  </div>
+/**
+ * Turns one line like "Cora Mae Quillfeather, Marrowby Ohio 1921" into the search form: the words before the first comma
+ * are the name (last word the last name, first word the first name, the rest the middle name), a year is the birth year
+ * (a second one the death year), and the words after the comma are the birthplace (a US state is recognised on its own).
+ */
+export function parseQuery(text: string): StartForm {
+  const years = [...text.matchAll(/\b(1[5-9]\d\d|20\d\d)\b/g)].map(match => match[1])
+  const plain = text.replace(/\b(1[5-9]\d\d|20\d\d)\b/g, ' ').replace(/[()]/g, ' ')
+  const [namePart, ...placeParts] = plain.split(',')
+  const words = namePart.trim().split(/\s+/).filter(Boolean).filter((word, index, all) => !(index > 0 && index === all.length - 1 && SUFFIXES.has(word.toLowerCase().replace(/\./g, ''))))
+  const form: StartForm = { ...EMPTY_START_FORM, relatives: [] }
+  if (words.length === 1) form.lastName = words[0]
+  else if (words.length > 1) { form.firstName = words[0]; form.lastName = words[words.length - 1]; form.middleName = words.slice(1, -1).join(' ') }
+  if (years[0]) { form.birthYear = years[0]; form.birthRange = '3' }
+  if (years[1]) { form.deathYear = years[1]; form.deathRange = '2' }
+  const places = placeParts.map(part => part.trim()).filter(Boolean)
+  if (places.length === 1) {
+    const place = places[0]
+    const tail = place.split(/\s+/)
+    const last2 = tail.slice(-2).join(' ').toLowerCase()
+    if (US_STATES.has(place.toLowerCase())) form.state = place
+    else if (tail.length > 2 && US_STATES.has(last2)) { form.city = tail.slice(0, -2).join(' '); form.state = tail.slice(-2).join(' ') }
+    else if (tail.length > 1 && US_STATES.has(tail[tail.length - 1].toLowerCase())) { form.city = tail.slice(0, -1).join(' '); form.state = tail[tail.length - 1] }
+    else form.city = place
+  } else if (places.length === 2) { form.city = places[0]; form.state = places[1] }
+  else if (places.length > 2) { form.city = places[0]; form.state = places[1]; form.country = places.slice(2).join(', ') }
+  return form
+}
+
+/** The tree's own people whose name holds every word typed, best first. */
+function inTree(api: TreeApi, text: string) {
+  const persons = api.snapshot?.persons ?? []
+  const words = text.replace(/\b\d{4}\b/g, ' ').split(',')[0].toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  return persons.filter(person => { const name = displayName(person).toLowerCase(); return words.every(word => name.includes(word)) }).slice(0, 8)
 }
 
 /**
- * The one search that builds a whole tree. WikiTree answers at once; the owner's PC (ChatGPT through Codex) searches the
- * web and its people appear when it finishes; while the PC is offline the server searches the web instead. Picking a
- * person creates a tree with them as the home person, and research reaches every relative from there.
+ * The one search box. Type a name (optionally a year and, after a comma, a place); people already in the open tree show
+ * at once, and public records are searched: WikiTree answers at once, the owner's PC (ChatGPT through Codex) searches the
+ * web and its people appear when it finishes, and while the PC is offline the server searches the web instead. Picking a
+ * person builds their whole family tree and shows it.
  */
-export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: boolean }) {
-  const prefix = useId()
-  const [form, setForm] = useState<StartForm>(EMPTY_START_FORM)
+export function StartSearch({ api, compact = false, onPick, onBuilt }: { api: TreeApi; compact?: boolean; onPick?: (personId: string) => void; onBuilt?: () => void }) {
+  const inputId = useId()
+  const [text, setText] = useState('')
+  const [asked, setAsked] = useState<{ form: StartForm; text: string } | null>(null)
   const [result, setResult] = useState<SearchResult | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [touched, setTouched] = useState(false)
-  const problems = formProblems(form)
-  const shown = touched ? problems : {}
-  const set = (key: keyof Omit<StartForm, 'relatives'>) => (event: { target: { value: string } }) => setForm(current => ({ ...current, [key]: event.target.value }))
-  const setRelative = (index: number, patch: Partial<StartForm['relatives'][number]>) => setForm(current => ({ ...current, relatives: current.relatives.map((relative, at) => at === index ? { ...relative, ...patch } : relative) }))
-  const id = (name: string) => `${prefix}-${name}`
+  const local = useMemo(() => asked ? inTree(api, asked.text) : [], [api, asked])
+  const clear = () => { setAsked(null); setResult(null); setError(null) }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setTouched(true)
-    if (Object.keys(problems).length) return
+    const form = parseQuery(text)
+    const problems = formProblems(form)
+    if (problems.lastName && !form.lastName) { setError('Type a name to search, like "Cora Quillfeather".'); return }
+    const first = Object.values(problems)[0]
+    if (first) { setError(first); return }
+    setAsked({ form, text })
     setSearching(true)
     setError(null)
     setResult(null)
@@ -136,56 +173,26 @@ export function StartSearch({ api, compact = false }: { api: TreeApi; compact?: 
     }
   }
 
-  return <section className={compact ? 'gn-start compact' : 'gn-start gn-panel'} aria-label="Build a family tree from one search">
+  return <section className={compact ? 'gn-start compact' : 'gn-start gn-panel'} aria-label="Search for a person">
     {!compact && <>
-      <h2><TreePine size={18} aria-hidden/> Build a family tree from one search</h2>
-      <p className="gn-muted">Search for anyone, living or deceased. WikiTree answers at once; your PC searches obituaries, grave memorials, newspapers and public records and adds who it finds. Pick the right person and the whole tree builds itself. Places stop at the city; addresses are never asked for, kept or shown.</p>
+      <h2><TreePine size={18} aria-hidden/> Find anyone's family tree</h2>
+      <p className="gn-muted">Type a name and pick the right person. Their whole family tree, living or deceased, builds itself from public records. Click anyone in the tree to see their family next.</p>
     </>}
-    <form className="gn-start-form" onSubmit={event => void submit(event)} role="search" aria-label="Search public family records" noValidate>
-      <fieldset>
-        <legend>Name</legend>
-        <Field id={id('last')} label="Last name *" error={shown.lastName}>{props => <input {...props} required value={form.lastName} onChange={set('lastName')} maxLength={60} autoComplete="off"/>}</Field>
-        <Field id={id('first')} label="First name" error={shown.firstName}>{props => <input {...props} value={form.firstName} onChange={set('firstName')} maxLength={60} autoComplete="off"/>}</Field>
-        <Field id={id('middle')} label="Middle name" error={shown.middleName}>{props => <input {...props} value={form.middleName} onChange={set('middleName')} maxLength={60} autoComplete="off"/>}</Field>
-        <Field id={id('other')} label="Maiden or other surnames" error={shown.otherSurnames}>{props => <input {...props} value={form.otherSurnames} onChange={set('otherSurnames')} maxLength={200} placeholder="Comma separated" autoComplete="off"/>}</Field>
-        <Field id={id('sex')} label="Sex">{props => <select {...props} value={form.sex} onChange={set('sex')}><option value="U">Unknown</option><option value="F">Female</option><option value="M">Male</option></select>}</Field>
-      </fieldset>
-      <fieldset>
-        <legend>Life</legend>
-        <Field id={id('status')} label="Living?">{props => <select {...props} value={form.status} onChange={set('status')}><option value="unknown">Not sure</option><option value="living">Living</option><option value="deceased">Deceased</option></select>}</Field>
-        <div className="gn-range">
-          <Field id={id('born')} label="Born about" error={shown.birthYear}>{props => <input {...props} value={form.birthYear} onChange={set('birthYear')} inputMode="numeric" maxLength={4} placeholder="1921"/>}</Field>
-          <Field id={id('bornr')} label="± years">{props => <input {...props} type="number" min={0} max={20} value={form.birthRange} onChange={set('birthRange')}/>}</Field>
-        </div>
-        {form.status !== 'living' && <div className="gn-range">
-          <Field id={id('died')} label="Died about" error={shown.deathYear}>{props => <input {...props} value={form.deathYear} onChange={set('deathYear')} inputMode="numeric" maxLength={4} placeholder="1990"/>}</Field>
-          <Field id={id('diedr')} label="± years">{props => <input {...props} type="number" min={0} max={20} value={form.deathRange} onChange={set('deathRange')}/>}</Field>
-        </div>}
-      </fieldset>
-      <fieldset>
-        <legend>Birthplace (city level only)</legend>
-        <Field id={id('city')} label="City or town" error={shown.city}>{props => <input {...props} value={form.city} onChange={set('city')} maxLength={80} autoComplete="off"/>}</Field>
-        <Field id={id('county')} label="County" error={shown.county}>{props => <input {...props} value={form.county} onChange={set('county')} maxLength={80} autoComplete="off"/>}</Field>
-        <Field id={id('state')} label="State or province" error={shown.state}>{props => <input {...props} value={form.state} onChange={set('state')} maxLength={80} autoComplete="off"/>}</Field>
-        <Field id={id('country')} label="Country" error={shown.country}>{props => <input {...props} value={form.country} onChange={set('country')} maxLength={80} autoComplete="off"/>}</Field>
-      </fieldset>
-      <fieldset>
-        <legend>Known relatives</legend>
-        {form.relatives.map((relative, index) => <div className="gn-relative" key={index}>
-          <Field id={id(`rel${index}`)} label="Name" error={shown[`relative${index}`]}>{props => <input {...props} value={relative.name} onChange={event => setRelative(index, { name: event.target.value })} maxLength={120} autoComplete="off"/>}</Field>
-          <Field id={id(`relk${index}`)} label="Relationship">{props => <select {...props} value={relative.relationship} onChange={event => setRelative(index, { relationship: event.target.value as Relationship })}>{RELATIONSHIPS.map(kind => <option key={kind} value={kind}>{kind}</option>)}</select>}</Field>
-          <button type="button" className="gn-icon" aria-label={`Remove relative ${index + 1}`} onClick={() => setForm(current => ({ ...current, relatives: current.relatives.filter((_, at) => at !== index) }))}><Trash2 size={14}/></button>
-        </div>)}
-        {form.relatives.length < 10 && <button type="button" className="gn-button ghost" onClick={() => setForm(current => ({ ...current, relatives: [...current.relatives, { name: '', relationship: 'parent' }] }))}><Plus size={14} aria-hidden/>Add a relative</button>}
-      </fieldset>
-      <div className="gn-start-actions">
-        <button type="submit" className="gn-button" disabled={searching || api.busy}>{searching ? <LoaderCircle size={14} className="spin" aria-hidden/> : <Search size={14} aria-hidden/>}Search records</button>
-        {touched && Object.keys(problems).length > 0 && <span className="gn-field-error" role="alert">Fix the marked fields to search.</span>}
-      </div>
+    <form className="gn-onebox" onSubmit={event => void submit(event)} role="search" aria-label="Search for a person">
+      <label htmlFor={inputId} className="visually-hidden">Name</label>
+      <Search size={16} aria-hidden/>
+      <input id={inputId} type="search" value={text} onChange={event => setText(event.target.value)} maxLength={160} autoComplete="off" spellCheck={false}
+        placeholder="Name, e.g. Cora Quillfeather, Marrowby Ohio 1921"/>
+      <button type="submit" className="gn-button" disabled={searching || api.busy || !text.trim()}>{searching ? <LoaderCircle size={14} className="spin" aria-hidden/> : null}Search</button>
+      {(asked || error) && <button type="button" className="gn-icon" aria-label="Clear the search" onClick={clear}><X size={15}/></button>}
     </form>
-    {searching && <p className="gn-muted small" role="status"><LoaderCircle size={12} className="spin" aria-hidden/> Searching WikiTree and starting the web search…</p>}
     {error && <p className="gn-error" role="alert">{error}</p>}
-    {result && <Results key={result.bridgeJobId ?? 'none'} api={api} result={result} surname={form.lastName.trim()}/>}
-    {api.busy && <p className="gn-muted small" role="status"><LoaderCircle size={12} className="spin" aria-hidden/> Starting the tree…</p>}
+    {local.length > 0 && onPick && <div className="gn-psearch-results">
+      <p className="gn-muted small">Already in this tree:</p>
+      <ul>{local.map(person => <li key={person.id}><button type="button" className="gn-link" onClick={() => { clear(); setText(''); onPick(person.id) }}>{displayName(person)}</button> <span className="gn-muted">{lifespan(person)}</span></li>)}</ul>
+    </div>}
+    {searching && <p className="gn-muted small" role="status"><LoaderCircle size={12} className="spin" aria-hidden/> Searching public records…</p>}
+    {result && asked && <Results key={result.bridgeJobId ?? 'none'} api={api} result={result} surname={asked.form.lastName.trim()} onBuilt={() => { clear(); setText(''); onBuilt?.() }}/>}
+    {api.busy && <p className="gn-muted small" role="status"><LoaderCircle size={12} className="spin" aria-hidden/> Building the family tree…</p>}
   </section>
 }

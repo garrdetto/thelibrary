@@ -23,14 +23,17 @@ try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
   page.on('console', message => { if (message.type() === 'error') failures.push(message.text()) })
   page.on('pageerror', error => failures.push(error.message))
+
   const expandCalls: string[] = []
   await page.route('**/api/genealogy/**', async route => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/genealogy/trees') return route.fulfill({ json: { trees: [snapshot.tree] } })
     if (url.pathname === '/api/genealogy/tree') return route.fulfill({ json: { snapshot } })
+    if (url.pathname === '/api/genealogy/research-log') return route.fulfill({ json: { entries: [] } })
     if (url.pathname === '/api/genealogy/action') {
       const body = route.request().postDataJSON() as { action: string; personId?: string }
       if (body.action === 'expand') { expandCalls.push(body.personId!); return route.fulfill({ json: { queued: 3, jobs: snapshot.jobs } }) }
+      if (body.action === 'find-online') return route.fulfill({ json: { matches: [], note: null, bridgeJobId: null, bridgeOnline: false } })
       return route.fulfill({ json: { snapshot } })
     }
     return route.fulfill({ status: 404, json: { error: 'Not found.' } })
@@ -78,12 +81,15 @@ try {
 
   await page.waitForTimeout(500)
   await page.screenshot({ path: path.join(root, 'explorer.png') })
-  const treeSearch = page.getByRole('search', { name: 'Find a person in this tree' })
-  await treeSearch.getByLabel('Last name *').fill('Stoegbauer')
-  await treeSearch.getByRole('button', { name: 'Find' }).click()
-  assert.ok(await page.locator('.gn-psearch-results li').count() > 0)
-  await page.locator('.gn-psearch-results li button').first().click()
-  assert.equal(await page.locator('.gn-psearch-results').count(), 0)
+  const treeSearch = page.getByRole('search', { name: 'Search for a person' })
+  await treeSearch.getByLabel('Name').fill('Stoegbauer')
+  await treeSearch.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByText('Already in this tree:').waitFor()
+  assert.ok(await page.locator('.gn-start .gn-psearch-results li').count() > 0)
+  const pickedName = await page.locator('.gn-start .gn-psearch-results li button').first().innerText()
+  await page.locator('.gn-start .gn-psearch-results li button').first().click()
+  assert.equal(await page.getByText('Already in this tree:').count(), 0)
+  await page.getByText(/Showing the family of/).filter({ hasText: pickedName }).waitFor()
   for (const [tab, check] of [['related', 'Find person B'], ['relatives', 'Kinship type'], ['map', 'Map area'], ['timeline', 'Show what was happening']] as const) {
     await page.getByRole('tab', { name: tab === 'related' ? 'How related' : tab[0].toUpperCase() + tab.slice(1) }).click()
     await page.locator(`#gn-panel-${tab}`).waitFor()
@@ -106,38 +112,56 @@ try {
   }
   const start = await browser.newPage({ viewport: { width: 1200, height: 1000 } })
   start.on('console', message => { if (message.type() === 'error' && !/400|Bad Request/.test(message.text())) failures.push(message.text()) })
+
   start.on('pageerror', error => failures.push(error.message))
   let polls = 0
+  let built = false
+  const searches: Record<string, unknown>[] = []
   const jobId = '00000000-0000-4000-8000-0000000000aa'
   const candidate = (key: string, name: string, extra: Record<string, unknown>) => ({ key, name, given: name.split(' ')[0], middle: null, surname: 'Quillfeather', sex: 'F', birthYear: 1921, deathYear: 1990, living: false, possibleMinor: false, birthPlace: 'Marrowby, Ohio', deathPlace: null, confidence: 0.7, sourceCount: 1, sourceTypes: ['public-tree'], links: [], paths: ['wikitree'], hidden: false, ...extra })
   await start.route('**/api/genealogy/**', async route => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/genealogy/trees') return route.fulfill({ json: { trees: [] } })
+    if (url.pathname === '/api/genealogy/trees') return route.fulfill({ json: { trees: built ? [snapshot.tree] : [] } })
+    if (url.pathname === '/api/genealogy/tree') return route.fulfill({ json: { snapshot } })
+    if (url.pathname === '/api/genealogy/research-log') return route.fulfill({ json: { entries: [] } })
     if (url.pathname === '/api/genealogy/bridge') {
       polls++
       return route.fulfill({ json: polls < 2 ? { status: 'running', candidates: [], online: true, researches: true, pausedUntil: null, error: null } : { status: 'done', online: true, researches: true, pausedUntil: null, error: null, candidates: [candidate(`bridge:${jobId}:0`, 'Mia Quillfeather', { birthYear: null, deathYear: null, living: true, possibleMinor: true, birthPlace: null, links: [], paths: ['bridge'] })] } })
     }
     if (url.pathname === '/api/genealogy/action') {
       const body = route.request().postDataJSON() as Record<string, unknown>
+      if (body.action === 'build-tree') { built = true; return route.fulfill({ json: { tree: snapshot.tree, personId: snapshot.tree.rootPersonId } }) }
+      if (body.action === 'expand') return route.fulfill({ json: { queued: 3, jobs: snapshot.jobs } })
+      if (body.action === 'find-online') searches.push(body)
       if (body.action === 'find-online') return route.fulfill({ json: { matches: [candidate('Quillfeather-1', 'Cora Quillfeather', {})], note: null, bridgeJobId: jobId, bridgeOnline: true } })
+      return route.fulfill({ json: { snapshot } })
     }
     return route.fulfill({ status: 404, json: { error: 'Not found.' } })
   })
   await start.goto(`http://localhost:${port}/`)
-  const form = start.getByRole('search', { name: 'Search public family records' })
-  await form.getByLabel('Last name *').fill('Quillfeather')
-  await form.getByLabel('City or town').fill('14 Larch Lane')
-  await form.getByRole('button', { name: 'Search records' }).click()
-  await form.locator('.gn-field-error').first().waitFor({ timeout: 5000 })
-  assert.match(await form.locator('.gn-field-error').first().innerText(), /City level only/)
-  await form.getByLabel('City or town').fill('Marrowby')
-  await form.getByRole('button', { name: 'Search records' }).click()
+  await start.route('**/images/genealogy/no-photo.svg', route => route.fulfill({ path: path.resolve(root, '../../../public/images/genealogy/no-photo.svg') }))
+  const form = start.getByRole('search', { name: 'Search for a person' })
+  await form.getByLabel('Name').waitFor()
+  assert.equal(await form.locator('input').count(), 1, 'one box to fill in')
+  await form.getByLabel('Name').fill('Cora Quillfeather, 14 Larch Lane')
+  await form.getByRole('button', { name: 'Search', exact: true }).click()
+  await start.locator('.gn-start .gn-error').waitFor({ timeout: 5000 })
+  assert.match(await start.locator('.gn-start .gn-error').innerText(), /City level only/)
+  await form.getByLabel('Name').fill('Cora Quillfeather, Marrowby Ohio 1921')
+  await form.getByRole('button', { name: 'Search', exact: true }).click()
   await start.getByText('Cora Quillfeather').waitFor()
   await start.getByText('Your PC is searching the web').waitFor()
   await start.getByText('Mia Quillfeather').waitFor({ timeout: 12_000 })
   const minorCard = await start.locator('.gn-candidate', { hasText: 'Mia Quillfeather' }).innerText()
   assert.ok(minorCard.includes('Living') && !/\d{4}|Marrowby/.test(minorCard), minorCard)
+  assert.deepEqual([searches[0].firstName, searches[0].lastName, searches[0].birthYear], ['Cora', 'Quillfeather', 1921])
+  assert.deepEqual(searches[0].birthPlace, { city: 'Marrowby', county: null, state: 'Ohio', country: null })
   await start.screenshot({ path: path.join(root, 'start-search.png') })
+  await start.getByRole('button', { name: 'Show the family tree of Cora Quillfeather' }).click()
+  await start.getByRole('group', { name: /Family tree centred on/ }).waitFor({ timeout: 8000 })
+  await start.getByText(/Click anyone to see their family tree/).waitFor()
+  assert.equal(await start.locator('.gn-onebox input').count(), 1, 'the search box stays on top of the tree')
+  await start.screenshot({ path: path.join(root, 'built-tree.png') })
   assert.deepEqual(failures, [])
   console.log(`ok: ${cards} cards drawn of ${snapshot.persons.length}, pivot ${pivotMs} ms, keyboard path works`)
 } finally {

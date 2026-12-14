@@ -4,7 +4,6 @@ import type { LayoutView } from '../../../lib/genealogy/layout'
 import { TreeChart } from '../TreeChart/TreeChart'
 import { useCardData, useGraph, useLayout, useRelations } from '../TreeChart/model'
 import { exportGedcomFile, exportPng, exportSvg } from '../TreeChart/exporters'
-import { PersonSearch } from '../PersonSearch'
 import { SourceDrawer } from '../SourceDrawer'
 import type { TreeApi } from '../useTree'
 
@@ -85,12 +84,12 @@ export function Explorer({ api, onShowPeople, request }: { api: TreeApi; onShowP
     }
   }
 
-  if (!rootId || !layout) return <div className="gn-empty"><h2>Nobody to show yet</h2><p>Add a person in the People tab to start the chart.</p></div>
+  if (!rootId || !layout) return <div className="gn-empty"><h2>Nobody to show yet</h2><p>Search for a person above to build their family tree.</p></div>
   const open = openId ? api.personById.get(openId) : null
   const isHome = snapshot.tree.rootPersonId === rootId
 
   return <div className="gn-explorer">
-    <PersonSearch snapshot={snapshot} onPick={pivot} busy={api.busy} onSeed={query => void api.act({ action: 'seed-search', treeId: snapshot.tree.id, ...query })}/>
+    <p className="gn-muted small gn-explorer-hint">Showing the family of <strong>{cards.get(rootId)?.name ?? 'this person'}</strong>. Click anyone to see their family tree; double-click to read their records.</p>
     <div className="gn-explorer-bar">
       <div className="gn-segmented" role="radiogroup" aria-label="Which relatives to show">
         {VIEWS.map(item => <button key={item.id} type="button" role="radio" aria-checked={view === item.id} className={view === item.id ? 'is-active' : ''} onClick={() => setView(item.id)}>{item.label}</button>)}

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { TreeSnapshot } from '../../src/lib/genealogy/types'
 import type { TreeApi } from '../../src/components/genealogy/useTree'
-import { CandidateCard, EMPTY_START_FORM, formProblems, searchBody, StartSearch } from '../../src/components/genealogy/StartSearch'
+import { CandidateCard, EMPTY_START_FORM, formProblems, parseQuery, searchBody, StartSearch } from '../../src/components/genealogy/StartSearch'
 import { PersonCard } from '../../src/components/genealogy/PersonCard'
 import { BridgeBadge } from '../../src/components/genealogy/BridgeBadge'
 import { ConflictQueue } from '../../src/components/genealogy/ConflictQueue'
@@ -57,11 +57,40 @@ test('the start form validates like the server: addresses, contact details and i
   assert.deepEqual(body.birthPlace, { city: 'Marrowby', county: null, state: 'Ohio', country: null })
 })
 
-test('the start search renders its form with labelled fields and no address field', () => {
+test('the start search is one labelled search box with no address field', () => {
   const html = render(createElement(StartSearch, { api: apiFor(null) }))
-  for (const label of ['Last name \\*', 'First name', 'Middle name', 'Maiden or other surnames', 'Sex', 'Living\\?', 'Born about', 'Died about', 'City or town', 'County', 'State or province', 'Country', 'Known relatives']) assert.match(html, new RegExp(label))
-  assert.ok(!/street|address line|zip|postcode|phone|email/i.test(html.replace(/no street address|addresses are never/gi, '')))
   assert.match(html, /role="search"/)
+  assert.match(html, /<label[^>]*>Name<\/label>/)
+  assert.equal((html.match(/<input/g) ?? []).length, 1, 'only one field to fill in')
+  assert.ok(!/street|address line|zip|postcode|phone|email/i.test(html))
+})
+
+test('one line of text becomes the search: name, years and a city-level place', () => {
+  const full = parseQuery('Cora Mae Quillfeather, Marrowby Ohio 1921')
+  assert.equal(full.firstName, 'Cora')
+  assert.equal(full.middleName, 'Mae')
+  assert.equal(full.lastName, 'Quillfeather')
+  assert.equal(full.birthYear, '1921')
+  assert.equal(full.city, 'Marrowby')
+  assert.equal(full.state, 'Ohio')
+  assert.deepEqual(formProblems(full), {})
+  const plain = parseQuery('Cora Quillfeather')
+  assert.equal(plain.firstName, 'Cora')
+  assert.equal(plain.lastName, 'Quillfeather')
+  assert.equal(plain.middleName, '')
+  assert.equal(plain.city, '')
+  assert.equal(parseQuery('Quillfeather').lastName, 'Quillfeather')
+  assert.equal(parseQuery('Cora Quillfeather Jr.').lastName, 'Quillfeather')
+  const lived = parseQuery('Abe Quillfeather 1809 1865, Kentucky')
+  assert.equal(lived.birthYear, '1809')
+  assert.equal(lived.deathYear, '1865')
+  assert.equal(lived.state, 'Kentucky')
+  assert.equal(lived.city, '')
+  const two = parseQuery('Cora Quillfeather, Marrowby, New South Wales, Australia')
+  assert.deepEqual([two.city, two.state, two.country], ['Marrowby', 'New South Wales', 'Australia'])
+  assert.deepEqual(parseQuery('Cora Quillfeather, New York').state, 'New York')
+  assert.ok(formProblems(parseQuery('Cora Quillfeather, 14 Larch Lane')).city, 'a street address is still refused')
+  assert.deepEqual(searchBody(full).birthPlace, { city: 'Marrowby', county: null, state: 'Ohio', country: null })
 })
 
 test('cards carry the verification badge, research status and conflict marker; living cards hide full dates', () => {
