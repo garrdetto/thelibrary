@@ -296,3 +296,12 @@ label.gn-button:focus-within { outline: 2px solid var(--lib-accent); outline-off
 .gn-field [aria-invalid="true"] { border-color: var(--gn-bad); }
 .gn-inline-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; }
 .gn-drawer-list blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--lib-line); color: var(--lib-soft); }
+
+/* One search box: a name, optionally a year and (after a comma) a place. */
+.gn-onebox { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--lib-line); border-radius: 999px; background: var(--gn-card); }
+.gn-onebox:focus-within { outline: 2px solid var(--lib-accent, currentColor); outline-offset: 1px; }
+.gn-onebox > svg { flex: none; opacity: .6; }
+.gn-onebox input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 15px; padding: 6px 2px; outline: none; color: inherit; }
+.gn-onebox .gn-button { border-radius: 999px; }
+.gn-start.compact { gap: 8px; }
+.gn-explorer-hint { margin: 0; }
