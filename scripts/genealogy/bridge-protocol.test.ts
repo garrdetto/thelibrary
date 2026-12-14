@@ -8,7 +8,8 @@ import { runDueJobs, type ResearchDeps } from '../../src/server/genealogy/resear
 import { bridgeCacheKey, bridgeStatus, BRIDGE_HOURLY_KEY, requestBridge } from '../../src/server/genealogy/bridge'
 import { sha256 as sha256Hex } from '../../src/server/genealogy/sources/http'
 import { findEverywhere, searchRequest, type SearchForm } from '../../src/server/genealogy/search'
-import { groundedEngine, type WebEngine } from '../../src/server/genealogy/web-research'
+import { groundedEngine, openAIEngine, readOpenAIAnswer, type WebEngine } from '../../src/server/genealogy/web-research'
+import { DEFAULT_RESEARCH, RETRY_ON_PIVOT } from '../../src/server/genealogy/jobs'
 import { sanitizeResearch, type BridgeRequest } from '../../src/lib/genealogy/bridge-schema'
 import { ensurePcTables, PC_GENEALOGY_CAP, queuePcPicture, queuePcResearch } from '../../src/server/pc-jobs'
 import { handleApi } from '../../src/server/api'
@@ -321,4 +322,40 @@ test('the research Durable Object\'s alarm uses the PC bridge like the page loop
   await new GenealogyResearch({ storage }, env as never).alarm()
   const job = await env.DB.prepare("SELECT status, last_error FROM gen_jobs WHERE id = 'j_pc'").first<{ status: string; last_error: string | null }>()
   assert.equal(job?.status, 'waiting', `the job waits on the PC instead of being skipped (${job?.last_error})`)
+})
+
+
+const openAIAnswer = (text: string, urls: string[]) => ({
+  output: [
+    { type: 'web_search_call', action: { type: 'search', sources: urls.map(url => ({ url })) } },
+    { type: 'message', content: [{ type: 'output_text', text, annotations: [] }] },
+  ],
+})
+
+test('ChatGPT web search on the server keeps only evidence from pages its search reached', () => {
+  const reached = readOpenAIAnswer(openAIAnswer(JSON.stringify(searchAnswer), ['https://www.findagrave.com/memorial/48213/cora-quillfeather']), YEAR)
+  assert.ok(reached && reached.mode === 'search')
+  assert.equal(reached.candidates.length, 1, 'the school page was never reached, so that candidate has no evidence left')
+  assert.equal(readOpenAIAnswer(openAIAnswer('not json', []), YEAR), null)
+  assert.equal(openAIEngine({ OPENAI_API_KEY: undefined } as never), null, 'no key, no engine')
+})
+
+test('every search runs every engine at once, even while the PC is online', async () => {
+  const { env } = await setup()
+  await sync(env, { wantJob: false })
+  const context = { ...fakeContext(), kv: env.FILES }
+  const seen: string[] = []
+  const gpt = openAIEngine({ OPENAI_API_KEY: undefined } as never, async () => { seen.push('openai'); return openAIAnswer(JSON.stringify(searchAnswer), ['https://findagrave.com/']) }) as WebEngine
+  const gemini = groundedEngine({ GEMINI_API_KEY: undefined } as never, async () => { seen.push('gemini'); return { candidates: [{ content: { parts: [{ text: JSON.stringify(searchAnswer) }] }, groundingMetadata: { groundingChunks: [{ web: { title: 'findagrave.com' } }] } }] } }) as WebEngine
+  const broken: WebEngine = { path: 'brave', run: async () => { seen.push('brave'); throw new Error('down') } }
+  const deps: ResearchDeps = { context, model: null, currentYear: YEAR, bridge: true, web: [gpt, gemini, broken] }
+  const found = await findEverywhere(env, deps, form)
+  assert.equal(found.bridgeOnline, true)
+  assert.ok(found.bridgeJobId, 'the PC is asked too')
+  assert.deepEqual(seen.sort(), ['brave', 'gemini', 'openai'])
+  assert.equal(found.matches.length, 1, 'the same person from two engines is one candidate')
+  assert.deepEqual([...found.matches[0].paths].sort(), ['gemini', 'openai'])
+  assert.match(found.note ?? '', /Brave web search could not be reached/)
+  assert.ok(DEFAULT_RESEARCH.includes('web-person') && DEFAULT_RESEARCH.includes('bridge-person'), 'each person gets PC and server research')
+  assert.ok(RETRY_ON_PIVOT.includes('web-person'))
 })

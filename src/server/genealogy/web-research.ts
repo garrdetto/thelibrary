@@ -7,7 +7,7 @@ import { RateLimited } from './limiter.js'
 import type { JsonModel } from './model.js'
 import type { SourceContext } from './sources/http.js'
 
-export type WebPath = 'gemini' | 'brave'
+export type WebPath = 'openai' | 'gemini' | 'brave'
 
 /** A server search engine that answers a research request with the same contract the PC bridge uses. */
 export type WebEngine = { path: WebPath; run: (request: BridgeRequest, currentYear: number) => Promise<SanitizedResearch | null> }
@@ -81,6 +81,78 @@ export function groundedEngine(env: Pick<Env, 'GEMINI_API_KEY'> & Partial<Env>, 
       let answer: GroundedAnswer
       try { answer = await ask(request) } catch { throw new Error('web search unavailable') }
       return readGroundedAnswer(answer, currentYear)
+    },
+  }
+}
+
+export const OPENAI_RESPONSES_API = 'https://api.openai.com/v1/responses'
+export const OPENAI_RESEARCH_MODEL = 'gpt-5-mini'
+
+type OpenAIOutputItem = {
+  type?: string
+  action?: { type?: string; url?: string; sources?: { url?: string }[] }
+  content?: { type?: string; text?: string; annotations?: { type?: string; url?: string }[] }[]
+}
+export type OpenAIAnswer = { output?: OpenAIOutputItem[] }
+
+/** What a ChatGPT web-search answer may cite: the publishers of every page its searches returned, opened or cited. */
+export function openAIDomains(answer: OpenAIAnswer) {
+  const urls: string[] = []
+  for (const item of answer.output ?? []) {
+    if (item.type === 'web_search_call') {
+      if (item.action?.url) urls.push(item.action.url)
+      for (const source of item.action?.sources ?? []) if (source.url) urls.push(source.url)
+    }
+    for (const part of item.content ?? []) for (const note of part.annotations ?? []) if (note.type === 'url_citation' && note.url) urls.push(note.url)
+  }
+  const domains = new Set<string>()
+  for (const url of urls) {
+    try { domains.add(publisherOf(new URL(url).hostname.toLowerCase())) } catch { /* not a URL */ }
+  }
+  return domains
+}
+
+/** Reads a ChatGPT web-search answer: the JSON in its message text, sanitized, with evidence only from pages the search reached. */
+export function readOpenAIAnswer(answer: OpenAIAnswer, currentYear: number) {
+  const text = (answer.output ?? []).filter(item => item.type === 'message').flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text ?? '').join('')
+  const parsed = parseJson(text)
+  if (!parsed) return null
+  const checked = sanitizeResearch(parsed, currentYear)
+  if (!checked.ok) return null
+  const domains = openAIDomains(answer)
+  return restrictEvidence(checked.research, evidence => domains.has(evidence.publisher))
+}
+
+/**
+ * ChatGPT with OpenAI's web search tool (OPENAI_API_KEY), run on the server so research does not wait for the owner's
+ * PC. Same prompt and contract as the PC bridge. Provider errors never leave this function.
+ */
+export function openAIEngine(env: Pick<Env, 'OPENAI_API_KEY' | 'OPENAI_TEXT_MODEL'>, call?: (request: BridgeRequest) => Promise<OpenAIAnswer>): WebEngine | null {
+  const key = env.OPENAI_API_KEY?.trim()
+  if (!key && !call) return null
+  const ask = call ?? (async (request: BridgeRequest) => {
+    const response = await fetch(OPENAI_RESPONSES_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: env.OPENAI_TEXT_MODEL?.trim() || OPENAI_RESEARCH_MODEL,
+        input: researchPrompt(request),
+        tools: [{ type: 'web_search' }],
+        include: ['web_search_call.action.sources'],
+        text: { format: { type: 'json_schema', name: 'genealogy_research', schema: bridgeJsonSchema(), strict: false } },
+        max_output_tokens: 16000,
+      }),
+      signal: AbortSignal.timeout(240_000),
+    })
+    if (!response.ok) throw new Error('web search unavailable')
+    return await response.json() as OpenAIAnswer
+  })
+  return {
+    path: 'openai',
+    async run(request, currentYear) {
+      let answer: OpenAIAnswer
+      try { answer = await ask(request) } catch { throw new Error('web search unavailable') }
+      return readOpenAIAnswer(answer, currentYear)
     },
   }
 }

@@ -71,35 +71,41 @@ export async function storeSearchResult(env: DbKv, research: SanitizedResearch, 
 }
 
 /** A search answer by its id: a PC search job, or a stored server answer. */
-export async function searchResearch(env: DbKv, id: string): Promise<{ research: SanitizedResearch; path: 'bridge' | 'gemini' | 'brave' } | null> {
+export async function searchResearch(env: DbKv, id: string): Promise<{ research: SanitizedResearch; path: 'bridge' | 'openai' | 'gemini' | 'brave' } | null> {
   const job = await pcResearchJob(env, id)
   const result = job ? readMeta(job.research)?.result : null
   if (result?.mode === 'search') return { research: result, path: 'bridge' }
   const stored = await env.FILES.getWithMetadata<unknown>(`${SEARCH_PREFIX}/${id}`, 'arrayBuffer')
-  const kept = stored.value ? parseStored<{ path: 'bridge' | 'gemini' | 'brave'; research: SanitizedResearch } | null>(new TextDecoder().decode(stored.value), null) : null
+  const kept = stored.value ? parseStored<{ path: 'bridge' | 'openai' | 'gemini' | 'brave'; research: SanitizedResearch } | null>(new TextDecoder().decode(stored.value), null) : null
   return kept?.research?.mode === 'search' && Array.isArray(kept.research.candidates) ? kept : null
 }
 
+const ENGINE_NAMES = { openai: 'ChatGPT web search', gemini: 'Gemini web search', brave: 'Brave web search' } as const
+
+/** Every server engine at once (ChatGPT, Gemini and Brave web search); their candidates are merged, the same person once. */
 async function serverSearch(env: DbKv, deps: ResearchDeps, request: BridgeRequest, currentYear: number) {
   let candidates: SearchCandidate[] = []
   const notes: string[] = []
+  const engines = []
   for (const engine of deps.web ?? []) {
     if (!(await takeWebRun(env, Date.now()))) { notes.push('The hourly web search budget is spent; try again later.'); break }
-    try {
-      const research = await engine.run(request, currentYear)
-      if (!research?.candidates.length) continue
-      const id = await storeSearchResult(env, research, engine.path)
-      candidates = mergeCandidates(candidates, researchCandidates(research, id, engine.path, currentYear))
-    } catch {
-      notes.push(`${engine.path === 'gemini' ? 'Gemini web search' : 'Brave web search'} could not be reached.`)
-    }
+    engines.push(engine)
+  }
+  const answers = await Promise.allSettled(engines.map(engine => engine.run(request, currentYear)))
+  for (const [index, engine] of engines.entries()) {
+    const answer = answers[index]
+    if (answer.status === 'rejected') { notes.push(`${ENGINE_NAMES[engine.path]} could not be reached.`); continue }
+    const research = answer.value
+    if (!research?.candidates.length) continue
+    const id = await storeSearchResult(env, research, engine.path)
+    candidates = mergeCandidates(candidates, researchCandidates(research, id, engine.path, currentYear))
   }
   return { candidates, notes }
 }
 
 /**
  * The start search: WikiTree matches at once, a PC research job queued for the bridge (it runs when the PC is next
- * online), and, while the PC cannot research, the server engines too. Every candidate passes the living and minor
+ * online), and every server engine (ChatGPT, Gemini and Brave web search) at the same time. Every candidate passes the living and minor
  * display rules before it is returned.
  */
 export async function findEverywhere(env: DbKv, deps: ResearchDeps, form: SearchForm) {
@@ -123,12 +129,10 @@ export async function findEverywhere(env: DbKv, deps: ResearchDeps, form: Search
   else notes.push(outcome.reason === 'budget' ? 'The PC research budget for this hour is used up.' : 'The PC research queue is full.')
   const status = await bridgeStatus(env)
   const bridgeOnline = bridgeUsable(status, Date.now())
-  if (!bridgeOnline) {
-    const server = await serverSearch(env, deps, request, currentYear)
-    matches = mergeCandidates(matches, server.candidates)
-    notes.push(...server.notes)
-    if (bridgeJobId) notes.push('Your PC is offline, so its research waits until it is back; web search ran here meanwhile.')
-  }
+  const server = await serverSearch(env, deps, request, currentYear)
+  matches = mergeCandidates(matches, server.candidates)
+  notes.push(...server.notes)
+  if (!bridgeOnline && bridgeJobId) notes.push('Your PC is offline, so its research waits until it is back; the other sources ran meanwhile.')
   return { matches: matches.map(item => privateCandidate(item, currentYear)), note: notes.join(' ') || null, bridgeJobId, bridgeOnline }
 }
 

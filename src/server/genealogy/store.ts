@@ -251,7 +251,7 @@ export async function addEvidence(env: Db, input: Omit<Evidence, 'id'>) {
   return id
 }
 
-export type RecordInput = { path: Extract<SourceProvider, 'bridge' | 'gemini' | 'brave'>; url: string; host: string; publisher: string; sourceType: string; title?: string | null; publishedYear?: number | null; excerpt?: string | null }
+export type RecordInput = { path: Extract<SourceProvider, 'bridge' | 'openai' | 'gemini' | 'brave'>; url: string; host: string; publisher: string; sourceType: string; title?: string | null; publishedYear?: number | null; excerpt?: string | null }
 
 /** A web record found by the ChatGPT bridge or a server search engine (already through the source policy); one row per link. */
 export async function addRecord(env: Db, input: RecordInput) {

@@ -4,7 +4,7 @@ export type NameKind = 'birth' | 'married' | 'alias'
 export type EventKind = 'birth' | 'death' | 'marriage' | 'residence' | 'census' | 'military' | 'immigration' | 'burial' | 'occupation'
 export type EdgeKind = 'parent_of' | 'spouse_of'
 export type EdgeStatus = 'confirmed' | 'candidate' | 'rejected'
-export type SourceProvider = 'wikitree' | 'locgov' | 'wikidata' | 'user' | 'bridge' | 'gemini' | 'brave'
+export type SourceProvider = 'wikitree' | 'locgov' | 'wikidata' | 'user' | 'bridge' | 'openai' | 'gemini' | 'brave'
 
 export const EVENT_KINDS: readonly EventKind[] = ['birth', 'death', 'marriage', 'residence', 'census', 'military', 'immigration', 'burial', 'occupation']
 export const NAME_KINDS: readonly NameKind[] = ['birth', 'married', 'alias']

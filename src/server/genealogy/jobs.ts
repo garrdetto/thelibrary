@@ -10,11 +10,11 @@ export const MAX_ATTEMPTS = 5
 /** How much of a finished job's outcome is kept for the research log. */
 export const OUTCOME_NOTE_MAX = 1_000
 
-/** Every person's own pass: WikiTree, the PC bridge (ChatGPT web research) and loc.gov newspapers. The server engines (`web-person`) run when the PC cannot. */
-export const DEFAULT_RESEARCH: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions']
+/** Every person's own pass, every source at once: WikiTree, the PC bridge (ChatGPT through Codex), the server's web search engines (`web-person`: ChatGPT, Gemini and Brave) and loc.gov newspapers. */
+export const DEFAULT_RESEARCH: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'web-person', 'locgov-obituary', 'locgov-marriage', 'locgov-mentions']
 
 /** Kinds a pivot may run again when they finished without a match (WikiTree had no profile then, or the PC found no records). */
-export const RETRY_ON_PIVOT: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person']
+export const RETRY_ON_PIVOT: readonly JobKind[] = ['wikitree-person', 'wikitree-relatives', 'bridge-person', 'web-person']
 
 /**
  * Puts back the WikiTree and PC research of these people that failed or finished finding nothing (no profile, no
