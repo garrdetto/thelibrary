@@ -10,7 +10,7 @@ import { placeLabel } from './PersonPanel'
 import { ResearchLog } from './ResearchLog'
 import type { TreeApi } from './useTree'
 
-const PROVIDERS: Record<Source['provider'], string> = { wikitree: 'WikiTree', locgov: 'Library of Congress', wikidata: 'Wikidata', user: 'Added by you', bridge: 'Found by PC research', gemini: 'Found by Gemini web search', brave: 'Found by Brave web search' }
+const PROVIDERS: Record<Source['provider'], string> = { wikitree: 'WikiTree', locgov: 'Library of Congress', wikidata: 'Wikidata', user: 'Added by you', bridge: 'Found by PC research', openai: 'Found by ChatGPT web search', gemini: 'Found by Gemini web search', brave: 'Found by Brave web search' }
 const FIELD_LABELS: Record<string, string> = { identity: 'Identifies this person', link: 'Supports a family link' }
 const fieldLabel = (field: string) => FIELD_LABELS[field] ?? (field.startsWith('named-as-') ? `Names them as ${field.slice(9).replace('-', ' ')}` : field.startsWith('conflict-') ? `Disagrees about ${field.slice(9)}` : field)
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']

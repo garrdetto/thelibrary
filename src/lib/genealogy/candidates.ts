@@ -2,7 +2,7 @@ import { isLiving, MINOR_YEARS } from './living'
 import { samePersonScore, type PersonRecord } from './score'
 import type { SanitizedEvidence, SanitizedResearch } from './bridge-schema'
 
-export type CandidatePath = 'wikitree' | 'bridge' | 'gemini' | 'brave'
+export type CandidatePath = 'wikitree' | 'bridge' | 'openai' | 'gemini' | 'brave'
 
 /** One person a search found, as the start form shows it. Living people carry their birth year only; possible minors carry nothing but their name. */
 export type SearchCandidate = {
@@ -26,7 +26,7 @@ export type SearchCandidate = {
   hidden: boolean
 }
 
-export const CANDIDATE_PATH_LABELS: Record<CandidatePath, string> = { wikitree: 'WikiTree', bridge: 'PC research', gemini: 'Gemini web search', brave: 'Brave web search' }
+export const CANDIDATE_PATH_LABELS: Record<CandidatePath, string> = { wikitree: 'WikiTree', bridge: 'PC research', openai: 'ChatGPT web search', gemini: 'Gemini web search', brave: 'Brave web search' }
 
 type PlaceLike = { city?: string | null; county?: string | null; state?: string | null; country?: string | null } | null | undefined
 export const placeLine = (place: PlaceLike) => place ? [place.city, place.county, place.state, place.country].filter(Boolean).join(', ') || null : null

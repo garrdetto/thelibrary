@@ -21,7 +21,7 @@ export type JobOutcome = string | { waitUntil: number; note: string }
 
 export const SUBJECT_MIN_CONFIDENCE = 0.6
 export const WEB_HOURLY_KEY = 'genealogy.webHourly'
-export const DEFAULT_WEB_HOURLY = 20
+export const DEFAULT_WEB_HOURLY = 150
 const WEB_USAGE_KEY = 'genealogy.webUsage'
 const PC_FAILURES_BEFORE_FAIL = 3
 
@@ -193,7 +193,7 @@ async function settingNumber(env: Db, key: string, fallback: number) {
   return row?.value ?? String(fallback)
 }
 
-/** Takes one run from the server engines' hourly budget (`genealogy.webHourly`, default 20); false when it is spent. */
+/** Takes one run from the server engines' hourly budget (`genealogy.webHourly`, default 150 engine runs); false when it is spent. */
 export async function takeWebRun(env: Db, now: number) {
   const limit = Math.min(Math.max(Number.parseInt(await settingNumber(env, WEB_HOURLY_KEY, DEFAULT_WEB_HOURLY), 10) || 0, 0), 500)
   const hour = Math.floor(now / 3_600_000)
@@ -204,7 +204,11 @@ export async function takeWebRun(env: Db, now: number) {
   return true
 }
 
-/** One person's research through the server engines (Gemini grounding, then Brave), each answer cached 30 days. */
+/**
+ * One person's research through every server engine at once (ChatGPT web search, Gemini grounding and Brave), each
+ * answer cached 30 days. The answers are saved one engine after another, so a relative two engines both name is matched
+ * to the same person and counts as a second independent source.
+ */
 export async function webPersonJob(env: Db, deps: PersonResearchDeps, person: PersonFacts): Promise<string> {
   const now = deps.now?.() ?? Date.now()
   const currentYear = deps.currentYear ?? currentYearNow()
@@ -212,17 +216,26 @@ export async function webPersonJob(env: Db, deps: PersonResearchDeps, person: Pe
   if (!engines.length) return 'skipped: no server search engine is set up'
   const request = await personRequest(env, person, 0, currentYear)
   if (!request) return 'skipped: not researched online (no surname, or a possible minor)'
-  const notes: string[] = []
+  const plans: { engine: WebEngine; key: string; cached: SanitizedResearch | null }[] = []
   for (const engine of engines) {
     const key = await bridgeCacheKey(request, `genealogy/web/${engine.path}`)
-    let research: SanitizedResearch | null = await readCache(env, key)
-    if (!research) {
-      if (!(await takeWebRun(env, now))) throw new Deferred(Math.max(60_000, 3_600_000 - (now % 3_600_000)))
-      research = await engine.run(request, currentYear)
-      if (research) await writeCache(env, key, research)
-    }
-    notes.push(research ? `${engine.path}: ${await applyResearch(env, deps, person, research, engine.path)}` : `${engine.path}: no records`)
+    plans.push({ engine, key, cached: await readCache(env, key) })
   }
+  for (const plan of plans) if (!plan.cached && !(await takeWebRun(env, now))) throw new Deferred(Math.max(60_000, 3_600_000 - (now % 3_600_000)))
+  const answers = await Promise.allSettled(plans.map(async plan => {
+    if (plan.cached) return plan.cached
+    const research = await plan.engine.run(request, currentYear)
+    if (research) await writeCache(env, plan.key, research)
+    return research
+  }))
+  const notes: string[] = []
+  let failed = 0
+  for (const [index, plan] of plans.entries()) {
+    const answer = answers[index]
+    if (answer.status === 'rejected') { failed++; notes.push(`${plan.engine.path}: could not be reached`); continue }
+    notes.push(answer.value ? `${plan.engine.path}: ${await applyResearch(env, deps, person, answer.value, plan.engine.path)}` : `${plan.engine.path}: no records`)
+  }
+  if (failed === plans.length) throw new Error('web search unavailable')
   return notes.join('; ')
 }
 
