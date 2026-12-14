@@ -1,6 +1,6 @@
 import type { Env } from '../env.js'
 import { requirePerson, treeEdges } from './store.js'
-import { enqueueResearch, retryUnmatched } from './jobs.js'
+import { enqueueResearch, queueNoticeReads, retryUnmatched } from './jobs.js'
 import { prioritizePcResearch } from './bridge.js'
 
 /**
@@ -22,6 +22,7 @@ export async function expandAround(env: Pick<Env, 'DB'>, treeId: string, personI
   const marks = front.map(() => '?').join(', ')
   let queued = await retryUnmatched(env, treeId, front)
   for (const id of ids) queued += await enqueueResearch(env, treeId, id)
+  for (const id of front.slice(0, 12)) queued += await queueNoticeReads(env, treeId, id)
   await env.DB.prepare(`UPDATE gen_jobs SET next_run_at = 0 WHERE tree_id = ? AND status = 'queued' AND attempts = 0 AND person_id IN (${marks})`).bind(treeId, ...front).run()
   await prioritizePcResearch(env, front)
   return queued

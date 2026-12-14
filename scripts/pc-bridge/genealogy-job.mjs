@@ -4,7 +4,7 @@ import { join } from 'node:path'
 /** The research contract, generated from src/lib/genealogy/bridge-schema.ts by write-genealogy-contract.ts. */
 export const contract = JSON.parse(readFileSync(new URL('./genealogy-contract.json', import.meta.url), 'utf8'))
 
-export const researchTimeoutMs = 8 * 60_000
+export const researchTimeoutMs = 15 * 60_000
 export const minimumCodex = [0, 172, 0]
 
 const SOURCE_GUIDE = 'obituaries and funeral-home notices, newspapers, Find a Grave and BillionGraves memorials, public FamilySearch wiki and catalog pages, WikiTree, Geni and WeRelate, Wikipedia and Wikidata, vital-record indexes, FreeBMD, FreeCEN and FreeREG, the Social Security Death Index, NARA, military and immigration records, church and cemetery records, and published local histories'

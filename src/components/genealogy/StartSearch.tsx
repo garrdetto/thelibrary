@@ -20,8 +20,8 @@ type SearchResult = { matches: SearchCandidate[]; note: string | null; bridgeJob
 export const EMPTY_START_FORM: StartForm = { lastName: '', firstName: '', middleName: '', otherSurnames: '', sex: 'U', birthYear: '', birthRange: '2', deathYear: '', deathRange: '2', status: 'unknown', city: '', county: '', state: '', country: '', relatives: [] }
 const SOURCE_TYPE_LABELS: Record<string, string> = { obituary: 'obituary', 'funeral-home': 'funeral home', newspaper: 'newspaper', 'grave-memorial': 'grave memorial', 'vital-index': 'vital records', census: 'census', military: 'military', immigration: 'immigration', church: 'church', 'public-tree': 'public tree', encyclopedia: 'encyclopedia', archive: 'archive', other: 'other' }
 const POLL_LABELS: Record<BridgePollState, string> = {
-  idle: '', waiting: 'Waiting for your PC to pick up the search…', running: 'Your PC is searching the web (up to 8 minutes)…', done: 'Your PC finished searching.',
-  failed: 'Your PC could not finish the search.', 'gave-up': 'Stopped checking after 10 minutes. The search still runs when your PC is back; search again later to see it.', 'paused-hidden': 'Paused while this page is hidden.',
+  idle: '', waiting: 'Waiting for your PC to pick up the search…', running: 'Your PC is searching the web (up to 15 minutes)…', done: 'Your PC finished searching.',
+  failed: 'Your PC could not finish the search.', 'gave-up': 'Stopped checking after 16 minutes. The search still runs when your PC is back; search again later to see it.', 'paused-hidden': 'Paused while this page is hidden.',
 }
 
 const yearOf = (value: string) => /^\s*\d{3,4}\s*$/.test(value) ? Number.parseInt(value, 10) : null

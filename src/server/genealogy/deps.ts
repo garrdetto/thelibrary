@@ -1,6 +1,6 @@
 import type { Env } from '../env.js'
 import type { Provider, TokenBucket } from './limiter.js'
-import { geminiJson } from './model.js'
+import { geminiJson, openAIJson, withFallback } from './model.js'
 import type { ResearchDeps } from './research.js'
 import { braveEngine, groundedEngine, openAIEngine, type WebEngine } from './web-research.js'
 
@@ -10,7 +10,7 @@ import { braveEngine, groundedEngine, openAIEngine, type WebEngine } from './web
  */
 export function researchDeps(env: Env, limiters: Record<Provider, TokenBucket>): ResearchDeps {
   const context = { fetch: (url: RequestInfo | URL, init?: RequestInit) => fetch(url, init), limiters, kv: env.FILES }
-  const model = env.GEMINI_API_KEY ? geminiJson(env) : null
+  const model = withFallback(env.GEMINI_API_KEY ? geminiJson(env) : null, openAIJson(env))
   const web = [openAIEngine(env), groundedEngine(env), braveEngine(env, context, model)].filter((engine): engine is WebEngine => !!engine)
   return { context, model, geonamesUser: env.GEONAMES_USERNAME, bridge: true, web }
 }
