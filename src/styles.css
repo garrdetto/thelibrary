@@ -1661,6 +1661,8 @@ body{background:var(--paper);color:var(--tone-0)}
 .adm-nav-group button.is-active::before{content:'';position:absolute;left:-12px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--lib-accent)}
 .adm-nav-group button.is-active svg{color:var(--lib-accent)}
 .adm-main{min-width:0;scroll-margin-top:16px}
+.workspace-content.admin-content{max-width:none;width:100%;padding:20px 20px 36px}.admin-content .adm{max-width:none;margin:0 0 48px;padding:0;gap:22px}
+@media(max-width:650px){.workspace-content.admin-content{padding:16px 12px 28px}}
 .adm-head{padding:6px 2px 20px;margin-bottom:22px;border-bottom:1px solid var(--lib-line)}
 .adm-crumb{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--lib-muted)}.adm-crumb span{margin:0 6px;color:var(--lib-dim)}
 .adm-head h1{margin:0;font-size:clamp(26px,3vw,32px);line-height:1.15;letter-spacing:-.02em;color:var(--lib-strong)}
