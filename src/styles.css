@@ -1566,6 +1566,7 @@ body{background:var(--paper);color:var(--tone-0)}
 .qs-field.is-changed .qs-label{color:#c27b12}
 .qs-reset{border:0;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
 .qs-row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.qs-needs{display:flex;flex-direction:column;gap:6px}.qs-needs .qs-row{gap:6px;align-items:center;flex-wrap:nowrap}.qs-needs .adm-input{min-width:0}
 .qs-scroll{overflow-x:auto}
 .qs-table{border-collapse:collapse;width:100%;font-size:13px}
 .qs-table th,.qs-table td{padding:6px 8px;border-bottom:1px solid var(--lib-line);text-align:center;vertical-align:middle;white-space:nowrap}

@@ -62,18 +62,18 @@ std::vector<Cosmetic> kCosmetics = {
     // clothing colours are no longer here: vest / trim schemes are set in web/admin.html and unlock by overall level
 };
 std::vector<Gate> kGates = {
-    {"a_helper", S_HAND_DIG, 4},      // a crew hand starts wheeling every other shovelful to the deposit
-    {"2nd_helper", S_HAND_DIG, 8},    // hire a second helper (right-click → Hire a helper)
+    {"a_helper", S_HAND_DIG, 4},
+    {"2nd_helper", S_HAND_DIG, 8},
     {"3rd_helper", S_HAND_DIG, 13},
-    {"skid_loader", S_HAND_DIG, 18},  // shovel into a skid loader that tips into a dump truck
-    {"tunnel", S_HAND_DIG, 22},       // drive tunnels and declines by hand (right-click a rock face)
-    {"haul_truck", S_HAULING, 14},         // drive the haul truck once wheelbarrow and skid-loader hauling is second nature
-    {"excavator", S_HAND_DIG, 30},    // learn to read ground by hand before running a machine
-    {"wheel_loader", S_HAULING, 20},
-    {"bulldozer", S_EXCAVATION, 25},
-    {"drill_rig", S_HAND_DIG, 40},
-    {"blasting", S_DRILLING, 12},
-    {"laser_level", S_GRADING, 25},
+    {"skid_loader", S_HAND_DIG, 10, {{S_HAULING, 8}, {S_SAFETY, 4}}},
+    {"tunnel", S_HAND_DIG, 22, {{S_SAFETY, 10}}},
+    {"haul_truck", S_HAULING, 14, {{S_HAND_DIG, 12}, {S_LOADING, 8}}},
+    {"excavator", S_HAND_DIG, 30, {{S_LOADING, 20}, {S_SAFETY, 15}}},
+    {"wheel_loader", S_LOADING, 15, {{S_HAND_DIG, 15}, {S_HAULING, 18}}},
+    {"bulldozer", S_EXCAVATION, 25, {{S_HAND_DIG, 30}, {S_HAULING, 25}}},
+    {"drill_rig", S_HAND_DIG, 40, {{S_EXCAVATION, 20}, {S_SURVEYING, 10}}},
+    {"blasting", S_DRILLING, 12, {{S_SAFETY, 25}, {S_SURVEYING, 12}}},
+    {"laser_level", S_GRADING, 25, {{S_SURVEYING, 15}}},
 };
 
 namespace {
@@ -133,6 +133,8 @@ void Progress::toast(const std::string& s, const char* kind) {
 
 void Progress::award(Skill s, double base, Src src, const char* why) {
     if (base <= 0) return;
+    std::vector<bool> wasOpen;
+    for (auto& g : kGates) wasOpen.push_back(gateOpen(g));
     double gain = base * g_tune.xpGlobal * g_tune.skillMul[s] * (src == Src::Manual ? g_tune.xpManual : g_tune.xpAuto);
     if (gain <= 0) return;
     int before = levelForXp(xp[s]);
@@ -145,16 +147,28 @@ void Progress::award(Skill s, double base, Src src, const char* why) {
     if (after > before) {
         std::snprintf(buf, sizeof buf, "{\"t\":\"level\",\"s\":%d,\"l\":%d}", (int)s, after);
         events.push_back(buf);
-        for (auto& g : kGates) if (g.skill == s && g.level > before && g.level <= after) toast(std::string("Unlocked: ") + g.what, "unlock");
+        for (size_t i = 0; i < kGates.size(); ++i) if (!wasOpen[i] && gateOpen(kGates[i])) toast(std::string("Unlocked: ") + kGates[i].what, "unlock");
         for (auto& t : kTools) if (t.skill == s && t.level > before && t.level <= after) toast(std::string("New equipment: ") + t.name, "unlock");
         for (auto& c : kCosmetics) if (c.skill == s && c.level > before && c.level <= after) toast(std::string("New ") + (c.type ? "outfit: " : "vehicle skin: ") + c.name, "unlock");
     }
 }
 
+bool Progress::gateOpen(const Gate& g) const {
+    if (level(g.skill) < g.level) return false;
+    for (auto& n : g.needs) if (level(n.skill) < n.level) return false;
+    return true;
+}
+
 bool Progress::gate(const char* what, std::string* msg) const {
     for (auto& g : kGates)
-        if (!std::strcmp(g.what, what) && level(g.skill) < g.level) {
-            if (msg) *msg = std::string("Requires ") + kSkills[g.skill].name + " level " + std::to_string(g.level);
+        if (!std::strcmp(g.what, what) && !gateOpen(g)) {
+            if (msg) {
+                std::string m;
+                auto add = [&](Skill s, int l) { if (level(s) < l) m += (m.empty() ? "" : ", ") + std::string(kSkills[s].name) + " level " + std::to_string(l); };
+                add(g.skill, g.level);
+                for (auto& n : g.needs) add(n.skill, n.level);
+                *msg = "Requires " + m;
+            }
             return false;
         }
     return true;
@@ -282,7 +296,11 @@ std::string Progress::json() const {
     for (size_t i = 0; i < kGates.size(); ++i) {
         auto& g = kGates[i];
         if (i) o << ',';
-        o << "{\"n\":\"" << g.what << "\",\"s\":\"" << kSkills[g.skill].name << "\",\"l\":" << g.level << ",\"ok\":" << (level(g.skill) >= g.level ? "true" : "false") << "}";
+        o << "{\"n\":\"" << g.what << "\",\"s\":\"" << kSkills[g.skill].name << "\",\"l\":" << g.level << ",\"ok\":" << (gateOpen(g) ? "true" : "false") << ",\"req\":[";
+        auto req = [&](Skill s, int l, bool first) { o << (first ? "" : ",") << "{\"s\":\"" << kSkills[s].name << "\",\"l\":" << l << ",\"ok\":" << (level(s) >= l ? "true" : "false") << "}"; };
+        req(g.skill, g.level, true);
+        for (auto& n : g.needs) req(n.skill, n.level, false);
+        o << "]}";
     }
     o << "]}";
     return o.str();

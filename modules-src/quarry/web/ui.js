@@ -25,7 +25,9 @@
   const xpv = (id, s, manual = true) => { const v = (TUNE()?.xp?.sources?.[id] ?? XP_BASE[id]) * xpMul(s, manual); return v >= 10 ? fmt(v) : String(Math.round(v * 10) / 10); };
   const work = (id, def) => TUNE()?.work?.[id] ?? def;
   const pc = (v) => `${Math.round(v * 1000) / 10}%`;
-  const gateAt = (id, fallback) => { const g = (panelData?.gates || []).find(x => x.n === id); return g ? `${g.s} ${g.l}` : fallback; };
+  const reqOf = (g) => g.req || [{ s: g.s, l: g.l, ok: g.ok }];
+  const reqText = (g, only) => reqOf(g).filter(r => !only || !r.ok).map(r => `${r.s} ${r.l}`).join(' + ');
+  const gateAt = (id, fallback) => { const g = (panelData?.gates || []).find(x => x.n === id); return g ? reqText(g) : fallback; };
   const unitAt = (id, def) => TUNE()?.economy?.units?.[id]?.level ?? def;
   window.QTheme = (t) => {
     if (!t?.ui?.colors) return;
@@ -340,7 +342,7 @@
   const guides = () => [
     { s: 0, how: 'On foot, press <kbd>F</kbd> (or click) on open ground to peg out a 5 × 5 m plot, then stay within 6 m. Each cycle digs one 1 × 1 m cell, one 0.5 m lift at a time. The edge cells stop at 1.5 m and the middle goes to 2.5 m, which leaves benched sides and a stepped way out.',
       xp: `${xpv('hand_dig', 0)} XP per m³ dug.`, speed: `Dig speed = tool speed × (1 + ${pc(work('level_bonus', 0.015))} per Hand Digging level).`,
-      notes: ['Shovel and spade: topsoil, dirt, gravel and rubble only.', 'Pick & Mattock breaks limestone by hand; the Pneumatic Jackhammer breaks granite.', 'Finishing a full lift before going deeper earns Safety XP.'] },
+      notes: ['Shovel and spade: topsoil, dirt, gravel and rubble only.', 'Pick & Mattock breaks limestone by hand; the Pneumatic Jackhammer breaks granite.', 'Finishing a full lift before going deeper earns Safety XP.', `Every machine builds on hand work. The skid loader and dump truck come first, at ${gateAt('skid_loader', 'Hand Digging 10 + Hauling 8 + Safety 4')}; each bigger machine needs several skills (see Unlocks).`] },
     { s: 1, how: 'Walk up to an excavator and press <kbd>E</kbd>. Dig with the boom, stick and bucket, swing over a truck bed and open the bucket to load it.',
       xp: `${xpv('exc_bucket', 1)} XP per m³ in the bucket. Dumping into a truck also gives Loading XP (${xpv('exc_load', 3)} per m³).`, speed: `Hydraulic speed +${pc(work('exc_skill', 0.004))} per Excavation level.`,
       notes: ['From Excavation 25 you can rip solid limestone at 60% speed. Below that, drill and blast it.', 'Granite is always too hard for the bucket. Drill and blast it.', 'Material dropped beside the truck becomes a spill pile on the ground.'] },
@@ -349,13 +351,13 @@
       notes: ['Take it slow on the ramp. A loaded truck is top-heavy.', '<kbd>Z</kbd> recovers a stuck or tipped truck.', 'Park in the equipment lot when you are done. Your machines are yours alone.'] },
     { s: 3, how: 'Drive the wheel loader into loose material with the bucket low to fill it. Raise it above 2.8 m over a truck bed and press <kbd>G</kbd> to load the truck.',
       xp: `${xpv('loader_bucket', 3)} XP per m³ scooped, plus ${xpv('loader_truck', 3)} XP per m³ loaded into a truck.`, speed: '',
-      notes: ['The loader only handles loose material: topsoil, dirt, gravel and blasted rubble.', 'Dumping with <kbd>G</kbd> anywhere but a truck bed leaves a pile on the ground.'] },
+      notes: ['The skid loader tipping into your dump truck trains Loading, which the haul truck, wheel loader and excavator all need.', 'The loader only handles loose material: topsoil, dirt, gravel and blasted rubble.', 'Dumping with <kbd>G</kbd> anywhere but a truck bed leaves a pile on the ground.'] },
     { s: 4, how: 'Drive the dozer with the blade set by <kbd>R</kbd>/<kbd>F</kbd>. It cuts high ground and fills low ground at the blade height as you move.',
       xp: `${xpv('grade', 4)} XP per m³ cut or filled.`, speed: '',
-      notes: [`At ${gateAt('laser_level', 'Grading 25')} the laser level unlocks. <kbd>T</kbd> locks a target grade and the blade then holds close to it.`, 'When the blade carries too much, it drops a windrow ahead of the machine.'] },
+      notes: [`At ${gateAt('laser_level', 'Grading 25 + Surveying 15')} the laser level unlocks. <kbd>T</kbd> locks a target grade and the blade then holds close to it.`, 'When the blade carries too much, it drops a windrow ahead of the machine.'] },
     { s: 5, how: 'Drive the drill rig to the bench and press <kbd>F</kbd> to drill a 6 m blast hole. Keep holes at least 2.5 m apart.',
       xp: `${xpv('drill_hole', 5)} XP per hole.`, speed: `Each hole takes ${work('drill_time', 14)} s ÷ (1 + 2% per Drilling level).`,
-      notes: [`Blasting unlocks at ${gateAt('blasting', 'Drilling 12')}.`] },
+      notes: [`Blasting unlocks at ${gateAt('blasting', 'Drilling 12 + Safety 25 + Surveying 12')}.`] },
     { s: 6, how: 'On foot at one of your holes, press <kbd>B</kbd> to charge it. Walk at least 40 m away, then fire the shot with <kbd>X</kbd>.',
       xp: `${xpv('hole_charged', 6)} XP per charged hole and ${xpv('blast_rock', 6)} XP per m³ of rock broken. A safe firing also gives ${xpv('blast_clear', 11)} Safety XP.`, speed: '',
       notes: ['Firing from closer than 40 m is refused.', 'Blasted rock becomes rubble that machines can dig and load.'] },
@@ -365,7 +367,7 @@
     { s: 10, how: `Right-click the ground and choose <b>Take a core sample</b>. Your worker drills a core and logs every layer down to ${work('core_depth', 36)} m: soil, limestone, granite, and the valuable ones, marble and copper ore.`,
       xp: `${xpv('core', 10)} XP per core, ${xpv('core_ore', 10)} more when it finds copper ore and ${xpv('core_marble', 10)} for marble.`, speed: '',
       notes: ['Marble lenses sit in the limestone 9 to 30 m down. Copper veins run below 14 m, richest in granite.', 'Cores show on the minimap: gold for ore, white for marble, grey for nothing worth chasing.', 'Tunnels and dug ground show in the log as voids.'] },
-    { s: 12, how: `From ${gateAt('tunnel', 'Hand Digging 22')}, right-click a rock face and choose <b>Drive a tunnel into this face</b>, or right-click open ground and choose <b>Drive a decline down from here</b> (1 in 4). Your worker works the face with pick and shovel and the spoil goes into the barrows like any other dig. Every ${work('arch_every', 2)} m of new roof needs a steel support arch (<kbd>G</kbd> or right-click → Set a support arch) before the face may advance.`,
+    { s: 12, how: `From ${gateAt('tunnel', 'Hand Digging 22 + Safety 10')}, right-click a rock face and choose <b>Drive a tunnel into this face</b>, or right-click open ground and choose <b>Drive a decline down from here</b> (1 in 4). Your worker works the face with pick and shovel and the spoil goes into the barrows like any other dig. Every ${work('arch_every', 2)} m of new roof needs a steel support arch (<kbd>G</kbd> or right-click → Set a support arch) before the face may advance.`,
       xp: `${xpv('tunnel_round', 12)} XP per m³ brought down at the face, ${xpv('arch_tunnel', 12)} XP per arch set, and Safety XP for every arch.`, speed: `Each round takes ${work('round_time', 1.6)} s ÷ tool speed ÷ (1 + ${pc(work('level_bonus', 0.015))} per Tunnelling level), half as long again in limestone and twice as long in granite or ore.`,
       notes: ['Use a core sample first: tunnel to the copper ore or marble instead of digging the whole hill out.', 'Every other arch carries a mine lamp, and your headlamp lights the face. Underground the sky light fades out.', 'Helpers follow you in through the portal with their barrows. The skid loader and dump truck stay outside.', 'Arches and lamps are shared: everyone sees them and they stay when you leave.'] },
     { s: 8, how: 'Not available yet: rail haulage is still being built.', xp: '', speed: '', notes: [] },
@@ -409,7 +411,7 @@
     } else if (tab === 'Skill guides') {
       const GUIDES = guides(), g = GUIDES.find(x => x.s === guideSkill) || GUIDES[0], k = d.skills[g.s];
       const unl = [
-        ...d.gates.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `Unlocks ${x.n.replace('_', ' ')}`, ok: x.ok })),
+        ...d.gates.flatMap(x => reqOf(x).filter(r => r.s === SK[g.s]).map(r => { const other = reqOf(x).filter(o => o !== r).map(o => `${o.s} ${o.l}`).join(' + '); return { l: r.l, t: `Unlocks ${x.n.replace('_', ' ')}${other ? ` <small class="dim">with ${other}</small>` : ''}`, ok: x.ok }; })),
         ...d.tools.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `${x.n}: ${x.p}`, ok: x.ok })),
         ...d.cos.filter(x => x.s === SK[g.s]).map(x => ({ l: x.l, t: `${x.type ? 'Outfit' : 'Vehicle skin'}: ${x.n}`, ok: x.ok })),
         ...(g.s === 1 ? [{ l: 25, t: 'Rip solid limestone with the bucket', ok: k.l >= 25 }] : []),
@@ -429,13 +431,13 @@
          <h2 style="margin-top:22px">Next milestones</h2>` +
         d.skills.filter(k => k.live && k.l < 99).sort((a, b) => (a.next - a.xp) - (b.next - b.xp)).slice(0, 5)
           .map(k => `<div class="it">${k.n} → level ${k.l + 1} <small class="dim">${fmt(k.next - k.xp)} XP to go</small></div>`).join('') +
-        [...d.gates, ...d.tools].filter(x => !x.ok).slice(0, 4).map(x => `<div class="it">🔒 ${(x.n || '').replace('_', ' ')} <small class="dim">needs ${x.s} ${x.l}</small></div>`).join('');
+        [...d.gates, ...d.tools].filter(x => !x.ok).slice(0, 4).map(x => `<div class="it">🔒 ${(x.n || '').replace('_', ' ')} <small class="dim">needs ${x.req ? reqText(x, true) : `${x.s} ${x.l}`}</small></div>`).join('');
     } else if (tab === 'Achievements') {
       const got = d.ach.filter(a => a.ok).length;
       B.innerHTML = `<h2>Achievements <small>${got} / ${d.ach.length}</small></h2><div class="grid2">` +
         d.ach.map(a => `<div class="ach ${a.ok ? 'ok' : ''}"><span>${a.ok ? '🏆' : '🔒'}</span><div><b>${esc(a.n)}</b><br><small class="dim">${esc(a.d)}</small></div></div>`).join('') + '</div>';
     } else if (tab === 'Unlocks') {
-      const gates = d.gates.map(g => `<div class="it ${g.ok ? '' : 'no'}">${g.ok ? '🔓' : '🔒'} ${g.n.replace('_', ' ')} <small class="dim">${g.s} ${g.l}</small></div>`).join('');
+      const gates = d.gates.map(g => `<div class="it ${g.ok ? '' : 'no'}">${g.ok ? '🔓' : '🔒'} ${g.n.replace('_', ' ')}<br><small class="dim">${reqOf(g).map(r => `${r.ok ? '✔' : '○'} ${r.s} ${r.l}`).join(' · ')}</small></div>`).join('');
       const tools = d.tools.map((t, i) => `<div class="it ${t.ok ? '' : 'no'}">${t.n} ${t.eq ? '<span class="eq">equipped</span>' : t.ok ? `<button data-cmd="tool ${i}">equip</button>` : ''}<br><small class="dim">${t.s} ${t.l} · ${t.p}</small></div>`).join('');
       const cos = d.cos.map((c, i) => `<div class="it ${c.ok ? '' : 'no'}">${c.type ? 'Outfit' : 'Vehicle skin'}: ${c.n} ${c.eq ? '<span class="eq">in use</span>' : c.ok ? `<button data-cmd="cosmetic ${i}">use</button>` : ''}<br><small class="dim">${c.s} ${c.l}</small></div>`).join('');
       B.innerHTML = `<div class="cols3"><div><h2>Machines & methods</h2>${gates}</div><div><h2>Hand equipment</h2>${tools}</div><div><h2>Vehicle skins</h2>${cos}<p class="dim">Clothing colours unlock by overall level: see the Outfit tab.</p></div></div>`;

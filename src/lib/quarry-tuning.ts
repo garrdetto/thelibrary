@@ -53,19 +53,19 @@ export const XP_SOURCES = [
 export type XpSourceId = (typeof XP_SOURCES)[number]['id']
 
 export const GATES = [
-  { id: 'a_helper', label: 'First helper arrives', skill: 'hand', level: 4 },
-  { id: '2nd_helper', label: 'Hire a second helper', skill: 'hand', level: 8 },
-  { id: '3rd_helper', label: 'Hire a third helper', skill: 'hand', level: 13 },
-  { id: 'skid_loader', label: 'Skid loader and dump truck', skill: 'hand', level: 18 },
-  { id: 'tunnel', label: 'Tunnelling', skill: 'hand', level: 22 },
-  { id: 'haul_truck', label: 'Haul truck', skill: 'haul', level: 14 },
-  { id: 'wheel_loader', label: 'Wheel loader', skill: 'haul', level: 20 },
-  { id: 'bulldozer', label: 'Bulldozer', skill: 'exc', level: 25 },
-  { id: 'excavator', label: 'Excavator', skill: 'hand', level: 30 },
-  { id: 'drill_rig', label: 'Drill rig', skill: 'hand', level: 40 },
-  { id: 'blasting', label: 'Blasting', skill: 'drill', level: 12 },
-  { id: 'laser_level', label: 'Dozer laser level', skill: 'grade', level: 25 },
-] as const satisfies readonly { id: string; label: string; skill: SkillId; level: number }[]
+  { id: 'a_helper', label: 'First helper arrives', skill: 'hand', level: 4, needs: [] },
+  { id: '2nd_helper', label: 'Hire a second helper', skill: 'hand', level: 8, needs: [] },
+  { id: '3rd_helper', label: 'Hire a third helper', skill: 'hand', level: 13, needs: [] },
+  { id: 'skid_loader', label: 'Skid loader and dump truck', skill: 'hand', level: 10, needs: [{ skill: 'haul', level: 8 }, { skill: 'safety', level: 4 }] },
+  { id: 'tunnel', label: 'Tunnelling', skill: 'hand', level: 22, needs: [{ skill: 'safety', level: 10 }] },
+  { id: 'haul_truck', label: 'Haul truck', skill: 'haul', level: 14, needs: [{ skill: 'hand', level: 12 }, { skill: 'load', level: 8 }] },
+  { id: 'wheel_loader', label: 'Wheel loader', skill: 'load', level: 15, needs: [{ skill: 'hand', level: 15 }, { skill: 'haul', level: 18 }] },
+  { id: 'bulldozer', label: 'Bulldozer', skill: 'exc', level: 25, needs: [{ skill: 'hand', level: 30 }, { skill: 'haul', level: 25 }] },
+  { id: 'excavator', label: 'Excavator', skill: 'hand', level: 30, needs: [{ skill: 'load', level: 20 }, { skill: 'safety', level: 15 }] },
+  { id: 'drill_rig', label: 'Drill rig', skill: 'hand', level: 40, needs: [{ skill: 'exc', level: 20 }, { skill: 'survey', level: 10 }] },
+  { id: 'blasting', label: 'Blasting', skill: 'drill', level: 12, needs: [{ skill: 'safety', level: 25 }, { skill: 'survey', level: 12 }] },
+  { id: 'laser_level', label: 'Dozer laser level', skill: 'grade', level: 25, needs: [{ skill: 'survey', level: 15 }] },
+] as const satisfies readonly { id: string; label: string; skill: SkillId; level: number; needs: readonly { skill: SkillId; level: number }[] }[]
 export type GateId = (typeof GATES)[number]['id']
 
 export const TOOLS = [
@@ -165,7 +165,7 @@ export const quarryTuningSchema = z.object({
     dailyShare: z.number().min(0).max(5),
     dailyMin: z.number().min(0).max(1e6),
   }),
-  gates: z.record(z.enum(ids(GATES)), z.object({ skill: z.enum(skillIds), level })),
+  gates: z.record(z.enum(ids(GATES)), z.object({ skill: z.enum(skillIds), level, needs: z.array(z.object({ skill: z.enum(skillIds), level })).max(6) })),
   tools: z.record(z.enum(ids(TOOLS)), z.object({ level, speed: z.number().min(0.1).max(20), hardness: z.number().int().min(1).max(3) })),
   skins: z.record(z.enum(ids(SKINS)), z.object({ skill: z.enum(skillIds), level, tint: z.tuple([z.number().min(0).max(3), z.number().min(0).max(3), z.number().min(0).max(3)]) })),
   work: z.record(z.enum(ids(WORK)), z.number().finite()),
@@ -210,7 +210,7 @@ export const defaultQuarryTuning: QuarryTuning = {
     sources: fromList(XP_SOURCES, s => s.value),
     dailyShare: 0.15, dailyMin: 250,
   },
-  gates: fromList(GATES, g => ({ skill: g.skill as SkillId, level: g.level })),
+  gates: fromList(GATES, g => ({ skill: g.skill as SkillId, level: g.level, needs: g.needs.map(n => ({ skill: n.skill as SkillId, level: n.level })) })),
   tools: fromList(TOOLS, t => ({ level: t.level, speed: t.speed, hardness: t.hardness })),
   skins: fromList(SKINS, s => ({ skill: s.skill as SkillId, level: s.level, tint: [...s.tint] as [number, number, number] })),
   work: fromList(WORK, w => w.value),
@@ -267,7 +267,7 @@ export function tuningLines(t: QuarryTuning) {
   ]
   for (const s of QUARRY_SKILLS) out.push(`xp.skill ${s.id} ${n(t.xp.skills[s.id])}`)
   for (const s of XP_SOURCES) out.push(`xp.src ${s.id} ${n(t.xp.sources[s.id])}`)
-  for (const g of GATES) out.push(`gate ${g.id} ${t.gates[g.id].skill} ${t.gates[g.id].level}`)
+  for (const g of GATES) { const v = t.gates[g.id]; out.push([`gate ${g.id} ${v.skill} ${v.level}`, ...v.needs.map(r => `${r.skill} ${r.level}`)].join(' ')) }
   for (const tool of TOOLS) { const v = t.tools[tool.id]; out.push(`tool ${tool.id} ${v.level} ${n(v.speed)} ${v.hardness}`) }
   for (const s of SKINS) { const v = t.skins[s.id]; out.push(`skin ${s.id} ${v.skill} ${v.level} ${v.tint.map(n).join(' ')}`) }
   for (const w of WORK) out.push(`work ${w.id} ${n(t.work[w.id])}`)
