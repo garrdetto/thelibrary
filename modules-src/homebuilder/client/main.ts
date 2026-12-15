@@ -165,8 +165,12 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   // offered or written before then.
   let recoveryOwner: string | null = null
 
+  // True while the recovery banner offers a draft: until the user recovers or discards it, nothing may
+  // overwrite or clear that draft.
+  let recoveryPending = false
+
   const writeDraft = () => {
-    if (status.saved || status.state === 'failed' || recoveryOwner === null) return
+    if (status.saved || status.state === 'failed' || recoveryOwner === null || recoveryPending) return
     try {
       writeRecovery(recoveryOwner, { savedAt: Date.now(), projectId: status.projectId, document: currentDocument() })
     } catch {}
@@ -182,7 +186,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const markSaved = () => {
     savedRevision = status.revision
     status.saved = true
-    if (recoveryOwner !== null) clearRecovery(recoveryOwner)
+    if (recoveryOwner !== null && !recoveryPending) clearRecovery(recoveryOwner)
   }
 
   const scheduleRecovery = () => {
@@ -269,9 +273,9 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     }
     savingNow = true
     setSaveStatus('Saving…')
+    const generation = documentGeneration
     try {
       const revision = status.revision
-      const generation = documentGeneration
       const document = currentDocument()
       const result = await saveProject(status.projectId, status.account.accountKey, document)
       if (generation !== documentGeneration) {
@@ -283,10 +287,9 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       if (status.revision === revision) markSaved()
       setSaveStatus(status.saved ? `Saved ${new Date(result.updatedAt).toLocaleTimeString()}` : 'Saved — newer changes not saved yet', 'good')
     } catch (error) {
-      if (error instanceof SaveError && error.status === 409) {
-        // Another tab signed in as someone else: stop account saving here until the page reloads.
-        status.account = { ...status.account, allowed: false }
-      } else if (error instanceof SaveError && error.status === 404 && status.projectId) {
+      if (accountChanged(error)) {
+        // Fall through to show the server's message.
+      } else if (error instanceof SaveError && error.status === 404 && status.projectId && generation === documentGeneration) {
         status.projectId = null
         setSaveStatus('That project is no longer in your account. Save again to keep this as a new project.', 'bad')
         return
@@ -295,6 +298,17 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     } finally {
       savingNow = false
     }
+  }
+
+  /**
+   * A 409 means the session now belongs to another account (signed in elsewhere in this browser). Stop every
+   * account action and recovery writes on this page until it reloads under the new account.
+   */
+  const accountChanged = (error: unknown) => {
+    if (!(error instanceof SaveError) || error.status !== 409) return false
+    status.account = { ...status.account, allowed: false }
+    recoveryOwner = null
+    return true
   }
 
   const dialog = byId<HTMLDialogElement>('projects-dialog')
@@ -307,7 +321,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     projectsEmpty.textContent = 'Loading…'
     projectsEmpty.hidden = false
     try {
-      const projects = await listProjects()
+      const projects = await listProjects(status.account.accountKey)
       projectsEmpty.textContent = projects.length ? '' : 'No saved projects yet.'
       projectsEmpty.hidden = projects.length > 0
       for (const project of projects) {
@@ -330,7 +344,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
           projectsEmpty.hidden = false
           projectsEmpty.textContent = `Opening “${project.name}”…`
           try {
-            const loaded = await openProject(project.id)
+            const loaded = await openProject(project.id, status.account.accountKey)
             if (token !== openToken || generation !== documentGeneration || revision !== status.revision || !dialog.open) return
             const parsed = parseProjectFile(JSON.stringify(loaded.document))
             if (!parsed.ok) throw new Error(parsed.message)
@@ -340,6 +354,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
             }
           } catch (error) {
             if (token !== openToken) return
+            accountChanged(error)
             projectsEmpty.hidden = false
             projectsEmpty.textContent = error instanceof Error ? error.message : 'That project could not be opened.'
           }
@@ -350,7 +365,14 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
         remove.setAttribute('aria-label', `Delete ${project.name}`)
         remove.addEventListener('click', async () => {
           if (!confirm(`Delete “${project.name}” from your account? This cannot be undone.`)) return
-          await deleteProject(project.id)
+          try {
+            await deleteProject(project.id, status.account.accountKey)
+          } catch (error) {
+            accountChanged(error)
+            projectsEmpty.hidden = false
+            projectsEmpty.textContent = error instanceof Error ? error.message : 'That project could not be deleted.'
+            return
+          }
           if (status.projectId === project.id) status.projectId = null
           void renderProjects()
         })
@@ -358,6 +380,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
         projectList.append(item)
       }
     } catch (error) {
+      accountChanged(error)
       projectsEmpty.textContent = error instanceof Error ? error.message : 'Your projects could not be listed.'
     }
   }
@@ -414,13 +437,20 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     const banner = byId<HTMLElement>('recovery')
     byId<HTMLSpanElement>('recovery-text').textContent = `Unsaved work on “${recovery.document.name}” from ${new Date(recovery.savedAt).toLocaleString()} was found.`
     banner.hidden = false
-    byId<HTMLButtonElement>('btn-recover').addEventListener('click', () => {
-      if (loadDocument(recovery.document, recovery.projectId, false)) setSaveStatus('Recovered — not saved yet')
+    recoveryPending = true
+    const settle = () => {
+      recoveryPending = false
       banner.hidden = true
+      if (!status.saved) scheduleRecovery()
+    }
+    byId<HTMLButtonElement>('btn-recover').addEventListener('click', () => {
+      if (!status.saved && !confirm(`Recover “${recovery.document.name}”? It replaces the unsaved changes you have open now.`)) return
+      if (loadDocument(recovery.document, recovery.projectId, false)) setSaveStatus('Recovered — not saved yet')
+      settle()
     })
     byId<HTMLButtonElement>('btn-discard').addEventListener('click', () => {
       clearRecovery(owner)
-      banner.hidden = true
+      settle()
     })
   }
 

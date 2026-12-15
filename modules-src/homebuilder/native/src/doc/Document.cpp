@@ -168,9 +168,12 @@ ValidationReport validate(Document& document) {
     kept.push_back(std::move(object));
   }
   document.objects = std::move(kept);
-  if (document.nextId <= maxId) document.nextId = maxId + 1;
-  // Past the largest id, allocation wraps to the lowest free one (allocateId skips ids in use).
-  if (document.nextId == kNoObject || document.nextId > kMaxObjectId) document.nextId = 1;
+  // Ids normally grow: a cursor at or below the largest id is repaired to follow it. Once the largest possible id
+  // is in use, allocation has wrapped, so an in-range unused cursor is kept and the document reloads exactly.
+  // allocateId skips ids in use either way.
+  const bool wrapped = maxId >= kMaxObjectId;
+  const bool invalid = document.nextId == kNoObject || document.nextId > kMaxObjectId || seen.count(document.nextId);
+  if (invalid || (!wrapped && document.nextId <= maxId)) document.nextId = wrapped ? 1 : maxId + 1;
   return report;
 }
 

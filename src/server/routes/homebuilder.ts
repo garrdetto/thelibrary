@@ -17,9 +17,11 @@ import type { ProjectSummary } from '../../../modules-src/homebuilder/shared/pro
 
 const MODULE_GRANT = `${MODULE_PREFIX}homebuilder`
 
+const accountKeySchema = z.string().regex(/^[0-9a-f]{32}$/)
+
 const actions = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('save'), id: projectIdSchema.optional(), accountKey: z.string().regex(/^[0-9a-f]{32}$/), document: projectDocumentSchema }),
-  z.object({ action: z.literal('delete'), id: projectIdSchema }),
+  z.object({ action: z.literal('save'), id: projectIdSchema.optional(), accountKey: accountKeySchema, document: projectDocumentSchema }),
+  z.object({ action: z.literal('delete'), id: projectIdSchema, accountKey: accountKeySchema }),
 ])
 
 let tableReady: Promise<unknown> | null = null
@@ -65,6 +67,11 @@ async function accountKey(userId: string) {
   return [...new Uint8Array(digest).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** Every request that reads or changes projects names the account the page opened under. */
+function requireSameAccount(expected: string, actual: string) {
+  if (expected !== actual) throw new HttpError(409, 'You are signed in as a different account than when this page opened. Reload the page to continue.')
+}
+
 async function list(env: Env, userId: string): Promise<ProjectSummary[]> {
   const rows = await env.DB.prepare('SELECT id, name, updated_at, object_count FROM homebuilder_projects WHERE user_id = ? ORDER BY updated_at DESC')
     .bind(userId).all<{ id: string; name: string; updated_at: number; object_count: number }>()
@@ -75,9 +82,15 @@ export async function homebuilderProjects(request: Request, env: Env) {
   if (request.method === 'GET') {
     const user = await currentUser(request, env)
     if (!user) return json({ signedIn: false, allowed: false, projects: [] })
-    if (!canUse(user)) return json({ signedIn: true, allowed: false, accountKey: await accountKey(user.id), projects: [] })
+    const key = await accountKey(user.id)
+    if (!canUse(user)) return json({ signedIn: true, allowed: false, accountKey: key, projects: [] })
+    const params = new URL(request.url).searchParams
+    const expected = params.get('account')
+    // Without the page's account key this is only the status check that hands the page its key.
+    if (expected === null) return json({ signedIn: true, allowed: true, accountKey: key, projects: [] })
+    requireSameAccount(expected, key)
     await ensureTable(env)
-    const id = new URL(request.url).searchParams.get('id')
+    const id = params.get('id')
     if (id !== null) {
       const parsed = projectIdSchema.safeParse(id)
       if (!parsed.success) throw new HttpError(400, 'That project link is not valid.')
@@ -86,7 +99,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
       if (!row) throw new HttpError(404, 'That project was not found in your account.')
       return json({ signedIn: true, allowed: true, project: { id: row.id, name: row.name, updatedAt: row.updated_at, document: parseStored<unknown>(row.scene_json, null) } })
     }
-    return json({ signedIn: true, allowed: true, accountKey: await accountKey(user.id), projects: await list(env, user.id) })
+    return json({ signedIn: true, allowed: true, accountKey: key, projects: await list(env, user.id) })
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
@@ -95,15 +108,13 @@ export async function homebuilderProjects(request: Request, env: Env) {
   await ensureTable(env)
   const input = actions.parse(await readJson(request, MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES))
   const now = Date.now()
+  requireSameAccount(input.accountKey, await accountKey(user.id))
 
   if (input.action === 'delete') {
     await env.DB.prepare('DELETE FROM homebuilder_projects WHERE id = ? AND user_id = ?').bind(input.id, user.id).run()
     return json({ ok: true, projects: await list(env, user.id) })
   }
 
-  if (input.accountKey !== await accountKey(user.id)) {
-    throw new HttpError(409, 'You are signed in as a different account than when this page opened. Reload the page, then save again.')
-  }
   const document = input.document
   if (document.schema > PROJECT_SCHEMA_VERSION) throw new HttpError(400, 'This project was saved by a newer Home Builder.')
   const sceneJson = JSON.stringify(document)

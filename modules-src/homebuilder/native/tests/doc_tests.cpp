@@ -400,6 +400,8 @@ TEST_CASE("ids near the top of the range wrap to free ids and never overwrite") 
   Document loaded;
   REQUIRE(fromJson(toJson(editor.document()), loaded).ok);
   CHECK(loaded.objects.size() == 4);
+  CHECK(loaded.nextId == 4);
+  CHECK(toJson(loaded) == toJson(editor.document()));
   CHECK(editor.undo());
   CHECK(editor.undo());
   CHECK(toJson(editor.document()) == start);

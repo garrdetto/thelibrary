@@ -11,12 +11,18 @@ export type AccountState = { reachable: boolean; signedIn: boolean; allowed: boo
 
 export type RecoveryDraft = { savedAt: number; projectId: string | null; document: ProjectDocument }
 
+export class SaveError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 async function request<T>(init?: RequestInit, query = ''): Promise<T> {
   const response = await fetch(`${ENDPOINT}${query}`, { credentials: 'same-origin', ...init })
   const type = response.headers.get('content-type') ?? ''
-  if (!type.includes('application/json')) throw new Error('Account saving is not available here. Export the project as a file instead.')
+  if (!type.includes('application/json')) throw new SaveError('Account saving is not available here. Export the project as a file instead.', response.status)
   const body = (await response.json()) as T & { error?: string }
-  if (!response.ok) throw new Error(body.error ?? 'The server could not complete that request.')
+  if (!response.ok) throw new SaveError(body.error ?? 'The server could not complete that request.', response.status)
   return body
 }
 
@@ -30,21 +36,16 @@ export async function accountState(): Promise<AccountState> {
   }
 }
 
-export async function listProjects(): Promise<ProjectSummary[]> {
-  const body = await request<{ projects: ProjectSummary[] }>()
+export async function listProjects(accountKey: string): Promise<ProjectSummary[]> {
+  const body = await request<{ projects: ProjectSummary[] }>(undefined, `?account=${accountKey}`)
   return body.projects
 }
 
-export async function openProject(id: string): Promise<{ id: string; document: unknown }> {
-  const body = await request<{ project: { id: string; document: unknown } }>(undefined, `?id=${encodeURIComponent(id)}`)
+export async function openProject(id: string, accountKey: string): Promise<{ id: string; document: unknown }> {
+  const body = await request<{ project: { id: string; document: unknown } }>(undefined, `?account=${accountKey}&id=${encodeURIComponent(id)}`)
   return body.project
 }
 
-export class SaveError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message)
-  }
-}
 
 /** `accountKey` is the opaque tag of the account this page opened under; the server refuses a mismatch (409). */
 export async function saveProject(id: string | null, accountKey: string, document: ProjectDocument): Promise<{ id: string; updatedAt: number }> {
@@ -61,11 +62,11 @@ export async function saveProject(id: string | null, accountKey: string, documen
   return { id: body.id, updatedAt: body.updatedAt }
 }
 
-export async function deleteProject(id: string): Promise<ProjectSummary[]> {
+export async function deleteProject(id: string, accountKey: string): Promise<ProjectSummary[]> {
   const body = await request<{ projects: ProjectSummary[] }>({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'delete', id }),
+    body: JSON.stringify({ action: 'delete', id, accountKey }),
   })
   return body.projects
 }

@@ -165,10 +165,20 @@ try {
   await page.waitForTimeout(1600)
   await page.reload()
   await waitFor((st) => st.state === 'ready', 30000, 'restart after reload')
-  const bannerVisible = await page.isVisible('#recovery')
+  // The banner waits for the account check, so give it a moment.
+  const bannerVisible = await page.waitForSelector('#recovery', { state: 'visible', timeout: 5000 }).then(() => true, () => false)
   check('Crash-recovery draft is offered after reload', bannerVisible)
+  // While the banner is up, newer edits must not overwrite the draft it offers; recovering asks first.
+  const readDraft = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('tl-homebuilder-recovery:')).map(([, value]) => JSON.parse(value).document))
+  const draftBefore = JSON.stringify(await readDraft())
+  await page.evaluate(() => window.__hb.editor.addBlock())
+  await page.waitForTimeout(1600)
+  check('The offered draft is not overwritten by newer edits', JSON.stringify(await readDraft()) === draftBefore)
+  let recoverAsked = false
+  page.once('dialog', (dialog) => { recoverAsked = dialog.message().startsWith('Recover') })
   if (bannerVisible) await page.click('#btn-recover')
   await page.waitForTimeout(200)
+  check('Recovering over unsaved work asks first', recoverAsked)
   const recovered = await page.evaluate(() => window.__hb.serialize())
   check('Recovered document matches the saved one exactly', recovered === saved)
 
@@ -304,12 +314,20 @@ try {
     const guarded = await page.evaluate(async (document) => {
       const post = (body) => fetch('/api/homebuilder-projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
       const key = window.__hb.account.accountKey
+      const other = '0'.repeat(32)
+      const ids = (await (await fetch(`/api/homebuilder-projects?account=${key}`)).json()).projects.map((p) => p.id)
       return {
-        otherAccount: await post({ action: 'save', accountKey: '0'.repeat(32), document }),
+        listOther: (await fetch(`/api/homebuilder-projects?account=${other}`)).status,
+        openOther: (await fetch(`/api/homebuilder-projects?account=${other}&id=${ids[0]}`)).status,
+        deleteOther: await post({ action: 'delete', id: ids[0], accountKey: other }),
+        stillThere: (await (await fetch(`/api/homebuilder-projects?account=${key}`)).json()).projects.length === ids.length,
+        otherAccount: await post({ action: 'save', accountKey: other, document }),
         missingProject: await post({ action: 'save', id: 'f'.repeat(32), accountKey: key, document }),
       }
     }, savedDoc)
     check('A save from a page opened under another account is refused', guarded.otherAccount === 409, `status ${guarded.otherAccount}`)
+    check('List, open and delete from a page opened under another account are refused', guarded.listOther === 409 && guarded.openOther === 409 && guarded.deleteOther === 409 && guarded.stillThere,
+      `list ${guarded.listOther}, open ${guarded.openOther}, delete ${guarded.deleteOther}`)
     check('Saving to a project that is not in the account is an error, not a new project', guarded.missingProject === 404, `status ${guarded.missingProject}`)
 
     // An Open whose response arrives after the dialog was closed and the document edited is ignored.
