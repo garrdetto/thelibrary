@@ -19,6 +19,7 @@ from mathutils import Vector, Matrix, Euler, noise
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANGE = 0.1          # metres either side of 0.5 in the height stamps, the same as imprint::RANGE
+MAX_DEPTH = 0.08     # deepest a rut may ever get, however many passes; override with --max-depth
 MARGIN = 0.25        # flat ground beyond the tread on each side of a stamp (berms live inside it)
 LOD_RATIOS = [1.0, 0.3, 0.08]
 
@@ -57,6 +58,7 @@ def parse_args():
     p.add_argument("--variants", type=int, default=8)
     p.add_argument("--tex", type=int, default=1024, help="debris texture size")
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--max-depth", type=float, default=MAX_DEPTH, help="hard rut depth limit in metres (< 0.1)")
     p.add_argument("--gpu", action="store_true")
     p.add_argument("--no-preview", action="store_true")
     return p.parse_args(argv)
@@ -208,7 +210,15 @@ def lug_mask(name, u, v, pitch, hw, aa):
     raise KeyError(name)
 
 
-def simulate_stamp(name, pat, st, rng, res):
+def cap_depth(h, max_depth):
+    """Soft floor: depths past 75 % of the limit ease into it and never pass it, so lugs flatten instead of clipping."""
+    knee = 0.75 * max_depth
+    d = -h
+    over = np.maximum(d - knee, 0.0)
+    return np.where(d > knee, -(knee + (max_depth - knee) * np.tanh(over / (max_depth - knee))), h)
+
+
+def simulate_stamp(name, pat, st, rng, res, max_depth):
     """High-poly soil surface after st['passes'] passes. Returns grid coords, height and attribute fields."""
     hw = pat["width"] * 0.5
     width = pat["width"] + 2 * MARGIN
@@ -249,7 +259,7 @@ def simulate_stamp(name, pat, st, rng, res):
     grain = fft_noise(U.shape, 0.6, rng) * 0.6 + fft_noise(U.shape, 2.5, rng) * 0.4
     fade = 1.0 - smooth(width / 2 - 0.08, width / 2 - 0.02, np.abs(U))
     h += st["grain"] * grain * (1.0 - 0.8 * comp) * fade
-    h = np.clip(h, -RANGE * 0.98, RANGE * 0.98)
+    h = cap_depth(np.minimum(h, RANGE * 0.98), max_depth)
     churn = np.clip(st["churn"] * rut + 0.85 * berm_mask, 0, 1)
     rough = np.clip(0.9 - (0.9 - st["rough"]) * rut + 0.05 * berm_mask + 0.03 * fft_noise(U.shape, 3.0, rng), 0.05, 1.0)
     return dict(u=u, v=v, px=px, width=width, length=length, pitch=pitch, hw=hw, h=h, comp=comp,
@@ -390,7 +400,9 @@ def build_stamps(args, out):
     sdir.mkdir(parents=True, exist_ok=True)
     names = [n for n in (args.patterns.split(",") if args.patterns else PATTERNS) if n]
     res = args.res
-    manifest = {"range_m": RANGE, "height_zero": 0.5, "res": [res, 2 * res],
+    max_depth = min(args.max_depth, RANGE * 0.98)
+    manifest = {"range_m": RANGE, "max_depth_m": max_depth, "height_zero": 0.5, "res": [res, 2 * res],
+                "max_depth_rule": "the engine clamps accumulated imprint depth to max_depth_m as well",
                 "axes": "U across the tread (left to right), V along travel; PNG row 0 is the far end (V = 1). Tiles along V.",
                 "normal": "tangent space, OpenGL (+G = +V)", "orm": "R ambient occlusion, G roughness, B metal",
                 "mask": "R compaction, G churn (loose soil), B berm, A rut coverage",
@@ -406,7 +418,7 @@ def build_stamps(args, out):
             reset_scene()
             setup_cycles(args)
             rng = np.random.default_rng(args.seed * 7919 + pi * 131 + si)
-            f = simulate_stamp(name, pat, st, rng, res)
+            f = simulate_stamp(name, pat, st, rng, res, max_depth)
             highs = build_highpoly(f, st, rng)
             mat, select = highpoly_material()
             for o in highs:
@@ -419,6 +431,7 @@ def build_stamps(args, out):
             B = bake("EMIT", low, highs, tex, W, H)
             N = bake("NORMAL", low, highs, tex, W, H, normal_space="TANGENT")
             O = bake("AO", low, highs, tex, W, H)
+            A[..., 0] = np.maximum(A[..., 0], 0.5 - max_depth / (2 * RANGE))
             hm = (A[..., 0] - 0.5) * 2 * RANGE
             cover = smooth(-0.0015, -0.006, hm)
             stem = f"{name}_{sname}"
