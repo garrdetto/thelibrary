@@ -218,9 +218,12 @@
                 border-radius: 6px; cursor: pointer; font: inherit; }
   #ctx button:hover, #ctx button:focus-visible { background: var(--q-accent2); color: #1a1408; outline: none; }
   #ctx .off { color: #9a948a; padding: 7px 10px; }
-  #minimap { position: fixed; right: 18px; bottom: 18px; width: var(--q-map, 260px); height: var(--q-map, 260px); border-radius: 14px; pointer-events: none;
-             box-shadow: 0 6px 24px #0008; }
-  #gauges { bottom: calc(var(--q-map, 260px) + 32px) !important; } .q-no-map #gauges { bottom: 18px !important; }
+  #minimap { position: fixed; right: 18px; bottom: 18px; width: var(--q-map, 260px); height: var(--q-map, 260px); box-sizing: content-box; border-radius: 16px;
+             border: 4px solid transparent; cursor: crosshair; z-index: 4;
+             background: linear-gradient(#3d3a33, #3d3a33) padding-box, linear-gradient(155deg, #6a7079 0%, #2a2f36 30%, #14171b 55%, #2f343b 80%, #565c64 100%) border-box;
+             box-shadow: 0 0 0 1px #000000d9, 0 0 0 2.5px rgba(232, 181, 74, .55), 0 0 0 3.5px #000000a6, 0 10px 28px #000000a0; }
+  #minimap:hover { box-shadow: 0 0 0 1px #000000d9, 0 0 0 2.5px rgba(232, 181, 74, .9), 0 0 0 3.5px #000000a6, 0 10px 28px #000000a0; }
+  #gauges { bottom: calc(var(--q-map, 260px) + 44px) !important; } .q-no-map #gauges { bottom: 18px !important; }
   body.chat-closed #dock { max-height: calc(100vh - 80px); }
   body:not(.chat-closed) #prompt { bottom: 262px; } body:not(.chat-closed) #plotbar { bottom: 306px; }
   @media (max-width: 760px) { #chat:not(.closed) { width: calc(100vw - 24px); } #chat { bottom: 290px; } #dock .pane:not(.closed) { width: 260px; } }
@@ -237,11 +240,13 @@
   .pane.closed > .ph .ps .unread { font-size: 10px !important; padding: 1px 5px; }
   .pane.closed > .ph .pi { width: 30px; height: 30px; }
   .pane > .ph .chev { transform: rotate(135deg); } .pane.closed > .ph .chev { transform: rotate(-45deg); }
-  #dock .dtop #status { max-width: 298px; }
+  #dock .dtop #status { max-width: 244px; }
   #dock .dtop { display: flex; gap: 8px; align-items: stretch; max-width: calc(100vw - 24px); }
-  #optBtn { flex: none; width: 46px; min-height: 32px; display: grid; place-items: center; padding: 4px; border-radius: 8px; border: 1px solid #ffffff1a; cursor: pointer;
+  #optBtn, #guideBtn { flex: none; width: 46px; min-height: 32px; display: grid; place-items: center; padding: 4px; border-radius: 8px; border: 1px solid #ffffff1a; cursor: pointer;
             background: rgba(var(--q-panel-rgb), var(--q-panel-a)); color: var(--q-text); }
-  #optBtn .pi { width: 26px; height: 26px; display: grid; place-items: center; font-size: 16px; }
+  #guideBtn .pi { font: 800 19px var(--fd); color: var(--q-accent); }
+  #optBtn .pi, #guideBtn .pi { width: 26px; height: 26px; display: grid; place-items: center; font-size: 16px; }
+  #guideBtn:hover, #guideBtn:focus-visible { border-color: var(--q-accent); outline: none; }
   #optBtn:hover, #optBtn:focus-visible { border-color: var(--q-accent); outline: none; } #optBtn:hover .qicon { filter: drop-shadow(0 0 6px #f6b84a99) brightness(1.12); }
   #dock, #chat, #coreCard, #gauges, #xp, #toasts, #prompt, #plotbar { zoom: var(--q-ui-zoom, 1); }
   /* player options (options.js) */
@@ -291,6 +296,23 @@
   .sk .lv { font: 700 22px var(--fb); text-align: right; grid-row: span 2; color: var(--q-accent); }
   .pb { height: 5px; background: #ffffff1a; border-radius: 3px; margin: 3px 0; } .pb i { display: block; height: 100%; background: #e8b54a; border-radius: 3px; }
   .sk.off, .glist .off { opacity: .45; }
+  /* general guide: every machine, the levels it needs, where to get it and its controls */
+  .mg { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .mgc { display: grid; grid-template-columns: 44px 1fr auto; gap: 4px 12px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+         background: #1a1f25; border: 1px solid #ffffff1a; color: var(--q-text); font: 13px var(--fb); }
+  .mgc:hover, .mgc:focus-visible { border-color: var(--q-accent); background: #e8b54a14; outline: none; }
+  .mgc .ski, .mgd h2 .ski { width: 40px; height: 40px; display: grid; place-items: center; font-size: 26px; }
+  .mgc .ski img, .mgd h2 .ski img { width: 100%; height: 100%; object-fit: contain; }
+  .mgc b { font: 700 15px var(--fd); letter-spacing: .06em; text-transform: uppercase; }
+  .mgc .rq { display: block; color: #b9b2a2; font-size: 12px; margin-top: 2px; }
+  .mst { font: 700 11px var(--fd); letter-spacing: .12em; text-transform: uppercase; padding: 3px 8px; border-radius: 5px; background: #ffffff12; color: #b9b2a2; }
+  .mst.ok { background: #3fae5a2e; color: var(--q-good2); }
+  .mgd { max-width: 860px; } .mgd h2 { display: flex; align-items: center; gap: 12px; } .mgd h2 .mst { margin-left: 6px; }
+  .mgd .back { background: none; border: 1px solid #ffffff22; color: #ddd6c6; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: 13px var(--fb); margin-bottom: 14px; }
+  .mgd .back:hover { border-color: var(--q-accent); }
+  .mgd .rql div { padding: 3px 0; } .mgd .rql .ok { color: var(--q-good2); }
+  .mgd .ctl .kc { min-width: 78px; } .mgd .ctl .kr { margin: 4px 0; }
+  .mgt { border-collapse: collapse; font: 13px var(--fb); margin-top: 4px; } .mgt td { padding: 4px 16px 4px 0; border-bottom: 1px solid #ffffff0f; } .mgt tr.ok { color: var(--q-good2); }
   .it { padding: 5px 0; border-bottom: 1px solid #ffffff0f; } .it.no { opacity: .42; } .it .eq { color: var(--q-good); font-size: 12px; }
   .it button { float: right; background: #2a3038; color: #ddd; border: 1px solid #ffffff22; border-radius: 4px; cursor: pointer; font-size: 11px; padding: 2px 8px; }
   .goal { padding: 8px 0; max-width: 560px; } .goal.ok { color: var(--q-good2); }
@@ -341,14 +363,14 @@
 <div id="cross" class="ui"></div>
 <div id="tags"></div>
 <div id="dock">
-  <div class="dtop"><div id="status"></div><button id="optBtn" type="button" title="Options" aria-label="Options"><span class="pi">⚙</span></button></div>
+  <div class="dtop"><div id="status"></div><button id="guideBtn" type="button" title="General Guide: machines, levels and controls" aria-label="General Guide"><span class="pi">?</span></button><button id="optBtn" type="button" title="Options" aria-label="Options"><span class="pi">⚙</span></button></div>
   <section class="pane" id="pSkills"><button class="ph" aria-expanded="true" aria-controls="skillsBody"><span class="pi">⛏️</span><span class="pt">Skills</span><span class="ps" id="skSum"></span><i class="chev"></i></button><div class="pb2" id="skillsBody"></div></section>
   <section class="pane closed" id="pPlant"><button class="ph" aria-expanded="false" aria-controls="plantBody"><span class="pi">🏭</span><span class="pt">Plant</span><span class="ps" id="plantSum"></span><i class="chev"></i></button><div class="pb2" id="plantBody"></div></section>
   <section class="pane closed" id="pCompany"><button class="ph" aria-expanded="false" aria-controls="companyBody"><span class="pi">🤝</span><span class="pt">Company</span><span class="ps" id="companySum"></span><i class="chev"></i></button><div class="pb2" id="companyBody"></div></section>
   <section class="pane closed" id="pKeys"><button class="ph" aria-expanded="false" aria-controls="keysBody"><span class="pi">⌨️</span><span class="pt">Controls</span><span class="ps" id="keySum"></span><i class="chev"></i></button><div class="pb2" id="keysBody"><div id="keys"></div></div></section>
   <section class="pane closed" id="pCrew"><button class="ph" aria-expanded="false" aria-controls="crewList"><span class="pi">👷</span><span class="pt">Crew</span><span class="ps" id="crewSum"></span><i class="chev"></i></button><div class="pb2" id="crewList"></div></section>
 </div>
-<section class="pane" id="chat"><button class="ph" aria-expanded="true" aria-controls="chatBody"><span class="pi">💬</span><span class="pt">Site chat</span><span class="ps" id="chatSum"></span><i class="chev"></i></button>
+<section class="pane" id="chat"><button class="ph" aria-expanded="true" aria-controls="chatBody"><span class="pi">💬</span><span class="pt">Site Chat</span><span class="ps" id="chatSum"></span><i class="chev"></i></button>
   <div class="pb2" id="chatBody" style="padding:0"><div id="chatLog" aria-live="polite"></div>
   <form id="chatForm" autocomplete="off"><input id="chatIn" maxlength="200" placeholder="Press Enter to talk to everyone on site" aria-label="Chat message"><button type="submit">Send</button></form></div></section>
 <div id="coreCard" class="pane" role="dialog" aria-label="Core log"></div>

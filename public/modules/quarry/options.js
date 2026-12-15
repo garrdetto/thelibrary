@@ -6,14 +6,14 @@
   const GROUPS = [
     ['Interface', [
       { k: 'uiScale', d: 1, t: 'range', min: 0.8, max: 1.3, step: 0.05, l: 'Interface size', f: (v) => `${Math.round(v * 100)}%` },
-      { k: 'panelAlpha', d: 0, t: 'range', min: 0, max: 1, step: 0.05, l: 'Panel opacity', f: (v) => v ? `${Math.round(v * 100)}%` : 'site default', note: 'All the way left uses the site\'s setting.' },
+      { k: 'panelAlpha', d: 0, t: 'range', min: 0, max: 1, step: 0.05, l: 'Panel opacity', f: (v) => v ? `${Math.round(v * 100)}%` : 'Site Default', note: 'All the way left uses the site\'s setting.' },
       { k: 'iconSet', d: 'site', t: 'choice', l: 'Skill icons', o: [['site', 'Site default'], ['hd', 'HD scenes'], ['classic', 'Classic badges']], when: () => iconChoiceAllowed() },
       { k: 'compactSkills', d: false, t: 'bool', l: 'Compact skills pane', note: 'Icons and levels only, four to a row.' },
       { k: 'paneAnim', d: true, t: 'bool', l: 'Animate panes sliding open and shut' },
       { k: 'status', d: true, t: 'bool', l: 'Status line at the top of the dock' },
       { k: 'reduceMotion', d: false, t: 'bool', l: 'Reduce motion', note: 'Stops sliding and fading animations on the page.' },
     ]],
-    ['On screen', [
+    ['On Screen', [
       { k: 'xpDrops', d: true, t: 'bool', l: 'XP drops' },
       { k: 'toasts', d: 'all', t: 'choice', l: 'Messages', o: [['all', 'All'], ['important', 'Level-ups, unlocks & warnings'], ['off', 'None']] },
       { k: 'prompts', d: true, t: 'bool', l: 'Action prompts and the plot progress bar' },
@@ -115,7 +115,7 @@
     return `<div class="orow orange"><span>${esc(o.l)} <b data-out="${o.k}">${esc(o.f ? o.f(v) : v)}</b>${note}</span><input type="range" data-k="${o.k}" min="${o.min}" max="${o.max}" step="${o.step}" value="${v}" aria-label="${esc(o.l)}">${mark}</div>`;
   };
   const render = (B) => {
-    B.innerHTML = `<h2>Options <small>saved in this browser</small></h2><div class="ocols">${GROUPS.map(([g, list]) =>
+    B.innerHTML = `<h2>Options <small>Saved in This Browser</small></h2><div class="ocols">${GROUPS.map(([g, list]) =>
       `<section class="ogrp"><h3>${g}</h3>${list.filter(o => !o.when || o.when()).map(control).join('')}</section>`).join('')}</div>
       <div class="ofoot"><button id="oResetAll" ${changed() ? '' : 'disabled'}>Reset every option</button><span class="dim">Graphics quality has its own tab.</span></div>`;
     const rerender = () => { const y = B.scrollTop; render(B); B.scrollTop = y; };
