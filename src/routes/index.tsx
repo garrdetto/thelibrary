@@ -23,7 +23,7 @@ import { ModuleScoreTabs } from '@/components/ModuleScoreTabs'
 import { AdminRecordResetButton, RecordResetProvider } from '@/components/AdminRecordReset'
 import { hasScoreBoard, isScoredModule } from '@/lib/module-scores'
 import { embeddedModules, isEmbeddedModuleId, isModuleAvailable, learningModules } from '@/lib/modules'
-import { useModuleLayout } from '@/lib/use-module-layout'
+import { moduleLayoutLoaded, useModuleLayout } from '@/lib/use-module-layout'
 import { studioRendererLabels, studioRenderers, type StudioRenderer } from '@/lib/pc-images'
 import { waitForPcPicture } from '@/lib/pc-wait'
 import { standaloneModulePages } from '@/lib/module-layout'
@@ -179,7 +179,9 @@ function Studio() {
     if (!access.pages.includes('lyrics')) { setCorrections([]); setPresets([]) }
   }, [access, view])
   useEffect(() => {
-    if (!accountReady || access.isAdmin || !(moduleLayout.hidden as string[]).includes(view)) return
+    // Wait for the viewer's own layout: the default hides every private module, so deciding on it would send
+    // a granted viewer's #module- link back home.
+    if (!accountReady || !moduleLayoutLoaded(moduleLayout) || access.isAdmin || !(moduleLayout.hidden as string[]).includes(view)) return
     setView('home'); setPlayRoom(null)
     window.history.replaceState(null, '', window.location.pathname)
   }, [accountReady, access.isAdmin, moduleLayout, view])

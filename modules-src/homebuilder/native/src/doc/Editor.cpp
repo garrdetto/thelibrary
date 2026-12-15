@@ -1,0 +1,212 @@
+#include "doc/Editor.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <unordered_map>
+
+namespace hb::doc {
+
+Editor::Editor() = default;
+
+void Editor::touch(ObjectId id) {
+  dirty_.insert(id);
+  revision_++;
+}
+
+void Editor::put(ObjectId id, const std::optional<Object>& value) {
+  auto& objects = document_.objects;
+  auto it = std::find_if(objects.begin(), objects.end(), [id](const Object& object) { return object.id == id; });
+  if (value) {
+    if (it != objects.end()) *it = *value;
+    else objects.push_back(*value);
+  } else if (it != objects.end()) {
+    objects.erase(it);
+  }
+  touch(id);
+}
+
+void Editor::record(ObjectId id, const std::optional<Object>& before, const std::optional<Object>& after) {
+  for (Change& change : transaction_->changes) {
+    if (change.id == id) {
+      change.after = after;
+      return;
+    }
+  }
+  transaction_->changes.push_back({id, before, after});
+}
+
+void Editor::startTransaction(std::string label) {
+  transaction_ = Edit{};
+  transaction_->label = std::move(label);
+  transaction_->nextIdBefore = document_.nextId;
+}
+
+void Editor::markStructural() {
+  if (transaction_->structural) return;
+  transaction_->structural = true;
+  transaction_->orderBefore = order();
+}
+
+std::vector<ObjectId> Editor::order() const {
+  std::vector<ObjectId> ids;
+  ids.reserve(document_.objects.size());
+  for (const Object& object : document_.objects) ids.push_back(object.id);
+  return ids;
+}
+
+void Editor::restoreOrder(const std::vector<ObjectId>& ids) {
+  std::unordered_map<ObjectId, size_t> rank;
+  rank.reserve(ids.size());
+  for (size_t i = 0; i < ids.size(); i++) rank.emplace(ids[i], i);
+  const auto key = [&rank](const Object& object) {
+    const auto it = rank.find(object.id);
+    return it == rank.end() ? SIZE_MAX : it->second;
+  };
+  std::stable_sort(document_.objects.begin(), document_.objects.end(), [&key](const Object& a, const Object& b) { return key(a) < key(b); });
+}
+
+bool Editor::autoBegin(const char* label) {
+  if (transaction_) return false;
+  startTransaction(label);
+  return true;
+}
+
+void Editor::autoCommit(bool started) {
+  if (started) commit();
+}
+
+ObjectId Editor::create(Object object, EditStatus* status) {
+  if (document_.objects.size() >= kMaxObjects) {
+    if (status) *status = EditStatus::Full;
+    return kNoObject;
+  }
+  const bool started = autoBegin("Add");
+  markStructural();
+  object.id = allocateId(document_);
+  sanitize(object, document_.lot);
+  record(object.id, std::nullopt, object);
+  put(object.id, object);
+  // Leave the cursor on a free id, so a saved document reloads with the same cursor (validate keeps a free one).
+  document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
+  document_.nextId = allocateId(document_);
+  autoCommit(started);
+  if (status) *status = EditStatus::Ok;
+  return object.id;
+}
+
+EditStatus Editor::update(const Object& requested) {
+  const Object* current = document_.find(requested.id);
+  if (!current) return EditStatus::NotFound;
+  Object next = requested;
+  sanitize(next, document_.lot);
+  if (next == *current) return EditStatus::Ok;
+  const bool started = autoBegin("Edit");
+  const Object before = *current;
+  record(next.id, before, next);
+  put(next.id, next);
+  autoCommit(started);
+  return EditStatus::Ok;
+}
+
+EditStatus Editor::remove(ObjectId id) {
+  const Object* current = document_.find(id);
+  if (!current) return EditStatus::NotFound;
+  const bool started = autoBegin("Delete");
+  markStructural();
+  const Object before = *current;
+  record(id, before, std::nullopt);
+  put(id, std::nullopt);
+  autoCommit(started);
+  return EditStatus::Ok;
+}
+
+EditStatus Editor::begin(std::string label) {
+  if (transaction_) return EditStatus::Busy;
+  startTransaction(std::move(label));
+  return EditStatus::Ok;
+}
+
+EditStatus Editor::commit() {
+  if (!transaction_) return EditStatus::NoTransaction;
+  Edit edit = std::move(*transaction_);
+  transaction_.reset();
+  edit.changes.erase(std::remove_if(edit.changes.begin(), edit.changes.end(),
+                       [](const Change& change) { return change.before == change.after; }),
+    edit.changes.end());
+  if (edit.changes.empty()) {
+    // Nothing changed overall (for example, add then delete in one edit): leave no trace, not even a used id.
+    if (edit.structural) restoreOrder(edit.orderBefore);
+    document_.nextId = edit.nextIdBefore;
+    revision_++;
+    return EditStatus::Ok;
+  }
+  edit.nextIdAfter = document_.nextId;
+  if (edit.structural) edit.orderAfter = order();
+  undo_.push_back(std::move(edit));
+  if (undo_.size() > kMaxHistory) undo_.erase(undo_.begin());
+  redo_.clear();
+  revision_++;
+  return EditStatus::Ok;
+}
+
+EditStatus Editor::cancel() {
+  if (!transaction_) return EditStatus::NoTransaction;
+  Edit edit = std::move(*transaction_);
+  transaction_.reset();
+  for (auto it = edit.changes.rbegin(); it != edit.changes.rend(); ++it) put(it->id, it->before);
+  if (edit.structural) restoreOrder(edit.orderBefore);
+  document_.nextId = edit.nextIdBefore;
+  revision_++;
+  return EditStatus::Ok;
+}
+
+bool Editor::undo() {
+  if (!canUndo()) return false;
+  Edit edit = std::move(undo_.back());
+  undo_.pop_back();
+  for (auto it = edit.changes.rbegin(); it != edit.changes.rend(); ++it) put(it->id, it->before);
+  if (edit.structural) restoreOrder(edit.orderBefore);
+  document_.nextId = edit.nextIdBefore;
+  redo_.push_back(std::move(edit));
+  return true;
+}
+
+bool Editor::redo() {
+  if (!canRedo()) return false;
+  Edit edit = std::move(redo_.back());
+  redo_.pop_back();
+  for (const Change& change : edit.changes) put(change.id, change.after);
+  if (edit.structural) restoreOrder(edit.orderAfter);
+  document_.nextId = edit.nextIdAfter;
+  undo_.push_back(std::move(edit));
+  return true;
+}
+
+void Editor::replace(Document document) {
+  validate(document);
+  document_ = std::move(document);
+  transaction_.reset();
+  undo_.clear();
+  redo_.clear();
+  dirty_.clear();
+  dirtyAll_ = true;
+  revision_++;
+}
+
+void Editor::setName(std::string name) {
+  Document copy = document_;
+  copy.name = std::move(name);
+  validate(copy);
+  document_.name = copy.name;
+  revision_++;
+}
+
+bool Editor::takeDirty(std::unordered_set<ObjectId>& ids, bool& all) {
+  all = dirtyAll_;
+  ids.swap(dirty_);
+  dirty_.clear();
+  dirtyAll_ = false;
+  return all || !ids.empty();
+}
+
+}

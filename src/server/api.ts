@@ -7,6 +7,7 @@ import { racing } from './routes/racing'
 import { fairway } from './routes/fairway'
 import { bridge } from './routes/bridge'
 import { railsetup } from './routes/railsetup'
+import { homebuilderProjects } from './routes/homebuilder'
 import { railsetupCoach } from './routes/railsetup-coach'
 import { arenaStats } from './routes/arena-stats'
 import { angler } from './routes/angler'
@@ -70,6 +71,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/fairway': fairway,
   '/api/bridge': bridge,
   '/api/railsetup': railsetup,
+  '/api/homebuilder-projects': homebuilderProjects,
   '/api/railsetup-coach': railsetupCoach,
   '/api/arena-stats': arenaStats,
   '/api/angler': angler,

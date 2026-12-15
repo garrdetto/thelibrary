@@ -1,8 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+
+#include <webgpu/webgpu_cpp.h>
 
 #include "core/Ring.h"
+#include "doc/Editor.h"
 #include "gpu/Device.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
@@ -12,30 +16,69 @@ namespace hb {
 class App {
 public:
   App();
+  ~App();
   uint32_t init(uint32_t width, uint32_t height);
+  uint32_t restart();
   void resize(uint32_t width, uint32_t height);
   void frame(double timeMs);
+  void flush();
+
+  uint32_t pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude);
+  uint32_t serialize();
+  const char* documentText() const { return documentText_.c_str(); }
+  uint32_t load(const char* text, uint32_t length);
+  void newDocument(float width, float depth);
+  void setName(const char* text, uint32_t length);
+  const char* message() const { return message_.c_str(); }
+  void releaseCapture();
+  void simulateDeviceLoss() { device_.simulateLoss(); }
 
   RecordBuffer& commands() { return commands_; }
   RecordBuffer& events() { return events_; }
   uint8_t* inputBlock() { return input_; }
+  uint8_t* queryBlock() { return query_; }
 
 private:
   void applyCommands();
   void applyInput();
   void onReady();
+  void syncScene();
+  void emitDocState(bool force);
+  void emitObject(doc::ObjectId id);
+  void select(doc::ObjectId id);
+  void runCapture();
+  void finishCapture(bool ok, std::string_view message);
+  void reportRejected(doc::EditStatus status, std::string_view message);
 
   RecordBuffer commands_;
   RecordBuffer events_;
   uint8_t* input_;
+  uint8_t* query_;
   Device device_;
   Renderer renderer_;
   Scene scene_;
+  doc::Editor editor_;
   Quality quality_ = Quality::High;
   bool rendererReady_ = false;
   uint32_t pendingWidth_ = 0;
   uint32_t pendingHeight_ = 0;
   uint32_t frameIndex_ = 0;
+  uint64_t sentRevision_ = ~0ull;
+  doc::ObjectId sentSelected_ = ~0u;
+  std::string documentText_;
+  std::string message_;
+
+  uint32_t captureWidth_ = 0;
+  uint32_t captureHeight_ = 0;
+  bool captureRequested_ = false;
+  bool captureBusy_ = false;
+  // Bumped on every capture start and finish (including device resets) so a late map callback from an earlier
+  // capture is ignored.
+  uint32_t captureGeneration_ = 0;
+  uint32_t captureBytesPerRow_ = 0;
+  wgpu::Texture captureTexture_;
+  wgpu::Buffer captureReadback_;
+  uint8_t* capturePixels_ = nullptr;
 };
 
 }

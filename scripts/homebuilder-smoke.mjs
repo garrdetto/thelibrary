@@ -1,0 +1,409 @@
+#!/usr/bin/env node
+/**
+ * Home Builder Phase 0 smoke test on real, hardware-accelerated Chrome (Playwright, channel "chrome").
+ *
+ *   pnpm homebuilder:page --build-only && node scripts/homebuilder-smoke.mjs [--url http://localhost:4178/modules/homebuilder.html] [--headed]
+ *   node scripts/homebuilder-smoke.mjs --url http://localhost:3000/modules/homebuilder.html --account
+ *     (with `pnpm dev` running and local migrations applied: also signs in a throwaway local account, checks the
+ *     module grant, saves to the local D1, reloads and reopens the project. Local D1 only.)
+ *
+ * Fixed viewport 1280×720, fixed camera (the engine frames the default lot the same way each start), fixed scene built
+ * from the editor's own commands. Writes screenshots, the 4K PNG and report.json to .homebuilder-qa/<timestamp>/.
+ * Needs a GPU: without one, WebGPU start-up fails and the script reports that instead of passing.
+ */
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright'
+
+const root = resolve(import.meta.dirname, '..')
+const argValue = (name, fallback) => {
+  const index = process.argv.indexOf(name)
+  return index >= 0 ? process.argv[index + 1] : fallback
+}
+const url = argValue('--url', 'http://localhost:4178/modules/homebuilder.html')
+const headed = process.argv.includes('--headed')
+const withAccount = process.argv.includes('--account')
+const outDir = join(root, '.homebuilder-qa', new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19))
+mkdirSync(outDir, { recursive: true })
+
+const results = []
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok: Boolean(ok), detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
+}
+
+function pngSize(path) {
+  const bytes = readFileSync(path)
+  const signature = bytes.subarray(0, 8).toString('hex')
+  if (signature !== '89504e470d0a1a0a') return null
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), bytes: bytes.length }
+}
+
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: !headed,
+  args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--enable-unsafe-webgpu'],
+})
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, acceptDownloads: true })
+const page = await context.newPage()
+// The page asks before replacing unsaved work (New, Open, Import); the smoke always confirms.
+page.on('dialog', (dialog) => void dialog.accept().catch(() => {}))
+const consoleErrors = []
+const missingResources = []
+page.on('console', (message) => {
+  if (message.type() !== 'error') return
+  if (message.text().startsWith('Failed to load resource')) missingResources.push(message.location()?.url ?? message.text())
+  else consoleErrors.push(message.text())
+})
+page.on('pageerror', (error) => consoleErrors.push(String(error)))
+
+const status = () => page.evaluate(() => {
+  const { engine, editor, serialize, startCapture, ...rest } = window.__hb ?? {}
+  return rest
+})
+const waitFor = async (predicate, timeout = 20000, label = 'condition') => {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    if (await predicate(await status())) return true
+    await page.waitForTimeout(100)
+  }
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+let gpuInfo = null
+let fatal = null
+try {
+  const started = Date.now()
+  await page.goto(`${url}?quality=high`)
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await waitFor((s) => s.state === 'ready' || s.state === 'failed', 30000, 'engine start')
+  const startup = Date.now() - started
+  let s = await status()
+  check('WebGPU starts', s.state === 'ready', `${startup} ms to ready; features ${s.features.join(', ') || 'none'}; maxTextureDimension2D ${s.maxTextureDimension2D}`)
+  if (s.state !== 'ready') throw new Error(s.error ?? 'engine failed')
+  gpuInfo = await page.evaluate(async () => {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+    const info = adapter?.info ?? {}
+    return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, userAgent: navigator.userAgent }
+  })
+  await waitFor((st) => st.frames > 30, 10000, 'frames')
+  check('Empty lot renders with no validation errors', (await status()).errors.length === 0, `${(await status()).errors.length} errors`)
+  await page.screenshot({ path: join(outDir, '01-empty-lot.png') })
+
+  await page.evaluate(() => window.__hb.editor.addBlock())
+  await waitFor((st) => st.objectCount === 1 && st.selected > 0, 5000, 'block added')
+  s = await status()
+  const firstId = s.selected
+  check('Add block creates and selects object', s.objectCount === 1 && firstId > 0, `id ${firstId}`)
+  await page.evaluate(() => window.__hb.editor.select(0))
+  await waitFor((st) => st.selected === 0, 3000, 'deselect')
+
+  const canvas = page.locator('canvas#view')
+  const box = await canvas.boundingBox()
+  const cx = box.x + box.width / 2
+  const cy = box.y + box.height / 2
+  await page.mouse.click(cx, cy)
+  await waitFor((st) => st.selected === firstId, 3000, 'pick select')
+  check('Click picks the block under the cursor', (await status()).selected === firstId)
+  await page.waitForTimeout(150)
+  await page.screenshot({ path: join(outDir, '02-selected.png') })
+
+  const before = await page.evaluate(() => window.__hb.editor.selection.position.slice())
+  await page.mouse.move(cx, cy)
+  await page.mouse.down()
+  for (let step = 1; step <= 10; step++) await page.mouse.move(cx + step * 15, cy + step * 4)
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+  const after = await page.evaluate(() => window.__hb.editor.selection.position.slice())
+  const moved = Math.hypot(after[0] - before[0], after[2] - before[2])
+  check('Drag moves the selected block on the ground, snapped to 5 cm', moved > 0.5 && Math.abs(after[0] / 0.05 - Math.round(after[0] / 0.05)) < 1e-3, `moved ${moved.toFixed(2)} m to (${after[0]}, ${after[2]})`)
+  s = await status()
+  check('Drag is one undo step', s.canUndo)
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(100)
+  const undone = await page.evaluate(() => window.__hb.editor.selection?.position.slice())
+  check('Undo restores the position exactly', undone && undone[0] === before[0] && undone[2] === before[2], JSON.stringify(undone))
+  await page.keyboard.press('Control+Shift+z')
+  await page.waitForTimeout(100)
+  const redone = await page.evaluate(() => window.__hb.editor.selection?.position.slice())
+  check('Redo re-applies the move', redone && redone[0] === after[0] && redone[2] === after[2], JSON.stringify(redone))
+
+  await page.mouse.move(cx + 150, cy + 40)
+  await page.mouse.down()
+  await page.mouse.move(cx + 250, cy + 60, { steps: 5 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+  const cancelled = await page.evaluate(() => window.__hb.editor.selection?.position.slice())
+  check('Escape during a drag cancels the move', cancelled && cancelled[0] === after[0] && cancelled[2] === after[2], JSON.stringify(cancelled))
+
+  await page.fill('#f-w', '3.5')
+  await page.dispatchEvent('#f-w', 'change')
+  await page.selectOption('#f-finish', '1')
+  await page.waitForTimeout(100)
+  const edited = await page.evaluate(() => window.__hb.editor.selection)
+  check('Inspector edits width and finish', edited.size[0] === 3.5 && edited.finish === 1, `size ${edited.size.join('×')}, finish ${edited.finish}`)
+
+  await page.evaluate(() => {
+    const editor = window.__hb.editor
+    editor.duplicate()
+  })
+  await waitFor((st) => st.objectCount === 2, 3000, 'duplicate')
+  await page.fill('#project-name', 'Phase 0 smoke')
+  await page.dispatchEvent('#project-name', 'change')
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: join(outDir, '03-edited.png') })
+
+  const saved = await page.evaluate(() => window.__hb.serialize())
+  writeFileSync(join(outDir, 'project.json'), saved)
+  const savedDoc = JSON.parse(saved)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 1 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+
+  await page.waitForTimeout(1600)
+  await page.reload()
+  await waitFor((st) => st.state === 'ready', 30000, 'restart after reload')
+  // The banner waits for the account check, so give it a moment.
+  const bannerVisible = await page.waitForSelector('#recovery', { state: 'visible', timeout: 5000 }).then(() => true, () => false)
+  check('Crash-recovery draft is offered after reload', bannerVisible)
+  // While the banner is up, newer edits must not overwrite the draft it offers; recovering asks first.
+  const readDraft = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('tl-homebuilder-recovery:')).map(([, value]) => JSON.parse(value).document))
+  const draftBefore = JSON.stringify(await readDraft())
+  await page.evaluate(() => window.__hb.editor.addBlock())
+  await page.waitForTimeout(1600)
+  check('The offered draft is not overwritten by newer edits', JSON.stringify(await readDraft()) === draftBefore)
+  let recoverAsked = false
+  page.once('dialog', (dialog) => { recoverAsked = dialog.message().startsWith('Recover') })
+  if (bannerVisible) await page.click('#btn-recover')
+  await page.waitForTimeout(200)
+  check('Recovering over unsaved work asks first', recoverAsked)
+  const recovered = await page.evaluate(() => window.__hb.serialize())
+  check('Recovered document matches the saved one exactly', recovered === saved)
+
+  const exportedPromise = page.waitForEvent('download')
+  await page.click('#btn-export')
+  const exported = await exportedPromise
+  const exportPath = join(outDir, exported.suggestedFilename())
+  await exported.saveAs(exportPath)
+  await page.click('#btn-new')
+  await page.waitForTimeout(100)
+  check('New project starts on an empty lot', (await status()).objectCount === 0)
+  await page.setInputFiles('#import-file', exportPath)
+  await waitFor((st) => st.objectCount === 2, 5000, 'import')
+  const imported = await page.evaluate(() => window.__hb.serialize())
+  check('Export → import round trip is exact', imported === saved, exported.suggestedFilename())
+
+  for (const [lab, file] of [['off', '04-scene.png']]) {
+    await page.selectOption('#lab', lab)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(outDir, file) })
+  }
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 60000 })
+  await page.evaluate(() => window.__hb.startCapture())
+  const download = await downloadPromise
+  const capturePath = join(outDir, download.suggestedFilename())
+  await download.saveAs(capturePath)
+  await waitFor((st) => st.capture.state === 'done' || st.capture.state === 'failed', 30000, 'capture')
+  const capture = (await status()).capture
+  const decoded = pngSize(capturePath)
+  check('4K capture writes a genuine 3840×2160 PNG', decoded && decoded.width === 3840 && decoded.height === 2160 && capture.verified,
+    decoded ? `${decoded.width}×${decoded.height}, ${(decoded.bytes / 1048576).toFixed(1)} MB, ${capture.ms} ms` : 'not a PNG')
+  s = await status()
+  check('Viewport size unchanged by capture', s.width === 1280 && s.height === 720, `${s.width}×${s.height}`)
+
+  const countBefore = (await status()).objectCount
+  await page.evaluate(() => window.__hb.engine.simulateDeviceLoss())
+  await waitFor((st) => st.state === 'lost', 5000, 'device lost')
+  check('Device loss shows the recovery card', await page.isVisible('#lost'))
+  await page.click('#btn-restart')
+  await waitFor((st) => st.state === 'ready' && st.restarts === 1, 15000, 'restart')
+  await waitFor((st) => st.frames > 0, 5000, 'frames after restart')
+  s = await status()
+  check('Restart restores the 3D view with the project intact', s.objectCount === countBefore && (await page.evaluate(() => window.__hb.serialize())) === saved, `${s.objectCount} objects`)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(outDir, '05-after-restart.png') })
+
+  const perf = await page.evaluate(async () => {
+    const times = []
+    let last = performance.now()
+    await new Promise((resolve) => {
+      const step = (now) => {
+        times.push(now - last)
+        last = now
+        if (times.length < 240) requestAnimationFrame(step)
+        else resolve()
+      }
+      requestAnimationFrame(step)
+    })
+    times.sort((a, b) => a - b)
+    const at = (q) => times[Math.min(times.length - 1, Math.floor(q * times.length))]
+    return { p50: at(0.5), p95: at(0.95), cpuMs: window.__hb.cpuMs, draws: window.__hb.draws, triangles: window.__hb.triangles }
+  })
+  check('Frame timing recorded', perf.p50 > 0, `p50 ${perf.p50.toFixed(2)} ms, p95 ${perf.p95.toFixed(2)} ms at 1280×720 (High), ${perf.draws} draws, ${perf.triangles} triangles`)
+  results.perf = perf
+
+  if (withAccount) {
+    // One stable local QA account, created on first use with a random password kept in the git-ignored
+    // .homebuilder-qa/ folder (new accounts per run trip the site's daily sign-up limit). Its grant is revoked
+    // first so the refusal check always runs against an account without access.
+    const accountFile = join(root, '.homebuilder-qa', 'qa-account.json')
+    const { username, password } = existsSync(accountFile)
+      ? JSON.parse(readFileSync(accountFile, 'utf8'))
+      : { username: `hbqa_${randomBytes(4).toString('hex')}`, password: randomBytes(12).toString('hex') }
+    writeFileSync(accountFile, JSON.stringify({ username, password }))
+    const d1 = (sql) => {
+      const file = join(outDir, 'account.sql')
+      writeFileSync(file, sql)
+      execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', 'd1', 'execute', 'thelibrary-db', '--local', '--file', file],
+        { cwd: root, stdio: 'ignore', shell: process.platform === 'win32', env: { ...process.env, CI: 'true' } })
+    }
+    d1(`UPDATE users SET pages = '[]' WHERE username = '${username}';\n`)
+    const login = await page.evaluate(async ({ username, password }) => {
+      const response = await fetch('/api/pool-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', username, password }) })
+      return response.status
+    }, { username, password })
+    check('Local test account signs in', login === 200, `status ${login}`)
+    const denied = await page.evaluate(async (document) => {
+      const response = await fetch('/api/homebuilder-projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', document }) })
+      return response.status
+    }, savedDoc)
+    check('Saving is refused without the module grant', denied === 403, `status ${denied}`)
+    d1(`UPDATE users SET pages = '["module:homebuilder"]' WHERE username = '${username}';\n`)
+    await page.reload()
+    await waitFor((st) => st.state === 'ready' && st.account.allowed, 30000, 'granted account')
+    check('A draft written signed out is not offered to the signed-in account', !(await page.isVisible('#recovery')))
+
+    // The real site: the hub mounts the private module in its iframe once the account holds the grant.
+    const hub = await context.newPage()
+    const hubErrors = []
+    hub.on('pageerror', (error) => hubErrors.push(String(error)))
+    await hub.goto(new URL('/#module-homebuilder', url).href)
+    const frameHandle = await hub.waitForSelector('iframe[src*="homebuilder"]', { timeout: 30000 }).catch(async (error) => {
+      await hub.screenshot({ path: join(outDir, 'hub-failure.png') })
+      throw error
+    })
+    const frame = await frameHandle.contentFrame()
+    await frame.waitForFunction(() => window.__hb?.state === 'ready' || window.__hb?.state === 'failed', null, { timeout: 30000 })
+    const inHub = await frame.evaluate(() => ({ state: window.__hb.state, errors: window.__hb.errors.length, width: window.__hb.width, height: window.__hb.height }))
+    await hub.screenshot({ path: join(outDir, 'hub.png') })
+    check('The site hub mounts Home Builder in its iframe and WebGPU starts', inHub.state === 'ready' && inHub.errors === 0 && hubErrors.length === 0,
+      `${inHub.state}, ${inHub.width}×${inHub.height}, ${inHub.errors} validation errors, ${hubErrors.length} page errors`)
+    await hub.close()
+    await page.setInputFiles('#import-file', exportPath)
+    await waitFor((st) => st.objectCount === 2, 5000, 'import before save')
+    await page.click('#btn-save')
+    await waitFor((st) => st.saved && st.projectId, 10000, 'account save')
+    const projectId = (await status()).projectId
+    check('Save writes the project to the account', Boolean(projectId), `id ${projectId}`)
+    const saveText = await page.textContent('#save-status')
+    await page.reload()
+    await waitFor((st) => st.state === 'ready' && st.account.allowed, 30000, 'reload after save')
+    check('No recovery banner after a clean save', !(await page.isVisible('#recovery')), saveText ?? '')
+    await page.click('#btn-open')
+    await page.waitForSelector('#project-list li button.open', { timeout: 10000 })
+    await page.click('#project-list li button.open')
+    await waitFor((st) => st.objectCount === 2 && st.projectId === projectId, 10000, 'reopen')
+    const reopened = await page.evaluate(() => window.__hb.serialize())
+    check('Reload → open from account restores the document exactly', reopened === saved)
+
+    // The server refuses a save from a page opened under another account, and never turns an update of a
+    // missing project into a new one.
+    const guarded = await page.evaluate(async (document) => {
+      const post = (body) => fetch('/api/homebuilder-projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+      const key = window.__hb.account.accountKey
+      const other = '0'.repeat(32)
+      const ids = (await (await fetch(`/api/homebuilder-projects?account=${key}`)).json()).projects.map((p) => p.id)
+      return {
+        listOther: (await fetch(`/api/homebuilder-projects?account=${other}`)).status,
+        openOther: (await fetch(`/api/homebuilder-projects?account=${other}&id=${ids[0]}`)).status,
+        deleteOther: await post({ action: 'delete', id: ids[0], accountKey: other }),
+        stillThere: (await (await fetch(`/api/homebuilder-projects?account=${key}`)).json()).projects.length === ids.length,
+        otherAccount: await post({ action: 'save', accountKey: other, document }),
+        missingProject: await post({ action: 'save', id: 'f'.repeat(32), accountKey: key, document }),
+      }
+    }, savedDoc)
+    check('A save from a page opened under another account is refused', guarded.otherAccount === 409, `status ${guarded.otherAccount}`)
+    check('List, open and delete from a page opened under another account are refused', guarded.listOther === 409 && guarded.openOther === 409 && guarded.deleteOther === 409 && guarded.stillThere,
+      `list ${guarded.listOther}, open ${guarded.openOther}, delete ${guarded.deleteOther}`)
+    check('Saving to a project that is not in the account is an error, not a new project', guarded.missingProject === 404, `status ${guarded.missingProject}`)
+
+    // An Open whose response arrives after the dialog was closed and the document edited is ignored.
+    let releaseOpen = () => {}
+    const heldOpen = new Promise((resolve) => { releaseOpen = resolve })
+    await page.route('**/api/homebuilder-projects?id=*', async (route) => {
+      const response = await route.fetch()
+      await heldOpen
+      await route.fulfill({ response }).catch(() => {})
+    })
+    await page.click('#btn-open')
+    await page.waitForSelector('#project-list li button.open', { timeout: 10000 })
+    await page.click('#project-list li button.open')
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    const beforeLate = await status()
+    releaseOpen()
+    await page.waitForTimeout(800)
+    await page.unroute('**/api/homebuilder-projects?id=*')
+    const afterLate = await status()
+    check('A late Open response does not replace newer work', afterLate.objectCount === beforeLate.objectCount && afterLate.revision === beforeLate.revision && !afterLate.saved,
+      `${beforeLate.objectCount} → ${afterLate.objectCount} objects`)
+
+    // A save that finishes after another document was opened must not hand its id to that document.
+    const countBeforeSlow = (await status()).objectCount
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    await waitFor((st) => st.objectCount === countBeforeSlow + 1 && !st.saved, 5000, 'edit before slow save')
+    let releaseSave = () => {}
+    const held = new Promise((resolve) => { releaseSave = resolve })
+    await page.route('**/api/homebuilder-projects', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    await page.click('#btn-save')
+    await page.click('#btn-new')
+    await waitFor((st) => st.objectCount === 0, 5000, 'new during save')
+    releaseSave()
+    await page.waitForFunction(() => !document.querySelector('#save-status')?.textContent?.startsWith('Saving'), null, { timeout: 10000 })
+    await page.unroute('**/api/homebuilder-projects')
+    const afterSlow = await status()
+    check('A slow save does not attach its project to the newly opened document', afterSlow.projectId === null && afterSlow.objectCount === 0,
+      `projectId ${afterSlow.projectId}; ${await page.textContent('#save-status')}`)
+
+    // A draft written under this account is never offered once signed out.
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    await waitFor((st) => st.objectCount === 1 && !st.saved, 5000, 'edit before sign-out')
+    await page.waitForTimeout(1600)
+    // Drop the signed-out draft left by the earlier steps so the only draft is this account's.
+    await page.evaluate(() => localStorage.removeItem('tl-homebuilder-recovery:anonymous'))
+    const draftKeys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('tl-homebuilder-recovery')))
+    const other = await page.evaluate(async (id) => {
+      await fetch('/api/pool-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) })
+      return (await fetch(`/api/homebuilder-projects?id=${id}`)).json()
+    }, projectId)
+    await page.reload()
+    await waitFor((st) => st.state === 'ready' && st.account.reachable && !st.account.signedIn, 30000, 'reload signed out')
+    await page.waitForTimeout(300)
+    check('An account draft is not offered after signing out', draftKeys.some((key) => /:[0-9a-f]{32}$/.test(key)) && !(await page.isVisible('#recovery')),
+      draftKeys.join(', '))
+    check('Signed-out reads cannot see the project', other.signedIn === false && !other.project, JSON.stringify(other).slice(0, 80))
+  }
+
+  s = await status()
+  check('No WebGPU validation errors during the run', s.errors.length === 0, s.errors.slice(0, 3).join(' | '))
+  check('No page errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
+} catch (error) {
+  fatal = String(error?.stack ?? error)
+  check('Smoke run completed', false, fatal)
+  await page.screenshot({ path: join(outDir, 'failure.png') }).catch(() => {})
+} finally {
+  const report = { url, when: new Date().toISOString(), gpu: gpuInfo, browser: browser.version(), results, perf: results.perf ?? null, consoleErrors, missingResources, fatal }
+  writeFileSync(join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
+  await browser.close()
+  const failed = results.filter((result) => !result.ok).length
+  console.log(`\n${results.length - failed}/${results.length} checks passed. Evidence: ${outDir}`)
+  process.exitCode = failed ? 1 : 0
+}

@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "doc/Document.h"
 #include "render/Material.h"
 
 namespace hb {
@@ -19,10 +22,22 @@ struct Transform {
   glm::mat4 matrix() const;
 };
 
+enum RenderFlags : uint32_t {
+  RenderHighlight = 1u << 0,
+};
+
 struct MeshRenderer {
   uint32_t mesh = 0;
   uint32_t material = 0;
   bool castsShadow = true;
+  bool visible = true;
+  uint32_t flags = 0;
+};
+
+struct LabPart {};
+
+struct DocObject {
+  doc::ObjectId id = doc::kNoObject;
 };
 
 struct OrbitCamera {
@@ -65,15 +80,30 @@ public:
   const Sun& sun() const { return sun_; }
   const std::vector<Material>& materials() const { return materials_; }
 
+  void syncDocument(const doc::Document& document, const std::unordered_set<doc::ObjectId>& dirty, bool all);
+  void setSelected(doc::ObjectId id);
+  doc::ObjectId selected() const { return selected_; }
+  void showLab(bool on);
+  void frameLot(const doc::Lot& lot);
+
 private:
   uint32_t addMaterial(const Material& material);
-  void add(BuiltinMesh mesh, uint32_t material, const Transform& transform, bool castsShadow = true);
+  entt::entity add(BuiltinMesh mesh, uint32_t material, const Transform& transform, bool castsShadow = true);
   void buildMaterialTestScene();
+  void applyObject(entt::entity entity, const doc::Object& object);
 
   entt::registry registry_;
   OrbitCamera camera_;
   Sun sun_;
   std::vector<Material> materials_;
+  std::unordered_map<doc::ObjectId, entt::entity> objects_;
+  doc::ObjectId selected_ = doc::kNoObject;
+  entt::entity lot_ = entt::null;
+  entt::entity surround_ = entt::null;
+  uint32_t lotMaterial_ = 0;
+  uint32_t surroundMaterial_ = 0;
+  uint32_t finishBase_ = 0;
+  bool labVisible_ = false;
 };
 
 }

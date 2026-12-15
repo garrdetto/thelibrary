@@ -1,7 +1,9 @@
 #include <cstdint>
+#include <cstdlib>
 
 #include <emscripten/emscripten.h>
 
+#include "core/Protocol.h"
 #include "platform/web/App.h"
 
 namespace {
@@ -33,6 +35,36 @@ EMSCRIPTEN_KEEPALIVE uint8_t* hb_command_ring() { return app().commands().base()
 EMSCRIPTEN_KEEPALIVE uint8_t* hb_event_ring() { return app().events().base(); }
 
 EMSCRIPTEN_KEEPALIVE uint8_t* hb_input_block() { return app().inputBlock(); }
+
+EMSCRIPTEN_KEEPALIVE uint8_t* hb_query_block() { return app().queryBlock(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_protocol_version() { return hb::kProtocolVersion; }
+
+EMSCRIPTEN_KEEPALIVE void hb_flush() { app().flush(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_restart() { return app().restart(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) { return app().pick(ndcX, ndcY, flags, exclude); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_doc_serialize() { return app().serialize(); }
+
+EMSCRIPTEN_KEEPALIVE const char* hb_doc_text() { return app().documentText(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_doc_load(const char* text, uint32_t length) { return app().load(text, length); }
+
+EMSCRIPTEN_KEEPALIVE void hb_doc_new(float width, float depth) { app().newDocument(width, depth); }
+
+EMSCRIPTEN_KEEPALIVE void hb_doc_set_name(const char* text, uint32_t length) { app().setName(text, length); }
+
+EMSCRIPTEN_KEEPALIVE const char* hb_message() { return app().message(); }
+
+EMSCRIPTEN_KEEPALIVE void hb_capture_release() { app().releaseCapture(); }
+
+EMSCRIPTEN_KEEPALIVE void hb_debug_lose_device() { app().simulateDeviceLoss(); }
+
+EMSCRIPTEN_KEEPALIVE void* hb_alloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
+
+EMSCRIPTEN_KEEPALIVE void hb_free(void* pointer) { std::free(pointer); }
 
 }
 

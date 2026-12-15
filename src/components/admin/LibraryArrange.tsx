@@ -3,7 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUp, Eye, EyeOff, GripVertical, LoaderCircle, RotateCcw, Star } from 'lucide-react'
 import { learningModules } from '@/lib/modules'
 import type { ModuleId } from '@/lib/modules'
-import { arrangeModules, sameLayout } from '@/lib/module-layout'
+import { arrangeModules, normalizeModuleLayout, sameLayout } from '@/lib/module-layout'
 import type { ModuleLayout } from '@/lib/module-layout'
 import { loadModuleLayout, resetModuleLayout, saveModuleLayout, useModuleLayout } from '@/lib/use-module-layout'
 import { LibraryCategories } from './LibraryCategories'
@@ -18,7 +18,10 @@ function move<T>(list: T[], from: number, to: number) {
 }
 
 export function LibraryArrange() {
-  const saved = useModuleLayout()
+  // The editor arranges the public library, where private modules are always hidden; the administrator's own
+  // layout shows them, so put them back before editing.
+  const viewerLayout = useModuleLayout()
+  const saved = useMemo(() => normalizeModuleLayout(viewerLayout), [viewerLayout])
   const [draft, setDraft] = useState<ModuleLayout>(saved)
   const [dragging, setDragging] = useState<ModuleId | null>(null)
   const [busy, setBusy] = useState<'save' | 'reset' | null>(null)

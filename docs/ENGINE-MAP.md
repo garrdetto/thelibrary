@@ -562,8 +562,12 @@ Committed prebuilt in `public/modules/quarry/` (`index.html`, `loading.js`, `ico
 
 Built by `vite.modules.ts` like the other modules; the wasm is committed in `modules-src/homebuilder/wasm/` and checked by `node scripts/homebuilder-wasm.mjs --check`. Private (`privateModuleIds`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/homebuilder.webp`.
 
-- `index.html`, `index.ts`, `client/main.ts` — page, WebGPU check, quality sizing, frame loop, `window.__hb`.
-- `client/wasm/Engine.ts`, `client/wasm/Protocol.ts` — loader and C API wrapper; command encoders and event decoder.
+- `index.html`, `index.ts`, `client/main.ts` — page (toolbar, inspector, project dialog, recovery banner, device-reset card), WebGPU check, quality sizing, frame loop, saving, capture, `window.__hb`.
+- `client/wasm/Engine.ts`, `client/wasm/Protocol.ts` — loader and C API wrapper (queued, non-reentrant event dispatch); command encoders and event decoder.
+- `client/editor/BuildEditor.ts`, `client/editor/finishes.ts` — selection, ground drag with snap and commit/cancel, inspector, keyboard shortcuts; finish list (order matches the C++ table).
+- `client/save/ProjectStore.ts`, `shared/project.ts` — account API client, export/import files, local recovery draft; Zod project schema shared with the server.
+- `client/capture/Capture.ts` — 4K readback → unpadded RGBA → PNG, decoded again to verify its size.
+- `native/src/doc/Document.*`, `Editor.*`, `Pick.*`, `Finishes.h` — the editable project document (schema, validation, JSON via yyjson), transactional edits with undo/redo and dirty tracking, CPU picking; no GPU code, unit-tested in `native/tests/`.
 - `native/CMakeLists.txt`, `native/CMakePresets.json`, `native/cmake/Dependencies.cmake`, `native/cmake/Shaders.cmake` — build, pins, WGSL embedding.
 - `native/src/core/Ring.*`, `native/src/core/Protocol.h` — command/event record buffers and their types.
 - `native/src/gpu/Device.*` — adapter, device, optional features, canvas surface and configuration.
@@ -571,10 +575,11 @@ Built by `vite.modules.ts` like the other modules; the wasm is committed in `mod
 - `native/src/render/Mesh.*`, `native/src/render/Material.*` — built-in meshes and upload; surface classes and the gloss rule.
 - `native/src/render/SkyIbl.*`, `native/shaders/ibl.wgsl`, `native/shaders/brdf_lut.wgsl`, `native/shaders/sky_model.wgsl` — GPU image-based lighting from the analytic sky.
 - `native/src/render/Renderer.*`, `native/shaders/common.wgsl`, `pbr.wgsl`, `shadow.wgsl`, `post.wgsl` — cascaded shadows, PBR forward pass, sky, ACES tone map, FXAA, quality tiers.
-- `native/src/scene/Scene.*` — EnTT registry, transforms, mesh renderers, orbit camera, sun, materials test scene.
+- `native/src/scene/Scene.*` — EnTT registry derived from the document (lot, objects, selection highlight), orbit camera, sun, optional materials lab.
 - `client/input/CameraInput.ts` — pointer, wheel and keyboard camera input.
-- `native/src/platform/web/App.*`, `native/src/platform/web/exports.cpp` — engine app and the exported `hb_*` functions.
-- `scripts/homebuilder-wasm.mjs` — build, stamp and `--check`.
+- `native/src/platform/web/App.*`, `native/src/platform/web/exports.cpp` — engine app (commands, flush-before-query, pick, serialize/load, offscreen capture and readback, GPU restart) and the exported `hb_*` functions.
+- `scripts/homebuilder-wasm.mjs` — build, stamp, `--check`, `--test` (engine unit tests in Node). `scripts/homebuilder-tests.ts` — protocol/finish/schema/capture contract tests (`pnpm test`). `scripts/homebuilder-page.ts` — build and serve only this page. `scripts/homebuilder-smoke.mjs` — Playwright smoke on GPU Chrome.
+- `src/server/routes/homebuilder.ts`, `migrations/0064_homebuilder_projects.sql` — `/api/homebuilder-projects` saved projects.
 
 ### county — Kestrel County (`modules-src/county/`, PlayCanvas, in `modules.ts` with `public/images/modules/county.webp`)
 A separate 4 × 4 km world (airport and helicopters to come) in a glossy realistic-clipart style. Phase 1 streams the county with graded terrain, a generated road network and a town of houses, with Fox Plains 2's walking and driving imported unchanged; `?lookdev=1` keeps the Phase 0 look-development scene. It imports Fox Plains 2's `MeshBuilder`/`meshEntity`, physics (`Physics`, `Vehicle`, `VehicleModels`, `Character`), `Assets`, `AvatarKits` and `CameraRig`, and Fox Plains' `Input`, `store`, `Wardrobe`, `Economy` and vehicle registry (`CustomVehicles`, `Vehicles`) rather than copying them. Details in `modules-src/county/README.md`.

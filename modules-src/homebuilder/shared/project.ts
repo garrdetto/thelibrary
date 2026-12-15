@@ -1,0 +1,72 @@
+import { z } from 'zod'
+
+export const PROJECT_SCHEMA_VERSION = 1
+// Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
+// Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
+export const MAX_PROJECT_BYTES = 1_900_000
+/** Export files and save requests wrap the document; this is the most that wrapper may add. */
+export const PROJECT_ENVELOPE_BYTES = 4096
+export const MAX_PROJECTS = 50
+export const MAX_OBJECTS = 5000
+export const MAX_NAME_BYTES = 80
+export const PROJECT_FILE_KIND = 'thelibrary-homebuilder-project'
+
+const finite = z.number().finite()
+const encoder = new TextEncoder()
+export const utf8Bytes = (text: string) => encoder.encode(text).length
+// Same rule as the engine: at most 80 UTF-8 bytes and no control characters.
+const name = z.string().refine((text) => utf8Bytes(text) <= MAX_NAME_BYTES && !/[\u0000-\u001f\u007f]/.test(text), 'Names are at most 80 bytes of plain text.')
+const vec3 = z.tuple([finite, finite, finite])
+
+export const projectObjectSchema = z.object({
+  id: z.number().int().min(1).max(4_294_967_294),
+  kind: z.literal('block'),
+  name: name.optional(),
+  position: vec3,
+  yaw: finite,
+  size: vec3,
+  finish: z.string().min(1).max(40),
+})
+
+export const projectDocumentSchema = z.object({
+  schema: z.number().int().min(1).max(PROJECT_SCHEMA_VERSION),
+  units: z.literal('m'),
+  name,
+  lot: z.object({ width: finite, depth: finite }),
+  nextId: z.number().int().min(1).max(4_294_967_295),
+  objects: z.array(projectObjectSchema).max(MAX_OBJECTS),
+})
+
+export type ProjectDocument = z.infer<typeof projectDocumentSchema>
+
+export const projectIdSchema = z.string().regex(/^[0-9a-f]{32}$/)
+
+export const projectFileSchema = z.object({
+  kind: z.literal(PROJECT_FILE_KIND),
+  exportedAt: z.string().max(40),
+  document: projectDocumentSchema,
+})
+
+export type ProjectSummary = { id: string; name: string; updatedAt: number; objectCount: number }
+
+export function projectFile(document: ProjectDocument) {
+  return { kind: PROJECT_FILE_KIND, exportedAt: new Date().toISOString(), document }
+}
+
+export function parseProjectFile(text: string): { ok: true; document: ProjectDocument } | { ok: false; message: string } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return { ok: false, message: 'That file is not a Home Builder project.' }
+  }
+  const asFile = projectFileSchema.safeParse(raw)
+  if (asFile.success) return { ok: true, document: asFile.data.document }
+  const bare = projectDocumentSchema.safeParse(raw)
+  if (bare.success) return { ok: true, document: bare.data }
+  const schema = typeof raw === 'object' && raw && 'document' in raw ? (raw as { document?: { schema?: unknown } }).document?.schema : (raw as { schema?: unknown } | null)?.schema
+  if (typeof schema === 'number' && schema > PROJECT_SCHEMA_VERSION) {
+    return { ok: false, message: 'This project was saved by a newer Home Builder. Reload the page to update, then open it again.' }
+  }
+  return { ok: false, message: 'That file is not a Home Builder project, or it is damaged.' }
+}

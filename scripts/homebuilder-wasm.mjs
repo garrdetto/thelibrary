@@ -6,6 +6,7 @@
  *   pnpm homebuilder:wasm            build (needs emsdk with EMSCRIPTEN_VERSION active, CMake and Ninja)
  *   pnpm homebuilder:wasm --debug    unoptimised build with assertions (not for committing)
  *   node scripts/homebuilder-wasm.mjs --check   fail when the committed wasm is stale or altered (CI, pnpm test)
+ *   pnpm homebuilder:test            build the engine unit tests (native/tests, doctest) with Emscripten and run them in Node
  *
  * EMSDK points at the emsdk folder; without it the script looks for an emsdk folder beside the repository.
  * CMake and Ninja come from PATH, CMAKE / NINJA, or Python's user scripts folder (pip install --user cmake ninja).
@@ -40,7 +41,7 @@ function normalizedText(path) {
 function sourceHash() {
   const hash = createHash('sha256')
   hash.update(`emscripten ${EMSCRIPTEN_VERSION}\n`)
-  for (const path of listFiles(nativeDir).sort()) {
+  for (const path of listFiles(nativeDir).filter((path) => !relative(nativeDir, path).split(sep).includes('tests')).sort()) {
     hash.update(relative(nativeDir, path).split(sep).join('/'))
     hash.update('\0')
     hash.update(normalizedText(path))
@@ -107,6 +108,28 @@ function run(command, args, env) {
   if (result.status !== 0) fail(`${[command, ...args].join(' ')} failed.`)
 }
 
+function toolchainEnv() {
+  const emsdk = findEmsdk()
+  const cmake = findTool('cmake', 'CMAKE')
+  const ninja = findTool('ninja', 'NINJA')
+  const emscriptenDir = join(emsdk, 'upstream', 'emscripten')
+  const env = {
+    ...process.env,
+    EMSDK: emsdk,
+    EM_CONFIG: join(emsdk, '.emscripten'),
+    PATH: [emscriptenDir, dirname(ninja), process.env.PATH].join(process.platform === 'win32' ? ';' : ':'),
+  }
+  return { cmake, ninja, env }
+}
+
+function test() {
+  const { cmake, ninja, env } = toolchainEnv()
+  run(cmake, ['--preset', 'web-tests', `-DCMAKE_MAKE_PROGRAM=${ninja}`], env)
+  run(cmake, ['--build', '--preset', 'web-tests'], env)
+  const result = spawnSync(process.execPath, [join(root, '.homebuilder-build', 'web-tests', 'homebuilder_tests.cjs')], { cwd: root, stdio: 'inherit' })
+  if (result.status !== 0) fail('Home Builder engine tests failed.')
+}
+
 function build(debug) {
   const emsdk = findEmsdk()
   const cmake = findTool('cmake', 'CMAKE')
@@ -137,4 +160,5 @@ function build(debug) {
 }
 
 if (process.argv.includes('--check')) check()
+else if (process.argv.includes('--test')) test()
 else build(process.argv.includes('--debug'))

@@ -9,6 +9,21 @@ export type HomeBuilderWasm = {
   _hb_command_ring(): number
   _hb_event_ring(): number
   _hb_input_block(): number
+  _hb_query_block(): number
+  _hb_protocol_version(): number
+  _hb_flush(): void
+  _hb_restart(): number
+  _hb_pick(ndcX: number, ndcY: number, flags: number, exclude: number): number
+  _hb_doc_serialize(): number
+  _hb_doc_text(): number
+  _hb_doc_load(text: number, length: number): number
+  _hb_doc_new(width: number, depth: number): void
+  _hb_doc_set_name(text: number, length: number): void
+  _hb_message(): number
+  _hb_capture_release(): void
+  _hb_debug_lose_device(): void
+  _hb_alloc(bytes: number): number
+  _hb_free(pointer: number): void
 }
 
 export type HomeBuilderOptions = {

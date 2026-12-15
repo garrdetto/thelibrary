@@ -1,21 +1,29 @@
 import createHomeBuilder from '../../wasm/homebuilder.mjs'
 import type { HomeBuilderWasm } from '../../wasm/homebuilder.mjs'
 import wasmUrl from '../../wasm/homebuilder.wasm?url'
-import { CommandType, RecordWriter, drainEvents, encode, writeInput } from './Protocol'
-import type { EngineEvent, InputDeltas } from './Protocol'
+import { CommandType, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readPick, writeInput } from './Protocol'
+import type { EngineEvent, InputDeltas, ObjectRecord, PickHit } from './Protocol'
 
 export type Quality = 'low' | 'high' | 'ultra'
 
 const MAX_WIDTH = 3840
 const MAX_HEIGHT = 2160
 const qualityLevels: Record<Quality, number> = { low: 0, high: 1, ultra: 2 }
+const textEncoder = new TextEncoder()
+const textDecoder = new TextDecoder()
 
 export class Engine {
+  private nextTag = 1
+  private handler: (event: EngineEvent) => void = () => {}
+  private queue: EngineEvent[] = []
+  private dispatching = false
+
   private constructor(
     private readonly wasm: HomeBuilderWasm,
     private readonly commands: RecordWriter,
     private readonly eventBase: number,
     private readonly inputBase: number,
+    private readonly queryBase: number,
   ) {}
 
   static async load(): Promise<Engine> {
@@ -23,41 +31,179 @@ export class Engine {
       locateFile: (path) => (path.endsWith('.wasm') ? wasmUrl : path),
       printErr: (text) => console.warn(`[homebuilder] ${text}`),
     })
+    if (wasm._hb_protocol_version() !== PROTOCOL_VERSION) throw new Error('Home Builder engine and page are out of step. Reload the page.')
     const heap = () => wasm.HEAPU8
-    return new Engine(wasm, new RecordWriter(heap, wasm._hb_command_ring()), wasm._hb_event_ring(), wasm._hb_input_block())
+    return new Engine(wasm, new RecordWriter(heap, wasm._hb_command_ring()), wasm._hb_event_ring(), wasm._hb_input_block(), wasm._hb_query_block())
   }
 
   start(width: number, height: number): boolean {
     return this.wasm._hb_init(width, height) === 1
   }
 
+  restart(): boolean {
+    return this.wasm._hb_restart() === 1
+  }
+
   resize(width: number, height: number) {
     this.wasm._hb_resize(width, height)
   }
 
-  frame(timeMs: number): EngineEvent[] {
-    this.wasm._hb_frame(timeMs)
-    return this.events()
+  onEvent(handler: (event: EngineEvent) => void) {
+    this.handler = handler
   }
 
-  events(): EngineEvent[] {
-    return drainEvents(this.wasm.HEAPU8, this.eventBase)
+  frame(timeMs: number) {
+    this.wasm._hb_frame(timeMs)
+    this.dispatch()
+  }
+
+  flush() {
+    this.wasm._hb_flush()
+    this.dispatch()
+  }
+
+  dispatch() {
+    this.queue.push(...drainEvents(this.wasm.HEAPU8, this.eventBase))
+    if (this.dispatching) return
+    this.dispatching = true
+    try {
+      for (let event = this.queue.shift(); event; event = this.queue.shift()) this.handler(event)
+    } finally {
+      this.dispatching = false
+    }
   }
 
   input(deltas: InputDeltas) {
     writeInput(this.wasm.HEAPU8, this.inputBase, deltas)
   }
 
+  private push(type: number, payload: ArrayBuffer) {
+    if (this.commands.push(type, payload)) return
+    this.wasm._hb_flush()
+    if (!this.commands.push(type, payload)) throw new Error('The engine command buffer is full.')
+  }
+
   setQuality(quality: Quality) {
-    this.commands.push(CommandType.SetQuality, encode.quality(qualityLevels[quality]))
+    this.push(CommandType.SetQuality, encode.quality(qualityLevels[quality]))
   }
 
   setExposure(ev: number) {
-    this.commands.push(CommandType.SetExposure, encode.exposure(ev))
+    this.push(CommandType.SetExposure, encode.exposure(ev))
   }
 
   setSun(azimuthDegrees: number, elevationDegrees: number) {
-    this.commands.push(CommandType.SetSun, encode.sun((azimuthDegrees * Math.PI) / 180, (elevationDegrees * Math.PI) / 180))
+    this.push(CommandType.SetSun, encode.sun((azimuthDegrees * Math.PI) / 180, (elevationDegrees * Math.PI) / 180))
+  }
+
+  create(object: ObjectRecord): number {
+    const tag = this.nextTag++
+    this.push(CommandType.CreateObject, encode.create(tag, object))
+    return tag
+  }
+
+  update(object: ObjectRecord) {
+    this.push(CommandType.UpdateObject, encode.update(object))
+  }
+
+  remove(id: number) {
+    this.push(CommandType.DeleteObject, encode.id(id))
+  }
+
+  begin() {
+    this.push(CommandType.BeginEdit, encode.empty())
+  }
+
+  commit() {
+    this.push(CommandType.CommitEdit, encode.empty())
+  }
+
+  cancel() {
+    this.push(CommandType.CancelEdit, encode.empty())
+  }
+
+  undo() {
+    this.push(CommandType.Undo, encode.empty())
+  }
+
+  redo() {
+    this.push(CommandType.Redo, encode.empty())
+  }
+
+  select(id: number) {
+    this.push(CommandType.Select, encode.id(id))
+  }
+
+  showLab(on: boolean) {
+    this.push(CommandType.ShowLab, encode.id(on ? 1 : 0))
+  }
+
+  requestCapture(width: number, height: number) {
+    this.push(CommandType.Capture, encode.capture(width, height))
+  }
+
+  pick(ndcX: number, ndcY: number, flags = 0, exclude = 0): PickHit {
+    const kind = this.wasm._hb_pick(ndcX, ndcY, flags, exclude)
+    const hit = readPick(this.wasm.HEAPU8, this.queryBase, kind)
+    this.dispatch()
+    return hit
+  }
+
+  serialize(): string {
+    const length = this.wasm._hb_doc_serialize()
+    const pointer = this.wasm._hb_doc_text()
+    const text = textDecoder.decode(this.wasm.HEAPU8.slice(pointer, pointer + length))
+    this.dispatch()
+    return text
+  }
+
+  load(text: string): { ok: boolean; message: string } {
+    const bytes = textEncoder.encode(text)
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      const ok = this.wasm._hb_doc_load(pointer, bytes.length) === 1
+      return { ok, message: this.message() }
+    } finally {
+      this.wasm._hb_free(pointer)
+      this.dispatch()
+    }
+  }
+
+  newDocument(width: number, depth: number) {
+    this.wasm._hb_doc_new(width, depth)
+    this.dispatch()
+  }
+
+  setName(name: string) {
+    const bytes = textEncoder.encode(name)
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      this.wasm._hb_doc_set_name(pointer, bytes.length)
+    } finally {
+      this.wasm._hb_free(pointer)
+      this.dispatch()
+    }
+  }
+
+  message(): string {
+    const pointer = this.wasm._hb_message()
+    const heap = this.wasm.HEAPU8
+    let end = pointer
+    while (heap[end] !== 0) end++
+    return textDecoder.decode(heap.slice(pointer, end))
+  }
+
+  copyPixels(pointer: number, bytes: number): Uint8Array {
+    return this.wasm.HEAPU8.slice(pointer, pointer + bytes)
+  }
+
+  releaseCapture() {
+    this.wasm._hb_capture_release()
+  }
+
+  simulateDeviceLoss() {
+    this.wasm._hb_debug_lose_device()
   }
 
   shutdown() {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { defaultModuleLayout, layoutPayload, normalizeModuleLayout } from './module-layout'
+import { defaultModuleLayout, layoutPayload, normalizeModuleLayout, privateModuleIds } from './module-layout'
 import type { ModuleLayout } from './module-layout'
 
 let current: ModuleLayout | null = null
@@ -14,7 +14,11 @@ function publish(layout: ModuleLayout) {
 async function readResponse(response: Response) {
   const result = await response.json().catch(() => ({})) as { layout?: Partial<ModuleLayout>; error?: string }
   if (!response.ok || !result.layout) throw new Error(result.error ?? 'The library order is unavailable right now.')
-  return normalizeModuleLayout(result.layout)
+  const layout = normalizeModuleLayout(result.layout)
+  // normalizeModuleLayout hides every private module; the server has already unhidden the ones this viewer was
+  // granted (or all of them for the administrator), so keep its answer for those.
+  const serverHidden = new Set<string>(Array.isArray(result.layout.hidden) ? result.layout.hidden : [])
+  return { ...layout, hidden: layout.hidden.filter(id => !privateModuleIds.includes(id) || serverHidden.has(id)) }
 }
 
 export function loadModuleLayout(force = false) {
@@ -22,8 +26,17 @@ export function loadModuleLayout(force = false) {
   loading = fetch('/api/module-layout', { credentials: 'same-origin' })
     .then(readResponse)
     .then(publish)
-    .catch(() => { if (!current) publish(defaultModuleLayout) })
+    .catch(() => { if (!current) publish({ ...defaultModuleLayout }) })
   return loading
+}
+
+/**
+ * True once `layout` is this viewer's own layout (which unhides private modules they were granted) rather than
+ * the built-in default a component starts with. Pass the layout from useModuleLayout, not the shared cache:
+ * the cache fills before React re-renders with it.
+ */
+export function moduleLayoutLoaded(layout: ModuleLayout) {
+  return layout !== defaultModuleLayout
 }
 
 export function useModuleLayout() {

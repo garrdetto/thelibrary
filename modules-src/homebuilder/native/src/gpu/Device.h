@@ -18,7 +18,15 @@ struct DeviceCallbacks {
 
 class Device {
 public:
+  Device() = default;
+  ~Device();
+  Device(const Device&) = delete;
+  Device& operator=(const Device&) = delete;
+
   void start(const char* canvasSelector, DeviceCallbacks callbacks);
+  void reset();
+  void simulateLoss();
+  bool owns(WGPUDevice handle) const { return device_ && device_.Get() == handle; }
   bool configure(uint32_t width, uint32_t height);
   bool acquire(wgpu::TextureView& view);
   void present();
@@ -52,6 +60,7 @@ private:
   uint32_t height_ = 0;
   uint32_t features_ = 0;
   uint32_t maxTexture2D_ = 0;
+  bool simulatedLoss_ = false;
 };
 
 std::string_view toStringView(wgpu::StringView text);
