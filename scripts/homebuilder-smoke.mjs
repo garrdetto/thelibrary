@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 
@@ -48,6 +48,8 @@ const browser = await chromium.launch({
 })
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, acceptDownloads: true })
 const page = await context.newPage()
+// The page asks before replacing unsaved work (New, Open, Import); the smoke always confirms.
+page.on('dialog', (dialog) => void dialog.accept().catch(() => {}))
 const consoleErrors = []
 const missingResources = []
 page.on('console', (message) => {
@@ -175,7 +177,6 @@ try {
   const exported = await exportedPromise
   const exportPath = join(outDir, exported.suggestedFilename())
   await exported.saveAs(exportPath)
-  page.once('dialog', (dialog) => dialog.accept())
   await page.click('#btn-new')
   await page.waitForTimeout(100)
   check('New project starts on an empty lot', (await status()).objectCount === 0)
@@ -235,8 +236,21 @@ try {
   results.perf = perf
 
   if (withAccount) {
-    const username = `hbqa_${randomBytes(4).toString('hex')}`
-    const password = randomBytes(12).toString('hex')
+    // One stable local QA account, created on first use with a random password kept in the git-ignored
+    // .homebuilder-qa/ folder (new accounts per run trip the site's daily sign-up limit). Its grant is revoked
+    // first so the refusal check always runs against an account without access.
+    const accountFile = join(root, '.homebuilder-qa', 'qa-account.json')
+    const { username, password } = existsSync(accountFile)
+      ? JSON.parse(readFileSync(accountFile, 'utf8'))
+      : { username: `hbqa_${randomBytes(4).toString('hex')}`, password: randomBytes(12).toString('hex') }
+    writeFileSync(accountFile, JSON.stringify({ username, password }))
+    const d1 = (sql) => {
+      const file = join(outDir, 'account.sql')
+      writeFileSync(file, sql)
+      execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', 'd1', 'execute', 'thelibrary-db', '--local', '--file', file],
+        { cwd: root, stdio: 'ignore', shell: process.platform === 'win32', env: { ...process.env, CI: 'true' } })
+    }
+    d1(`UPDATE users SET pages = '[]' WHERE username = '${username}';\n`)
     const login = await page.evaluate(async ({ username, password }) => {
       const response = await fetch('/api/pool-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', username, password }) })
       return response.status
@@ -247,14 +261,29 @@ try {
       return response.status
     }, savedDoc)
     check('Saving is refused without the module grant', denied === 403, `status ${denied}`)
-    const grantFile = join(outDir, 'grant.sql')
-    writeFileSync(grantFile, `UPDATE users SET pages = '["module:homebuilder"]' WHERE username = '${username}';\n`)
-    execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', 'd1', 'execute', 'thelibrary-db', '--local', '--file', grantFile],
-      { cwd: root, stdio: 'ignore', shell: process.platform === 'win32', env: { ...process.env, CI: 'true' } })
+    d1(`UPDATE users SET pages = '["module:homebuilder"]' WHERE username = '${username}';\n`)
     await page.reload()
     await waitFor((st) => st.state === 'ready' && st.account.allowed, 30000, 'granted account')
-    if (await page.isVisible('#recovery')) await page.click('#btn-recover')
-    await waitFor((st) => st.objectCount === 2, 5000, 'recovered before save')
+    check('A draft written signed out is not offered to the signed-in account', !(await page.isVisible('#recovery')))
+
+    // The real site: the hub mounts the private module in its iframe once the account holds the grant.
+    const hub = await context.newPage()
+    const hubErrors = []
+    hub.on('pageerror', (error) => hubErrors.push(String(error)))
+    await hub.goto(new URL('/#module-homebuilder', url).href)
+    const frameHandle = await hub.waitForSelector('iframe[src*="homebuilder"]', { timeout: 30000 }).catch(async (error) => {
+      await hub.screenshot({ path: join(outDir, 'hub-failure.png') })
+      throw error
+    })
+    const frame = await frameHandle.contentFrame()
+    await frame.waitForFunction(() => window.__hb?.state === 'ready' || window.__hb?.state === 'failed', null, { timeout: 30000 })
+    const inHub = await frame.evaluate(() => ({ state: window.__hb.state, errors: window.__hb.errors.length, width: window.__hb.width, height: window.__hb.height }))
+    await hub.screenshot({ path: join(outDir, 'hub.png') })
+    check('The site hub mounts Home Builder in its iframe and WebGPU starts', inHub.state === 'ready' && inHub.errors === 0 && hubErrors.length === 0,
+      `${inHub.state}, ${inHub.width}×${inHub.height}, ${inHub.errors} validation errors, ${hubErrors.length} page errors`)
+    await hub.close()
+    await page.setInputFiles('#import-file', exportPath)
+    await waitFor((st) => st.objectCount === 2, 5000, 'import before save')
     await page.click('#btn-save')
     await waitFor((st) => st.saved && st.projectId, 10000, 'account save')
     const projectId = (await status()).projectId
@@ -269,10 +298,44 @@ try {
     await waitFor((st) => st.objectCount === 2 && st.projectId === projectId, 10000, 'reopen')
     const reopened = await page.evaluate(() => window.__hb.serialize())
     check('Reload → open from account restores the document exactly', reopened === saved)
+
+    // A save that finishes after another document was opened must not hand its id to that document.
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    await waitFor((st) => st.objectCount === 3 && !st.saved, 5000, 'edit before slow save')
+    let releaseSave = () => {}
+    const held = new Promise((resolve) => { releaseSave = resolve })
+    await page.route('**/api/homebuilder-projects', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    await page.click('#btn-save')
+    await page.click('#btn-new')
+    await waitFor((st) => st.objectCount === 0, 5000, 'new during save')
+    releaseSave()
+    await page.waitForFunction(() => !document.querySelector('#save-status')?.textContent?.startsWith('Saving'), null, { timeout: 10000 })
+    await page.unroute('**/api/homebuilder-projects')
+    const afterSlow = await status()
+    check('A slow save does not attach its project to the newly opened document', afterSlow.projectId === null && afterSlow.objectCount === 0,
+      `projectId ${afterSlow.projectId}; ${await page.textContent('#save-status')}`)
+
+    // A draft written under this account is never offered once signed out.
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    await waitFor((st) => st.objectCount === 1 && !st.saved, 5000, 'edit before sign-out')
+    await page.waitForTimeout(1600)
+    // Drop the signed-out draft left by the earlier steps so the only draft is this account's.
+    await page.evaluate(() => localStorage.removeItem('tl-homebuilder-recovery:anonymous'))
+    const draftKeys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('tl-homebuilder-recovery')))
     const other = await page.evaluate(async (id) => {
       await fetch('/api/pool-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) })
       return (await fetch(`/api/homebuilder-projects?id=${id}`)).json()
     }, projectId)
+    await page.reload()
+    await waitFor((st) => st.state === 'ready' && st.account.reachable && !st.account.signedIn, 30000, 'reload signed out')
+    await page.waitForTimeout(300)
+    check('An account draft is not offered after signing out', draftKeys.some((key) => /:[0-9a-f]{32}$/.test(key)) && !(await page.isVisible('#recovery')),
+      draftKeys.join(', '))
     check('Signed-out reads cannot see the project', other.signedIn === false && !other.project, JSON.stringify(other).slice(0, 80))
   }
 

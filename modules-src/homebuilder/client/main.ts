@@ -18,7 +18,7 @@ import { Engine, canvasPixels } from './wasm/Engine'
 import type { Quality } from './wasm/Engine'
 import { ErrorCode, FeatureBits } from './wasm/Protocol'
 import type { EngineEvent, PickHit } from './wasm/Protocol'
-import { parseProjectFile } from '../shared/project'
+import { MAX_PROJECT_BYTES, PROJECT_ENVELOPE_BYTES, parseProjectFile } from '../shared/project'
 import type { ProjectDocument } from '../shared/project'
 
 type CaptureStatus = { state: 'idle' | 'rendering' | 'encoding' | 'done' | 'failed'; width: number; height: number; bytes: number; verified: boolean; ms: number; message: string }
@@ -66,7 +66,8 @@ function readQuality(): Quality {
     const stored = localStorage.getItem(QUALITY_KEY)
     if (stored === 'low' || stored === 'high' || stored === 'ultra') return stored
   } catch {}
-  return 'high'
+  // Repo rule: 3D modules start on their lowest setting; the Graphics menu raises it per browser.
+  return 'low'
 }
 
 function saveQuality(quality: Quality) {
@@ -93,7 +94,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const status: HomeBuilderStatus = {
     state: 'loading', frames: 0, width: 0, height: 0, cpuMs: 0, draws: 0, triangles: 0, features: [], maxTextureDimension2D: 0, errors: [],
     revision: 0, objectCount: 0, selected: 0, canUndo: false, canRedo: false, projectId: null, saved: true,
-    account: { reachable: false, signedIn: false, allowed: false },
+    account: { reachable: false, signedIn: false, allowed: false, recoveryKey: '' },
     capture: { state: 'idle', width: 0, height: 0, bytes: 0, verified: false, ms: 0, message: '' }, lastPick: null, restarts: 0,
   }
   const hooks: HomeBuilderStatus & HomeBuilderHooks = status
@@ -156,6 +157,19 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   let savedRevision = 0
   let recoveryTimer = 0
   let savingNow = false
+  // Bumped whenever the whole document is replaced (open, import, recover, new) so a save that finishes later
+  // cannot attach its project id or saved state to a different document.
+  let documentGeneration = 0
+  // Whose recovery draft this page reads and writes; unknown until the account check answers, and nothing is
+  // offered or written before then.
+  let recoveryOwner: string | null = null
+
+  const writeDraft = () => {
+    if (status.saved || status.state === 'failed' || recoveryOwner === null) return
+    try {
+      writeRecovery(recoveryOwner, { savedAt: Date.now(), projectId: status.projectId, document: currentDocument() })
+    } catch {}
+  }
 
   const currentDocument = (): ProjectDocument => {
     const parsed = parseProjectFile(engine.serialize())
@@ -167,17 +181,12 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const markSaved = () => {
     savedRevision = status.revision
     status.saved = true
-    clearRecovery()
+    if (recoveryOwner !== null) clearRecovery(recoveryOwner)
   }
 
   const scheduleRecovery = () => {
     window.clearTimeout(recoveryTimer)
-    recoveryTimer = window.setTimeout(() => {
-      if (status.saved || status.state === 'failed') return
-      try {
-        writeRecovery({ savedAt: Date.now(), projectId: status.projectId, document: currentDocument() })
-      } catch {}
-    }, RECOVERY_DELAY_MS)
+    recoveryTimer = window.setTimeout(writeDraft, RECOVERY_DELAY_MS)
   }
 
   const resize = () => {
@@ -218,6 +227,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       setSaveStatus(result.message || 'That project could not be opened.', 'bad')
       return false
     }
+    documentGeneration++
     status.projectId = projectId
     applyName(document.name)
     if (savedState) markSaved()
@@ -260,10 +270,17 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     setSaveStatus('Saving…')
     try {
       const revision = status.revision
-      const result = await saveProject(status.projectId, currentDocument())
+      const generation = documentGeneration
+      const document = currentDocument()
+      const result = await saveProject(status.projectId, document)
+      if (generation !== documentGeneration) {
+        // Another document was opened while this one was saving; the save went to its own project.
+        setSaveStatus(`Saved “${document.name}” (the project you had open before)`, 'good')
+        return
+      }
       status.projectId = result.id
       if (status.revision === revision) markSaved()
-      setSaveStatus(`Saved ${new Date(result.updatedAt).toLocaleTimeString()}`, 'good')
+      setSaveStatus(status.saved ? `Saved ${new Date(result.updatedAt).toLocaleTimeString()}` : 'Saved — newer changes not saved yet', 'good')
     } catch (error) {
       setSaveStatus(error instanceof Error ? error.message : 'Save failed.', 'bad')
     } finally {
@@ -293,6 +310,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
         meta.textContent = `${project.objectCount} objects · saved ${new Date(project.updatedAt).toLocaleString()}`
         open.append(meta)
         open.addEventListener('click', async () => {
+          if (!status.saved && !confirm(`Open “${project.name}”? Unsaved changes to this project will be lost.`)) return
           try {
             const loaded = await openProject(project.id)
             const parsed = parseProjectFile(JSON.stringify(loaded.document))
@@ -338,6 +356,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   byId<HTMLButtonElement>('btn-new').addEventListener('click', () => {
     if (!status.saved && !confirm('Start a new project? Unsaved changes to this one will be lost.')) return
     engine.newDocument(30, 24)
+    documentGeneration++
     status.projectId = null
     applyName('Untitled project')
     markSaved()
@@ -349,7 +368,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     const file = importFile.files?.[0]
     importFile.value = ''
     if (!file) return
-    if (file.size > 5_000_000) {
+    if (file.size > MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES) {
       setSaveStatus('That file is too large to be a Home Builder project.', 'bad')
       return
     }
@@ -358,6 +377,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       setSaveStatus(parsed.message, 'bad')
       return
     }
+    if (!status.saved && !confirm(`Import “${parsed.document.name}”? Unsaved changes to this project will be lost.`)) return
     if (loadDocument(parsed.document, null, false)) setSaveStatus(`Imported “${parsed.document.name}” — not saved to your account yet`, 'good')
   })
   window.addEventListener('keydown', (event) => {
@@ -366,15 +386,11 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       void save()
     }
   })
-  window.addEventListener('pagehide', () => {
-    if (status.saved) return
-    try {
-      writeRecovery({ savedAt: Date.now(), projectId: status.projectId, document: currentDocument() })
-    } catch {}
-  })
+  window.addEventListener('pagehide', writeDraft)
 
-  const recovery = readRecovery()
-  if (recovery) {
+  const offerRecovery = (owner: string) => {
+    const recovery = readRecovery(owner)
+    if (!recovery) return
     const banner = byId<HTMLElement>('recovery')
     byId<HTMLSpanElement>('recovery-text').textContent = `Unsaved work on “${recovery.document.name}” from ${new Date(recovery.savedAt).toLocaleString()} was found.`
     banner.hidden = false
@@ -383,13 +399,16 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       banner.hidden = true
     })
     byId<HTMLButtonElement>('btn-discard').addEventListener('click', () => {
-      clearRecovery()
+      clearRecovery(owner)
       banner.hidden = true
     })
   }
 
   void accountState().then((account) => {
     status.account = account
+    recoveryOwner = account.recoveryKey
+    offerRecovery(account.recoveryKey)
+    if (!status.saved) scheduleRecovery()
     if (!account.reachable) setSaveStatus('Account saving unavailable here — use Export')
     else if (!account.signedIn) setSaveStatus('Sign in to save · Export works now')
   })

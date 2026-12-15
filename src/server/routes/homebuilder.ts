@@ -7,9 +7,11 @@ import { MODULE_PREFIX } from '../../lib/access'
 import {
   MAX_PROJECTS,
   MAX_PROJECT_BYTES,
+  PROJECT_ENVELOPE_BYTES,
   PROJECT_SCHEMA_VERSION,
   projectDocumentSchema,
   projectIdSchema,
+  utf8Bytes,
 } from '../../../modules-src/homebuilder/shared/project'
 import type { ProjectSummary } from '../../../modules-src/homebuilder/shared/project'
 
@@ -53,6 +55,15 @@ function newId() {
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Opaque per-account tag for the page's local recovery draft, so a draft written under one account is never
+ * offered under another. One-way and domain-separated; it is not the user id and cannot be turned back into it.
+ */
+async function recoveryKey(userId: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`thelibrary:homebuilder-recovery:${userId}`))
+  return [...new Uint8Array(digest).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 async function list(env: Env, userId: string): Promise<ProjectSummary[]> {
   const rows = await env.DB.prepare('SELECT id, name, updated_at, object_count FROM homebuilder_projects WHERE user_id = ? ORDER BY updated_at DESC')
     .bind(userId).all<{ id: string; name: string; updated_at: number; object_count: number }>()
@@ -63,7 +74,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
   if (request.method === 'GET') {
     const user = await currentUser(request, env)
     if (!user) return json({ signedIn: false, allowed: false, projects: [] })
-    if (!canUse(user)) return json({ signedIn: true, allowed: false, projects: [] })
+    if (!canUse(user)) return json({ signedIn: true, allowed: false, recoveryKey: await recoveryKey(user.id), projects: [] })
     await ensureTable(env)
     const id = new URL(request.url).searchParams.get('id')
     if (id !== null) {
@@ -74,14 +85,14 @@ export async function homebuilderProjects(request: Request, env: Env) {
       if (!row) throw new HttpError(404, 'That project was not found in your account.')
       return json({ signedIn: true, allowed: true, project: { id: row.id, name: row.name, updatedAt: row.updated_at, document: parseStored<unknown>(row.scene_json, null) } })
     }
-    return json({ signedIn: true, allowed: true, projects: await list(env, user.id) })
+    return json({ signedIn: true, allowed: true, recoveryKey: await recoveryKey(user.id), projects: await list(env, user.id) })
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
   const user = await requireUser(request, env, 'Sign in to save projects to your account.')
   requireAccess(user)
   await ensureTable(env)
-  const input = actions.parse(await readJson(request, MAX_PROJECT_BYTES + 4096))
+  const input = actions.parse(await readJson(request, MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES))
   const now = Date.now()
 
   if (input.action === 'delete') {
@@ -92,7 +103,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
   const document = input.document
   if (document.schema > PROJECT_SCHEMA_VERSION) throw new HttpError(400, 'This project was saved by a newer Home Builder.')
   const sceneJson = JSON.stringify(document)
-  if (sceneJson.length > MAX_PROJECT_BYTES) throw new HttpError(413, 'This project is too large to save to your account. Export it as a file instead.')
+  if (utf8Bytes(sceneJson) > MAX_PROJECT_BYTES) throw new HttpError(413, 'This project is too large to save to your account. Export it as a file instead.')
   const name = document.name.trim() || 'Untitled project'
 
   if (input.id) {

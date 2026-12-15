@@ -20,7 +20,11 @@ constexpr float kMinLot = 4.0f;
 constexpr float kMaxLot = 400.0f;
 constexpr float kMinElevation = -20.0f;
 constexpr float kMaxElevation = 60.0f;
-constexpr size_t kMaxObjects = 20000;
+// Every valid document must fit one D1 value (2,000,000 bytes) as compact JSON, so the object cap and the
+// byte limit move together; doc_tests serialises a worst-case full document against kMaxDocumentBytes.
+// The TypeScript side mirrors both (shared/project.ts MAX_OBJECTS, MAX_PROJECT_BYTES; a test checks parity).
+constexpr size_t kMaxObjects = 5000;
+constexpr size_t kMaxDocumentBytes = 1900000;
 constexpr size_t kMaxNameBytes = 80;
 
 enum class ObjectKind : uint32_t { Block = 1 };

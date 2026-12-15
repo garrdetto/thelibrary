@@ -19,6 +19,13 @@ struct Change {
 struct Edit {
   std::string label;
   std::vector<Change> changes;
+  // Creates and deletes change the object order; updates never do. Edits that create or delete keep the
+  // order on both sides so undo, redo and cancel restore the document exactly (picking ties follow order).
+  bool structural = false;
+  std::vector<ObjectId> orderBefore;
+  std::vector<ObjectId> orderAfter;
+  ObjectId nextIdBefore = 1;
+  ObjectId nextIdAfter = 1;
 };
 
 enum class EditStatus : uint32_t { Ok = 0, NotFound = 1, Rejected = 2, NoTransaction = 3, Busy = 4, Full = 5 };
@@ -58,6 +65,10 @@ private:
   void put(ObjectId id, const std::optional<Object>& value);
   void touch(ObjectId id);
   bool autoBegin(const char* label);
+  void startTransaction(std::string label);
+  void markStructural();
+  std::vector<ObjectId> order() const;
+  void restoreOrder(const std::vector<ObjectId>& order);
   void autoCommit(bool started);
 
   Document document_;

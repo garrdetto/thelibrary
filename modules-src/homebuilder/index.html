@@ -21,6 +21,7 @@
       #save-status.good{color:var(--good)}
       #inspector{right:12px;top:72px;width:250px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 200px);overflow:auto}
       #inspector[hidden]{display:none}
+      .credits{margin:4px 0 0;font-size:11px}.credits a{color:inherit;opacity:.75}.credits a:hover,.credits a:focus-visible{opacity:1}
       #inspector h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
       #inspector .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       #inspector .actions{display:flex;gap:6px;flex-wrap:wrap}
@@ -56,6 +57,7 @@
       .card h2{margin:0 0 8px;font-size:18px}
       .card p{margin:0 0 12px;color:var(--ink-dim);line-height:1.5}
       .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+      @media (min-width:761px) and (max-width:1200px){#status-panel{bottom:96px}}
       @media (max-width:760px){#inspector{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}#view-controls{left:12px}#status-panel{display:none}}
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
     </style>
@@ -109,8 +111,8 @@
         </div>
         <div class="row">
           <label class="field"><span>Height (m)</span><input type="number" id="f-h" step="0.05" min="0.05" max="100" /></label>
-          <label class="field"><span>Finish</span><select id="f-finish"></select></label>
         </div>
+        <label class="field"><span>Finish</span><select id="f-finish"></select></label>
         <div class="actions">
           <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
           <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
@@ -142,6 +144,7 @@
       <section id="status-panel" class="panel" aria-label="Engine status">
         <p id="engine-status">Starting the engine…</p>
         <p id="hint">Click to select · drag a selected object to move it (Alt turns off the 5 cm snap) · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
+        <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
       </section>
 
       <p id="announcer" class="visually-hidden" aria-live="polite"></p>

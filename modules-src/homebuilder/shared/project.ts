@@ -1,18 +1,27 @@
 import { z } from 'zod'
 
 export const PROJECT_SCHEMA_VERSION = 1
-export const MAX_PROJECT_BYTES = 1_000_000
+// Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
+// Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
+export const MAX_PROJECT_BYTES = 1_900_000
+/** Export files and save requests wrap the document; this is the most that wrapper may add. */
+export const PROJECT_ENVELOPE_BYTES = 4096
 export const MAX_PROJECTS = 50
-export const MAX_OBJECTS = 20_000
+export const MAX_OBJECTS = 5000
+export const MAX_NAME_BYTES = 80
 export const PROJECT_FILE_KIND = 'thelibrary-homebuilder-project'
 
 const finite = z.number().finite()
+const encoder = new TextEncoder()
+export const utf8Bytes = (text: string) => encoder.encode(text).length
+// Same rule as the engine: at most 80 UTF-8 bytes and no control characters.
+const name = z.string().refine((text) => utf8Bytes(text) <= MAX_NAME_BYTES && !/[\u0000-\u001f\u007f]/.test(text), 'Names are at most 80 bytes of plain text.')
 const vec3 = z.tuple([finite, finite, finite])
 
 export const projectObjectSchema = z.object({
   id: z.number().int().min(1).max(4_294_967_294),
   kind: z.literal('block'),
-  name: z.string().max(80).optional(),
+  name: name.optional(),
   position: vec3,
   yaw: finite,
   size: vec3,
@@ -22,7 +31,7 @@ export const projectObjectSchema = z.object({
 export const projectDocumentSchema = z.object({
   schema: z.number().int().min(1).max(PROJECT_SCHEMA_VERSION),
   units: z.literal('m'),
-  name: z.string().max(80),
+  name,
   lot: z.object({ width: finite, depth: finite }),
   nextId: z.number().int().min(1).max(4_294_967_295),
   objects: z.array(projectObjectSchema).max(MAX_OBJECTS),

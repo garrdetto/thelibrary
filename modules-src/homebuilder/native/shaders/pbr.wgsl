@@ -122,8 +122,10 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
 
   var color = direct + ambient;
   if ((in.flags & 1u) != 0u) {
+    // Selection: an even orange wash so the whole object reads as selected, brighter at grazing edges.
     let rim = pow(1.0 - nDotV, 2.0);
-    color = mix(color, vec3f(1.0, 0.62, 0.25) * (0.6 + 2.0 * rim), 0.22 + 0.4 * rim);
+    let tint = vec3f(1.0, 0.55, 0.15) * max(luminance(color), 0.25) * (1.6 + 2.5 * rim);
+    color = mix(color, tint, 0.45 + 0.35 * rim);
   }
   return vec4f(color, 1.0);
 }

@@ -59,8 +59,9 @@ export class BuildEditor {
       field.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
-          this.fillFields()
+          // Blur first: fillFields leaves the focused field alone so it never overwrites typing.
           field.blur()
+          this.fillFields()
         }
       })
     }
@@ -270,11 +271,36 @@ export class BuildEditor {
 
   addBlock() {
     const centre = this.engine.pick(0, 0, PickFlags.GroundOnly)
-    const x = centre.kind === PickKind.None ? 0 : snap(centre.point[0], SNAP)
-    const z = centre.kind === PickKind.None ? 0 : snap(centre.point[2], SNAP)
+    const start: [number, number] = centre.kind === PickKind.None ? [0, 0] : [snap(centre.point[0], SNAP), snap(centre.point[2], SNAP)]
+    const [x, z] = this.freeSpot(start, 2, 2)
     const tag = this.engine.create({ id: 0, kind: 1, finish: 0, position: [round(x), 0, round(z)], yaw: 0, size: [2, 1, 2] })
     this.pendingSelect.set(tag, 'Block added.')
     this.engine.flush()
+  }
+
+  /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every object's bounding circle. */
+  freeSpot(start: [number, number], width: number, depth: number): [number, number] {
+    let objects: { position: number[]; size: number[] }[] = []
+    try {
+      objects = (JSON.parse(this.engine.serialize()) as { objects?: typeof objects }).objects ?? []
+    } catch {
+      return start
+    }
+    const radius = Math.hypot(width, depth) / 2
+    const free = (x: number, z: number) =>
+      objects.every((o) => Math.hypot(o.position[0] - x, o.position[2] - z) >= radius + Math.hypot(o.size[0], o.size[2]) / 2)
+    if (free(start[0], start[1])) return start
+    for (let ring = 1; ring <= 40; ring++) {
+      const r = ring * 0.5
+      const steps = 8 * ring
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2
+        const x = snap(start[0] + Math.cos(a) * r, SNAP)
+        const z = snap(start[1] + Math.sin(a) * r, SNAP)
+        if (free(x, z)) return [x, z]
+      }
+    }
+    return start
   }
 
   duplicate() {

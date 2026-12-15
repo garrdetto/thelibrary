@@ -1,10 +1,13 @@
 import { parseProjectFile, projectFile } from '../../shared/project'
 import type { ProjectDocument, ProjectSummary } from '../../shared/project'
 
-const RECOVERY_KEY = 'tl-homebuilder-recovery'
+const RECOVERY_PREFIX = 'tl-homebuilder-recovery:'
+const LEGACY_RECOVERY_KEY = 'tl-homebuilder-recovery'
+/** Drafts written signed out, or where the account API cannot be reached, never mix with an account's drafts. */
+export const ANONYMOUS_RECOVERY = 'anonymous'
 const ENDPOINT = '/api/homebuilder-projects'
 
-export type AccountState = { reachable: boolean; signedIn: boolean; allowed: boolean }
+export type AccountState = { reachable: boolean; signedIn: boolean; allowed: boolean; recoveryKey: string }
 
 export type RecoveryDraft = { savedAt: number; projectId: string | null; document: ProjectDocument }
 
@@ -19,10 +22,11 @@ async function request<T>(init?: RequestInit, query = ''): Promise<T> {
 
 export async function accountState(): Promise<AccountState> {
   try {
-    const body = await request<{ signedIn: boolean; allowed: boolean }>()
-    return { reachable: true, signedIn: body.signedIn, allowed: body.allowed }
+    const body = await request<{ signedIn: boolean; allowed: boolean; recoveryKey?: string }>()
+    const key = body.signedIn && typeof body.recoveryKey === 'string' && /^[0-9a-f]{32}$/.test(body.recoveryKey) ? body.recoveryKey : ANONYMOUS_RECOVERY
+    return { reachable: true, signedIn: body.signedIn, allowed: body.allowed, recoveryKey: key }
   } catch {
-    return { reachable: false, signedIn: false, allowed: false }
+    return { reachable: false, signedIn: false, allowed: false, recoveryKey: ANONYMOUS_RECOVERY }
   }
 }
 
@@ -54,25 +58,28 @@ export async function deleteProject(id: string): Promise<ProjectSummary[]> {
 }
 
 export function exportText(document: ProjectDocument) {
-  return `${JSON.stringify(projectFile(document), null, 2)}\n`
+  return JSON.stringify(projectFile(document))
 }
 
 export function importText(text: string) {
   return parseProjectFile(text)
 }
 
-export function writeRecovery(draft: RecoveryDraft) {
+// The recovery draft is a convenience copy for crashes and reloads, never the saved project. Each account's
+// draft lives under its own opaque key (see recoveryKey in src/server/routes/homebuilder.ts).
+export function writeRecovery(owner: string, draft: RecoveryDraft) {
   try {
-    localStorage.setItem(RECOVERY_KEY, JSON.stringify(draft))
+    localStorage.setItem(RECOVERY_PREFIX + owner, JSON.stringify(draft))
     return true
   } catch {
     return false
   }
 }
 
-export function readRecovery(): RecoveryDraft | null {
+export function readRecovery(owner: string): RecoveryDraft | null {
   try {
-    const raw = localStorage.getItem(RECOVERY_KEY)
+    localStorage.removeItem(LEGACY_RECOVERY_KEY)
+    const raw = localStorage.getItem(RECOVERY_PREFIX + owner)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<RecoveryDraft>
     if (typeof parsed.savedAt !== 'number' || !parsed.document) return null
@@ -84,8 +91,8 @@ export function readRecovery(): RecoveryDraft | null {
   }
 }
 
-export function clearRecovery() {
+export function clearRecovery(owner: string) {
   try {
-    localStorage.removeItem(RECOVERY_KEY)
+    localStorage.removeItem(RECOVERY_PREFIX + owner)
   } catch {}
 }

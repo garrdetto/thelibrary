@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowRight, Car, FerrisWheel, Flag, KeyRound, LayoutGrid, ListMusic, Package, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { isModuleAvailable, learningModules } from '@/lib/modules'
-import { arrangeModules } from '@/lib/module-layout'
+import { arrangeModules, normalizeModuleLayout } from '@/lib/module-layout'
 import { useModuleLayout } from '@/lib/use-module-layout'
 
 type Account = { pages: string[]; isAdmin: boolean; needsPassword: boolean }
@@ -33,7 +33,9 @@ function Stat({ icon, label, value, detail, onOpen, cta }: { icon: ReactNode; la
 }
 
 export function AdminOverview({ onOpen }: { onOpen: (section: Section) => void }) {
-  const layout = useModuleLayout()
+  // Summarise the public library, where private modules are always hidden.
+  const viewerLayout = useModuleLayout()
+  const layout = useMemo(() => normalizeModuleLayout(viewerLayout), [viewerLayout])
   const arranged = useMemo(() => arrangeModules(layout), [layout])
   const [accounts, setAccounts] = useState<Account[] | null | 'error'>(null)
   const [items, setItems] = useState<Counts | null | 'error'>(null)

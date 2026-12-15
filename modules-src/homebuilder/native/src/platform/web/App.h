@@ -72,6 +72,9 @@ private:
   uint32_t captureHeight_ = 0;
   bool captureRequested_ = false;
   bool captureBusy_ = false;
+  // Bumped on every capture start and finish (including device resets) so a late map callback from an earlier
+  // capture is ignored.
+  uint32_t captureGeneration_ = 0;
   uint32_t captureBytesPerRow_ = 0;
   wgpu::Texture captureTexture_;
   wgpu::Buffer captureReadback_;

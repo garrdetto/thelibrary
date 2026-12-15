@@ -60,10 +60,19 @@ void writeVec3(yyjson_mut_doc* doc, yyjson_mut_val* object, const char* key, con
   yyjson_mut_obj_add_val(doc, object, key, array);
 }
 
-std::string truncatedName(std::string_view text) {
-  std::string out(text.substr(0, kMaxNameBytes));
-  while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80) out.pop_back();
-  if (!out.empty() && (static_cast<unsigned char>(out.back()) & 0x80)) out.pop_back();
+// Control characters become spaces (they would also cost six bytes each in JSON), and the result is cut to
+// kMaxNameBytes on a UTF-8 character boundary.
+std::string cleanName(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (byte < 0x20 || byte == 0x7F) c = ' ';
+  }
+  if (out.size() > kMaxNameBytes) {
+    size_t cut = kMaxNameBytes;
+    while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) cut--;
+    out.resize(cut);
+  }
   return out;
 }
 
@@ -128,8 +137,8 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
     object.kind = ObjectKind::Block;
     changed = true;
   }
-  if (object.name.size() > kMaxNameBytes) {
-    object.name = truncatedName(object.name);
+  if (std::string clean = cleanName(object.name); clean != object.name) {
+    object.name = std::move(clean);
     changed = true;
   }
   if (changed) note(report, "Object " + std::to_string(object.id) + " had out-of-range values and was corrected.");
@@ -141,8 +150,8 @@ ValidationReport validate(Document& document) {
   document.lot.width = clampTracked(document.lot.width, kMinLot, kMaxLot, lotChanged);
   document.lot.depth = clampTracked(document.lot.depth, kMinLot, kMaxLot, lotChanged);
   if (lotChanged) note(&report, "The lot size was out of range and was corrected.");
+  document.name = cleanName(document.name);
   if (document.name.empty()) document.name = "Untitled project";
-  if (document.name.size() > kMaxNameBytes) document.name = truncatedName(document.name);
 
   std::unordered_set<ObjectId> seen;
   std::vector<Object> kept;
@@ -233,7 +242,7 @@ LoadResult fromJson(std::string_view json, Document& out) {
   Document loaded;
   loaded.schema = kSchemaVersion;
   if (yyjson_val* name = yyjson_obj_get(root, "name"); name && yyjson_is_str(name)) {
-    loaded.name = truncatedName(std::string_view(yyjson_get_str(name), yyjson_get_len(name)));
+    loaded.name = cleanName(std::string_view(yyjson_get_str(name), yyjson_get_len(name)));
   }
   if (yyjson_val* lot = yyjson_obj_get(root, "lot"); lot && yyjson_is_obj(lot)) {
     loaded.lot.width = static_cast<float>(numberOr(yyjson_obj_get(lot, "width"), loaded.lot.width));

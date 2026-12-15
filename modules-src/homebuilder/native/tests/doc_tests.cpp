@@ -183,9 +183,12 @@ TEST_CASE("a new edit clears redo") {
   const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
   editor.undo();
   CHECK(editor.canRedo());
-  editor.create(block({1, 0, 0}, {1, 1, 1}));
+  const ObjectId next = editor.create(block({1, 0, 0}, {1, 1, 1}));
   CHECK_FALSE(editor.canRedo());
-  CHECK_FALSE(editor.document().find(id));
+  // Undo rolled nextId back, so the id is reused; nothing in history refers to the undone object any more.
+  CHECK(next == id);
+  REQUIRE(editor.document().find(next));
+  CHECK(editor.document().find(next)->position.x == doctest::Approx(1.0f));
 }
 
 TEST_CASE("updates are sanitized against the lot") {
@@ -271,4 +274,105 @@ TEST_CASE("rays from the camera matrices hit what is under the cursor") {
   CHECK(hit.kind == PickKind::Ground);
   CHECK(std::abs(hit.point.x) < 1e-3f);
   CHECK(std::abs(hit.point.z) < 1e-3f);
+}
+
+TEST_CASE("undo and redo restore the exact document, order and nextId included") {
+  Editor editor;
+  const ObjectId a = editor.create(block({0, 0, 0}, {2, 1, 2}));
+  const ObjectId b = editor.create(block({0, 0, 0}, {2, 1, 2}));
+  const std::string start = toJson(editor.document());
+  // Overlapping, equal-height boxes: a tie that picking breaks by document order.
+  CHECK(pick(editor.document(), downAt(0.0f, 0.0f)).id == a);
+
+  editor.remove(a);
+  const std::string afterDelete = toJson(editor.document());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == start);
+  CHECK(pick(editor.document(), downAt(0.0f, 0.0f)).id == a);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == afterDelete);
+  CHECK(editor.undo());
+
+  editor.create(block({5, 0, 0}, {1, 1, 1}));
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == start);
+
+  // A transaction that deletes one object, edits another and deletes it too, then is undone or cancelled.
+  REQUIRE(editor.begin("mixed") == EditStatus::Ok);
+  editor.remove(b);
+  editor.create(block({7, 0, 0}, {1, 1, 1}));
+  Object moved = *editor.document().find(a);
+  moved.position.x = 4.0f;
+  editor.update(moved);
+  editor.remove(a);
+  const std::string mixed = toJson(editor.document());
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == start);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == mixed);
+  CHECK(editor.undo());
+
+  REQUIRE(editor.begin("cancelled") == EditStatus::Ok);
+  editor.remove(a);
+  editor.create(block({7, 0, 0}, {1, 1, 1}));
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == start);
+
+  // Add and delete inside one edit leaves no history and no used id.
+  REQUIRE(editor.begin("nothing") == EditStatus::Ok);
+  const ObjectId temp = editor.create(block({9, 0, 0}, {1, 1, 1}));
+  editor.remove(temp);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == start);
+}
+
+TEST_CASE("names lose control characters and are cut on a character boundary") {
+  Document document;
+  document.name = std::string("Caf\xC3\xA9");
+  Object object = block({0, 0, 0}, {1, 1, 1});
+  object.id = 1;
+  object.name = std::string("a\tb\nc");
+  document.objects = {object};
+  validate(document);
+  CHECK(document.name == "Caf\xC3\xA9");
+  CHECK(document.objects[0].name == "a b c");
+  Document loaded;
+  REQUIRE(fromJson(toJson(document), loaded).ok);
+  CHECK(loaded.name == "Caf\xC3\xA9");
+
+  std::string longName;
+  for (int i = 0; i < 40; i++) longName += "\xC3\xA9";  // 80 bytes of two-byte characters
+  longName = "x" + longName;                             // 81 bytes: the cut must not split the last character
+  document.name = longName;
+  validate(document);
+  CHECK(document.name.size() == 79);
+  CHECK((static_cast<unsigned char>(document.name.back()) & 0xC0) == 0x80);
+}
+
+TEST_CASE("the largest valid document fits the shared byte limit") {
+  Document document;
+  document.name = std::string(kMaxNameBytes, '"');
+  document.nextId = 4294967294u;
+  for (size_t i = 0; i < kMaxObjects; i++) {
+    Object object = block({-1.17549435e-38f, -19.876543f, 1.17549435e-38f}, {12.345679f, 59.876543f, 0.050000004f}, 1.17549435e-38f, 9);
+    object.id = 4294967293u - static_cast<ObjectId>(i);
+    object.name = std::string(kMaxNameBytes, '"');
+    document.objects.push_back(object);
+  }
+  validate(document);
+  REQUIRE(document.objects.size() == kMaxObjects);
+  const std::string json = toJson(document);
+  MESSAGE("worst-case document: " << json.size() << " bytes, " << json.size() / kMaxObjects << " per object");
+  // 4 KiB headroom for the export file wrapper and the save request envelope.
+  CHECK(json.size() + 4096 <= kMaxDocumentBytes);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(toJson(loaded) == json);
+
+  Editor editor;
+  editor.replace(document);
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(block({0, 0, 0}, {1, 1, 1}), &status) == kNoObject);
+  CHECK(status == EditStatus::Full);
 }

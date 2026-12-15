@@ -25,7 +25,7 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | Phase | Status | Gate evidence |
 | --- | --- | --- |
 | Earlier milestones (M1 engine check, M2a PBR/IBL/cascades) | merged (#588, #589) | see `docs/agents/modules/homebuilder.md` |
-| 0. Integration | gate passed locally; Codex phase review and PR pending | smoke 28/28 `.homebuilder-qa/2026-12-15T05-56-06/report.json` (hardware Chrome, RTX 4060); 15 doctest cases / 93 assertions; 6 TS contract tests |
+| 0. Integration | gate passed locally; Codex P0 review changes fixed, re-review pending | smoke 32/32 `.homebuilder-qa/2026-12-15T06-31-06/report.json` (hardware Chrome, RTX 4060; includes the site hub iframe); 18 doctest cases / 129 assertions; 8 TS contract tests |
 | 1. Building editor | not started | |
 | 2. Lot and additions | not started | |
 | 3. Realism and navigation | not started | |
@@ -38,6 +38,11 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 - 2026-12-14: Persistence follows the site's rules: account saves in D1 (`homebuilder_projects` from numbered migration `0064_homebuilder_projects.sql`, with a create-on-first-use fallback in the route; Codex 0a flagged first-use-only as a rule break), portable export/import file, and a local crash-recovery draft that is only a convenience copy.
 - 2026-12-14: CPU picking against the document's derived shapes, not a GPU ID buffer (deterministic, testable, follows wall-visibility rules later).
 - 2026-12-14: Single-threaded wasm; no COOP/COEP.
+- 2026-12-15: Document cap 5,000 objects / 1,900,000 bytes of compact JSON so every valid document fits one D1 value (2 MB); worst case measured at 341 bytes per object. Revisit with compression if Phase 2 landscaping needs more.
+- 2026-12-15: Exact undo: edits that create or delete keep the object order on both sides, every edit keeps `nextId` on both sides. Undo of an add frees its id again (safe: the new edit clears redo).
+- 2026-12-15: Recovery drafts are keyed by an opaque per-account tag (SHA-256 of a domain string and the user id, from `/api/homebuilder-projects`); signed-out drafts are kept apart.
+- 2026-12-15: Graphics default is Low (repo rule); the Graphics menu raises it per browser.
+- 2026-12-15: Fixed a site bug that kept granted non-admins from opening any private module in the hub: the client re-hid the modules the server had unhidden.
 
 ## Verified commands
 
@@ -49,12 +54,15 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | 2026-12-15 | `tsc -p modules-src/homebuilder/tsconfig.json` and `tsx --test scripts/homebuilder-tests.ts` | pass; 6/6 (protocol enum parity, finish order, 40-byte record, truncated events, project file, PNG row packing) |
 | 2026-12-15 | `pnpm homebuilder:wasm` then `--check` | release wasm 300 KB, check passes |
 | 2026-12-15 | `node scripts/homebuilder-smoke.mjs --url http://localhost:3000/modules/homebuilder.html --account` | 28/28: WebGPU ready ~1 s; pick, snapped drag, exact undo/redo, Escape cancel, inspector edit; recovery draft; New; export→import exact; 3840×2160 PNG verified by decode (~300 ms), viewport unchanged; device loss → restart keeps the project; p50 6.90 ms / p95 7.10 ms at 1280×720 High; 403 without grant, save to local D1, reopen exact, signed-out read hidden; zero validation errors |
+| 2026-12-15 | after P0 fixes: `pnpm homebuilder:test`; `tsx --test scripts/homebuilder-tests.ts`; wasm `--check` | 18 cases / 129 assertions (exact undo with order and nextId, name cleaning, worst-case 5,000-object document = 1,705,260 bytes); 8/8 (limit parity, worst-case compact export round trip); wasm 312 KB current |
+| 2026-12-15 | `node scripts/homebuilder-smoke.mjs --url http://localhost:3000/modules/homebuilder.html --account` after P0 fixes | 32/32: adds the hub iframe (`/#module-homebuilder`, WebGPU ready, 0 errors), signed-out draft not offered to the account, slow save does not attach to the newly opened document, account draft not offered after signing out. Static run on :4178: 22/22 |
 | 2026-12-15 | `pnpm test:2` (Windows) | homebuilder steps pass; the shard fails on two steps this branch does not touch: `arena-wasm --check` (hashes raw bytes; `core.autocrlf=true` rewrites line endings) and `quarry-data --check` ("manifest missing" though the file exists). CI on Linux is the gate for those |
 
 ## Review log
 
 | Date | Scope | Base → head | Reviewer | Result |
 | --- | --- | --- | --- | --- |
+| 2026-12-15 | Phase 0 diff | fc44c7b8 → 2f3765ad | Codex (read-only) | changes requested, 5 blocking, all fixed: (1) late save could attach its id to another open project → document generation; (2) recovery draft not scoped to the account → opaque per-account key; (3) a maximum-size export could not be imported or saved → compact export, 5,000-object / 1.9 MB shared limit with parity and worst-case tests; (4) undo changed object order and nextId → order and nextId restored; (5) no yyjson licence notice → `public/modules/homebuilder/THIRD_PARTY_NOTICES.txt` for every library in the wasm, linked from the page. Non-blocking done: Low graphics default, confirm before Open/Import over unsaved work, inspector Escape restores the field, capture callbacks tied to a generation. Kept: first-use table fallback until the remote migration is applied |
 | 2026-12-15 | 0a engine decision | 8dbeca87 → fc44c7b8 | Codex (read-only) | direction approved; 1 blocking: D1 table must come from a numbered migration → added 0064, first-use kept as fallback. Non-blocking, all done: flush before queries, never drop commands (flush and retry), device-loss callback lifetime (`owns()`, state guards), re-read heap views after allocating calls, 4K capture spec, C language for yyjson, `pnpm homebuilder:page` |
 
 ## Preview

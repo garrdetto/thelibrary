@@ -91,6 +91,7 @@ uint32_t App::restart() {
   captureReadback_ = nullptr;
   captureBusy_ = false;
   captureRequested_ = false;
+  captureGeneration_++;
   device_.reset();
   return init(pendingWidth_, pendingHeight_);
 }
@@ -347,6 +348,7 @@ void App::finishCapture(bool ok, std::string_view message) {
     event.pixels = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(capturePixels_));
     event.bgra = device_.format() == wgpu::TextureFormat::BGRA8Unorm || device_.format() == wgpu::TextureFormat::BGRA8UnormSrgb ? 1u : 0u;
   }
+  captureGeneration_++;
   captureBusy_ = false;
   captureRequested_ = false;
   captureTexture_ = nullptr;
@@ -362,6 +364,7 @@ void App::releaseCapture() {
 void App::runCapture() {
   captureRequested_ = false;
   captureBusy_ = true;
+  captureGeneration_++;
   releaseCapture();
   const wgpu::Device& gpu = device_.device();
   captureBytesPerRow_ = (captureWidth_ * 4 + 255u) & ~255u;
@@ -401,9 +404,10 @@ void App::runCapture() {
   device_.queue().Submit(1, &commands);
 
   captureReadback_.MapAsync(wgpu::MapMode::Read, 0, bytes, wgpu::CallbackMode::AllowSpontaneous,
-    [](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+    [](wgpu::MapAsyncStatus status, wgpu::StringView, void* generation) {
       App* app = g_app;
       if (!app || !app->captureBusy_ || !app->captureReadback_) return;
+      if (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(generation)) != app->captureGeneration_) return;
       if (status != wgpu::MapAsyncStatus::Success) {
         app->finishCapture(false, "The capture could not be read back from the graphics card.");
         return;
@@ -419,7 +423,8 @@ void App::runCapture() {
       std::memcpy(app->capturePixels_, mapped, size);
       app->captureReadback_.Unmap();
       app->finishCapture(true, {});
-    });
+    },
+    reinterpret_cast<void*>(static_cast<uintptr_t>(captureGeneration_)));
 }
 
 void App::frame(double timeMs) {

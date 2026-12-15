@@ -5,7 +5,17 @@ import { test } from 'node:test'
 import { packRows } from '../modules-src/homebuilder/client/capture/Capture'
 import { finishes } from '../modules-src/homebuilder/client/editor/finishes'
 import { CommandType, EventType, PROTOCOL_VERSION, drainEvents, readObjectRecord, writeObjectRecord } from '../modules-src/homebuilder/client/wasm/Protocol'
-import { PROJECT_FILE_KIND, PROJECT_SCHEMA_VERSION, parseProjectFile, projectFile } from '../modules-src/homebuilder/shared/project'
+import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
+import {
+  MAX_NAME_BYTES,
+  MAX_OBJECTS,
+  MAX_PROJECT_BYTES,
+  PROJECT_ENVELOPE_BYTES,
+  PROJECT_FILE_KIND,
+  PROJECT_SCHEMA_VERSION,
+  parseProjectFile,
+  projectFile,
+} from '../modules-src/homebuilder/shared/project'
 
 const root = resolve(import.meta.dirname, '..')
 const native = (path: string) => readFileSync(join(root, 'modules-src/homebuilder/native', path), 'utf8')
@@ -92,4 +102,44 @@ test('capture rows drop padding, swap BGRA and force opaque alpha', () => {
   assert.deepEqual([...bgra], [30, 20, 10, 255, 60, 50, 40, 255, 3, 2, 1, 255, 7, 6, 5, 255])
   const rgba = packRows(source, width, height, bytesPerRow, false)
   assert.deepEqual([...rgba], [10, 20, 30, 255, 40, 50, 60, 255, 1, 2, 3, 255, 5, 6, 7, 255])
+})
+
+test('document limits match native/src/doc/Document.h', () => {
+  const header = native('src/doc/Document.h')
+  const constant = (name: string) => Number(header.match(new RegExp(`constexpr size_t ${name} = (\\d+);`))?.[1])
+  assert.equal(constant('kMaxObjects'), MAX_OBJECTS)
+  assert.equal(constant('kMaxDocumentBytes'), MAX_PROJECT_BYTES)
+  assert.equal(constant('kMaxNameBytes'), MAX_NAME_BYTES)
+  // A D1 value holds at most 2,000,000 bytes; the save request and export file add at most the envelope.
+  assert.ok(MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES <= 2_000_000)
+})
+
+test('a worst-case full document exports compactly and imports again', () => {
+  const quotes = '"'.repeat(MAX_NAME_BYTES)
+  const document = {
+    schema: PROJECT_SCHEMA_VERSION,
+    units: 'm' as const,
+    name: quotes,
+    lot: { width: 399.99997, depth: 399.99997 },
+    nextId: 4_294_967_294,
+    objects: Array.from({ length: MAX_OBJECTS }, (_, i) => ({
+      id: 4_294_967_293 - i,
+      kind: 'block' as const,
+      name: quotes,
+      position: [-1.1754944e-38, -19.876543, 1.1754944e-38] as [number, number, number],
+      yaw: 1.1754944e-38,
+      size: [12.345679, 59.876543, 0.050000004] as [number, number, number],
+      finish: 'roof-charcoal',
+    })),
+  }
+  const text = exportText(document)
+  assert.ok(Buffer.byteLength(text) <= MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES, `${Buffer.byteLength(text)} bytes`)
+  assert.ok(Buffer.byteLength(JSON.stringify(document)) <= MAX_PROJECT_BYTES)
+  const back = parseProjectFile(text)
+  assert.ok(back.ok)
+  assert.deepEqual(back.document, document)
+  // One object over the cap, and names the engine would not accept, are refused.
+  assert.ok(!parseProjectFile(JSON.stringify({ ...document, objects: [...document.objects, document.objects[0]] })).ok)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...document, name: 'é'.repeat(41) })).ok)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...document, name: 'tab\there' })).ok)
 })
