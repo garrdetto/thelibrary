@@ -159,14 +159,24 @@ test('owner settings: the defaults are valid, gaps fill from them, and bad value
   if (!partial.success) return
   assert.equal(partial.data.xp.global, 2)
   assert.equal(partial.data.xp.manual, defaultQuarryTuning.xp.manual)
-  assert.deepEqual(partial.data.gates.excavator, { skill: 'exc', level: 40 })
+  assert.deepEqual(partial.data.gates.excavator, { skill: 'exc', level: 40, needs: defaultQuarryTuning.gates.excavator.needs })
   assert.deepEqual(partial.data.gates.tunnel, defaultQuarryTuning.gates.tunnel)
   assert.equal(normalizeQuarryTuning({ gates: { excavator: { skill: 'exc', level: 120 } } }).success, false)
   assert.equal(normalizeQuarryTuning({ work: { barrow_cap: 99 } }).success, false)
   assert.equal(normalizeQuarryTuning({ tools: { shovel: { level: 5, speed: 1, hardness: 1 } } }).success, false)
   assert.equal(normalizeQuarryTuning({ ui: { colors: { accent: 'red' } } }).success, false)
   const lines = tuningLines(partial.data).split('\n')
-  assert.ok(lines.includes('gate excavator exc 40'))
+  assert.ok(lines.includes('gate excavator exc 40 load 20 safety 15'))
+  assert.ok(lines.includes('gate a_helper hand 4'))
+  const chained = normalizeQuarryTuning({ gates: { drill_rig: { skill: 'hand', level: 50, needs: [{ skill: 'survey', level: 30 }] } } })
+  assert.equal(chained.success, true)
+  if (chained.success) assert.ok(tuningLines(chained.data).split('\n').includes('gate drill_rig hand 50 survey 30'))
+  assert.equal(normalizeQuarryTuning({ gates: { drill_rig: { skill: 'hand', level: 50, needs: [{ skill: 'survey', level: 0 }] } } }).success, false)
+  for (const g of GATES) if (g.id !== 'a_helper' && g.id !== '2nd_helper') {
+    const v = defaultQuarryTuning.gates[g.id]
+    const hand = v.skill === 'hand' ? v.level : v.needs.find(n => n.skill === 'hand')?.level ?? 0
+    assert.ok(hand >= 10 || v.needs.length > 0, `${g.id} builds on Hand Digging or another skill`)
+  }
   assert.ok(lines.includes('xp.global 2'))
   assert.equal(lines.filter(l => l.startsWith('gate ')).length, GATES.length)
   assert.ok(lines.every(l => /^[a-z_.]+( [-#a-z0-9_.]+)+$/.test(l)))

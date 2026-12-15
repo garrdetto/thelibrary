@@ -131,14 +131,14 @@ export default function QuarrySettings() {
     <NumberInput className="adm-input" value={value} min={opts.min} max={opts.max} step={opts.step} integer={opts.integer} onChange={onChange} aria-label={opts.label}/>
 
   const unlockRows = [
-    ...GATES.map(g => ({ key: `gate-${g.id}`, what: g.label, kind: 'Machine or method', skill: draft.gates[g.id].skill, level: draft.gates[g.id].level })),
+    ...GATES.map(g => ({ key: `gate-${g.id}`, what: draft.gates[g.id].needs.length ? `${g.label} (also ${draft.gates[g.id].needs.map(n => `${skillName(n.skill)} ${n.level}`).join(', ')})` : g.label, kind: 'Machine or method', skill: draft.gates[g.id].skill, level: draft.gates[g.id].level })),
     ...TOOLS.map(t => ({ key: `tool-${t.id}`, what: t.label, kind: 'Hand equipment', skill: 'hand' as SkillId, level: draft.tools[t.id].level })),
     ...SKINS.map(s => ({ key: `skin-${s.id}`, what: s.label, kind: 'Vehicle skin', skill: draft.skins[s.id].skill, level: draft.skins[s.id].level })),
     ...UNITS.map(u => ({ key: `unit-${u.id}`, what: u.name, kind: 'Plant unit', skill: 'conv' as SkillId, level: draft.economy.units[u.id].level })),
   ]
   const applySpread = () => edit(t => {
     const scale = (l: number) => l <= 1 ? 1 : Math.max(2, Math.min(99, Math.round(l * spread)))
-    for (const g of GATES) t.gates[g.id].level = scale(t.gates[g.id].level)
+    for (const g of GATES) { t.gates[g.id].level = scale(t.gates[g.id].level); for (const n of t.gates[g.id].needs) n.level = scale(n.level) }
     for (const tool of TOOLS) if (tool.id !== 'shovel') t.tools[tool.id].level = scale(t.tools[tool.id].level)
     for (const s of SKINS) if (t.skins[s.id].level < 99) t.skins[s.id].level = scale(t.skins[s.id].level)
     for (const u of UNITS) if (u.id !== 'jaw') t.economy.units[u.id].level = scale(t.economy.units[u.id].level)
@@ -213,15 +213,24 @@ export default function QuarrySettings() {
         </section>
         <section className="qs-card">
           <h3>Machines and methods</h3>
+          <p className="adm-help">Each unlock needs its main skill and level plus every skill listed under Also needs, so the skills build on each other: hand digging first, then the skid loader, then bigger machines.</p>
           <div className="qs-scroll"><table className="qs-table qs-table-left">
-            <thead><tr><th>Unlock</th><th>Skill</th><th>Level</th><th>Built-in</th></tr></thead>
+            <thead><tr><th>Unlock</th><th>Skill</th><th>Level</th><th>Also needs</th><th>Built-in</th></tr></thead>
             <tbody>{GATES.map(g => {
-              const v = draft.gates[g.id], changed = v.skill !== g.skill || v.level !== g.level
+              const v = draft.gates[g.id], built = d.gates[g.id], changed = !same(v, built)
               return <tr key={g.id} className={changed ? 'is-changed' : ''}>
                 <td>{g.label}</td>
                 <td><SkillSelect value={v.skill} label={`${g.label} skill`} onChange={s => edit(t => { t.gates[g.id].skill = s })}/></td>
                 <td>{num(v.level, l => edit(t => { t.gates[g.id].level = l }), { min: 1, max: 99, step: 1, integer: true, label: `${g.label} level` })}</td>
-                <td>{skillName(g.skill)} {g.level}{changed && <button type="button" className="qs-reset" onClick={() => edit(t => { t.gates[g.id] = { skill: g.skill, level: g.level } })} aria-label={`Reset ${g.label}`}>↺</button>}</td>
+                <td><div className="qs-needs">
+                  {v.needs.map((n, i) => <span key={i} className="qs-row">
+                    <SkillSelect value={n.skill} label={`${g.label} also needs skill ${i + 1}`} onChange={s => edit(t => { t.gates[g.id].needs[i].skill = s })}/>
+                    {num(n.level, l => edit(t => { t.gates[g.id].needs[i].level = l }), { min: 1, max: 99, step: 1, integer: true, label: `${g.label} also needs level ${i + 1}` })}
+                    <button type="button" className="adm-btn" onClick={() => edit(t => { t.gates[g.id].needs.splice(i, 1) })} aria-label={`Remove ${skillName(n.skill)} from ${g.label}`}>Remove</button>
+                  </span>)}
+                  {v.needs.length < 6 && <button type="button" className="adm-btn" onClick={() => edit(t => { t.gates[g.id].needs.push({ skill: 'hand', level: 10 }) })} aria-label={`Add a skill ${g.label} needs`}>Add skill</button>}
+                </div></td>
+                <td>{[`${skillName(g.skill)} ${g.level}`, ...built.needs.map(n => `${skillName(n.skill)} ${n.level}`)].join(' + ')}{changed && <button type="button" className="qs-reset" onClick={() => edit(t => { t.gates[g.id] = structuredClone(built) })} aria-label={`Reset ${g.label}`}>↺</button>}</td>
               </tr>
             })}</tbody>
           </table></div>

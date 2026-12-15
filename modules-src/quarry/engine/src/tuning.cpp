@@ -61,7 +61,13 @@ void line(std::istringstream& in) {
         if (in >> id >> v) for (int i = 0; i < X_N; ++i) if (id == kSrcIds[i]) t.src[i] = clampf(v, 0, 1e6f);
     } else if (key == "gate") {
         std::string id, s; float l;
-        if (in >> id >> s >> l) { int k = skillOf(s); if (k >= 0) for (auto& g : kGates) if (id == g.what) { g.skill = (Skill)k; g.level = lvl(l); } }
+        if (in >> id >> s >> l) {
+            int k = skillOf(s);
+            std::vector<Need> needs;
+            std::string ns; float nl;
+            while (needs.size() < 6 && in >> ns >> nl) { int nk = skillOf(ns); if (nk >= 0) needs.push_back({(Skill)nk, lvl(nl)}); }
+            if (k >= 0) for (auto& g : kGates) if (id == g.what) { g.skill = (Skill)k; g.level = lvl(l); g.needs = needs; }
+        }
     } else if (key == "tool") {
         std::string id; float l, sp, h;
         if (in >> id >> l >> sp >> h)

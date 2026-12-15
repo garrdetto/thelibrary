@@ -30,8 +30,9 @@ extern std::vector<Tool> kTools;
 struct Cosmetic { const char* id; const char* name; int type; Skill skill; int level; glm::vec4 tint; };  // type 0 skin, 1 outfit
 extern std::vector<Cosmetic> kCosmetics;
 
-struct Gate { const char* what; Skill skill; int level; };
-extern std::vector<Gate> kGates;   // machine / method unlocks
+struct Need { Skill skill; int level; };
+struct Gate { const char* what; Skill skill; int level; std::vector<Need> needs = {}; };
+extern std::vector<Gate> kGates;   // machine / method unlocks: the main skill and level plus every other skill it builds on
 
 struct Progress {
     double xp[SKILL_N] = {};
@@ -53,6 +54,7 @@ struct Progress {
     void count(Counter c, double v) { counters[c] += v; }
     bool unlocked(Skill s, int lvl) const { return level(s) >= lvl; }
     bool gate(const char* what, std::string* msg = nullptr) const;
+    bool gateOpen(const Gate& g) const;
     const Tool& currentTool() const { return kTools[tool]; }
     void tick(float dt);           // achievements + goals + periodic save
     std::string json() const;      // HUD panel data
