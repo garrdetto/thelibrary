@@ -158,7 +158,7 @@ ValidationReport validate(Document& document) {
   kept.reserve(std::min(document.objects.size(), kMaxObjects));
   ObjectId maxId = 0;
   for (Object& object : document.objects) {
-    if (object.id == kNoObject || seen.count(object.id) || kept.size() >= kMaxObjects || !finite(object.position) || !finite(object.size)) {
+    if (object.id == kNoObject || object.id > kMaxObjectId || seen.count(object.id) || kept.size() >= kMaxObjects || !finite(object.position) || !finite(object.size)) {
       report.removed++;
       continue;
     }
@@ -169,8 +169,20 @@ ValidationReport validate(Document& document) {
   }
   document.objects = std::move(kept);
   if (document.nextId <= maxId) document.nextId = maxId + 1;
-  if (document.nextId == kNoObject) document.nextId = 1;
+  // Past the largest id, allocation wraps to the lowest free one (allocateId skips ids in use).
+  if (document.nextId == kNoObject || document.nextId > kMaxObjectId) document.nextId = 1;
   return report;
+}
+
+ObjectId allocateId(const Document& document) {
+  ObjectId candidate = document.nextId == kNoObject || document.nextId > kMaxObjectId ? 1 : document.nextId;
+  if (!document.find(candidate)) return candidate;
+  std::unordered_set<ObjectId> used;
+  used.reserve(document.objects.size());
+  for (const Object& object : document.objects) used.insert(object.id);
+  // At most objects.size() + 1 probes: there are fewer objects than ids.
+  while (used.count(candidate)) candidate = candidate >= kMaxObjectId ? 1 : candidate + 1;
+  return candidate;
 }
 
 std::string toJson(const Document& document) {

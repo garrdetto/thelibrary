@@ -59,9 +59,9 @@ export class BuildEditor {
       field.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
-          // Blur first: fillFields leaves the focused field alone so it never overwrites typing.
+          // Put the committed value back before blurring, so the blur fires no change with the typed value.
+          this.fillFieldsForce(field)
           field.blur()
-          this.fillFields()
         }
       })
     }
@@ -281,11 +281,19 @@ export class BuildEditor {
   /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every object's bounding circle. */
   freeSpot(start: [number, number], width: number, depth: number): [number, number] {
     let objects: { position: number[]; size: number[] }[] = []
+    let lot = { width: 30, depth: 24 }
     try {
-      objects = (JSON.parse(this.engine.serialize()) as { objects?: typeof objects }).objects ?? []
+      const parsed = JSON.parse(this.engine.serialize()) as { objects?: typeof objects; lot?: typeof lot }
+      objects = parsed.objects ?? []
+      if (parsed.lot) lot = parsed.lot
     } catch {
       return start
     }
+    // Only consider spots where the whole footprint is on the lot (the engine would clamp anything else back).
+    const limitX = Math.max(0, lot.width / 2 - width / 2)
+    const limitZ = Math.max(0, lot.depth / 2 - depth / 2)
+    const legal = (x: number, z: number) => Math.abs(x) <= limitX && Math.abs(z) <= limitZ
+    start = [Math.max(-limitX, Math.min(limitX, start[0])), Math.max(-limitZ, Math.min(limitZ, start[1]))]
     const radius = Math.hypot(width, depth) / 2
     const free = (x: number, z: number) =>
       objects.every((o) => Math.hypot(o.position[0] - x, o.position[2] - z) >= radius + Math.hypot(o.size[0], o.size[2]) / 2)
@@ -297,7 +305,7 @@ export class BuildEditor {
         const a = (i / steps) * Math.PI * 2
         const x = snap(start[0] + Math.cos(a) * r, SNAP)
         const z = snap(start[1] + Math.sin(a) * r, SNAP)
-        if (free(x, z)) return [x, z]
+        if (legal(x, z) && free(x, z)) return [x, z]
       }
     }
     return start

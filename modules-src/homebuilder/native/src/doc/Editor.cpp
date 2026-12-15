@@ -82,8 +82,8 @@ ObjectId Editor::create(Object object, EditStatus* status) {
   }
   const bool started = autoBegin("Add");
   markStructural();
-  object.id = document_.nextId++;
-  if (document_.nextId == kNoObject) document_.nextId = 1;
+  object.id = allocateId(document_);
+  document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
   sanitize(object, document_.lot);
   record(object.id, std::nullopt, object);
   put(object.id, object);

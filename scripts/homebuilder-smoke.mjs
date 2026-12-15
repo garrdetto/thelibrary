@@ -299,9 +299,44 @@ try {
     const reopened = await page.evaluate(() => window.__hb.serialize())
     check('Reload → open from account restores the document exactly', reopened === saved)
 
-    // A save that finishes after another document was opened must not hand its id to that document.
+    // The server refuses a save from a page opened under another account, and never turns an update of a
+    // missing project into a new one.
+    const guarded = await page.evaluate(async (document) => {
+      const post = (body) => fetch('/api/homebuilder-projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+      const key = window.__hb.account.accountKey
+      return {
+        otherAccount: await post({ action: 'save', accountKey: '0'.repeat(32), document }),
+        missingProject: await post({ action: 'save', id: 'f'.repeat(32), accountKey: key, document }),
+      }
+    }, savedDoc)
+    check('A save from a page opened under another account is refused', guarded.otherAccount === 409, `status ${guarded.otherAccount}`)
+    check('Saving to a project that is not in the account is an error, not a new project', guarded.missingProject === 404, `status ${guarded.missingProject}`)
+
+    // An Open whose response arrives after the dialog was closed and the document edited is ignored.
+    let releaseOpen = () => {}
+    const heldOpen = new Promise((resolve) => { releaseOpen = resolve })
+    await page.route('**/api/homebuilder-projects?id=*', async (route) => {
+      const response = await route.fetch()
+      await heldOpen
+      await route.fulfill({ response }).catch(() => {})
+    })
+    await page.click('#btn-open')
+    await page.waitForSelector('#project-list li button.open', { timeout: 10000 })
+    await page.click('#project-list li button.open')
+    await page.keyboard.press('Escape')
     await page.evaluate(() => window.__hb.editor.addBlock())
-    await waitFor((st) => st.objectCount === 3 && !st.saved, 5000, 'edit before slow save')
+    const beforeLate = await status()
+    releaseOpen()
+    await page.waitForTimeout(800)
+    await page.unroute('**/api/homebuilder-projects?id=*')
+    const afterLate = await status()
+    check('A late Open response does not replace newer work', afterLate.objectCount === beforeLate.objectCount && afterLate.revision === beforeLate.revision && !afterLate.saved,
+      `${beforeLate.objectCount} → ${afterLate.objectCount} objects`)
+
+    // A save that finishes after another document was opened must not hand its id to that document.
+    const countBeforeSlow = (await status()).objectCount
+    await page.evaluate(() => window.__hb.editor.addBlock())
+    await waitFor((st) => st.objectCount === countBeforeSlow + 1 && !st.saved, 5000, 'edit before slow save')
     let releaseSave = () => {}
     const held = new Promise((resolve) => { releaseSave = resolve })
     await page.route('**/api/homebuilder-projects', async (route) => {

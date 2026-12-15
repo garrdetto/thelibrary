@@ -376,3 +376,38 @@ TEST_CASE("the largest valid document fits the shared byte limit") {
   CHECK(editor.create(block({0, 0, 0}, {1, 1, 1}), &status) == kNoObject);
   CHECK(status == EditStatus::Full);
 }
+
+TEST_CASE("ids near the top of the range wrap to free ids and never overwrite") {
+  Document document;
+  Object low = block({0, 0, 0}, {1, 1, 1});
+  low.id = 1;
+  Object high = block({3, 0, 0}, {1, 1, 1});
+  high.id = kMaxObjectId;
+  document.objects = {low, high};
+  validate(document);
+  CHECK(document.nextId == 1);
+
+  Editor editor;
+  editor.replace(document);
+  const std::string start = toJson(editor.document());
+  const ObjectId a = editor.create(block({5, 0, 0}, {1, 1, 1}));
+  const ObjectId b = editor.create(block({7, 0, 0}, {1, 1, 1}));
+  CHECK(a == 2);
+  CHECK(b == 3);
+  CHECK(editor.document().objects.size() == 4);
+  REQUIRE(editor.document().find(1));
+  CHECK(editor.document().find(1)->position.x == doctest::Approx(0.0f));
+  Document loaded;
+  REQUIRE(fromJson(toJson(editor.document()), loaded).ok);
+  CHECK(loaded.objects.size() == 4);
+  CHECK(editor.undo());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == start);
+
+  // An id past the range is dropped on load rather than kept.
+  Object bad = block({0, 0, 0}, {1, 1, 1});
+  bad.id = kMaxObjectId + 1;
+  Document overflow;
+  overflow.objects = {bad};
+  CHECK(validate(overflow).removed == 1);
+}

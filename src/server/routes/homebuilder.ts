@@ -18,7 +18,7 @@ import type { ProjectSummary } from '../../../modules-src/homebuilder/shared/pro
 const MODULE_GRANT = `${MODULE_PREFIX}homebuilder`
 
 const actions = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('save'), id: projectIdSchema.optional(), document: projectDocumentSchema }),
+  z.object({ action: z.literal('save'), id: projectIdSchema.optional(), accountKey: z.string().regex(/^[0-9a-f]{32}$/), document: projectDocumentSchema }),
   z.object({ action: z.literal('delete'), id: projectIdSchema }),
 ])
 
@@ -56,10 +56,11 @@ function newId() {
 }
 
 /**
- * Opaque per-account tag for the page's local recovery draft, so a draft written under one account is never
- * offered under another. One-way and domain-separated; it is not the user id and cannot be turned back into it.
+ * Opaque per-account tag. The page keys its local recovery draft by it, so a draft written under one account is
+ * never offered under another, and sends it with every save, so a page opened under one account cannot save into
+ * another after someone signs in as a different account in another tab. One-way and domain-separated; it is not the user id and cannot be turned back into it.
  */
-async function recoveryKey(userId: string) {
+async function accountKey(userId: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`thelibrary:homebuilder-recovery:${userId}`))
   return [...new Uint8Array(digest).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -74,7 +75,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
   if (request.method === 'GET') {
     const user = await currentUser(request, env)
     if (!user) return json({ signedIn: false, allowed: false, projects: [] })
-    if (!canUse(user)) return json({ signedIn: true, allowed: false, recoveryKey: await recoveryKey(user.id), projects: [] })
+    if (!canUse(user)) return json({ signedIn: true, allowed: false, accountKey: await accountKey(user.id), projects: [] })
     await ensureTable(env)
     const id = new URL(request.url).searchParams.get('id')
     if (id !== null) {
@@ -85,7 +86,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
       if (!row) throw new HttpError(404, 'That project was not found in your account.')
       return json({ signedIn: true, allowed: true, project: { id: row.id, name: row.name, updatedAt: row.updated_at, document: parseStored<unknown>(row.scene_json, null) } })
     }
-    return json({ signedIn: true, allowed: true, recoveryKey: await recoveryKey(user.id), projects: await list(env, user.id) })
+    return json({ signedIn: true, allowed: true, accountKey: await accountKey(user.id), projects: await list(env, user.id) })
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
@@ -100,6 +101,9 @@ export async function homebuilderProjects(request: Request, env: Env) {
     return json({ ok: true, projects: await list(env, user.id) })
   }
 
+  if (input.accountKey !== await accountKey(user.id)) {
+    throw new HttpError(409, 'You are signed in as a different account than when this page opened. Reload the page, then save again.')
+  }
   const document = input.document
   if (document.schema > PROJECT_SCHEMA_VERSION) throw new HttpError(400, 'This project was saved by a newer Home Builder.')
   const sceneJson = JSON.stringify(document)
@@ -110,6 +114,8 @@ export async function homebuilderProjects(request: Request, env: Env) {
     const result = await env.DB.prepare(`UPDATE homebuilder_projects SET name = ?, schema = ?, object_count = ?, scene_json = ?, updated_at = ?
       WHERE id = ? AND user_id = ?`).bind(name, document.schema, document.objects.length, sceneJson, now, input.id, user.id).run()
     if ((result.meta?.changes ?? 0) > 0) return json({ ok: true, id: input.id, updatedAt: now })
+    // Never turn an update of a project that is gone (deleted, or not this account's) into a new one silently.
+    throw new HttpError(404, 'That project is no longer in your account.')
   }
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM homebuilder_projects WHERE user_id = ?').bind(user.id).first<{ n: number }>()
   if ((count?.n ?? 0) >= MAX_PROJECTS) throw new HttpError(400, `You can keep up to ${MAX_PROJECTS} projects. Delete one first.`)

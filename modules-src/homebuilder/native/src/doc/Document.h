@@ -14,6 +14,8 @@ using ObjectId = uint32_t;
 
 constexpr uint32_t kSchemaVersion = 1;
 constexpr ObjectId kNoObject = 0;
+// Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
+constexpr ObjectId kMaxObjectId = 4294967294u;
 constexpr float kMinSize = 0.05f;
 constexpr float kMaxSize = 100.0f;
 constexpr float kMinLot = 4.0f;
@@ -73,6 +75,8 @@ std::optional<uint32_t> finishFromKey(std::string_view key);
 float normalizeYaw(float degrees);
 void sanitize(Object& object, const Lot& lot, ValidationReport* report = nullptr);
 ValidationReport validate(Document& document);
+/** The first id at or after document.nextId (wrapping within 1..kMaxObjectId) that no object uses. */
+ObjectId allocateId(const Document& document);
 
 struct LoadResult {
   bool ok = false;

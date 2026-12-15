@@ -10,6 +10,7 @@ import {
   listProjects,
   openProject,
   readRecovery,
+  SaveError,
   saveProject,
   writeRecovery,
 } from './save/ProjectStore'
@@ -94,7 +95,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const status: HomeBuilderStatus = {
     state: 'loading', frames: 0, width: 0, height: 0, cpuMs: 0, draws: 0, triangles: 0, features: [], maxTextureDimension2D: 0, errors: [],
     revision: 0, objectCount: 0, selected: 0, canUndo: false, canRedo: false, projectId: null, saved: true,
-    account: { reachable: false, signedIn: false, allowed: false, recoveryKey: '' },
+    account: { reachable: false, signedIn: false, allowed: false, accountKey: '' },
     capture: { state: 'idle', width: 0, height: 0, bytes: 0, verified: false, ms: 0, message: '' }, lastPick: null, restarts: 0,
   }
   const hooks: HomeBuilderStatus & HomeBuilderHooks = status
@@ -272,7 +273,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       const revision = status.revision
       const generation = documentGeneration
       const document = currentDocument()
-      const result = await saveProject(status.projectId, document)
+      const result = await saveProject(status.projectId, status.account.accountKey, document)
       if (generation !== documentGeneration) {
         // Another document was opened while this one was saving; the save went to its own project.
         setSaveStatus(`Saved “${document.name}” (the project you had open before)`, 'good')
@@ -282,6 +283,14 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       if (status.revision === revision) markSaved()
       setSaveStatus(status.saved ? `Saved ${new Date(result.updatedAt).toLocaleTimeString()}` : 'Saved — newer changes not saved yet', 'good')
     } catch (error) {
+      if (error instanceof SaveError && error.status === 409) {
+        // Another tab signed in as someone else: stop account saving here until the page reloads.
+        status.account = { ...status.account, allowed: false }
+      } else if (error instanceof SaveError && error.status === 404 && status.projectId) {
+        status.projectId = null
+        setSaveStatus('That project is no longer in your account. Save again to keep this as a new project.', 'bad')
+        return
+      }
       setSaveStatus(error instanceof Error ? error.message : 'Save failed.', 'bad')
     } finally {
       savingNow = false
@@ -289,6 +298,8 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   }
 
   const dialog = byId<HTMLDialogElement>('projects-dialog')
+  let openToken = 0
+  dialog.addEventListener('close', () => { openToken++ })
   const projectList = byId<HTMLUListElement>('project-list')
   const projectsEmpty = byId<HTMLParagraphElement>('projects-empty')
   const renderProjects = async () => {
@@ -311,8 +322,16 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
         open.append(meta)
         open.addEventListener('click', async () => {
           if (!status.saved && !confirm(`Open “${project.name}”? Unsaved changes to this project will be lost.`)) return
+          // Apply the response only if nothing changed while it loaded: the dialog still open for this request,
+          // the same document, no new edits.
+          const token = ++openToken
+          const generation = documentGeneration
+          const revision = status.revision
+          projectsEmpty.hidden = false
+          projectsEmpty.textContent = `Opening “${project.name}”…`
           try {
             const loaded = await openProject(project.id)
+            if (token !== openToken || generation !== documentGeneration || revision !== status.revision || !dialog.open) return
             const parsed = parseProjectFile(JSON.stringify(loaded.document))
             if (!parsed.ok) throw new Error(parsed.message)
             if (loadDocument(parsed.document, loaded.id, true)) {
@@ -320,6 +339,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
               dialog.close()
             }
           } catch (error) {
+            if (token !== openToken) return
             projectsEmpty.hidden = false
             projectsEmpty.textContent = error instanceof Error ? error.message : 'That project could not be opened.'
           }
@@ -406,8 +426,8 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
 
   void accountState().then((account) => {
     status.account = account
-    recoveryOwner = account.recoveryKey
-    offerRecovery(account.recoveryKey)
+    recoveryOwner = account.accountKey
+    offerRecovery(account.accountKey)
     if (!status.saved) scheduleRecovery()
     if (!account.reachable) setSaveStatus('Account saving unavailable here — use Export')
     else if (!account.signedIn) setSaveStatus('Sign in to save · Export works now')

@@ -7,7 +7,7 @@ const LEGACY_RECOVERY_KEY = 'tl-homebuilder-recovery'
 export const ANONYMOUS_RECOVERY = 'anonymous'
 const ENDPOINT = '/api/homebuilder-projects'
 
-export type AccountState = { reachable: boolean; signedIn: boolean; allowed: boolean; recoveryKey: string }
+export type AccountState = { reachable: boolean; signedIn: boolean; allowed: boolean; accountKey: string }
 
 export type RecoveryDraft = { savedAt: number; projectId: string | null; document: ProjectDocument }
 
@@ -22,11 +22,11 @@ async function request<T>(init?: RequestInit, query = ''): Promise<T> {
 
 export async function accountState(): Promise<AccountState> {
   try {
-    const body = await request<{ signedIn: boolean; allowed: boolean; recoveryKey?: string }>()
-    const key = body.signedIn && typeof body.recoveryKey === 'string' && /^[0-9a-f]{32}$/.test(body.recoveryKey) ? body.recoveryKey : ANONYMOUS_RECOVERY
-    return { reachable: true, signedIn: body.signedIn, allowed: body.allowed, recoveryKey: key }
+    const body = await request<{ signedIn: boolean; allowed: boolean; accountKey?: string }>()
+    const key = body.signedIn && typeof body.accountKey === 'string' && /^[0-9a-f]{32}$/.test(body.accountKey) ? body.accountKey : ANONYMOUS_RECOVERY
+    return { reachable: true, signedIn: body.signedIn, allowed: body.allowed, accountKey: key }
   } catch {
-    return { reachable: false, signedIn: false, allowed: false, recoveryKey: ANONYMOUS_RECOVERY }
+    return { reachable: false, signedIn: false, allowed: false, accountKey: ANONYMOUS_RECOVERY }
   }
 }
 
@@ -40,12 +40,25 @@ export async function openProject(id: string): Promise<{ id: string; document: u
   return body.project
 }
 
-export async function saveProject(id: string | null, document: ProjectDocument): Promise<{ id: string; updatedAt: number }> {
-  return request<{ id: string; updatedAt: number }>({
+export class SaveError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+/** `accountKey` is the opaque tag of the account this page opened under; the server refuses a mismatch (409). */
+export async function saveProject(id: string | null, accountKey: string, document: ProjectDocument): Promise<{ id: string; updatedAt: number }> {
+  const response = await fetch(ENDPOINT, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(id ? { action: 'save', id, document } : { action: 'save', document }),
+    body: JSON.stringify(id ? { action: 'save', id, accountKey, document } : { action: 'save', accountKey, document }),
   })
+  const type = response.headers.get('content-type') ?? ''
+  if (!type.includes('application/json')) throw new SaveError('Account saving is not available here. Export the project as a file instead.', response.status)
+  const body = (await response.json()) as { id?: string; updatedAt?: number; error?: string }
+  if (!response.ok || !body.id || typeof body.updatedAt !== 'number') throw new SaveError(body.error ?? 'The server could not complete that request.', response.status)
+  return { id: body.id, updatedAt: body.updatedAt }
 }
 
 export async function deleteProject(id: string): Promise<ProjectSummary[]> {
@@ -66,7 +79,7 @@ export function importText(text: string) {
 }
 
 // The recovery draft is a convenience copy for crashes and reloads, never the saved project. Each account's
-// draft lives under its own opaque key (see recoveryKey in src/server/routes/homebuilder.ts).
+// draft lives under its own opaque key (see accountKey in src/server/routes/homebuilder.ts).
 export function writeRecovery(owner: string, draft: RecoveryDraft) {
   try {
     localStorage.setItem(RECOVERY_PREFIX + owner, JSON.stringify(draft))
