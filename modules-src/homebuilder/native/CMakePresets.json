@@ -17,10 +17,16 @@
       "name": "web-debug",
       "inherits": "web-base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "web-tests",
+      "inherits": "web-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "HB_TESTS": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "web-release", "configurePreset": "web-release" },
-    { "name": "web-debug", "configurePreset": "web-debug" }
+    { "name": "web-debug", "configurePreset": "web-debug" },
+    { "name": "web-tests", "configurePreset": "web-tests" }
   ]
 }

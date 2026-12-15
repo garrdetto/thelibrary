@@ -1,7 +1,20 @@
+export const PROTOCOL_VERSION = 2
+
 export const CommandType = {
   SetQuality: 1,
   SetExposure: 2,
   SetSun: 3,
+  CreateObject: 10,
+  UpdateObject: 11,
+  DeleteObject: 12,
+  BeginEdit: 13,
+  CommitEdit: 14,
+  CancelEdit: 15,
+  Undo: 16,
+  Redo: 17,
+  Select: 18,
+  Capture: 20,
+  ShowLab: 30,
 } as const
 
 export const EventType = {
@@ -9,7 +22,46 @@ export const EventType = {
   Error: 2,
   FrameStats: 3,
   DeviceLost: 4,
+  DocChanged: 10,
+  ObjectState: 11,
+  Created: 12,
+  EditRejected: 13,
+  CaptureDone: 20,
 } as const
+
+export const PickKind = { None: 0, Ground: 1, Object: 2 } as const
+
+export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
+
+export type ObjectRecord = {
+  id: number
+  kind: number
+  finish: number
+  position: [number, number, number]
+  yaw: number
+  size: [number, number, number]
+}
+
+export type DocState = {
+  revision: number
+  objectCount: number
+  canUndo: boolean
+  canRedo: boolean
+  inTransaction: boolean
+  selected: number
+}
+
+export type CaptureResult = { ok: true; width: number; height: number; bytesPerRow: number; pixels: number; bgra: boolean } | { ok: false; message: string }
+
+export type PickHit = {
+  kind: number
+  id: number
+  distance: number
+  point: [number, number, number]
+  normal: [number, number, number]
+}
+
+const OBJECT_RECORD_BYTES = 40
 
 export const ErrorCode = {
   NoAdapter: 1,
@@ -34,6 +86,11 @@ export type EngineEvent =
   | { type: 'error'; code: number; message: string }
   | { type: 'frame'; frame: number; width: number; height: number; cpuMs: number; draws: number; triangles: number }
   | { type: 'lost'; message: string }
+  | ({ type: 'doc' } & DocState)
+  | { type: 'object'; object: ObjectRecord; name: string }
+  | { type: 'created'; tag: number; id: number }
+  | { type: 'rejected'; status: number; message: string }
+  | ({ type: 'capture' } & CaptureResult)
 
 export type InputDeltas = {
   orbitX: number
@@ -103,11 +160,68 @@ export function drainEvents(heap: Uint8Array, base: number): EngineEvent[] {
       })
     } else if (type === EventType.DeviceLost) {
       events.push({ type: 'lost', message: text(0) })
+    } else if (type === EventType.DocChanged && size >= 28) {
+      events.push({
+        type: 'doc',
+        revision: data.getUint32(0, true) + data.getUint32(4, true) * 2 ** 32,
+        objectCount: data.getUint32(8, true),
+        canUndo: data.getUint32(12, true) === 1,
+        canRedo: data.getUint32(16, true) === 1,
+        inTransaction: data.getUint32(20, true) === 1,
+        selected: data.getUint32(24, true),
+      })
+    } else if (type === EventType.ObjectState && size >= OBJECT_RECORD_BYTES) {
+      events.push({ type: 'object', object: readObjectRecord(data, 0), name: text(OBJECT_RECORD_BYTES) })
+    } else if (type === EventType.Created && size >= 8) {
+      events.push({ type: 'created', tag: data.getUint32(0, true), id: data.getUint32(4, true) })
+    } else if (type === EventType.EditRejected && size >= 4) {
+      events.push({ type: 'rejected', status: data.getUint32(0, true), message: text(4) })
+    } else if (type === EventType.CaptureDone && size >= 24) {
+      if (data.getUint32(0, true) === 1) {
+        events.push({
+          type: 'capture',
+          ok: true,
+          width: data.getUint32(4, true),
+          height: data.getUint32(8, true),
+          bytesPerRow: data.getUint32(12, true),
+          pixels: data.getUint32(16, true),
+          bgra: data.getUint32(20, true) === 1,
+        })
+      } else {
+        events.push({ type: 'capture', ok: false, message: text(24) })
+      }
     }
     cursor = payload + padded(size)
   }
   view.setUint32(0, 0, true)
   return events
+}
+
+export function readObjectRecord(data: DataView, offset: number): ObjectRecord {
+  const f = (at: number) => data.getFloat32(offset + at, true)
+  return {
+    id: data.getUint32(offset, true),
+    kind: data.getUint32(offset + 4, true),
+    finish: data.getUint32(offset + 8, true),
+    position: [f(12), f(16), f(20)],
+    yaw: f(24),
+    size: [f(28), f(32), f(36)],
+  }
+}
+
+export function writeObjectRecord(view: DataView, offset: number, object: ObjectRecord) {
+  view.setUint32(offset, object.id, true)
+  view.setUint32(offset + 4, object.kind, true)
+  view.setUint32(offset + 8, object.finish, true)
+  object.position.forEach((value, index) => view.setFloat32(offset + 12 + index * 4, value, true))
+  view.setFloat32(offset + 24, object.yaw, true)
+  object.size.forEach((value, index) => view.setFloat32(offset + 28 + index * 4, value, true))
+}
+
+export function readPick(heap: Uint8Array, base: number, kind: number): PickHit {
+  const view = new DataView(heap.buffer, heap.byteOffset + base, 40)
+  const f = (at: number) => view.getFloat32(at, true)
+  return { kind, id: view.getUint32(4, true), distance: f(8), point: [f(12), f(16), f(20)], normal: [f(24), f(28), f(32)] }
 }
 
 export function writeInput(heap: Uint8Array, base: number, input: InputDeltas) {
@@ -133,6 +247,27 @@ function f32Payload(...values: number[]): ArrayBuffer {
 }
 
 export const encode = {
+  id: (value: number) => u32Payload(value),
+  empty: () => new ArrayBuffer(0),
+  create: (tag: number, object: ObjectRecord) => {
+    const payload = new ArrayBuffer(4 + OBJECT_RECORD_BYTES)
+    const view = new DataView(payload)
+    view.setUint32(0, tag, true)
+    writeObjectRecord(view, 4, object)
+    return payload
+  },
+  update: (object: ObjectRecord) => {
+    const payload = new ArrayBuffer(OBJECT_RECORD_BYTES)
+    writeObjectRecord(new DataView(payload), 0, object)
+    return payload
+  },
+  capture: (width: number, height: number) => {
+    const payload = new ArrayBuffer(8)
+    const view = new DataView(payload)
+    view.setUint32(0, width, true)
+    view.setUint32(4, height, true)
+    return payload
+  },
   quality: (level: number) => u32Payload(level),
   exposure: (ev: number) => f32Payload(ev),
   sun: (azimuthRadians: number, elevationRadians: number) => f32Payload(azimuthRadians, elevationRadians),

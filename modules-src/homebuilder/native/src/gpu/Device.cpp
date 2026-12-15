@@ -33,6 +33,31 @@ std::string_view toStringView(wgpu::StringView text) {
   return std::string_view(text.data, text.length);
 }
 
+Device::~Device() {
+  if (g_device == this) g_device = nullptr;
+}
+
+void Device::reset() {
+  if (surface_) surface_.Unconfigure();
+  surface_ = nullptr;
+  queue_ = nullptr;
+  device_ = nullptr;
+  adapter_ = nullptr;
+  instance_ = nullptr;
+  state_ = DeviceState::Idle;
+  format_ = wgpu::TextureFormat::Undefined;
+  width_ = height_ = 0;
+  features_ = 0;
+  maxTexture2D_ = 0;
+  simulatedLoss_ = false;
+}
+
+void Device::simulateLoss() {
+  if (state_ != DeviceState::Ready || !device_) return;
+  simulatedLoss_ = true;
+  device_.Destroy();
+}
+
 void Device::start(const char* canvasSelector, DeviceCallbacks callbacks) {
   g_device = this;
   canvasSelector_ = canvasSelector;
@@ -54,6 +79,7 @@ void Device::start(const char* canvasSelector, DeviceCallbacks callbacks) {
 }
 
 void Device::onAdapter(wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView message) {
+  if (state_ != DeviceState::Requesting) return;
   if (status != wgpu::RequestAdapterStatus::Success || !adapter) {
     reportError(static_cast<uint32_t>(ErrorCode::NoAdapter), toStringView(message));
     return;
@@ -78,16 +104,17 @@ void Device::onAdapter(wgpu::RequestAdapterStatus status, wgpu::Adapter adapter,
   descriptor.requiredFeatures = required.data();
   descriptor.requiredLimits = &limits;
   descriptor.SetUncapturedErrorCallback(
-    [](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView text) {
-      if (!g_device) return;
+    [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView text) {
+      if (!g_device || !g_device->owns(device.Get())) return;
       const ErrorCode code = type == wgpu::ErrorType::OutOfMemory ? ErrorCode::OutOfMemory
         : type == wgpu::ErrorType::Validation ? ErrorCode::Validation : ErrorCode::Internal;
       g_device->reportError(static_cast<uint32_t>(code), toStringView(text));
     });
   descriptor.SetDeviceLostCallback(wgpu::CallbackMode::AllowSpontaneous,
-    [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView text) {
-      if (!g_device || reason == wgpu::DeviceLostReason::Destroyed) return;
-      g_device->reportLost(toStringView(text));
+    [](const wgpu::Device& device, wgpu::DeviceLostReason reason, wgpu::StringView text) {
+      if (!g_device || !g_device->owns(device.Get())) return;
+      if (reason == wgpu::DeviceLostReason::Destroyed && !g_device->simulatedLoss_) return;
+      g_device->reportLost(g_device->simulatedLoss_ ? std::string_view("Simulated device loss (test).") : toStringView(text));
     });
 
   adapter_.RequestDevice(&descriptor, wgpu::CallbackMode::AllowSpontaneous,
@@ -97,6 +124,7 @@ void Device::onAdapter(wgpu::RequestAdapterStatus status, wgpu::Adapter adapter,
 }
 
 void Device::onDevice(wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
+  if (state_ != DeviceState::Requesting) return;
   if (status != wgpu::RequestDeviceStatus::Success || !device) {
     reportError(static_cast<uint32_t>(ErrorCode::NoDevice), toStringView(message));
     return;

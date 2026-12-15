@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
-project(homebuilder LANGUAGES CXX)
+project(homebuilder LANGUAGES C CXX)
+
+option(HB_TESTS "Build the engine unit tests (Node) instead of the page" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +13,28 @@ endif()
 
 include(cmake/Dependencies.cmake)
 include(cmake/Shaders.cmake)
+
+set(HB_DEFINES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_INTRINSICS ENTT_NO_ETO)
+set(HB_COMMON_FLAGS -fno-exceptions -fno-rtti -msimd128)
+
+add_library(hb_doc STATIC
+  src/doc/Document.cpp
+  src/doc/Editor.cpp
+  src/doc/Pick.cpp
+)
+target_include_directories(hb_doc PUBLIC src)
+target_link_libraries(hb_doc PUBLIC glm::glm yyjson)
+target_compile_definitions(hb_doc PUBLIC ${HB_DEFINES})
+target_compile_options(hb_doc PRIVATE ${HB_COMMON_FLAGS} -Wall -Wextra -Wno-unused-parameter)
+
+if(HB_TESTS)
+  add_executable(homebuilder_tests tests/doc_tests.cpp)
+  target_link_libraries(homebuilder_tests PRIVATE hb_doc doctest::doctest)
+  target_compile_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1)
+  target_link_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sASSERTIONS=1 -sNODERAWFS=0)
+  set_target_properties(homebuilder_tests PROPERTIES SUFFIX ".cjs")
+  return()
+endif()
 
 add_executable(homebuilder
   src/core/Ring.cpp
@@ -28,20 +52,21 @@ add_executable(homebuilder
 hb_embed_shaders(homebuilder)
 
 target_include_directories(homebuilder PRIVATE src)
-target_link_libraries(homebuilder PRIVATE glm::glm EnTT::EnTT)
-target_compile_definitions(homebuilder PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_INTRINSICS ENTT_NO_ETO)
+target_link_libraries(homebuilder PRIVATE hb_doc glm::glm EnTT::EnTT)
 
-set(HB_COMMON_FLAGS -fno-exceptions -fno-rtti -msimd128 --use-port=emdawnwebgpu)
-target_compile_options(homebuilder PRIVATE ${HB_COMMON_FLAGS} -Wall -Wextra -Wno-unused-parameter)
+set(HB_PAGE_FLAGS ${HB_COMMON_FLAGS} --use-port=emdawnwebgpu)
+target_compile_options(homebuilder PRIVATE ${HB_PAGE_FLAGS} -Wall -Wextra -Wno-unused-parameter)
 
 set(HB_EXPORTS
   _hb_init _hb_resize _hb_frame _hb_shutdown
-  _hb_command_ring _hb_event_ring _hb_input_block
+  _hb_command_ring _hb_event_ring _hb_input_block _hb_query_block _hb_protocol_version
+  _hb_flush _hb_restart _hb_pick _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message
+  _hb_capture_release _hb_debug_lose_device _hb_alloc _hb_free
 )
 list(JOIN HB_EXPORTS "," HB_EXPORTS_JOINED)
 
 target_link_options(homebuilder PRIVATE
-  ${HB_COMMON_FLAGS}
+  ${HB_PAGE_FLAGS}
   -sMODULARIZE=1
   -sEXPORT_ES6=1
   -sEXPORT_NAME=createHomeBuilder
@@ -57,9 +82,11 @@ target_link_options(homebuilder PRIVATE
 )
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  target_compile_options(hb_doc PRIVATE -O3 -flto)
   target_compile_options(homebuilder PRIVATE -O3 -flto)
   target_link_options(homebuilder PRIVATE -O3 -flto --closure=0 -sASSERTIONS=0)
 else()
+  target_compile_options(hb_doc PRIVATE -O1 -g)
   target_compile_options(homebuilder PRIVATE -O1 -g)
   target_link_options(homebuilder PRIVATE -O1 -g -sASSERTIONS=1)
 endif()

@@ -61,3 +61,5 @@ modules-src/quarry/web/quarry.wasm
 modules-src/quarry/web/data/
 
 .homebuilder-build/
+
+.homebuilder-qa/

@@ -31,6 +31,8 @@ public:
   void setExposure(float ev) { exposureEv_ = ev; }
   void markLightingDirty() { lightingDirty_ = true; }
   RenderStats render(const Device& device, const Scene& scene, const wgpu::TextureView& target);
+  RenderStats renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height);
+  Quality quality() const { return quality_; }
 
 private:
   struct FrameUniforms {
@@ -59,9 +61,25 @@ private:
     uint32_t count;
   };
 
+  struct Targets {
+    wgpu::Texture hdr;
+    wgpu::Texture depth;
+    wgpu::Texture ldr;
+    wgpu::TextureView hdrView;
+    wgpu::TextureView depthView;
+    wgpu::TextureView ldrView;
+    wgpu::BindGroup skyGroup;
+    wgpu::BindGroup tonemapGroup;
+    wgpu::BindGroup fxaaGroup;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    bool groupsDirty = true;
+  };
+
+  RenderStats renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t width, uint32_t height);
   void createPipelines(const Device& device);
   void createShadowMap(const wgpu::Device& device);
-  void ensureTargets(const Device& device);
+  void ensureTargets(const wgpu::Device& device, Targets& targets, uint32_t width, uint32_t height);
   void uploadMaterials(const wgpu::Device& device, const Scene& scene);
   void buildInstances(const wgpu::Device& device, const Scene& scene);
   void fitCascades(const Scene& scene, float aspect, FrameUniforms& frame);
@@ -95,21 +113,12 @@ private:
   wgpu::TextureView shadowArrayView_;
   std::array<wgpu::TextureView, kMaxCascades> shadowLayerViews_;
 
-  wgpu::Texture hdr_;
-  wgpu::Texture depth_;
-  wgpu::Texture ldr_;
-  wgpu::TextureView hdrView_;
-  wgpu::TextureView depthView_;
-  wgpu::TextureView ldrView_;
-  uint32_t targetWidth_ = 0;
-  uint32_t targetHeight_ = 0;
+  Targets main_;
+  Targets offscreen_;
 
   wgpu::BindGroup sceneGroup_;
   wgpu::BindGroup shadowGroup_;
   wgpu::BindGroup lightingGroup_;
-  wgpu::BindGroup skyGroup_;
-  wgpu::BindGroup tonemapGroup_;
-  wgpu::BindGroup fxaaGroup_;
   bool groupsDirty_ = true;
 
   std::vector<DrawRange> drawRanges_;

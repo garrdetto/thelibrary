@@ -35,6 +35,7 @@ struct VertexOut {
   @location(1) normal: vec3f,
   @location(2) uv: vec2f,
   @location(3) @interpolate(flat) material: u32,
+  @location(4) @interpolate(flat) flags: u32,
 };
 
 @vertex
@@ -47,6 +48,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
   out.normal = normalize((instance.model * vec4f(in.normal, 0.0)).xyz);
   out.uv = in.uv;
   out.material = instance.material.x;
+  out.flags = instance.material.y;
   return out;
 }
 
@@ -118,5 +120,10 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor);
   let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x;
 
-  return vec4f(direct + ambient, 1.0);
+  var color = direct + ambient;
+  if ((in.flags & 1u) != 0u) {
+    let rim = pow(1.0 - nDotV, 2.0);
+    color = mix(color, vec3f(1.0, 0.62, 0.25) * (0.6 + 2.0 * rim), 0.22 + 0.4 * rim);
+  }
+  return vec4f(color, 1.0);
 }

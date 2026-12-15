@@ -46,7 +46,7 @@ What we borrow: three.js's split between scene description and renderer backends
 
 - WebGPU start-up with feature and limit negotiation reported to the page (`window.__hb.features`, `maxTextureDimension2D`).
 - Click to pick an object, edit it through labelled HTML controls, drag it on the ground with commit/cancel, undo/redo.
-- Save to the account (D1, created on first use) and reload; export and import a portable project file; local crash-recovery draft.
+- Save to the account (D1 table `homebuilder_projects` from numbered migration 0064; the route also creates it on first use so a deploy before the remote migration still works) and reload; export and import a portable project file; local crash-recovery draft.
 - Missing WebGPU → explanatory card. Lost device → recovery card that restarts the engine and restores the document.
 - A genuine 3840 × 2160 PNG, verified by decoding the file.
 

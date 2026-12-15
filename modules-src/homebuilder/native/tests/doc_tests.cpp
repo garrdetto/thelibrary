@@ -1,0 +1,274 @@
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <string>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "doc/Document.h"
+#include "doc/Editor.h"
+#include "doc/Pick.h"
+
+using namespace hb::doc;
+
+namespace {
+
+Object block(glm::vec3 position, glm::vec3 size, float yaw = 0.0f, uint32_t finish = 0) {
+  Object object;
+  object.position = position;
+  object.size = size;
+  object.yawDegrees = yaw;
+  object.finish = finish;
+  return object;
+}
+
+Ray downAt(float x, float z) { return {{x, 50.0f, z}, {0.0f, -1.0f, 0.0f}}; }
+
+}
+
+TEST_CASE("a new document is an empty lot with a schema and metres") {
+  Document document;
+  CHECK(document.schema == kSchemaVersion);
+  CHECK(document.objects.empty());
+  const std::string json = toJson(document);
+  CHECK(json.find("\"schema\":1") != std::string::npos);
+  CHECK(json.find("\"units\":\"m\"") != std::string::npos);
+}
+
+TEST_CASE("JSON round trip keeps every field exactly") {
+  Editor editor;
+  editor.create(block({1.25f, 0.0f, -2.5f}, {2.0f, 2.7f, 0.15f}, 37.5f, 1));
+  editor.create(block({-3.0f, 0.5f, 4.0f}, {0.8f, 0.8f, 0.8f}, 359.0f, 6));
+  editor.setName("Hillside test");
+  const std::string first = toJson(editor.document());
+
+  Document loaded;
+  const LoadResult result = fromJson(first, loaded);
+  REQUIRE(result.ok);
+  CHECK(result.report.clean());
+  CHECK(loaded.objects.size() == 2);
+  CHECK(loaded.name == "Hillside test");
+  CHECK(loaded.nextId == editor.document().nextId);
+  for (size_t i = 0; i < loaded.objects.size(); ++i) CHECK(loaded.objects[i] == editor.document().objects[i]);
+  CHECK(toJson(loaded) == first);
+}
+
+TEST_CASE("loading rejects garbage, newer schemas and other units") {
+  Document out;
+  CHECK_FALSE(fromJson("not json", out).ok);
+  CHECK_FALSE(fromJson("[]", out).ok);
+  CHECK_FALSE(fromJson("{\"objects\":[]}", out).ok);
+  const LoadResult newer = fromJson("{\"schema\":99}", out);
+  CHECK_FALSE(newer.ok);
+  CHECK(newer.error.find("newer") != std::string::npos);
+  CHECK_FALSE(fromJson("{\"schema\":1,\"units\":\"ft\"}", out).ok);
+}
+
+TEST_CASE("validation clamps, drops duplicates and repairs nextId") {
+  const char* json = R"({"schema":1,"lot":{"width":1000,"depth":2},"nextId":1,"objects":[
+    {"id":5,"kind":"block","position":[999,0,0],"yaw":-90,"size":[0,500,1],"finish":"no-such"},
+    {"id":5,"kind":"block","position":[0,0,0],"size":[1,1,1]},
+    {"id":0,"kind":"block"},
+    {"id":7,"kind":"stair"},
+    {"id":8,"kind":"block","position":[0,0,0],"size":[1,1,1],"finish":"brick-red"}]})";
+  Document document;
+  const LoadResult result = fromJson(json, document);
+  REQUIRE(result.ok);
+  CHECK(document.lot.width == kMaxLot);
+  CHECK(document.lot.depth == kMinLot);
+  REQUIRE(document.objects.size() == 2);
+  const Object& first = document.objects[0];
+  CHECK(first.position.x == doctest::Approx(kMaxLot * 0.5f));
+  CHECK(first.yawDegrees == doctest::Approx(270.0f));
+  CHECK(first.size.x == doctest::Approx(kMinSize));
+  CHECK(first.size.y == doctest::Approx(kMaxSize));
+  CHECK(first.finish == 0);
+  CHECK(document.objects[1].finish == *finishFromKey("brick-red"));
+  CHECK(document.nextId == 9);
+  CHECK(result.report.removed >= 3);
+  CHECK(result.report.corrected >= 2);
+}
+
+TEST_CASE("ids are stable and never reused after delete") {
+  Editor editor;
+  const ObjectId a = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  const ObjectId b = editor.create(block({2, 0, 0}, {1, 1, 1}));
+  CHECK(a != b);
+  editor.remove(b);
+  const ObjectId c = editor.create(block({4, 0, 0}, {1, 1, 1}));
+  CHECK(c != b);
+  CHECK(c > b);
+}
+
+TEST_CASE("undo and redo restore exact objects") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  Object moved = *editor.document().find(id);
+  moved.position.x = 3.0f;
+  editor.update(moved);
+  editor.remove(id);
+  CHECK(editor.document().objects.empty());
+  CHECK(editor.undo());
+  REQUIRE(editor.document().find(id));
+  CHECK(editor.document().find(id)->position.x == doctest::Approx(3.0f));
+  CHECK(editor.undo());
+  CHECK(editor.document().find(id)->position.x == doctest::Approx(0.0f));
+  CHECK(editor.undo());
+  CHECK(editor.document().objects.empty());
+  CHECK_FALSE(editor.undo());
+  CHECK(editor.redo());
+  CHECK(editor.redo());
+  CHECK(editor.document().find(id)->position.x == doctest::Approx(3.0f));
+  CHECK(editor.redo());
+  CHECK(editor.document().objects.empty());
+  CHECK_FALSE(editor.redo());
+}
+
+TEST_CASE("a transaction previews many updates and commits one undo step") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  const size_t depth = editor.undoDepth();
+  CHECK(editor.begin("Move") == EditStatus::Ok);
+  CHECK(editor.begin("Again") == EditStatus::Busy);
+  Object object = *editor.document().find(id);
+  for (int step = 1; step <= 10; ++step) {
+    object.position.z = static_cast<float>(step) * 0.5f;
+    editor.update(object);
+  }
+  CHECK_FALSE(editor.canUndo());
+  CHECK(editor.commit() == EditStatus::Ok);
+  CHECK(editor.undoDepth() == depth + 1);
+  CHECK(editor.document().find(id)->position.z == doctest::Approx(5.0f));
+  editor.undo();
+  CHECK(editor.document().find(id)->position.z == doctest::Approx(0.0f));
+}
+
+TEST_CASE("cancel puts everything back and adds no history") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  const Object original = *editor.document().find(id);
+  const size_t depth = editor.undoDepth();
+  editor.begin("Drag");
+  Object object = original;
+  object.position.x = 4.0f;
+  editor.update(object);
+  const ObjectId added = editor.create(block({1, 0, 1}, {1, 1, 1}));
+  editor.remove(id);
+  CHECK(editor.cancel() == EditStatus::Ok);
+  CHECK(editor.undoDepth() == depth);
+  REQUIRE(editor.document().find(id));
+  CHECK(*editor.document().find(id) == original);
+  CHECK_FALSE(editor.document().find(added));
+  CHECK(editor.cancel() == EditStatus::NoTransaction);
+}
+
+TEST_CASE("a transaction that ends where it started adds no history") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  const size_t depth = editor.undoDepth();
+  editor.begin("Wiggle");
+  Object object = *editor.document().find(id);
+  object.position.x = 2.0f;
+  editor.update(object);
+  object.position.x = 0.0f;
+  editor.update(object);
+  editor.commit();
+  CHECK(editor.undoDepth() == depth);
+}
+
+TEST_CASE("a new edit clears redo") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  editor.undo();
+  CHECK(editor.canRedo());
+  editor.create(block({1, 0, 0}, {1, 1, 1}));
+  CHECK_FALSE(editor.canRedo());
+  CHECK_FALSE(editor.document().find(id));
+}
+
+TEST_CASE("updates are sanitized against the lot") {
+  Editor editor;
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  Object object = *editor.document().find(id);
+  object.position.x = 1e9f;
+  object.size.y = -4.0f;
+  object.yawDegrees = 725.0f;
+  editor.update(object);
+  const Object& stored = *editor.document().find(id);
+  CHECK(stored.position.x == doctest::Approx(editor.document().lot.width * 0.5f));
+  CHECK(stored.size.y == doctest::Approx(kMinSize));
+  CHECK(stored.yawDegrees == doctest::Approx(5.0f));
+}
+
+TEST_CASE("dirty tracking reports touched ids once") {
+  Editor editor;
+  std::unordered_set<ObjectId> ids;
+  bool all = false;
+  editor.takeDirty(ids, all);
+  CHECK(all);
+  const ObjectId id = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  CHECK(editor.takeDirty(ids, all));
+  CHECK_FALSE(all);
+  CHECK(ids.count(id) == 1);
+  CHECK_FALSE(editor.takeDirty(ids, all));
+}
+
+TEST_CASE("picking finds the nearest box and the ground") {
+  Document document;
+  Object low = block({0, 0, 0}, {2, 1, 2});
+  low.id = 1;
+  Object tall = block({0, 0, 0}, {1, 3, 1});
+  tall.id = 2;
+  document.objects = {low, tall};
+
+  PickHit hit = pick(document, downAt(0.0f, 0.0f));
+  CHECK(hit.kind == PickKind::Object);
+  CHECK(hit.id == 2);
+  CHECK(hit.point.y == doctest::Approx(3.0f));
+  CHECK(hit.normal.y == doctest::Approx(1.0f));
+
+  hit = pick(document, downAt(0.8f, 0.8f));
+  CHECK(hit.id == 1);
+  CHECK(hit.point.y == doctest::Approx(1.0f));
+
+  hit = pick(document, downAt(5.0f, 5.0f));
+  CHECK(hit.kind == PickKind::Ground);
+  CHECK(hit.point.x == doctest::Approx(5.0f));
+
+  hit = pick(document, downAt(0.0f, 0.0f), PickExcludeObject, 2);
+  CHECK(hit.id == 1);
+  hit = pick(document, downAt(0.0f, 0.0f), PickGroundOnly);
+  CHECK(hit.kind == PickKind::Ground);
+
+  hit = pick(document, downAt(500.0f, 0.0f));
+  CHECK(hit.kind == PickKind::None);
+}
+
+TEST_CASE("picking respects yaw") {
+  Document document;
+  Object wall = block({0, 0, 0}, {4, 2, 0.2f}, 90.0f);
+  wall.id = 1;
+  document.objects = {wall};
+  CHECK(pick(document, downAt(0.0f, 1.8f)).kind == PickKind::Object);
+  CHECK(pick(document, downAt(1.8f, 0.0f)).kind == PickKind::Ground);
+
+  Ray side{{10.0f, 1.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}};
+  PickHit hit = pick(document, side);
+  REQUIRE(hit.kind == PickKind::Object);
+  CHECK(hit.point.x == doctest::Approx(0.1f));
+  CHECK(hit.normal.x == doctest::Approx(1.0f));
+}
+
+TEST_CASE("rays from the camera matrices hit what is under the cursor") {
+  const glm::mat4 view = glm::lookAt(glm::vec3(0, 10, 10), glm::vec3(0), glm::vec3(0, 1, 0));
+  const glm::mat4 projection = glm::perspective(0.8f, 16.0f / 9.0f, 0.05f, 600.0f);
+  const glm::mat4 inv = glm::inverse(projection * view);
+  const Ray ray = rayFromNdc(inv, 0.0f, 0.0f);
+  Document document;
+  const PickHit hit = pick(document, ray);
+  CHECK(hit.kind == PickKind::Ground);
+  CHECK(std::abs(hit.point.x) < 1e-3f);
+  CHECK(std::abs(hit.point.z) < 1e-3f);
+}

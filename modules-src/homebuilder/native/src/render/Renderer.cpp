@@ -199,19 +199,18 @@ void Renderer::setQuality(const Device& device, Quality quality) {
   }
 }
 
-void Renderer::ensureTargets(const Device& device) {
-  if (device.width() == targetWidth_ && device.height() == targetHeight_ && hdr_) return;
-  const wgpu::Device& gpu = device.device();
-  targetWidth_ = device.width();
-  targetHeight_ = device.height();
+void Renderer::ensureTargets(const wgpu::Device& gpu, Targets& targets, uint32_t width, uint32_t height) {
+  if (width == targets.width && height == targets.height && targets.hdr) return;
+  targets.width = width;
+  targets.height = height;
   const wgpu::TextureUsage usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
-  hdr_ = gpu::createTexture(gpu, "hdr", targetWidth_, targetHeight_, 1, kHdrFormat, usage);
-  depth_ = gpu::createTexture(gpu, "depth", targetWidth_, targetHeight_, 1, kDepthFormat, usage);
-  ldr_ = gpu::createTexture(gpu, "ldr", targetWidth_, targetHeight_, 1, kLdrFormat, usage);
-  hdrView_ = hdr_.CreateView();
-  depthView_ = depth_.CreateView();
-  ldrView_ = ldr_.CreateView();
-  groupsDirty_ = true;
+  targets.hdr = gpu::createTexture(gpu, "hdr", width, height, 1, kHdrFormat, usage);
+  targets.depth = gpu::createTexture(gpu, "depth", width, height, 1, kDepthFormat, usage);
+  targets.ldr = gpu::createTexture(gpu, "ldr", width, height, 1, kLdrFormat, usage);
+  targets.hdrView = targets.hdr.CreateView();
+  targets.depthView = targets.depth.CreateView();
+  targets.ldrView = targets.ldr.CreateView();
+  targets.groupsDirty = true;
 }
 
 void Renderer::uploadMaterials(const wgpu::Device& device, const Scene& scene) {
@@ -242,8 +241,9 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   std::vector<Item> items;
   auto view = const_cast<Scene&>(scene).registry().view<const Transform, const MeshRenderer>();
   for (auto [entity, transform, renderer] : view.each()) {
+    if (!renderer.visible) continue;
     const uint32_t material = std::min(renderer.material, materialCount_ - 1);
-    items.push_back({renderer.mesh, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, 0, 0, 0)}});
+    items.push_back({renderer.mesh, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, renderer.flags, 0, 0)}});
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.mesh < b.mesh; });
 
@@ -327,9 +327,19 @@ void Renderer::fitCascades(const Scene& scene, float aspect, FrameUniforms& fram
 }
 
 RenderStats Renderer::render(const Device& device, const Scene& scene, const wgpu::TextureView& target) {
+  return renderTo(device, scene, target, main_, device.width(), device.height());
+}
+
+RenderStats Renderer::renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height) {
+  RenderStats stats = renderTo(device, scene, target, offscreen_, width, height);
+  offscreen_ = Targets{};
+  return stats;
+}
+
+RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t targetWidth, uint32_t targetHeight) {
   const wgpu::Device& gpu = device.device();
   RenderStats stats;
-  ensureTargets(device);
+  ensureTargets(gpu, targets, targetWidth, targetHeight);
 
   const glm::vec3 sunDirection = scene.sun().direction();
   if (lightingDirty_ || glm::length(sunDirection - lastSunDirection_) > 1e-4f) {
@@ -351,13 +361,18 @@ RenderStats Renderer::render(const Device& device, const Scene& scene, const wgp
       gpu::bindView(shadowArrayView_), gpu::bindSampler(shadowSampler_), gpu::bindView(ibl_.irradianceView()),
       gpu::bindView(ibl_.prefilterView()), gpu::bindView(ibl_.brdfLutView()), gpu::bindSampler(linearClamp_),
     });
-    skyGroup_ = gpu::createBindGroup(gpu, "sky", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(ldrView_), gpu::bindSampler(linearClamp_)});
-    tonemapGroup_ = gpu::createBindGroup(gpu, "tonemap", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(hdrView_), gpu::bindSampler(linearClamp_)});
-    fxaaGroup_ = gpu::createBindGroup(gpu, "fxaa", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(ldrView_), gpu::bindSampler(linearClamp_)});
     groupsDirty_ = false;
+    main_.groupsDirty = true;
+    offscreen_.groupsDirty = true;
+  }
+  if (targets.groupsDirty) {
+    targets.skyGroup = gpu::createBindGroup(gpu, "sky", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.ldrView), gpu::bindSampler(linearClamp_)});
+    targets.tonemapGroup = gpu::createBindGroup(gpu, "tonemap", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.hdrView), gpu::bindSampler(linearClamp_)});
+    targets.fxaaGroup = gpu::createBindGroup(gpu, "fxaa", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.ldrView), gpu::bindSampler(linearClamp_)});
+    targets.groupsDirty = false;
   }
 
-  const float aspect = static_cast<float>(targetWidth_) / static_cast<float>(std::max(targetHeight_, 1u));
+  const float aspect = static_cast<float>(targetWidth) / static_cast<float>(std::max(targetHeight, 1u));
   const OrbitCamera& camera = scene.camera();
   const glm::mat4 view = camera.view();
   const glm::mat4 viewProj = camera.projection(aspect) * view;
@@ -372,8 +387,8 @@ RenderStats Renderer::render(const Device& device, const Scene& scene, const wgp
   frame.sunColor = glm::vec4(sun.radianceColor(), 0.0f);
   fitCascades(scene, aspect, frame);
   frame.shadowParams = glm::vec4(static_cast<float>(cascadeCount_), 0.0f, ibl_.prefilterMaxMip(), 0.0004f);
-  frame.viewport = glm::vec4(static_cast<float>(targetWidth_), static_cast<float>(targetHeight_), 1.0f / static_cast<float>(targetWidth_),
-    1.0f / static_cast<float>(targetHeight_));
+  frame.viewport = glm::vec4(static_cast<float>(targetWidth), static_cast<float>(targetHeight), 1.0f / static_cast<float>(targetWidth),
+    1.0f / static_cast<float>(targetHeight));
   frame.lighting = glm::vec4(1.35f, 1.0f, 0.0f, 0.0f);
   gpu.GetQueue().WriteBuffer(frameBuffer_, 0, &frame, sizeof(frame));
 
@@ -407,12 +422,12 @@ RenderStats Renderer::render(const Device& device, const Scene& scene, const wgp
 
   {
     wgpu::RenderPassColorAttachment color{};
-    color.view = hdrView_;
+    color.view = targets.hdrView;
     color.loadOp = wgpu::LoadOp::Clear;
     color.storeOp = wgpu::StoreOp::Store;
     color.clearValue = {0.0, 0.0, 0.0, 1.0};
     wgpu::RenderPassDepthStencilAttachment depth{};
-    depth.view = depthView_;
+    depth.view = targets.depthView;
     depth.depthLoadOp = wgpu::LoadOp::Clear;
     depth.depthStoreOp = wgpu::StoreOp::Store;
     depth.depthClearValue = 1.0f;
@@ -433,7 +448,7 @@ RenderStats Renderer::render(const Device& device, const Scene& scene, const wgp
       stats.triangles += mesh.indexCount / 3 * range.count;
     }
     pass.SetPipeline(skyPipeline_);
-    pass.SetBindGroup(0, skyGroup_);
+    pass.SetBindGroup(0, targets.skyGroup);
     pass.Draw(3);
     stats.draws++;
     pass.End();
@@ -454,8 +469,8 @@ RenderStats Renderer::render(const Device& device, const Scene& scene, const wgp
     pass.End();
     stats.draws++;
   };
-  fullscreen(ldrView_, tonemapPipeline_, tonemapGroup_);
-  fullscreen(target, fxaaPipeline_, fxaaGroup_);
+  fullscreen(targets.ldrView, tonemapPipeline_, targets.tonemapGroup);
+  fullscreen(target, fxaaPipeline_, targets.fxaaGroup);
 
   wgpu::CommandBuffer commands = encoder.Finish();
   gpu.GetQueue().Submit(1, &commands);
