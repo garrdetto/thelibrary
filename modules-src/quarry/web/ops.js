@@ -62,7 +62,7 @@
       body.innerHTML = `
         <div class="op-co"><b>${esc(company.name)}</b><span class="tag">${esc(company.tag)}</span></div>
         <p class="dim">${company.members.length} of 12 workers · ${on} on site. Everyone's loads go on one stockpile and every sale goes to the company bank. Type <kbd>/c</kbd> in chat to talk to the company.</p>
-        <div class="op-members">${company.members.map(m => `<div><i class="${m.online ? 'on' : ''}"></i><b>${esc(m.name)}</b>${m.role === 'owner' ? '<em>owner</em>' : ''}<span>${m3(m.contributed)}</span>${isOwner && m.key !== company.you ? `<button class="op-x" data-kick="${esc(m.key)}" title="Remove from company">×</button>` : ''}</div>`).join('')}</div>
+        <div class="op-members">${company.members.map(m => `<div><i class="${m.online ? 'on' : ''}"></i><b>${esc(m.name)}</b>${m.role === 'owner' ? '<em>Owner</em>' : ''}<span>${m3(m.contributed)}</span>${isOwner && m.key !== company.you ? `<button class="op-x" data-kick="${esc(m.key)}" title="Remove from company">×</button>` : ''}</div>`).join('')}</div>
         <div class="op-row"><button class="op-btn" data-op="list">All companies</button><button class="op-btn danger" data-op="leave">Leave</button></div>
         ${browsing ? listHtml() : ''}`;
       return;
