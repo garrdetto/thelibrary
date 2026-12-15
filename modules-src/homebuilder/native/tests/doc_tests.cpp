@@ -413,3 +413,28 @@ TEST_CASE("ids near the top of the range wrap to free ids and never overwrite") 
   overflow.objects = {bad};
   CHECK(validate(overflow).removed == 1);
 }
+
+TEST_CASE("a sparse wrapped id range reloads with the same cursor") {
+  Document document;
+  Object three = block({0, 0, 0}, {1, 1, 1});
+  three.id = 3;
+  Object top = block({3, 0, 0}, {1, 1, 1});
+  top.id = kMaxObjectId;
+  document.objects = {three, top};
+  document.nextId = 2;
+  validate(document);
+  REQUIRE(document.nextId == 2);
+
+  Editor editor;
+  editor.replace(document);
+  CHECK(editor.create(block({5, 0, 0}, {1, 1, 1})) == 2);
+  CHECK(editor.document().nextId == 4);
+  const std::string saved = toJson(editor.document());
+  Document loaded;
+  REQUIRE(fromJson(saved, loaded).ok);
+  CHECK(loaded.nextId == 4);
+  CHECK(toJson(loaded) == saved);
+  Editor reopened;
+  reopened.replace(loaded);
+  CHECK(reopened.create(block({7, 0, 0}, {1, 1, 1})) == 4);
+}

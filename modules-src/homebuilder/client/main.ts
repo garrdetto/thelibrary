@@ -353,8 +353,9 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
               dialog.close()
             }
           } catch (error) {
-            if (token !== openToken) return
+            // An account change matters even if this request is stale.
             accountChanged(error)
+            if (token !== openToken) return
             projectsEmpty.hidden = false
             projectsEmpty.textContent = error instanceof Error ? error.message : 'That project could not be opened.'
           }

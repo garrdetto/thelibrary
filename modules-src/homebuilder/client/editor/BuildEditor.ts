@@ -149,6 +149,8 @@ export class BuildEditor {
     const object = this.selection && this.selection.id === hit.id ? this.selection : null
     if (!object) return
     const ground = this.pickAt(event, PickFlags.GroundOnly)
+    // Above the horizon there is no ground under the cursor to measure the drag from: select, but do not drag.
+    if (ground.kind === PickKind.None) return
     this.drag = {
       pointerId: event.pointerId,
       startX: event.clientX,

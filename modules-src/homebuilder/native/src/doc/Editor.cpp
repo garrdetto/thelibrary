@@ -83,10 +83,12 @@ ObjectId Editor::create(Object object, EditStatus* status) {
   const bool started = autoBegin("Add");
   markStructural();
   object.id = allocateId(document_);
-  document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
   sanitize(object, document_.lot);
   record(object.id, std::nullopt, object);
   put(object.id, object);
+  // Leave the cursor on a free id, so a saved document reloads with the same cursor (validate keeps a free one).
+  document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
+  document_.nextId = allocateId(document_);
   autoCommit(started);
   if (status) *status = EditStatus::Ok;
   return object.id;
