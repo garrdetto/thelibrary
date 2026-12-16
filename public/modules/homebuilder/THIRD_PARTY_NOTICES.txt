@@ -260,5 +260,25 @@ The third_party/ subdirectory contains code with other licenses. None of it is
 used by default, but certain options use it (e.g., the optional closure compiler
 flag will run closure compiler from third_party/).
 
+================================================================================
+Photographic textures and skies (served from /modules/homebuilder/assets/)
+================================================================================
 
+The surface textures and sky panoramas are photographs released under CC0 1.0 Universal (public domain dedication),
+https://creativecommons.org/publicdomain/zero/1.0/. No attribution is required; the sources are listed as thanks.
 
+  plaster    Poly Haven texture "plastered_wall_04"  https://polyhaven.com/a/plastered_wall_04
+  brick      Poly Haven texture "red_brick_03"  https://polyhaven.com/a/red_brick_03
+  oak        Poly Haven texture "oak_veneer_01"  https://polyhaven.com/a/oak_veneer_01
+  concrete   Poly Haven texture "concrete_floor_01"  https://polyhaven.com/a/concrete_floor_01
+  siding     Poly Haven texture "exterior_wall_cladding_03"  https://polyhaven.com/a/exterior_wall_cladding_03
+  steel      ambientCG material "Metal032"  https://ambientcg.com/view?id=Metal032
+  tile       Poly Haven texture "long_white_tiles"  https://polyhaven.com/a/long_white_tiles
+  shingles   Poly Haven texture "grey_roof_01"  https://polyhaven.com/a/grey_roof_01
+  maple      Poly Haven texture "laminate_floor_02"  https://polyhaven.com/a/laminate_floor_02
+  stucco     ambientCG material "Plaster001"  https://ambientcg.com/view?id=Plaster001
+  lawn       ambientCG material "Grass004"  https://ambientcg.com/view?id=Grass004
+  sky partly-cloudy  Poly Haven HDRI "pretoria_gardens"  https://polyhaven.com/a/pretoria_gardens
+  sky clear-noon     Poly Haven HDRI "noon_grass"  https://polyhaven.com/a/noon_grass
+  sky afternoon      Poly Haven HDRI "evening_meadow"  https://polyhaven.com/a/evening_meadow
+  sky overcast       Poly Haven HDRI "suburban_soccer_park"  https://polyhaven.com/a/suburban_soccer_park

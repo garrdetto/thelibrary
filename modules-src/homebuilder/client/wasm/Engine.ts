@@ -16,6 +16,7 @@ const textDecoder = new TextDecoder()
 
 export class Engine {
   private nextTag = 1
+  private nextBitmap = 1
   private handler: (event: EngineEvent) => void = () => {}
   private queue: EngineEvent[] = []
   private dispatching = false
@@ -234,6 +235,63 @@ export class Engine {
 
   releaseCapture() {
     this.wasm._hb_capture_release()
+  }
+
+  /** Names texture set `index`; see shared/assets.json. */
+  defineTexture(index: number, key: string, metres: number, paint: boolean, height: number, average: readonly number[]): boolean {
+    const bytes = textEncoder.encode(key)
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_texture_define(index, pointer, bytes.length, metres, paint ? 1 : 0, height, average[0], average[1], average[2]) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  /** Copies a decoded image into texture set `index` (kind 0 albedo, 1 detail). */
+  uploadTexture(index: number, kind: 0 | 1, bitmap: ImageBitmap): boolean {
+    return this.withBitmap(bitmap, (id) => this.wasm._hb_texture_upload(index, kind, id, bitmap.width, bitmap.height) === 1)
+  }
+
+  /** Texture sets the scene needs and does not have yet, one bit per index. */
+  wantedTextures(): number {
+    return this.wasm._hb_texture_wanted() >>> 0
+  }
+
+  /** sun direction, sun irradiance, ground radiance, log low, log high (three each), lowest elevation in degrees. */
+  defineSky(values: readonly number[]) {
+    const pointer = this.wasm._hb_alloc(16 * 4)
+    try {
+      new Float32Array(this.wasm.HEAPU8.buffer, pointer, 16).set(values.slice(0, 16))
+      this.wasm._hb_sky_define(pointer)
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  uploadSky(bitmap: ImageBitmap): boolean {
+    return this.withBitmap(bitmap, (id) => this.wasm._hb_sky_upload(id, bitmap.width, bitmap.height) === 1)
+  }
+
+  clearSky() {
+    this.wasm._hb_sky_clear()
+  }
+
+  /** Places the orbit camera: yaw and pitch in radians, distance in metres from the target point. */
+  setCamera(camera: { yaw: number; pitch: number; distance: number; target: readonly [number, number, number] }) {
+    this.wasm._hb_set_camera(camera.yaw, camera.pitch, camera.distance, camera.target[0], camera.target[1], camera.target[2])
+  }
+
+  private withBitmap<T>(bitmap: ImageBitmap, run: (id: number) => T): T {
+    const bitmaps = (this.wasm.hbBitmaps ??= new Map())
+    const id = this.nextBitmap++
+    bitmaps.set(id, bitmap)
+    try {
+      return run(id)
+    } finally {
+      bitmaps.delete(id)
+    }
   }
 
   simulateDeviceLoss() {

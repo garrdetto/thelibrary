@@ -14,3 +14,8 @@ struct Cascade {
 fn vs_shadow(@location(0) position: vec3f, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
   return cascade.viewProj * shadowInstances[instance].model * vec4f(position, 1.0);
 }
+
+@fragment
+fn fs_mask() -> @location(0) vec4f {
+  return vec4f(1.0);
+}

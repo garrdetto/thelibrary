@@ -41,6 +41,18 @@ public:
   void releaseCapture();
   void simulateDeviceLoss() { device_.simulateLoss(); }
 
+  /** Names photographic texture set `index` (the page's manifest order); returns 1 when stored. */
+  uint32_t defineTexture(uint32_t index, const char* key, uint32_t keyLength, const TextureSetInfo& info);
+  /** Copies a decoded image (Module.hbBitmaps id) into set `index`: kind 0 albedo, 1 detail. */
+  uint32_t uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t width, uint32_t height);
+  /** Sets the scene uses that are not on the GPU yet, one bit per index. */
+  uint32_t wantedTextures() const;
+  void defineSky(const SkyDefinition& sky);
+  uint32_t uploadSky(int bitmap, uint32_t width, uint32_t height);
+  void clearSky();
+  /** Places the orbit camera directly (tests and screenshots). */
+  void setCamera(float yaw, float pitch, float distance, float x, float y, float z);
+
   RecordBuffer& commands() { return commands_; }
   RecordBuffer& events() { return events_; }
   uint8_t* inputBlock() { return input_; }

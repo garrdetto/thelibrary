@@ -1,4 +1,6 @@
 import { CAPTURE_HEIGHT, CAPTURE_WIDTH, captureFileName, download, encodePng, packRows } from './capture/Capture'
+import { AssetLoader, DEFAULT_SKY, skyChoices } from './assets/AssetLoader'
+import type { SkyKey } from './assets/AssetLoader'
 import { BuildEditor } from './editor/BuildEditor'
 import { CameraInput } from './input/CameraInput'
 import {
@@ -24,7 +26,7 @@ import type { ProjectDocument } from '../shared/project'
 
 type CaptureStatus = { state: 'idle' | 'rendering' | 'encoding' | 'done' | 'failed'; width: number; height: number; bytes: number; verified: boolean; ms: number; message: string }
 
-type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; serialize?: () => string; startCapture?: () => void }
+type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; assets?: AssetLoader; serialize?: () => string; startCapture?: () => void }
 
 type HomeBuilderStatus = {
   state: 'loading' | 'ready' | 'failed' | 'lost'
@@ -62,6 +64,7 @@ declare global {
 }
 
 const QUALITY_KEY = 'tl-homebuilder-quality'
+const SKY_KEY = 'tl-homebuilder-sky'
 const RECOVERY_DELAY_MS = 1200
 
 function readQuality(): Quality {
@@ -73,6 +76,23 @@ function readQuality(): Quality {
   } catch {}
   // Repo rule: 3D modules start on their lowest setting; the Graphics menu raises it per browser.
   return 'low'
+}
+
+function readSky(): SkyKey {
+  const valid = (value: string | null): value is SkyKey => skyChoices.some((choice) => choice.key === value)
+  const forced = new URLSearchParams(location.search).get('sky')
+  if (valid(forced)) return forced
+  try {
+    const stored = localStorage.getItem(SKY_KEY)
+    if (valid(stored)) return stored
+  } catch {}
+  return DEFAULT_SKY
+}
+
+function saveSky(sky: SkyKey) {
+  try {
+    localStorage.setItem(SKY_KEY, sky)
+  } catch {}
 }
 
 function saveQuality(quality: Quality) {
@@ -123,6 +143,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const nameInput = byId<HTMLInputElement>('project-name')
   const qualitySelect = byId<HTMLSelectElement>('quality')
   const labSelect = byId<HTMLSelectElement>('lab')
+  const skySelect = byId<HTMLSelectElement>('sky')
   const sunHeight = byId<HTMLInputElement>('sun-height')
   const sunTurn = byId<HTMLInputElement>('sun-turn')
   const exposure = byId<HTMLInputElement>('exposure')
@@ -150,6 +171,12 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     return
   }
   engine.setQuality(quality)
+
+  const assets = new AssetLoader(engine, quality)
+  hooks.assets = assets
+  for (const choice of skyChoices) skySelect.add(new Option(choice.label, choice.key))
+  skySelect.value = readSky()
+  assets.setSky(skySelect.value as SkyKey)
 
   const editor = new BuildEditor(engine, canvas, {
     announce,
@@ -214,7 +241,13 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     quality = qualitySelect.value as Quality
     saveQuality(quality)
     engine.setQuality(quality)
+    assets.setQuality(quality)
     resize()
+  })
+  skySelect.addEventListener('change', () => {
+    const sky = skySelect.value as SkyKey
+    saveSky(sky)
+    assets.setSky(sky)
   })
   labSelect.addEventListener('change', () => engine.showLab(labSelect.value === 'on'))
 
@@ -222,7 +255,16 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   sunHeight.addEventListener('input', sendSun)
   sunTurn.addEventListener('input', sendSun)
   sendSun()
-  const sendExposure = () => engine.setExposure(Number(exposure.value))
+  let skyExposureEv = 0
+  assets.onSkyChange = (active, elevation, exposureEv) => {
+    sunHeight.disabled = active
+    sunHeight.title = active ? 'The photographed sky sets the sun height. Choose “Simple” sky to change it.' : ''
+    if (active && elevation !== null) sunHeight.value = String(Math.round(elevation * 2) / 2)
+    skyExposureEv = exposureEv
+    sendSun()
+    sendExposure()
+  }
+  const sendExposure = () => engine.setExposure(Number(exposure.value) + skyExposureEv)
   exposure.addEventListener('input', sendExposure)
   sendExposure()
 
@@ -537,6 +579,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       status.features = featureNames(event.features)
       status.maxTextureDimension2D = event.maxTextureDimension2D
       document.body.classList.remove('loading')
+      assets.attach()
     } else if (event.type === 'frame') {
       status.frames = event.frame + 1
       status.width = event.width

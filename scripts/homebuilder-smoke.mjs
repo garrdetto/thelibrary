@@ -60,7 +60,7 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => consoleErrors.push(String(error)))
 
 const status = () => page.evaluate(() => {
-  const { engine, editor, serialize, startCapture, ...rest } = window.__hb ?? {}
+  const { engine, editor, assets, serialize, startCapture, ...rest } = window.__hb ?? {}
   return rest
 })
 const waitFor = async (predicate, timeout = 20000, label = 'condition') => {
@@ -353,6 +353,16 @@ try {
   await page.selectOption('#wall-view', 'Full')
   await page.waitForTimeout(250)
   await page.screenshot({ path: join(outDir, '10-two-storeys-full.png') })
+  await page.selectOption('#sky', 'partly-cloudy')
+  const photo = await page.waitForFunction(() => {
+    const report = window.__hb.assets.report()
+    const skyReady = document.querySelector('#sun-height').disabled
+    return skyReady && report.loading === 0 && report.sets.length > 0 ? report : null
+  }, null, { timeout: 60000, polling: 250 }).then((handle) => handle.jsonValue()).catch(() => null)
+  check('The photographed sky and the visible finishes load, and only those (sun height follows the photo)', !!photo && photo.failed.length === 0 && photo.sets.length > 0 &&
+    photo.sets.length < 11 && photo.sets.every((set) => set.endsWith('@2048')) && photo.sets.some((set) => set.startsWith('lawn@')),
+  photo ? photo.sets.join(', ') : 'timed out')
+  await page.screenshot({ path: join(outDir, '11-photoreal.png') })
   const house = await page.evaluate(() => window.__hb.serialize())
   const reloaded = await page.evaluate((text) => {
     const result = window.__hb.engine.load(text)

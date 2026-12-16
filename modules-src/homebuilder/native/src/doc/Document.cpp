@@ -14,20 +14,20 @@ namespace hb::doc {
 namespace {
 
 constexpr FinishInfo kFinishes[] = {
-  {"drywall-white", "Drywall, white", {{0.86f, 0.85f, 0.82f}, 0.9f, 0.0f, SurfaceClass::Matte}},
-  {"brick-red", "Brick, red", {{0.55f, 0.25f, 0.18f}, 0.9f, 0.0f, SurfaceClass::Matte}},
-  {"wood-oak", "Wood, oak", {{0.48f, 0.32f, 0.2f}, 0.8f, 0.0f, SurfaceClass::Matte}},
-  {"concrete", "Concrete", {{0.42f, 0.41f, 0.39f}, 1.0f, 0.0f, SurfaceClass::Matte}},
-  {"siding-grey", "Lap siding, grey", {{0.52f, 0.54f, 0.55f}, 0.85f, 0.0f, SurfaceClass::Matte}},
-  {"paint-sage", "Painted, sage", {{0.42f, 0.5f, 0.4f}, 0.45f, 0.0f, SurfaceClass::Glossy}},
-  {"metal-steel", "Metal, brushed steel", {{0.75f, 0.76f, 0.77f}, 0.35f, 1.0f, SurfaceClass::Glossy}},
+  {"drywall-white", "Drywall, white", {{0.86f, 0.85f, 0.82f}, 0.9f, 0.0f, SurfaceClass::Matte, "plaster"}},
+  {"brick-red", "Brick, red", {{0.55f, 0.25f, 0.18f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"}},
+  {"wood-oak", "Wood, oak", {{0.48f, 0.32f, 0.2f}, 0.8f, 0.0f, SurfaceClass::Matte, "oak"}},
+  {"concrete", "Concrete", {{0.42f, 0.41f, 0.39f}, 1.0f, 0.0f, SurfaceClass::Matte, "concrete"}},
+  {"siding-grey", "Lap siding, grey", {{0.52f, 0.54f, 0.55f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"paint-sage", "Painted, sage", {{0.42f, 0.5f, 0.4f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"metal-steel", "Metal, brushed steel", {{0.75f, 0.76f, 0.77f}, 0.35f, 1.0f, SurfaceClass::Glossy, "steel"}},
   {"glass-clear", "Glass, clear", {{0.02f, 0.02f, 0.025f}, 0.05f, 0.0f, SurfaceClass::Clear}},
-  {"tile-white", "Tile, white", {{0.9f, 0.9f, 0.88f}, 0.3f, 0.0f, SurfaceClass::Glossy}},
-  {"roof-charcoal", "Roofing, charcoal", {{0.16f, 0.16f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte}},
-  {"trim-white", "Trim, white paint", {{0.88f, 0.88f, 0.86f}, 0.35f, 0.0f, SurfaceClass::Glossy}},
-  {"floor-maple", "Floor, maple", {{0.66f, 0.5f, 0.34f}, 0.55f, 0.0f, SurfaceClass::Glossy}},
-  {"stucco-cream", "Stucco, cream", {{0.78f, 0.72f, 0.6f}, 0.95f, 0.0f, SurfaceClass::Matte}},
-  {"shingle-brown", "Shingles, weathered brown", {{0.3f, 0.23f, 0.18f}, 0.95f, 0.0f, SurfaceClass::Matte}},
+  {"tile-white", "Tile, white", {{0.9f, 0.9f, 0.88f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"}},
+  {"roof-charcoal", "Roofing, charcoal", {{0.16f, 0.16f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"}},
+  {"trim-white", "Trim, white paint", {{0.88f, 0.88f, 0.86f}, 0.35f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"floor-maple", "Floor, maple", {{0.66f, 0.5f, 0.34f}, 0.55f, 0.0f, SurfaceClass::Glossy, "maple"}},
+  {"stucco-cream", "Stucco, cream", {{0.78f, 0.72f, 0.6f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"shingle-brown", "Shingles, weathered brown", {{0.3f, 0.23f, 0.18f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);

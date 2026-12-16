@@ -1,6 +1,7 @@
 #include "platform/web/App.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -16,6 +17,7 @@ namespace {
 App* g_app = nullptr;
 
 constexpr uint32_t kMaxCaptureEdge = 8192;
+constexpr uint32_t kCaptureSamples = 16;
 
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
@@ -166,7 +168,8 @@ void App::applyCommands() {
         SetSunCommand command;
         if (!readPayload(record, command)) return;
         scene_.sun().azimuth = command.azimuthRadians;
-        scene_.sun().elevation = std::clamp(command.elevationRadians, -0.1f, 1.55f);
+        scene_.sun().elevation = renderer_.hasSky() ? std::asin(std::clamp(renderer_.sky().sunDirection.y, -1.0f, 1.0f))
+                                                    : std::clamp(command.elevationRadians, -0.1f, 1.55f);
         break;
       }
       case CommandType::CreateObject: {
@@ -444,7 +447,7 @@ void App::runCapture() {
 
   const Quality previous = renderer_.quality();
   renderer_.setQuality(device_, Quality::Ultra);
-  renderer_.renderOffscreen(device_, scene_, captureTexture_.CreateView(), captureWidth_, captureHeight_);
+  renderer_.renderOffscreen(device_, scene_, captureTexture_.CreateView(), captureWidth_, captureHeight_, kCaptureSamples);
   renderer_.setQuality(device_, previous);
 
   wgpu::CommandEncoder encoder = gpu.CreateCommandEncoder();
@@ -492,12 +495,50 @@ void App::frame(double timeMs) {
   if (captureRequested_ && !captureBusy_) runCapture();
   wgpu::TextureView target;
   if (!device_.acquire(target)) return;
+  renderer_.setTime(static_cast<float>(std::fmod(timeMs * 0.001, 3600.0)));
   const RenderStats stats = renderer_.render(device_, scene_, target);
   device_.present();
 
   FrameStatsEvent event{frameIndex_++, device_.width(), device_.height(), static_cast<float>(emscripten_get_now() - started),
     stats.draws, stats.triangles};
   events_.push(static_cast<uint16_t>(EventType::FrameStats), &event, sizeof(event));
+}
+
+uint32_t App::defineTexture(uint32_t index, const char* key, uint32_t keyLength, const TextureSetInfo& info) {
+  if (!key || keyLength == 0 || keyLength > 64 || index >= TextureSets::kMaxSets) return 0;
+  renderer_.textures().define(index, std::string(key, keyLength), info);
+  return 1;
+}
+
+uint32_t App::uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t width, uint32_t height) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  return renderer_.textures().upload(device_.device(), index, kind, bitmap, width, height) ? 1 : 0;
+}
+
+uint32_t App::wantedTextures() const {
+  if (!rendererReady_) return 0;
+  return renderer_.wantedTextures(scene_);
+}
+
+void App::defineSky(const SkyDefinition& sky) {
+  renderer_.defineSky(sky);
+}
+
+uint32_t App::uploadSky(int bitmap, uint32_t width, uint32_t height) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  if (!renderer_.setSkyPanorama(device_, bitmap, width, height)) return 0;
+  scene_.sun().elevation = std::asin(std::clamp(renderer_.sky().sunDirection.y, -1.0f, 1.0f));
+  return 1;
+}
+
+void App::clearSky() { renderer_.clearSky(); }
+
+void App::setCamera(float yaw, float pitch, float distance, float x, float y, float z) {
+  OrbitCamera& camera = scene_.camera();
+  camera.yaw = yaw;
+  camera.pitch = std::clamp(pitch, -0.15f, 1.45f);
+  camera.distance = std::clamp(distance, 1.2f, 120.0f);
+  camera.target = glm::vec3(x, std::max(y, 0.0f), z);
 }
 
 }

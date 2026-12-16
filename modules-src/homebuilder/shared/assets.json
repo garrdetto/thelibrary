@@ -1,0 +1,562 @@
+{
+ "pipeline": 1,
+ "tiers": [
+  1024,
+  2048,
+  4096
+ ],
+ "sets": [
+  {
+   "key": "plaster",
+   "label": "Smooth plaster",
+   "metres": 3.2,
+   "tint": "paint",
+   "height": 0.002,
+   "average": [
+    0.26616,
+    0.25562,
+    0.24666
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/plaster/1024/albedo.avif",
+     "detail": "sets/plaster/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/plaster/2048/albedo.avif",
+     "detail": "sets/plaster/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/plaster/4096/albedo.avif",
+     "detail": "sets/plaster/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "brick",
+   "label": "Red brick",
+   "metres": 1,
+   "tint": "texture",
+   "height": 0.012,
+   "average": [
+    0.15622,
+    0.10053,
+    0.08396
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/brick/1024/albedo.avif",
+     "detail": "sets/brick/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/brick/2048/albedo.avif",
+     "detail": "sets/brick/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/brick/4096/albedo.avif",
+     "detail": "sets/brick/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "oak",
+   "label": "Oak veneer",
+   "metres": 1.83,
+   "tint": "texture",
+   "height": 0,
+   "average": [
+    0.36082,
+    0.21104,
+    0.09812
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/oak/1024/albedo.avif",
+     "detail": "sets/oak/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/oak/2048/albedo.avif",
+     "detail": "sets/oak/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/oak/4096/albedo.avif",
+     "detail": "sets/oak/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "concrete",
+   "label": "Poured concrete",
+   "metres": 2,
+   "tint": "paint",
+   "height": 0.003,
+   "average": [
+    0.196,
+    0.16007,
+    0.10922
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/concrete/1024/albedo.avif",
+     "detail": "sets/concrete/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/concrete/2048/albedo.avif",
+     "detail": "sets/concrete/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/concrete/4096/albedo.avif",
+     "detail": "sets/concrete/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "siding",
+   "label": "Lap siding",
+   "metres": 1.96,
+   "tint": "paint",
+   "height": 0.012,
+   "average": [
+    0.41695,
+    0.38536,
+    0.32734
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/siding/1024/albedo.avif",
+     "detail": "sets/siding/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/siding/2048/albedo.avif",
+     "detail": "sets/siding/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/siding/4096/albedo.avif",
+     "detail": "sets/siding/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "steel",
+   "label": "Brushed steel",
+   "metres": 1,
+   "tint": "paint",
+   "height": 0,
+   "average": [
+    0.20587,
+    0.25075,
+    0.29616
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/steel/1024/albedo.avif",
+     "detail": "sets/steel/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/steel/2048/albedo.avif",
+     "detail": "sets/steel/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/steel/4096/albedo.avif",
+     "detail": "sets/steel/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "tile",
+   "label": "White tile",
+   "metres": 1.27,
+   "tint": "paint",
+   "height": 0.003,
+   "average": [
+    0.62381,
+    0.58157,
+    0.48985
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/tile/1024/albedo.avif",
+     "detail": "sets/tile/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/tile/2048/albedo.avif",
+     "detail": "sets/tile/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/tile/4096/albedo.avif",
+     "detail": "sets/tile/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "shingles",
+   "label": "Asphalt shingles",
+   "metres": 8,
+   "tint": "paint",
+   "height": 0.012,
+   "average": [
+    0.11008,
+    0.10628,
+    0.09813
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/shingles/1024/albedo.avif",
+     "detail": "sets/shingles/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/shingles/2048/albedo.avif",
+     "detail": "sets/shingles/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/shingles/4096/albedo.avif",
+     "detail": "sets/shingles/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "maple",
+   "label": "Maple planks",
+   "metres": 1.7,
+   "tint": "texture",
+   "height": 0.001,
+   "average": [
+    0.31245,
+    0.22301,
+    0.13668
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/maple/1024/albedo.avif",
+     "detail": "sets/maple/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/maple/2048/albedo.avif",
+     "detail": "sets/maple/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/maple/4096/albedo.avif",
+     "detail": "sets/maple/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "stucco",
+   "label": "Stucco",
+   "metres": 2,
+   "tint": "paint",
+   "height": 0.004,
+   "average": [
+    0.68342,
+    0.65642,
+    0.63567
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/stucco/1024/albedo.avif",
+     "detail": "sets/stucco/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/stucco/2048/albedo.avif",
+     "detail": "sets/stucco/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/stucco/4096/albedo.avif",
+     "detail": "sets/stucco/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "lawn",
+   "label": "Lawn",
+   "metres": 1.4,
+   "tint": "texture",
+   "height": 0.01,
+   "average": [
+    0.12973,
+    0.16418,
+    0.03552
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/lawn/1024/albedo.avif",
+     "detail": "sets/lawn/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/lawn/2048/albedo.avif",
+     "detail": "sets/lawn/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/lawn/4096/albedo.avif",
+     "detail": "sets/lawn/4096/detail.avif"
+    }
+   }
+  }
+ ],
+ "skies": [
+  {
+   "key": "partly-cloudy",
+   "label": "Partly cloudy",
+   "sunDirection": [
+    0.36098,
+    0.78933,
+    0.49664
+   ],
+   "sunIrradiance": [
+    2.94513,
+    2.98002,
+    3.09405
+   ],
+   "groundRadiance": [
+    0.13163,
+    0.1106,
+    0.0551
+   ],
+   "skyShare": 0.2511,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -8.732,
+     1.1599
+    ],
+    [
+     -8.8172,
+     1.1823
+    ],
+    [
+     -8.9498,
+     1.2482
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/partly-cloudy/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/partly-cloudy/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "clear-noon",
+   "label": "Clear midday",
+   "sunDirection": [
+    -0.0747,
+    0.99688,
+    0.02558
+   ],
+   "sunIrradiance": [
+    2.54862,
+    2.52683,
+    2.38129
+   ],
+   "groundRadiance": [
+    0.08783,
+    0.1257,
+    0.04903
+   ],
+   "skyShare": 0.2001,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -10.0053,
+     1.5444
+    ],
+    [
+     -9.548,
+     1.6801
+    ],
+    [
+     -10.0878,
+     2.298
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/clear-noon/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/clear-noon/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "afternoon",
+   "label": "Afternoon",
+   "sunDirection": [
+    0.55205,
+    0.3533,
+    0.75527
+   ],
+   "sunIrradiance": [
+    0.99015,
+    0.98761,
+    1.0027
+   ],
+   "groundRadiance": [
+    0.05176,
+    0.09008,
+    0.02822
+   ],
+   "skyShare": 0.8888,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -7.5971,
+     5.8657
+    ],
+    [
+     -6.8287,
+     5.6781
+    ],
+    [
+     -7.3505,
+     5.4039
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/afternoon/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/afternoon/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "overcast",
+   "label": "Overcast",
+   "sunDirection": [
+    -0.96282,
+    0.24469,
+    -0.1145
+   ],
+   "sunIrradiance": [
+    0.00781,
+    0.00727,
+    0.00636
+   ],
+   "groundRadiance": [
+    0.05882,
+    0.09285,
+    0.03093
+   ],
+   "skyShare": 0.9994,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -6.8702,
+     2.2819
+    ],
+    [
+     -6.5556,
+     2.2507
+    ],
+    [
+     -6.9969,
+     2.2507
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/overcast/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/overcast/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  }
+ ],
+ "versions": {
+  "sets/brick/1024/albedo.avif": "e6f565d232b1f8da",
+  "sets/brick/1024/detail.avif": "535a856a21e3c213",
+  "sets/brick/2048/albedo.avif": "d05bccae2f29abc7",
+  "sets/brick/2048/detail.avif": "288453f79f55c68f",
+  "sets/brick/4096/albedo.avif": "40c8ab6467e980c5",
+  "sets/brick/4096/detail.avif": "7aa1720aecc10584",
+  "sets/concrete/1024/albedo.avif": "8ad7f1f1502544dc",
+  "sets/concrete/1024/detail.avif": "03989ed08e7f6071",
+  "sets/concrete/2048/albedo.avif": "baba19fa3850c4fc",
+  "sets/concrete/2048/detail.avif": "78bc0da38184ae04",
+  "sets/concrete/4096/albedo.avif": "5660f662334621e4",
+  "sets/concrete/4096/detail.avif": "79491f6da343642d",
+  "sets/lawn/1024/albedo.avif": "bf579f0384fbcfaf",
+  "sets/lawn/1024/detail.avif": "87fff3c8c5e5d73b",
+  "sets/lawn/2048/albedo.avif": "7cc372316326318a",
+  "sets/lawn/2048/detail.avif": "2702128dae39a943",
+  "sets/lawn/4096/albedo.avif": "2bb4e3b75935b824",
+  "sets/lawn/4096/detail.avif": "a52192a440849030",
+  "sets/maple/1024/albedo.avif": "9372f235fc1d8a40",
+  "sets/maple/1024/detail.avif": "55be421f16d13fd1",
+  "sets/maple/2048/albedo.avif": "8351924be0a32837",
+  "sets/maple/2048/detail.avif": "bbf726cecd4f13df",
+  "sets/maple/4096/albedo.avif": "064cd52f5fcc4c91",
+  "sets/maple/4096/detail.avif": "aa379e1ec98a54e5",
+  "sets/oak/1024/albedo.avif": "a02c97c6cc3e42b9",
+  "sets/oak/1024/detail.avif": "738c245e031ed9cd",
+  "sets/oak/2048/albedo.avif": "56172f643b81ae23",
+  "sets/oak/2048/detail.avif": "19b323997f59ba04",
+  "sets/oak/4096/albedo.avif": "a1fe9fd8b9965f50",
+  "sets/oak/4096/detail.avif": "b5335e9e2e308c39",
+  "sets/plaster/1024/albedo.avif": "b17ded54f58415aa",
+  "sets/plaster/1024/detail.avif": "fa08127d272c25fb",
+  "sets/plaster/2048/albedo.avif": "2e5c1ccfa08f9408",
+  "sets/plaster/2048/detail.avif": "27d23164b2e0474f",
+  "sets/plaster/4096/albedo.avif": "9dbae2bd03ff42d8",
+  "sets/plaster/4096/detail.avif": "7b65c3a06f7290df",
+  "sets/shingles/1024/albedo.avif": "2a56a1808afab17f",
+  "sets/shingles/1024/detail.avif": "bcb19c281325d4d3",
+  "sets/shingles/2048/albedo.avif": "3b7fd456675684db",
+  "sets/shingles/2048/detail.avif": "ca79335c159e5bca",
+  "sets/shingles/4096/albedo.avif": "4d0fc4e189a89e50",
+  "sets/shingles/4096/detail.avif": "98e580aa5656795a",
+  "sets/siding/1024/albedo.avif": "ea9f24d7977d9a53",
+  "sets/siding/1024/detail.avif": "4b9d58b15040f507",
+  "sets/siding/2048/albedo.avif": "1751d9bbe20a4287",
+  "sets/siding/2048/detail.avif": "c0b746522f3730fe",
+  "sets/siding/4096/albedo.avif": "26fa469a57037706",
+  "sets/siding/4096/detail.avif": "4e98703395d486b8",
+  "sets/steel/1024/albedo.avif": "a57b7763b28cdf4c",
+  "sets/steel/1024/detail.avif": "fc16b35c526ef45a",
+  "sets/steel/2048/albedo.avif": "3a07e05fb484961c",
+  "sets/steel/2048/detail.avif": "e762736bf819af88",
+  "sets/steel/4096/albedo.avif": "4cef0d9803be8c5a",
+  "sets/steel/4096/detail.avif": "755bec83d9617d24",
+  "sets/stucco/1024/albedo.avif": "6eb4cfd5a1aaa880",
+  "sets/stucco/1024/detail.avif": "770eb23bc1725715",
+  "sets/stucco/2048/albedo.avif": "565612c9a87cab26",
+  "sets/stucco/2048/detail.avif": "32b777783dc551d2",
+  "sets/stucco/4096/albedo.avif": "016fa04656120e87",
+  "sets/stucco/4096/detail.avif": "35c13ba85ebdcdca",
+  "sets/tile/1024/albedo.avif": "9f369608325aa7f4",
+  "sets/tile/1024/detail.avif": "b2db59423ae32a23",
+  "sets/tile/2048/albedo.avif": "7af3589b24e33147",
+  "sets/tile/2048/detail.avif": "e9e0619e10c229f6",
+  "sets/tile/4096/albedo.avif": "290b5b12e668ec69",
+  "sets/tile/4096/detail.avif": "e07d540e325430fe",
+  "skies/afternoon/4096.avif": "63400f480f070fa6",
+  "skies/afternoon/8192.avif": "24cf04e2348ea3e7",
+  "skies/clear-noon/4096.avif": "ff145654af66c2cf",
+  "skies/clear-noon/8192.avif": "6a797b7dc10e1079",
+  "skies/overcast/4096.avif": "f71569dbb9d630a8",
+  "skies/overcast/8192.avif": "9a5bfbb8a4e71370",
+  "skies/partly-cloudy/4096.avif": "0c3aeff4f3ca9b8e",
+  "skies/partly-cloudy/8192.avif": "29ca6c3faaa8f148"
+ }
+}

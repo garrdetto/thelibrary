@@ -17,11 +17,18 @@ namespace hb {
 namespace {
 
 constexpr wgpu::TextureFormat kHdrFormat = wgpu::TextureFormat::RGBA16Float;
+constexpr wgpu::TextureFormat kNormalFormat = wgpu::TextureFormat::RGBA16Float;
+constexpr wgpu::TextureFormat kAoFormat = wgpu::TextureFormat::R8Unorm;
+constexpr wgpu::TextureFormat kMaskFormat = wgpu::TextureFormat::R8Unorm;
 constexpr wgpu::TextureFormat kDepthFormat = wgpu::TextureFormat::Depth32Float;
-constexpr wgpu::TextureFormat kLdrFormat = wgpu::TextureFormat::RGBA8Unorm;
 constexpr wgpu::TextureFormat kShadowFormat = wgpu::TextureFormat::Depth32Float;
 constexpr uint64_t kCascadeStride = 256;
+constexpr uint32_t kMaskSlot = Renderer::kMaxCascades;
+constexpr uint32_t kMaskSize = 1024;
 constexpr float kCasterMargin = 40.0f;
+constexpr float kGrassTile = 2.0f;
+constexpr uint32_t kGrassVertices = 9;
+constexpr float kAnalyticAmbient = 1.35f;
 
 wgpu::VertexAttribute attribute(wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
   wgpu::VertexAttribute out{};
@@ -55,6 +62,35 @@ wgpu::RenderPipeline fullscreenPipeline(const wgpu::Device& device, const char* 
   return device.CreateRenderPipeline(&descriptor);
 }
 
+float halton(uint32_t index, uint32_t base) {
+  float result = 0.0f;
+  float fraction = 1.0f;
+  while (index > 0) {
+    fraction /= static_cast<float>(base);
+    result += fraction * static_cast<float>(index % base);
+    index /= base;
+  }
+  return result;
+}
+
+glm::vec2 jitterFor(uint32_t frame, uint32_t width, uint32_t height) {
+  const uint32_t index = frame % 16 + 1;
+  const glm::vec2 pixels(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
+  return glm::vec2(2.0f * pixels.x / static_cast<float>(std::max(width, 1u)), 2.0f * pixels.y / static_cast<float>(std::max(height, 1u)));
+}
+
+wgpu::RenderPassEncoder colorPass(wgpu::CommandEncoder& encoder, const wgpu::TextureView& view, const wgpu::Color& clear = {0.0, 0.0, 0.0, 1.0}) {
+  wgpu::RenderPassColorAttachment color{};
+  color.view = view;
+  color.loadOp = wgpu::LoadOp::Clear;
+  color.storeOp = wgpu::StoreOp::Store;
+  color.clearValue = clear;
+  wgpu::RenderPassDescriptor descriptor{};
+  descriptor.colorAttachmentCount = 1;
+  descriptor.colorAttachments = &color;
+  return encoder.BeginRenderPass(&descriptor);
+}
+
 }
 
 bool Renderer::create(const Device& device, const Scene& scene) {
@@ -66,15 +102,24 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   meshes_[static_cast<size_t>(BuiltinMesh::Box)] = uploadMesh(gpu, makeBox(glm::vec3(1.0f), 1.0f), "box");
 
   if (!ibl_.create(gpu)) return false;
+  if (!textures_.create(gpu)) return false;
   linearClamp_ = gpu::createSampler(gpu, "linear clamp", wgpu::FilterMode::Linear, wgpu::AddressMode::ClampToEdge);
   shadowSampler_ = gpu::createSampler(gpu, "shadow", wgpu::FilterMode::Linear, wgpu::AddressMode::ClampToEdge, wgpu::CompareFunction::LessEqual);
   frameBuffer_ = gpu::createBuffer(gpu, "frame", sizeof(FrameUniforms), wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst);
-  cascadeBuffer_ = gpu::createBuffer(gpu, "cascades", kCascadeStride * kMaxCascades, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst);
+  cascadeBuffer_ = gpu::createBuffer(gpu, "cascades", kCascadeStride * (kMaxCascades + 1), wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst);
+  grassTileBuffer_ = gpu::createBuffer(gpu, "grass tiles", kMaxGrassTiles * sizeof(glm::vec4), wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst);
+  grassMask_ = gpu::createTexture(gpu, "grass mask", kMaskSize, kMaskSize, 1, kMaskFormat,
+    wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding);
+  grassMaskView_ = grassMask_.CreateView();
+  panorama_ = nullptr;
+  panoramaView_ = nullptr;
+  skyActive_ = false;
 
   createPipelines(device);
   createShadowMap(gpu);
-  uploadMaterials(gpu, scene);
-  return pbrPipeline_ && skyPipeline_ && shadowPipeline_ && tonemapPipeline_ && fxaaPipeline_;
+  packMaterials(gpu, scene);
+  return pbrPipeline_ && prepassPipeline_ && skyPipeline_ && shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
+    tonemapPipeline_ && grassPipeline_;
 }
 
 void Renderer::createPipelines(const Device& device) {
@@ -82,10 +127,13 @@ void Renderer::createPipelines(const Device& device) {
   const wgpu::Device& gpu = device.device();
   const wgpu::ShaderStage vf = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
   const wgpu::ShaderStage fragment = wgpu::ShaderStage::Fragment;
+  const wgpu::ShaderStage vertex = wgpu::ShaderStage::Vertex;
+  constexpr auto e2D = wgpu::TextureViewDimension::e2D;
+  constexpr auto none = wgpu::TextureFormat::Undefined;
 
   sceneLayout_ = gpu::createBindGroupLayout(gpu, "scene", {
-    {Kind::Uniform, vf, wgpu::TextureViewDimension::e2D, wgpu::TextureFormat::Undefined, sizeof(FrameUniforms)},
-    {Kind::Storage, wgpu::ShaderStage::Vertex},
+    {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
+    {Kind::Storage, vertex},
     {Kind::Storage, fragment},
   });
   lightingLayout_ = gpu::createBindGroupLayout(gpu, "lighting", {
@@ -93,17 +141,42 @@ void Renderer::createPipelines(const Device& device) {
     {Kind::ComparisonSampler, fragment},
     {Kind::Texture, fragment, wgpu::TextureViewDimension::Cube},
     {Kind::Texture, fragment, wgpu::TextureViewDimension::Cube},
-    {Kind::Texture, fragment, wgpu::TextureViewDimension::e2D},
+    {Kind::Texture, fragment, e2D},
     {Kind::Sampler, fragment},
+    {Kind::Texture, fragment, e2D},
+    {Kind::Sampler, fragment},
+    {Kind::Texture, fragment, e2D},
   });
   shadowLayout_ = gpu::createBindGroupLayout(gpu, "shadow", {
-    {Kind::UniformDynamic, wgpu::ShaderStage::Vertex, wgpu::TextureViewDimension::e2D, wgpu::TextureFormat::Undefined, 64},
-    {Kind::Storage, wgpu::ShaderStage::Vertex},
+    {Kind::UniformDynamic, vertex, e2D, none, 64},
+    {Kind::Storage, vertex},
   });
-  postLayout_ = gpu::createBindGroupLayout(gpu, "post", {
-    {Kind::Uniform, vf, wgpu::TextureViewDimension::e2D, wgpu::TextureFormat::Undefined, sizeof(FrameUniforms)},
+  skyLayout_ = gpu::createBindGroupLayout(gpu, "sky", {
+    {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
     {Kind::Texture, fragment},
     {Kind::Sampler, fragment},
+  });
+  gtaoLayout_ = gpu::createBindGroupLayout(gpu, "gtao", {
+    {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
+    {Kind::DepthTexture, fragment},
+    {Kind::Texture, fragment},
+  });
+  taaLayout_ = gpu::createBindGroupLayout(gpu, "taa", {
+    {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
+    {Kind::Texture, fragment},
+    {Kind::Texture, fragment},
+    {Kind::DepthTexture, fragment},
+    {Kind::Sampler, fragment},
+    {Kind::Uniform, fragment, e2D, none, 16},
+  });
+  tonemapLayout_ = gpu::createBindGroupLayout(gpu, "tonemap", {
+    {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
+    {Kind::Texture, fragment},
+  });
+  grassLayout_ = gpu::createBindGroupLayout(gpu, "grass", {
+    {Kind::Storage, vertex},
+    {Kind::Texture, vertex},
+    {Kind::Sampler, vertex},
   });
 
   const wgpu::VertexAttribute attributes[] = {
@@ -117,23 +190,24 @@ void Renderer::createPipelines(const Device& device) {
   vertexLayout.attributeCount = 3;
   vertexLayout.attributes = attributes;
 
-  {
-    const wgpu::ShaderModule module = gpu::createShader(gpu, "pbr", {shaders::k_common, shaders::k_pbr});
+  const wgpu::ShaderModule pbr = gpu::createShader(gpu, "pbr", {shaders::k_common, shaders::k_sky_model, shaders::k_lighting, shaders::k_pbr});
+  auto meshPipeline = [&](const char* label, const char* entry, wgpu::TextureFormat format, const wgpu::PipelineLayout& layout, bool writeDepth,
+                        wgpu::CompareFunction compare) {
     wgpu::ColorTargetState color{};
-    color.format = kHdrFormat;
+    color.format = format;
     wgpu::FragmentState fragmentState{};
-    fragmentState.module = module;
-    fragmentState.entryPoint = "fs_main";
+    fragmentState.module = pbr;
+    fragmentState.entryPoint = entry;
     fragmentState.targetCount = 1;
     fragmentState.targets = &color;
     wgpu::DepthStencilState depth{};
     depth.format = kDepthFormat;
-    depth.depthWriteEnabled = wgpu::OptionalBool::True;
-    depth.depthCompare = wgpu::CompareFunction::Less;
+    depth.depthWriteEnabled = writeDepth ? wgpu::OptionalBool::True : wgpu::OptionalBool::False;
+    depth.depthCompare = compare;
     wgpu::RenderPipelineDescriptor descriptor{};
-    descriptor.label = "pbr";
-    descriptor.layout = gpu::createPipelineLayout(gpu, "pbr", {sceneLayout_, lightingLayout_});
-    descriptor.vertex.module = module;
+    descriptor.label = label;
+    descriptor.layout = layout;
+    descriptor.vertex.module = pbr;
     descriptor.vertex.entryPoint = "vs_main";
     descriptor.vertex.bufferCount = 1;
     descriptor.vertex.buffers = &vertexLayout;
@@ -142,7 +216,37 @@ void Renderer::createPipelines(const Device& device) {
     descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
     descriptor.primitive.cullMode = wgpu::CullMode::Back;
     descriptor.primitive.frontFace = wgpu::FrontFace::CCW;
-    pbrPipeline_ = gpu.CreateRenderPipeline(&descriptor);
+    return gpu.CreateRenderPipeline(&descriptor);
+  };
+  prepassPipeline_ = meshPipeline("prepass", "fs_prepass", kNormalFormat, gpu::createPipelineLayout(gpu, "prepass", {sceneLayout_}), true,
+    wgpu::CompareFunction::Less);
+  pbrPipeline_ = meshPipeline("pbr", "fs_main", kHdrFormat,
+    gpu::createPipelineLayout(gpu, "pbr", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::LessEqual);
+
+  {
+    const wgpu::ShaderModule module = gpu::createShader(gpu, "grass",
+      {shaders::k_common, shaders::k_sky_model, shaders::k_lighting, shaders::k_grass});
+    wgpu::ColorTargetState color{};
+    color.format = kHdrFormat;
+    wgpu::FragmentState fragmentState{};
+    fragmentState.module = module;
+    fragmentState.entryPoint = "fs_grass";
+    fragmentState.targetCount = 1;
+    fragmentState.targets = &color;
+    wgpu::DepthStencilState depth{};
+    depth.format = kDepthFormat;
+    depth.depthWriteEnabled = wgpu::OptionalBool::True;
+    depth.depthCompare = wgpu::CompareFunction::Less;
+    wgpu::RenderPipelineDescriptor descriptor{};
+    descriptor.label = "grass";
+    descriptor.layout = gpu::createPipelineLayout(gpu, "grass", {sceneLayout_, lightingLayout_, textures_.layout(), grassLayout_});
+    descriptor.vertex.module = module;
+    descriptor.vertex.entryPoint = "vs_grass";
+    descriptor.fragment = &fragmentState;
+    descriptor.depthStencil = &depth;
+    descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleStrip;
+    descriptor.primitive.cullMode = wgpu::CullMode::None;
+    grassPipeline_ = gpu.CreateRenderPipeline(&descriptor);
   }
 
   {
@@ -152,6 +256,7 @@ void Renderer::createPipelines(const Device& device) {
     positionLayout.stepMode = wgpu::VertexStepMode::Vertex;
     positionLayout.attributeCount = 1;
     positionLayout.attributes = attributes;
+    const wgpu::PipelineLayout layout = gpu::createPipelineLayout(gpu, "shadow", {shadowLayout_});
     wgpu::DepthStencilState depth{};
     depth.format = kShadowFormat;
     depth.depthWriteEnabled = wgpu::OptionalBool::True;
@@ -160,7 +265,7 @@ void Renderer::createPipelines(const Device& device) {
     depth.depthBiasSlopeScale = 2.0f;
     wgpu::RenderPipelineDescriptor descriptor{};
     descriptor.label = "shadow";
-    descriptor.layout = gpu::createPipelineLayout(gpu, "shadow", {shadowLayout_});
+    descriptor.layout = layout;
     descriptor.vertex.module = module;
     descriptor.vertex.entryPoint = "vs_shadow";
     descriptor.vertex.bufferCount = 1;
@@ -169,13 +274,44 @@ void Renderer::createPipelines(const Device& device) {
     descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
     descriptor.primitive.cullMode = wgpu::CullMode::None;
     shadowPipeline_ = gpu.CreateRenderPipeline(&descriptor);
+
+    wgpu::ColorTargetState color{};
+    color.format = kMaskFormat;
+    wgpu::FragmentState fragmentState{};
+    fragmentState.module = module;
+    fragmentState.entryPoint = "fs_mask";
+    fragmentState.targetCount = 1;
+    fragmentState.targets = &color;
+    wgpu::RenderPipelineDescriptor mask{};
+    mask.label = "grass mask";
+    mask.layout = layout;
+    mask.vertex.module = module;
+    mask.vertex.entryPoint = "vs_shadow";
+    mask.vertex.bufferCount = 1;
+    mask.vertex.buffers = &positionLayout;
+    mask.fragment = &fragmentState;
+    mask.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+    mask.primitive.cullMode = wgpu::CullMode::None;
+    maskPipeline_ = gpu.CreateRenderPipeline(&mask);
   }
 
-  const wgpu::ShaderModule post = gpu::createShader(gpu, "post", {shaders::k_common, shaders::k_sky_model, shaders::k_post});
-  const wgpu::PipelineLayout postPipelineLayout = gpu::createPipelineLayout(gpu, "post", {postLayout_});
-  skyPipeline_ = fullscreenPipeline(gpu, "sky", post, "fs_sky", postPipelineLayout, kHdrFormat, true);
-  tonemapPipeline_ = fullscreenPipeline(gpu, "tonemap", post, "fs_tonemap", postPipelineLayout, kLdrFormat, false);
-  fxaaPipeline_ = fullscreenPipeline(gpu, "fxaa", post, "fs_fxaa", postPipelineLayout, surfaceFormat_, false);
+  {
+    const wgpu::ShaderModule module = gpu::createShader(gpu, "sky", {shaders::k_common, shaders::k_sky_model, shaders::k_fullscreen, shaders::k_sky});
+    skyPipeline_ = fullscreenPipeline(gpu, "sky", module, "fs_sky", gpu::createPipelineLayout(gpu, "sky", {skyLayout_}), kHdrFormat, true);
+  }
+  {
+    const wgpu::ShaderModule module = gpu::createShader(gpu, "gtao", {shaders::k_common, shaders::k_fullscreen, shaders::k_gtao});
+    gtaoPipeline_ = fullscreenPipeline(gpu, "gtao", module, "fs_gtao", gpu::createPipelineLayout(gpu, "gtao", {gtaoLayout_}), kAoFormat, false);
+  }
+  {
+    const wgpu::ShaderModule module = gpu::createShader(gpu, "taa", {shaders::k_common, shaders::k_fullscreen, shaders::k_taa});
+    taaPipeline_ = fullscreenPipeline(gpu, "taa", module, "fs_taa", gpu::createPipelineLayout(gpu, "taa", {taaLayout_}), kHdrFormat, false);
+  }
+  {
+    const wgpu::ShaderModule module = gpu::createShader(gpu, "tonemap", {shaders::k_common, shaders::k_fullscreen, shaders::k_tonemap});
+    tonemapPipeline_ = fullscreenPipeline(gpu, "tonemap", module, "fs_tonemap", gpu::createPipelineLayout(gpu, "tonemap", {tonemapLayout_}),
+      surfaceFormat_, false);
+  }
 }
 
 void Renderer::createShadowMap(const wgpu::Device& device) {
@@ -190,9 +326,13 @@ void Renderer::createShadowMap(const wgpu::Device& device) {
 
 void Renderer::setQuality(const Device& device, Quality quality) {
   quality_ = quality;
-  const uint32_t size = quality == Quality::Low ? 1024 : quality == Quality::High ? 2048 : 4096;
-  cascadeCount_ = quality == Quality::Low ? 2 : 4;
-  shadowDistance_ = quality == Quality::Low ? 40.0f : quality == Quality::High ? 80.0f : 120.0f;
+  const uint32_t size = quality == Quality::Low ? 2048 : 4096;
+  cascadeCount_ = quality == Quality::Low ? 3 : 4;
+  shadowDistance_ = quality == Quality::Low ? 50.0f : quality == Quality::High ? 90.0f : 140.0f;
+  parallaxSteps_ = quality == Quality::Low ? 0.0f : quality == Quality::High ? 16.0f : 32.0f;
+  aoSlices_ = quality == Quality::Low ? 2.0f : quality == Quality::High ? 3.0f : 4.0f;
+  grassBlades_ = quality == Quality::Low ? 1600 : quality == Quality::High ? 3000 : 4500;
+  grassRadius_ = quality == Quality::Low ? 14.0f : quality == Quality::High ? 20.0f : 26.0f;
   if (size != shadowSize_) {
     shadowSize_ = size;
     createShadowMap(device.device());
@@ -206,22 +346,94 @@ void Renderer::ensureTargets(const wgpu::Device& gpu, Targets& targets, uint32_t
   const wgpu::TextureUsage usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
   targets.hdr = gpu::createTexture(gpu, "hdr", width, height, 1, kHdrFormat, usage);
   targets.depth = gpu::createTexture(gpu, "depth", width, height, 1, kDepthFormat, usage);
-  targets.ldr = gpu::createTexture(gpu, "ldr", width, height, 1, kLdrFormat, usage);
+  targets.normal = gpu::createTexture(gpu, "normals", width, height, 1, kNormalFormat, usage);
+  targets.ao = gpu::createTexture(gpu, "ambient occlusion", width, height, 1, kAoFormat, usage);
+  for (uint32_t i = 0; i < 2; ++i) {
+    targets.history[i] = gpu::createTexture(gpu, "history", width, height, 1, kHdrFormat, usage);
+    targets.historyView[i] = targets.history[i].CreateView();
+  }
   targets.hdrView = targets.hdr.CreateView();
   targets.depthView = targets.depth.CreateView();
-  targets.ldrView = targets.ldr.CreateView();
+  targets.normalView = targets.normal.CreateView();
+  targets.aoView = targets.ao.CreateView();
+  if (!targets.taaBuffer) targets.taaBuffer = gpu::createBuffer(gpu, "taa", 16, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst);
+  targets.historyValid = false;
   targets.groupsDirty = true;
 }
 
-void Renderer::uploadMaterials(const wgpu::Device& device, const Scene& scene) {
+void Renderer::packMaterials(const wgpu::Device& device, const Scene& scene) {
   std::vector<GpuMaterial> packed;
+  materialSets_.clear();
   packed.reserve(scene.materials().size());
-  for (const Material& material : scene.materials()) packed.push_back(applyGlossRule(material));
-  if (packed.empty()) packed.push_back(applyGlossRule(Material{}));
+  for (const Material& material : scene.materials()) {
+    const int set = textures_.find(material.textureSet);
+    materialSets_.push_back(set);
+    packed.push_back(packMaterial(material, textures_.info(set), textures_.loaded(set)));
+  }
+  if (packed.empty()) {
+    packed.push_back(applyGlossRule(Material{}));
+    materialSets_.push_back(-1);
+  }
   materialBuffer_ = gpu::createBuffer(device, "materials", packed.size() * sizeof(GpuMaterial), wgpu::BufferUsage::Storage, packed.data());
   materialCount_ = static_cast<uint32_t>(packed.size());
+  packedTextureVersion_ = textures_.version();
   groupsDirty_ = true;
 }
+
+uint32_t Renderer::wantedTextures(const Scene& scene) const {
+  uint32_t mask = 0;
+  for (uint32_t set = 0; set < 32; ++set) {
+    if ((usedSets_ & (1u << set)) && !textures_.loaded(static_cast<int>(set))) mask |= 1u << set;
+  }
+  return mask;
+}
+
+void Renderer::defineSky(const SkyDefinition& sky) {
+  skyDefinition_ = sky;
+  skyDefined_ = true;
+  lightingDirty_ = true;
+}
+
+bool Renderer::setSkyPanorama(const Device& device, int bitmap, uint32_t width, uint32_t height) {
+  if (!skyDefined_) return false;
+  wgpu::Texture texture = textures_.importBitmap(device.device(), bitmap, width, height, wgpu::TextureFormat::RGBA8Unorm, "sky panorama");
+  if (!texture) return false;
+  panorama_ = texture;
+  panoramaView_ = texture.CreateView();
+  panoramaWidth_ = width;
+  skyActive_ = true;
+  lightingDirty_ = true;
+  groupsDirty_ = true;
+  return true;
+}
+
+void Renderer::clearSky() {
+  panorama_ = nullptr;
+  panoramaView_ = nullptr;
+  panoramaWidth_ = 0;
+  skyDefined_ = false;
+  skyActive_ = false;
+  lightingDirty_ = true;
+  groupsDirty_ = true;
+}
+
+const wgpu::TextureView& Renderer::panoramaView() const {
+  return skyActive_ && panoramaView_ ? panoramaView_ : ibl_.placeholderPanorama();
+}
+
+SkyParams Renderer::skyParams(float sunAzimuth) const {
+  SkyParams params;
+  if (!skyActive_) return params;
+  const glm::vec3& sun = skyDefinition_.sunDirection;
+  const float low = glm::radians(skyDefinition_.lowElevationDegrees);
+  params.control = glm::vec4(1.0f, sunAzimuth - std::atan2(sun.x, sun.z), std::sin(low), params.control.w);
+  params.logLo = glm::vec4(skyDefinition_.logLo, 0.0f);
+  params.logHi = glm::vec4(skyDefinition_.logHi, 0.0f);
+  params.ground = glm::vec4(skyDefinition_.groundRadiance, (90.0f - skyDefinition_.lowElevationDegrees) / 180.0f);
+  return params;
+}
+
+glm::vec3 Renderer::sunDirection(const Scene& scene) const { return scene.sun().direction(); }
 
 wgpu::Buffer Renderer::ensureStorage(const wgpu::Device& device, wgpu::Buffer& buffer, uint64_t& capacity, uint64_t bytes, const char* label) {
   if (bytes > capacity || !buffer) {
@@ -255,28 +467,35 @@ void Renderer::syncDynamicMeshes(const wgpu::Device& device, const Scene& scene)
 void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   struct Item {
     uint32_t mesh;
+    int set;
     bool casts;
     InstanceData data;
   };
   std::vector<Item> items;
+  usedSets_ = 0;
   auto view = const_cast<Scene&>(scene).registry().view<const Transform, const MeshRenderer>();
   for (auto [entity, transform, renderer] : view.each()) {
     if (!renderer.visible || renderer.mesh >= meshes_.size() || meshes_[renderer.mesh].indexCount == 0) continue;
     const uint32_t material = std::min(renderer.material, materialCount_ - 1);
-    items.push_back({renderer.mesh, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, renderer.flags, 0, 0)}});
+    const int wanted = materialSets_[material];
+    if (wanted >= 0 && wanted < 32) usedSets_ |= 1u << wanted;
+    const int set = textures_.loaded(wanted) ? wanted : -1;
+    items.push_back({renderer.mesh, set, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, renderer.flags, 0, 0)}});
   }
-  std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.mesh < b.mesh; });
+  std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.set != b.set ? a.set < b.set : a.mesh < b.mesh; });
 
   std::vector<InstanceData> all;
   std::vector<InstanceData> casters;
   drawRanges_.clear();
   shadowRanges_.clear();
   for (const Item& item : items) {
-    if (drawRanges_.empty() || drawRanges_.back().mesh != item.mesh) drawRanges_.push_back({item.mesh, static_cast<uint32_t>(all.size()), 0});
+    if (drawRanges_.empty() || drawRanges_.back().mesh != item.mesh || drawRanges_.back().set != item.set) {
+      drawRanges_.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0});
+    }
     drawRanges_.back().count++;
     all.push_back(item.data);
     if (item.casts) {
-      if (shadowRanges_.empty() || shadowRanges_.back().mesh != item.mesh) shadowRanges_.push_back({item.mesh, static_cast<uint32_t>(casters.size()), 0});
+      if (shadowRanges_.empty() || shadowRanges_.back().mesh != item.mesh) shadowRanges_.push_back({item.mesh, -1, static_cast<uint32_t>(casters.size()), 0});
       shadowRanges_.back().count++;
       casters.push_back(item.data);
     }
@@ -287,6 +506,50 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   ensureStorage(device, shadowInstanceBuffer_, shadowInstanceCapacity_, casters.size() * sizeof(InstanceData), "shadow instances");
   device.GetQueue().WriteBuffer(instanceBuffer_, 0, all.data(), all.size() * sizeof(InstanceData));
   device.GetQueue().WriteBuffer(shadowInstanceBuffer_, 0, casters.data(), casters.size() * sizeof(InstanceData));
+}
+
+void Renderer::buildGrassTiles(const wgpu::Device& device, const Scene& scene, const glm::mat4& viewProj) {
+  grassTileCount_ = 0;
+  const glm::vec3 eye = scene.camera().position();
+  const float radius = grassRadius_;
+  if (eye.y > radius) return;
+  std::vector<glm::vec4> tiles;
+  tiles.reserve(kMaxGrassTiles);
+  const int x0 = static_cast<int>(std::floor((eye.x - radius) / kGrassTile));
+  const int x1 = static_cast<int>(std::floor((eye.x + radius) / kGrassTile));
+  const int z0 = static_cast<int>(std::floor((eye.z - radius) / kGrassTile));
+  const int z1 = static_cast<int>(std::floor((eye.z + radius) / kGrassTile));
+  for (int z = z0; z <= z1; ++z) {
+    for (int x = x0; x <= x1; ++x) {
+      const glm::vec2 corner(static_cast<float>(x) * kGrassTile, static_cast<float>(z) * kGrassTile);
+      const glm::vec2 centre = corner + glm::vec2(kGrassTile * 0.5f);
+      const glm::vec2 nearest = glm::clamp(glm::vec2(eye.x, eye.z), corner, corner + glm::vec2(kGrassTile));
+      const float distance = std::sqrt(glm::dot(nearest - glm::vec2(eye.x, eye.z), nearest - glm::vec2(eye.x, eye.z)) + eye.y * eye.y);
+      if (distance > radius) continue;
+      bool outside[6] = {true, true, true, true, true, true};
+      for (int corner3 = 0; corner3 < 8; ++corner3) {
+        const glm::vec4 p = viewProj * glm::vec4(corner.x + ((corner3 & 1) ? kGrassTile : 0.0f), (corner3 & 4) ? 0.3f : 0.0f,
+          corner.y + ((corner3 & 2) ? kGrassTile : 0.0f), 1.0f);
+        outside[0] = outside[0] && p.x < -p.w;
+        outside[1] = outside[1] && p.x > p.w;
+        outside[2] = outside[2] && p.y < -p.w;
+        outside[3] = outside[3] && p.y > p.w;
+        outside[4] = outside[4] && p.z < 0.0f;
+        outside[5] = outside[5] && p.z > p.w;
+      }
+      if (std::any_of(std::begin(outside), std::end(outside), [](bool v) { return v; })) continue;
+      const float centreDistance = std::sqrt(glm::dot(centre - glm::vec2(eye.x, eye.z), centre - glm::vec2(eye.x, eye.z)) + eye.y * eye.y);
+      const float t = std::clamp((centreDistance - radius * 0.3f) / (radius * 0.7f), 0.0f, 1.0f);
+      const float density = 1.0f - t * t * (3.0f - 2.0f * t);
+      if (density <= 0.01f) continue;
+      tiles.emplace_back(corner.x, corner.y, density, 0.0f);
+      if (tiles.size() >= kMaxGrassTiles) break;
+    }
+    if (tiles.size() >= kMaxGrassTiles) break;
+  }
+  if (tiles.empty()) return;
+  device.GetQueue().WriteBuffer(grassTileBuffer_, 0, tiles.data(), tiles.size() * sizeof(glm::vec4));
+  grassTileCount_ = static_cast<uint32_t>(tiles.size());
 }
 
 void Renderer::fitCascades(const Scene& scene, float aspect, FrameUniforms& frame) {
@@ -347,29 +610,48 @@ void Renderer::fitCascades(const Scene& scene, float aspect, FrameUniforms& fram
 }
 
 RenderStats Renderer::render(const Device& device, const Scene& scene, const wgpu::TextureView& target) {
-  return renderTo(device, scene, target, main_, device.width(), device.height());
+  const uint32_t width = device.width();
+  const uint32_t height = device.height();
+  const glm::vec2 jitter = jitterFor(main_.frameIndex, width, height);
+  return renderTo(device, scene, target, main_, width, height, main_.historyValid ? HistoryMode::Blend : HistoryMode::Reset, 0.0f, jitter);
 }
 
-RenderStats Renderer::renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height) {
-  RenderStats stats = renderTo(device, scene, target, offscreen_, width, height);
+RenderStats Renderer::renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height,
+  uint32_t samples) {
+  RenderStats stats;
+  samples = std::max(samples, 1u);
+  for (uint32_t i = 0; i < samples; ++i) {
+    const glm::vec2 jitter = samples > 1 ? jitterFor(i, width, height) : glm::vec2(0.0f);
+    stats = renderTo(device, scene, target, offscreen_, width, height, i == 0 ? HistoryMode::Reset : HistoryMode::Accumulate,
+      1.0f / static_cast<float>(i + 1), jitter);
+  }
   offscreen_ = Targets{};
   return stats;
 }
 
-RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t targetWidth, uint32_t targetHeight) {
+RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t targetWidth,
+  uint32_t targetHeight, HistoryMode mode, float weight, glm::vec2 jitter) {
   const wgpu::Device& gpu = device.device();
   RenderStats stats;
   ensureTargets(gpu, targets, targetWidth, targetHeight);
+  if (!targets.historyValid) mode = HistoryMode::Reset;
 
-  const glm::vec3 sunDirection = scene.sun().direction();
+  const Sun& sun = scene.sun();
+  const glm::vec3 sunDirection = sun.direction();
+  const SkyParams sky = skyParams(sun.azimuth);
   if (lightingDirty_ || glm::length(sunDirection - lastSunDirection_) > 1e-4f) {
-    ibl_.update(gpu, sunDirection);
+    const float lod = panoramaWidth_ > 0 ? std::max(std::log2(static_cast<float>(panoramaWidth_) / (4.0f * SkyIbl::kEnvironmentSize)), 0.0f) : 0.0f;
+    ibl_.update(gpu, sunDirection, sky, panoramaView(), lod);
     lastSunDirection_ = sunDirection;
     lightingDirty_ = false;
   }
 
+  if (textures_.version() != packedTextureVersion_) packMaterials(gpu, scene);
   syncDynamicMeshes(gpu, scene);
   buildInstances(gpu, scene);
+
+  const int lawnSet = textures_.find("lawn");
+  const bool grass = textures_.loaded(lawnSet);
 
   if (groupsDirty_) {
     sceneGroup_ = gpu::createBindGroup(gpu, "scene", sceneLayout_, {
@@ -378,46 +660,120 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     shadowGroup_ = gpu::createBindGroup(gpu, "shadow", shadowLayout_, {
       gpu::bindBuffer(cascadeBuffer_, 64), gpu::bindBuffer(shadowInstanceBuffer_),
     });
-    lightingGroup_ = gpu::createBindGroup(gpu, "lighting", lightingLayout_, {
-      gpu::bindView(shadowArrayView_), gpu::bindSampler(shadowSampler_), gpu::bindView(ibl_.irradianceView()),
-      gpu::bindView(ibl_.prefilterView()), gpu::bindView(ibl_.brdfLutView()), gpu::bindSampler(linearClamp_),
+    maskGroup_ = gpu::createBindGroup(gpu, "grass mask", shadowLayout_, {
+      gpu::bindBuffer(cascadeBuffer_, 64), gpu::bindBuffer(instanceBuffer_),
+    });
+    skyGroup_ = gpu::createBindGroup(gpu, "sky", skyLayout_, {
+      gpu::bindBuffer(frameBuffer_), gpu::bindView(panoramaView()), gpu::bindSampler(ibl_.panoramaSampler()),
+    });
+    grassGroup_ = gpu::createBindGroup(gpu, "grass", grassLayout_, {
+      gpu::bindBuffer(grassTileBuffer_), gpu::bindView(grassMaskView_), gpu::bindSampler(linearClamp_),
     });
     groupsDirty_ = false;
     main_.groupsDirty = true;
     offscreen_.groupsDirty = true;
   }
   if (targets.groupsDirty) {
-    targets.skyGroup = gpu::createBindGroup(gpu, "sky", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.ldrView), gpu::bindSampler(linearClamp_)});
-    targets.tonemapGroup = gpu::createBindGroup(gpu, "tonemap", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.hdrView), gpu::bindSampler(linearClamp_)});
-    targets.fxaaGroup = gpu::createBindGroup(gpu, "fxaa", postLayout_, {gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.ldrView), gpu::bindSampler(linearClamp_)});
+    targets.lightingGroup = gpu::createBindGroup(gpu, "lighting", lightingLayout_, {
+      gpu::bindView(shadowArrayView_), gpu::bindSampler(shadowSampler_), gpu::bindView(ibl_.irradianceView()),
+      gpu::bindView(ibl_.prefilterView()), gpu::bindView(ibl_.brdfLutView()), gpu::bindSampler(linearClamp_),
+      gpu::bindView(panoramaView()), gpu::bindSampler(ibl_.panoramaSampler()), gpu::bindView(targets.aoView),
+    });
+    targets.gtaoGroup = gpu::createBindGroup(gpu, "gtao", gtaoLayout_, {
+      gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.depthView), gpu::bindView(targets.normalView),
+    });
+    for (uint32_t i = 0; i < 2; ++i) {
+      targets.taaGroups[i] = gpu::createBindGroup(gpu, "taa", taaLayout_, {
+        gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.hdrView), gpu::bindView(targets.historyView[1 - i]),
+        gpu::bindView(targets.depthView), gpu::bindSampler(linearClamp_), gpu::bindBuffer(targets.taaBuffer),
+      });
+      targets.tonemapGroups[i] = gpu::createBindGroup(gpu, "tonemap", tonemapLayout_, {
+        gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.historyView[i]),
+      });
+    }
     targets.groupsDirty = false;
   }
 
   const float aspect = static_cast<float>(targetWidth) / static_cast<float>(std::max(targetHeight, 1u));
   const OrbitCamera& camera = scene.camera();
   const glm::mat4 view = camera.view();
-  const glm::mat4 viewProj = camera.projection(aspect) * view;
-  const Sun& sun = scene.sun();
+  const glm::mat4 projection = camera.projection(aspect);
+  glm::mat4 jittered = projection;
+  jittered[2][0] = -jitter.x;
+  jittered[2][1] = -jitter.y;
+  const glm::mat4 viewProj = jittered * view;
+  const glm::mat4 cleanViewProj = projection * view;
+
+  const glm::vec4 lot = scene.lotRect();
+  const glm::vec2 maskMin = glm::vec2(lot.x, lot.y) - glm::vec2(3.0f);
+  const glm::vec2 maskMax = glm::vec2(lot.z, lot.w) + glm::vec2(3.0f);
+  const glm::vec2 maskSize = glm::max(maskMax - maskMin, glm::vec2(1.0f));
+  grassMaskRect_ = glm::vec4(maskMin, 1.0f / maskSize.x, 1.0f / maskSize.y);
 
   FrameUniforms frame{};
   frame.viewProj = viewProj;
   frame.invViewProj = glm::inverse(viewProj);
   frame.view = view;
+  frame.prevViewProj = targets.historyValid ? targets.prevViewProj : cleanViewProj;
   frame.cameraPos = glm::vec4(camera.position(), 0.6f * std::exp2(exposureEv_));
-  frame.sunDir = glm::vec4(sunDirection, sun.intensity);
-  frame.sunColor = glm::vec4(sun.radianceColor(), 0.0f);
+  if (skyActive_) {
+    const glm::vec3 irradiance = skyDefinition_.sunIrradiance;
+    const float intensity = std::max({irradiance.r, irradiance.g, irradiance.b, 1e-6f});
+    frame.sunDir = glm::vec4(sunDirection, intensity);
+    frame.sunColor = glm::vec4(irradiance / intensity, 0.0f);
+  } else {
+    frame.sunDir = glm::vec4(sunDirection, sun.intensity);
+    frame.sunColor = glm::vec4(sun.radianceColor(), 0.0f);
+  }
   fitCascades(scene, aspect, frame);
   frame.shadowParams = glm::vec4(static_cast<float>(cascadeCount_), 0.0f, ibl_.prefilterMaxMip(), 0.0004f);
   frame.viewport = glm::vec4(static_cast<float>(targetWidth), static_cast<float>(targetHeight), 1.0f / static_cast<float>(targetWidth),
     1.0f / static_cast<float>(targetHeight));
-  frame.lighting = glm::vec4(1.35f, 1.0f, 0.0f, 0.0f);
+  frame.lighting = glm::vec4(skyActive_ ? 1.0f : kAnalyticAmbient, 1.0f, parallaxSteps_, aoSlices_);
+  frame.jitter = glm::vec4(jitter, static_cast<float>(targets.frameIndex % 1024), 0.0f);
+  frame.projection = glm::vec4(projection[0][0], projection[1][1], projection[2][2], projection[3][2]);
+  frame.lot = lot;
+  frame.grass = grassMaskRect_;
+  const TextureSetInfo* lawnInfo = textures_.info(lawnSet);
+  frame.lawn = glm::vec4(timeSeconds_, 1.0f, static_cast<float>(grassBlades_), 1.0f / std::max(lawnInfo ? lawnInfo->metres : 1.4f, 0.05f));
+  frame.sky = sky;
   gpu.GetQueue().WriteBuffer(frameBuffer_, 0, &frame, sizeof(frame));
 
-  std::array<uint8_t, kCascadeStride * kMaxCascades> cascadeData{};
+  std::array<uint8_t, kCascadeStride * (kMaxCascades + 1)> cascadeData{};
   for (uint32_t i = 0; i < kMaxCascades; ++i) std::memcpy(cascadeData.data() + i * kCascadeStride, &frame.cascadeViewProj[i], sizeof(glm::mat4));
+  {
+    const glm::vec2 centre = (maskMin + maskMax) * 0.5f;
+    const glm::vec2 half = maskSize * 0.5f;
+    const glm::mat4 maskView = glm::lookAt(glm::vec3(centre.x, 5.0f, centre.y), glm::vec3(centre.x, 0.0f, centre.y), glm::vec3(0.0f, 0.0f, -1.0f));
+    const glm::mat4 maskMatrix = glm::ortho(-half.x, half.x, -half.y, half.y, 4.4f, 6.0f) * maskView;
+    std::memcpy(cascadeData.data() + kMaskSlot * kCascadeStride, &maskMatrix, sizeof(glm::mat4));
+  }
   gpu.GetQueue().WriteBuffer(cascadeBuffer_, 0, cascadeData.data(), cascadeData.size());
 
+  const glm::vec4 taaParams(mode == HistoryMode::Blend ? 0.0f : mode == HistoryMode::Reset ? 1.0f : 2.0f, weight, 0.0f, 0.0f);
+  gpu.GetQueue().WriteBuffer(targets.taaBuffer, 0, &taaParams, sizeof(taaParams));
+
+  if (grass) buildGrassTiles(gpu, scene, viewProj);
+  else grassTileCount_ = 0;
+
   wgpu::CommandEncoder encoder = gpu.CreateCommandEncoder();
+
+  auto drawMeshes = [&](wgpu::RenderPassEncoder& pass, const std::vector<DrawRange>& ranges, bool skipGround, bool bindSets, bool count) {
+    int boundSet = -2;
+    for (const DrawRange& range : ranges) {
+      if (skipGround && range.mesh == static_cast<uint32_t>(BuiltinMesh::Ground)) continue;
+      if (bindSets && range.set != boundSet) {
+        pass.SetBindGroup(2, textures_.group(range.set));
+        boundSet = range.set;
+      }
+      const GpuMesh& mesh = meshes_[range.mesh];
+      pass.SetVertexBuffer(0, mesh.vertices);
+      pass.SetIndexBuffer(mesh.indices, wgpu::IndexFormat::Uint32);
+      pass.DrawIndexed(mesh.indexCount, range.count, 0, 0, range.first);
+      stats.draws++;
+      if (count) stats.triangles += mesh.indexCount / 3 * range.count;
+    }
+  };
 
   for (uint32_t cascade = 0; cascade < cascadeCount_; ++cascade) {
     wgpu::RenderPassDepthStencilAttachment depth{};
@@ -431,11 +787,47 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetPipeline(shadowPipeline_);
     const uint32_t offset = static_cast<uint32_t>(cascade * kCascadeStride);
     pass.SetBindGroup(0, shadowGroup_, 1, &offset);
-    for (const DrawRange& range : shadowRanges_) {
-      const GpuMesh& mesh = meshes_[range.mesh];
-      pass.SetVertexBuffer(0, mesh.vertices);
-      pass.SetIndexBuffer(mesh.indices, wgpu::IndexFormat::Uint32);
-      pass.DrawIndexed(mesh.indexCount, range.count, 0, 0, range.first);
+    drawMeshes(pass, shadowRanges_, false, false, false);
+    pass.End();
+  }
+
+  {
+    wgpu::RenderPassColorAttachment color{};
+    color.view = targets.normalView;
+    color.loadOp = wgpu::LoadOp::Clear;
+    color.storeOp = wgpu::StoreOp::Store;
+    color.clearValue = {0.0, 0.0, 1.0, 0.0};
+    wgpu::RenderPassDepthStencilAttachment depth{};
+    depth.view = targets.depthView;
+    depth.depthLoadOp = wgpu::LoadOp::Clear;
+    depth.depthStoreOp = wgpu::StoreOp::Store;
+    depth.depthClearValue = 1.0f;
+    wgpu::RenderPassDescriptor descriptor{};
+    descriptor.colorAttachmentCount = 1;
+    descriptor.colorAttachments = &color;
+    descriptor.depthStencilAttachment = &depth;
+    wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+    pass.SetPipeline(prepassPipeline_);
+    pass.SetBindGroup(0, sceneGroup_);
+    drawMeshes(pass, drawRanges_, false, false, false);
+    pass.End();
+  }
+
+  if (grass) {
+    wgpu::RenderPassEncoder pass = colorPass(encoder, grassMaskView_);
+    pass.SetPipeline(maskPipeline_);
+    const uint32_t offset = static_cast<uint32_t>(kMaskSlot * kCascadeStride);
+    pass.SetBindGroup(0, maskGroup_, 1, &offset);
+    drawMeshes(pass, drawRanges_, true, false, false);
+    pass.End();
+  }
+
+  {
+    wgpu::RenderPassEncoder pass = colorPass(encoder, targets.aoView, {1.0, 1.0, 1.0, 1.0});
+    if (aoSlices_ > 0.0f) {
+      pass.SetPipeline(gtaoPipeline_);
+      pass.SetBindGroup(0, targets.gtaoGroup);
+      pass.Draw(3);
       stats.draws++;
     }
     pass.End();
@@ -449,7 +841,7 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     color.clearValue = {0.0, 0.0, 0.0, 1.0};
     wgpu::RenderPassDepthStencilAttachment depth{};
     depth.view = targets.depthView;
-    depth.depthLoadOp = wgpu::LoadOp::Clear;
+    depth.depthLoadOp = wgpu::LoadOp::Load;
     depth.depthStoreOp = wgpu::StoreOp::Store;
     depth.depthClearValue = 1.0f;
     wgpu::RenderPassDescriptor descriptor{};
@@ -459,42 +851,51 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
     pass.SetPipeline(pbrPipeline_);
     pass.SetBindGroup(0, sceneGroup_);
-    pass.SetBindGroup(1, lightingGroup_);
-    for (const DrawRange& range : drawRanges_) {
-      const GpuMesh& mesh = meshes_[range.mesh];
-      pass.SetVertexBuffer(0, mesh.vertices);
-      pass.SetIndexBuffer(mesh.indices, wgpu::IndexFormat::Uint32);
-      pass.DrawIndexed(mesh.indexCount, range.count, 0, 0, range.first);
+    pass.SetBindGroup(1, targets.lightingGroup);
+    drawMeshes(pass, drawRanges_, false, true, true);
+    if (grass && grassTileCount_ > 0) {
+      pass.SetPipeline(grassPipeline_);
+      pass.SetBindGroup(0, sceneGroup_);
+      pass.SetBindGroup(1, targets.lightingGroup);
+      pass.SetBindGroup(2, textures_.group(lawnSet));
+      pass.SetBindGroup(3, grassGroup_);
+      const uint32_t blades = grassTileCount_ * grassBlades_;
+      pass.Draw(kGrassVertices, blades, 0, 0);
       stats.draws++;
-      stats.triangles += mesh.indexCount / 3 * range.count;
+      stats.triangles += blades * (kGrassVertices - 2);
     }
     pass.SetPipeline(skyPipeline_);
-    pass.SetBindGroup(0, targets.skyGroup);
+    pass.SetBindGroup(0, skyGroup_);
     pass.Draw(3);
     stats.draws++;
     pass.End();
   }
 
-  auto fullscreen = [&](const wgpu::TextureView& view, const wgpu::RenderPipeline& pipeline, const wgpu::BindGroup& group) {
-    wgpu::RenderPassColorAttachment color{};
-    color.view = view;
-    color.loadOp = wgpu::LoadOp::Clear;
-    color.storeOp = wgpu::StoreOp::Store;
-    wgpu::RenderPassDescriptor descriptor{};
-    descriptor.colorAttachmentCount = 1;
-    descriptor.colorAttachments = &color;
-    wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-    pass.SetPipeline(pipeline);
-    pass.SetBindGroup(0, group);
+  const uint32_t write = targets.historyIndex;
+  {
+    wgpu::RenderPassEncoder pass = colorPass(encoder, targets.historyView[write]);
+    pass.SetPipeline(taaPipeline_);
+    pass.SetBindGroup(0, targets.taaGroups[write]);
     pass.Draw(3);
     pass.End();
     stats.draws++;
-  };
-  fullscreen(targets.ldrView, tonemapPipeline_, targets.tonemapGroup);
-  fullscreen(target, fxaaPipeline_, targets.fxaaGroup);
+  }
+  {
+    wgpu::RenderPassEncoder pass = colorPass(encoder, target);
+    pass.SetPipeline(tonemapPipeline_);
+    pass.SetBindGroup(0, targets.tonemapGroups[write]);
+    pass.Draw(3);
+    pass.End();
+    stats.draws++;
+  }
 
   wgpu::CommandBuffer commands = encoder.Finish();
   gpu.GetQueue().Submit(1, &commands);
+
+  targets.prevViewProj = cleanViewProj;
+  targets.historyIndex = 1 - write;
+  targets.historyValid = true;
+  targets.frameIndex++;
   return stats;
 }
 

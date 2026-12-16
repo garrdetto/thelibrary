@@ -17,6 +17,16 @@ struct Material {
   float roughness = 0.5f;
   float metallic = 0.0f;
   SurfaceClass surface = SurfaceClass::Matte;
+  /** Key of the photographic texture set (see scripts/homebuilder/asset-sources.json), or null for a flat colour. */
+  const char* textureSet = nullptr;
+};
+
+/** How a texture set dresses a material: its real-world size, whether the finish colour tints it, and its relief depth. */
+struct TextureSetInfo {
+  float metres = 1.0f;
+  bool paint = false;
+  float height = 0.0f;
+  glm::vec3 average{0.5f};
 };
 
 struct GpuMaterial {
@@ -25,13 +35,20 @@ struct GpuMaterial {
   float metallic;
   float specular;
   float surface;
+  /** x 1 / metres (0: no texture), y relief depth in metres, z 1 when the finish colour tints the texture, w 1 when loaded. */
+  glm::vec4 texture;
+  /** The finish colour divided by the texture's average colour, for tinted sets. */
+  glm::vec4 tint;
 };
 
-static_assert(sizeof(GpuMaterial) == 32);
+static_assert(sizeof(GpuMaterial) == 64);
 
 constexpr float kGlossShare = 0.15f;
 constexpr float kMatteMinRoughness = 0.85f;
 
 GpuMaterial applyGlossRule(const Material& material);
+
+/** applyGlossRule plus the texture terms for a set that is (or is not yet) on the GPU. */
+GpuMaterial packMaterial(const Material& material, const TextureSetInfo* set, bool loaded);
 
 }

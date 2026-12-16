@@ -63,3 +63,5 @@ modules-src/quarry/web/data/
 .homebuilder-build/
 
 .homebuilder-qa/
+.homebuilder-assets/
+public/modules/homebuilder/assets/

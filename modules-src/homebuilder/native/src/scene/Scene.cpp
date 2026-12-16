@@ -55,14 +55,13 @@ Scene::Scene() {
   const doc::FinishInfo* finishes = doc::finishTable(count);
   finishBase_ = static_cast<uint32_t>(materials_.size());
   for (uint32_t i = 0; i < count; ++i) addMaterial(finishes[i].material);
-  lotMaterial_ = addMaterial({{0.36f, 0.42f, 0.27f}, 1.0f, 0.0f, SurfaceClass::Matte});
-  surroundMaterial_ = addMaterial({{0.26f, 0.31f, 0.2f}, 1.0f, 0.0f, SurfaceClass::Matte});
+  lawnMaterial_ = addMaterial({{0.2f, 0.27f, 0.11f}, 1.0f, 0.0f, SurfaceClass::Matte, "lawn"});
 
-  Transform surround;
-  surround.scale = glm::vec3(6.0f, 1.0f, 6.0f);
-  surround.position.y = -0.02f;
-  surround_ = add(BuiltinMesh::Ground, surroundMaterial_, surround, false);
-  lot_ = add(BuiltinMesh::Box, lotMaterial_, Transform{}, false);
+  Transform ground;
+  ground.scale = glm::vec3(100.0f, 1.0f, 100.0f);
+  ground.position.y = -0.005f;
+  ground_ = add(BuiltinMesh::Ground, lawnMaterial_, ground, false);
+  registry_.get<MeshRenderer>(ground_).flags = RenderGround;
 
   buildMaterialTestScene();
   showLab(false);
@@ -95,9 +94,7 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
   if (all) {
     for (auto& [id, entity] : objects_) registry_.destroy(entity);
     objects_.clear();
-    Transform& lot = registry_.get<Transform>(lot_);
-    lot.scale = glm::vec3(document.lot.width, 0.04f, document.lot.depth);
-    lot.position = glm::vec3(0.0f, -0.02f, 0.0f);
+    lotRect_ = glm::vec4(-document.lot.width * 0.5f, -document.lot.depth * 0.5f, document.lot.width * 0.5f, document.lot.depth * 0.5f);
     for (const doc::Object& object : document.objects) {
       if (object.kind != doc::ObjectKind::Block) continue;
       const entt::entity entity = add(BuiltinMesh::Box, 0, Transform{});
