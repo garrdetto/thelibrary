@@ -349,7 +349,10 @@ bool fitToDocument(Object& object, const Document& document) {
     const Object* host = document.find(object.host);
     if (!host || host->kind != ObjectKind::Wall) return false;
     object.level = host->level;
-    object.position.x = std::floor(std::clamp(object.position.x, 0.0f, host->length()) * 1000.0f + 1e-3f) / 1000.0f;
+    // Whole millimetres within the wall: an offset already on the wall is only rounded (so it never drifts on reload),
+    // and one past the wall's end takes the last whole millimetre on it.
+    const float room = std::floor(static_cast<double>(host->length()) * 1000.0 + 1e-6) / 1000.0;
+    object.position.x = std::isfinite(object.position.x) ? std::clamp(mm(object.position.x), 0.0f, room) : 0.0f;
     return true;
   }
   if (!object.isHosted()) return true;

@@ -2,6 +2,7 @@
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -766,7 +767,8 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object.size = {29.876543f, 0.0f, 19.876543f};
         object.pitch = 179.876543f;
         object.style = kDeckStyleMask;
-        object.model = 4;
+        // Right-hand stairs: "right" is the longest side key, and a deck on a wall takes no back stairs.
+        object.model = static_cast<uint32_t>(DeckSide::Right) + 1;
         object.a = {-1.876543f, 3.876543f};
       } else {
         size_t longest = 0;
@@ -786,6 +788,12 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
     validate(document);
     REQUIRE(document.objects.size() == kMaxObjects);
     REQUIRE(!document.lot.terrain.flat());
+    if (kind == ObjectKind::Deck) {
+      // Every deck record keeps its stairs and lights through validation, so the size measured is the largest.
+      CHECK(std::all_of(document.objects.begin() + 1, document.objects.end(), [](const Object& object) {
+        return object.kind == ObjectKind::Deck && object.model == static_cast<uint32_t>(DeckSide::Right) + 1 && object.style == kDeckStyleMask;
+      }));
+    }
     const std::string json = toJson(document);
     MESSAGE(kindKey(kind) << " document: " << json.size() << " bytes");
     CHECK(json.size() + 4096 <= kMaxDocumentBytes);
@@ -2058,7 +2066,8 @@ TEST_CASE("deck stairs land on the graded ground with even risers no taller than
   CHECK(run.rise * static_cast<float>(run.risers) == doctest::Approx(1.2f - run.foot).epsilon(1e-4));
   // The foot is the ground where the bottom tread lands, which the dig lowered below the deck's own ground.
   const float reach = static_cast<float>(run.risers - 1) * run.run + run.run * 0.5f;
-  CHECK(run.foot == doctest::Approx(groundHeight(document.lot, {0.0f, 1.5f + reach})).epsilon(0.01));
+  // The foot is the highest ground under the pad, so the pad is never buried.
+  CHECK(run.foot >= groundHeight(document.lot, {0.0f, 1.5f + reach}) - 1e-4f);
   CHECK(run.foot < groundHeight(document.lot, {0.0f, 1.5f}));
   const hb::deck::Stairs flat = hb::deck::stairs(deck, frame, Lot{});
   CHECK(flat.risers < run.risers);
@@ -2172,7 +2181,8 @@ TEST_CASE("deck stairs settle on a riser count that fits where they land, even w
   REQUIRE(run.risers > 0);
   CHECK(run.rise <= hb::deck::kMaxRise + 1e-5f);
   const float reach = static_cast<float>(run.risers - 1) * run.run + run.run * 0.5f;
-  CHECK(run.foot == doctest::Approx(groundHeight(lot, {0.0f, 1.5f + reach})).epsilon(1e-4));
+  // The foot is the highest ground under the pad, so the pad is never buried.
+  CHECK(run.foot >= groundHeight(lot, {0.0f, 1.5f + reach}) - 1e-4f);
   CHECK(run.rise * static_cast<float>(run.risers) == doctest::Approx(1.0f - run.foot).epsilon(1e-4));
   for (int tread = 1; tread < run.risers; ++tread) {
     const float at = 1.5f + static_cast<float>(tread - 1) * run.run + run.run * 0.5f;
@@ -2189,7 +2199,8 @@ TEST_CASE("deck stairs settle on a riser count that fits where they land, even w
   REQUIRE(down.risers > 0);
   CHECK(down.rise <= hb::deck::kMaxRise + 1e-5f);
   const float downReach = static_cast<float>(down.risers - 1) * down.run + down.run * 0.5f;
-  CHECK(down.foot == doctest::Approx(groundHeight(cliff, {0.0f, 1.5f + downReach})).epsilon(1e-4));
+  // The foot is the highest ground under the pad, so the pad is never buried.
+  CHECK(down.foot >= groundHeight(cliff, {0.0f, 1.5f + downReach}) - 1e-4f);
 }
 
 TEST_CASE("a deck on a wall at the lot's edge keeps its place when the wall goes, through undo, redo and reload") {

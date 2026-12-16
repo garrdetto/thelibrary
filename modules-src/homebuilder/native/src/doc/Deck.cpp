@@ -392,8 +392,9 @@ void buildRailings(Context& c) {
     const glm::vec2 a = e.start - e.out * inset + e.dir * inset;
     const float length = e.length - 2.0f * inset;
     if (length < 0.1f) continue;
+    // The guard opens only where stairs can actually be built; otherwise it runs on unbroken.
     const Gap gap = stairGap(d, side, e);
-    if (gap.open) {
+    if (gap.open && stairs(d, c.f, c.lot).risers > 0) {
       const float g0 = std::clamp(gap.from - inset, 0.0f, length);
       const float g1 = std::clamp(gap.to - inset, 0.0f, length);
       if (g0 > 0.05f) buildGuard(c, a, a + e.dir * g0, base, posts);
@@ -455,7 +456,7 @@ void buildStairs(Context& c) {
     const float near = static_cast<float>(k - 1) * run.run;
     for (int b = 0; b < 2; ++b) {
       const float w0 = near + static_cast<float>(b) * (run.run * 0.5f);
-      const float w1 = near + static_cast<float>(b + 1) * (run.run * 0.5f) - kBoardGap + (b == 1 ? 0.025f : 0.0f);
+      const float w1 = near + static_cast<float>(b + 1) * (run.run * 0.5f) - kBoardGap + (b == 1 ? kNosing : 0.0f);
       const glm::vec2 p0 = left + e.out * w0;
       const glm::vec2 p1 = left + e.out * w1;
       const std::vector<glm::vec3> outline = {c.f.world(p0.x, y - kBoardThickness, p0.y), c.f.world(p1.x, y - kBoardThickness, p1.y),
@@ -484,12 +485,15 @@ void buildStairs(Context& c) {
   // A concrete pad at the foot.
   {
     const float near = length - 0.05f;
-    const glm::vec2 lo = left - e.dir * 0.15f + e.out * near;
+    const glm::vec2 lo = left - e.dir * kPadMargin + e.out * near;
     std::vector<glm::vec3> outline;
-    for (const glm::vec2 q : {lo, lo + e.dir * (width + 0.3f), lo + e.dir * (width + 0.3f) + e.out * 0.9f, lo + e.out * 0.9f}) {
-      outline.push_back(c.f.world(q.x, run.foot - 0.1f, q.y));
+    // Level on top at the foot, deep enough to meet the lowest ground under it.
+    const float depth = std::max(0.12f, run.foot - run.padBottom + 0.12f);
+    for (const glm::vec2 q : {lo, lo + e.dir * (width + 2.0f * kPadMargin), lo + e.dir * (width + 2.0f * kPadMargin) + e.out * kPadDepth,
+                              lo + e.out * kPadDepth}) {
+      outline.push_back(c.f.world(q.x, run.foot + 0.02f - depth, q.y));
     }
-    c.meshes[c.concrete].prism(outline, 0.12f, dir3, c.shift());
+    c.meshes[c.concrete].prism(outline, depth, dir3, c.shift());
   }
   // Handrails on both sides of a run with more than a few risers.
   if (run.risers <= kHandrailRisers) return;
@@ -563,34 +567,59 @@ Object detached(const Object& deck, const Object& wall) {
   return out;
 }
 
+namespace {
+
+/** The highest and lowest ground under a rectangle beside a deck side: `width` along the side from `from`, and `near` to `far`
+ * out from it. Sampled at least every 5 cm each way, corners included: the ground is flat between its 0.5 m grid samples
+ * within each triangle, so this is within millimetres of the true extremes. */
+glm::vec2 groundUnder(const doc::Lot& lot, const Frame& f, const Edge& e, float from, float width, float near, float far) {
+  const int across = std::max(1, static_cast<int>(std::ceil(width / 0.05f)));
+  const int along = std::max(1, static_cast<int>(std::ceil((far - near) / 0.05f)));
+  glm::vec2 range(1e9f, -1e9f);
+  for (int i = 0; i <= across; ++i) {
+    const glm::vec2 base = e.start + e.dir * (from + width * static_cast<float>(i) / static_cast<float>(across));
+    for (int j = 0; j <= along; ++j) {
+      const glm::vec2 p = base + e.out * (near + (far - near) * static_cast<float>(j) / static_cast<float>(along));
+      const float h = doc::groundHeight(lot, f.world(p.x, p.y));
+      range.x = std::min(range.x, h);
+      range.y = std::max(range.y, h);
+    }
+  }
+  return range;
+}
+
+}
+
 Stairs stairs(const Object& deck, const Frame& f, const doc::Lot& lot) {
   Stairs out;
   if (deck.model == doc::kNoStairs) return out;
   const auto side = static_cast<DeckSide>(deck.model - 1);
   const Edge e = edgeOf(deck, side);
   const Gap gap = stairGap(deck, side, e);
-  const glm::vec2 middle = e.start + e.dir * ((gap.from + gap.to) * 0.5f);
-  // Try each riser count from the fewest: the first whose landing lies low enough for risers of at most kMaxRise, with no
-  // tread buried in the slope on the way down, is the run a builder would choose. Ground too steep for any straight run
-  // within kMaxRisers gets no stairs.
+  const float width = gap.to - gap.from;
+  // Try each riser count from the fewest: the first whose landing pad lies low enough for risers of at most kMaxRise, with no
+  // part of any tread (nosing included) in the ground on the way down, is the run a builder would choose. The foot is the
+  // highest ground under the pad, so the pad is never buried; ground too steep for any run within kMaxRisers gets no stairs.
   for (int risers = 1; risers <= kMaxRisers; ++risers) {
-    const float reach = static_cast<float>(risers - 1) * kTread + kTread * 0.5f;
-    const glm::vec2 land = middle + e.out * reach;
-    const float foot = doc::groundHeight(lot, f.world(land.x, land.y));
+    const float length = static_cast<float>(risers - 1) * kTread;
+    const glm::vec2 pad = groundUnder(lot, f, e, gap.from - kPadMargin, width + 2.0f * kPadMargin, length - 0.05f, length + kPadDepth);
+    const float foot = pad.y;
     const float height = f.elevation - foot;
     if (risers == 1 && height < 0.05f) return out;
-    if (height < 0.05f || height / static_cast<float>(risers) > kMaxRise + 1e-4f) continue;
-    const float rise = height / static_cast<float>(risers);
+    if (height < 0.05f || height > static_cast<float>(risers) * kMaxRise + 1e-5f) continue;
+    const float rise = std::min(kMaxRise, height / static_cast<float>(risers));
     bool clear = true;
     for (int tread = 1; tread < risers && clear; ++tread) {
-      const glm::vec2 at = middle + e.out * (static_cast<float>(tread - 1) * kTread + kTread * 0.5f);
-      clear = doc::groundHeight(lot, f.world(at.x, at.y)) <= f.elevation - rise * static_cast<float>(tread) + 0.02f;
+      const float near = static_cast<float>(tread - 1) * kTread;
+      const float underside = f.elevation - rise * static_cast<float>(tread) - kBoardThickness;
+      clear = groundUnder(lot, f, e, gap.from, width, near, near + kTread + kNosing).y <= underside;
     }
     if (!clear) continue;
     out.risers = risers;
-    out.rise = rise;
+    out.rise = height / static_cast<float>(risers);
     out.run = kTread;
     out.foot = foot;
+    out.padBottom = pad.x;
     return out;
   }
   return out;

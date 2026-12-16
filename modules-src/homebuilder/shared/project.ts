@@ -111,7 +111,8 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     const all = (values: unknown[]) => values.every((value) => value !== undefined)
     const none = (values: unknown[]) => values.every((value) => value === undefined)
     return (all(free) && none(attached)) || (all(attached) && none(free))
-  }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).'),
+  }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).')
+    .refine((deck) => deck.host === undefined || deck.stairs?.side !== 'back', 'A deck on a wall has no stairs at its back, which is the wall.'),
 ])
 
 export type ProjectObject = z.infer<typeof projectObjectSchema>

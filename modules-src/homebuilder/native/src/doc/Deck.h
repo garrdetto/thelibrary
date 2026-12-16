@@ -28,6 +28,10 @@ constexpr float kBalusterSize = 0.038f;
 constexpr float kBalusterGap = 0.095f;
 constexpr float kMaxRise = 0.19f;
 constexpr float kTread = 0.27f;
+// The nosing past each tread's riser, and the concrete pad at the foot: its reach past the stairs' sides and its depth.
+constexpr float kNosing = 0.025f;
+constexpr float kPadMargin = 0.15f;
+constexpr float kPadDepth = 0.9f;
 // The most risers a straight run may have (6 m up plus 8 m of graded fall is 74).
 constexpr int kMaxRisers = 80;
 // Detailed deck geometry for the whole document stops here; decks past it are drawn as plain slabs.
@@ -66,6 +70,8 @@ struct Stairs {
   float rise = 0.0f;
   float run = 0.0f;
   float foot = 0.0f;
+  // The lowest ground under the pad at the foot, which the pad reaches down to.
+  float padBottom = 0.0f;
 };
 Stairs stairs(const doc::Object& deck, const Frame& frame, const doc::Lot& lot);
 
