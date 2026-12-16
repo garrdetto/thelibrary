@@ -1249,3 +1249,31 @@ TEST_CASE("a low angled partition ending on a thick wall still sets both rooms' 
   CHECK(arch::ceilingAt(built, 0, {1.0f, 3.0f}) == doctest::Approx(2.2f));
   CHECK(arch::ceilingAt(built, 0, {9.0f, 3.0f}) == doctest::Approx(2.2f));
 }
+
+TEST_CASE("the id cursor steps over a waiting item's id") {
+  Document document;
+  Object host = wall({0, 0}, {3, 0});
+  host.id = 5;
+  Object picture = wallItem("picture-landscape", 5, 1.5f, 1.2f);
+  picture.id = 4;
+  // With the top id in use the ids have wrapped, so loading keeps a free cursor below the others where it is.
+  Object top = block({4, 0, 4}, {1, 1, 1});
+  top.id = kMaxObjectId;
+  document.objects = {host, picture, top};
+  document.nextId = 3;
+  Editor editor;
+  editor.replace(document);
+  REQUIRE(editor.document().nextId == 3);
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  Object wallEdit = *editor.document().find(5);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(4) == nullptr);
+  CHECK(editor.create(block({6, 0, 6}, {1, 1, 1})) == 3);
+  CHECK(editor.document().nextId == 6);
+  CHECK(editor.create(block({8, 0, 8}, {1, 1, 1})) == 6);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(4)->kind == ObjectKind::Item);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
