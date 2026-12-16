@@ -919,6 +919,22 @@ try {
     farthest = Math.max(farthest, Math.hypot(x, z + 6))
   })
   check('A click released where it was pressed grades only under the brush', padLot.terrain && farthest <= 2.5 + padCell, `graded out to ${farthest.toFixed(2)} m`)
+  check('Strength is off for Level, which sets the height outright', await page.isDisabled('#lot-strength'))
+  // A move shorter than the dab spacing, let go at once, still grades where it ended.
+  await page.evaluate(() => {
+    const input = document.getElementById('lot-radius')
+    input.value = '0.5'
+    input.dispatchEvent(new Event('input'))
+  })
+  const shortFrom = await screenOf(8, 0, 2)
+  const shortTo = await screenOf(8.45, 0, 2)
+  await page.mouse.move(shortFrom.x, shortFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(shortTo.x, shortTo.y)
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const shortEnd = heightAt(await lotState(), 8.5, 2)
+  check('A short move released at once grades where it ended', shortEnd >= 900, `${shortEnd} mm at its end`)
   // Adding a block puts the brush down, so editing it never joins a grading stroke.
   await canvas.focus()
   await page.keyboard.press('b')

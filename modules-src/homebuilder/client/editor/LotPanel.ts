@@ -44,8 +44,10 @@ type Stroke = {
   start: [number, number]
   startHeight: number
   at: [number, number]
-  /** Where the last dab landed. */
+  /** Where the last dab landed: the path is painted on from here. */
   painted: [number, number]
+  /** The pointer is off the ground (above the horizon): the brush rests until it is back. */
+  lost: boolean
   last: number
   frame: number
 }
@@ -167,6 +169,10 @@ export class LotPanel {
     this.mode = mode
     for (const button of this.modeButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.grade) === mode))
     this.hint.textContent = mode === null ? 'Choose a brush to grade the ground.' : modeHints[mode]
+    // Level and Slope set the ground to a height outright, so strength does not apply to them.
+    const absolute = mode === GradeMode.Level || mode === GradeMode.Slope
+    this.strength.disabled = absolute
+    this.strength.title = absolute ? 'Level and Slope set the ground to the height given, at full strength.' : ''
     this.hooks.grading(mode !== null)
     if (mode !== null) {
       this.hooks.status(`${modeNames[mode]}: ${modeHints[mode]} Escape stops grading.`)
@@ -218,6 +224,7 @@ export class LotPanel {
       startHeight: point.y,
       at: [point.x, point.z],
       painted: [point.x, point.z],
+      lost: false,
       last: performance.now(),
       frame: 0,
     }
@@ -230,8 +237,18 @@ export class LotPanel {
 
   move(point: GroundPoint | null) {
     const stroke = this.stroke
-    if (!stroke || !point) return
+    if (!stroke) return
+    if (!point) {
+      stroke.lost = true
+      this.sendOverlay(null)
+      return
+    }
     stroke.at = [point.x, point.z]
+    if (stroke.lost) {
+      // Back on the ground: carry on from here, not across where the pointer was off it.
+      stroke.lost = false
+      stroke.painted = [...stroke.at]
+    }
     this.sendOverlay(point)
     if (stroke.mode !== GradeMode.Slope) {
       this.paintTo(stroke.at, false)
@@ -260,7 +277,7 @@ export class LotPanel {
     if (point) this.move(point)
     cancelAnimationFrame(stroke.frame)
     // The stroke reaches where the pointer was let go, even if no frame ran since it last moved.
-    if (stroke.mode !== GradeMode.Slope) this.paintTo(stroke.at, true)
+    if (stroke.mode !== GradeMode.Slope && !stroke.lost) this.paintTo(stroke.at, true)
     this.stroke = null
     this.hooks.engine.commit()
     this.hooks.engine.flush()
@@ -294,8 +311,10 @@ export class LotPanel {
     // Brushes work at the same rate however fast the screen refreshes.
     const elapsed = Math.min(Math.max((now - stroke.last) / (1000 / 60), 0.25), 3)
     stroke.last = now
-    this.paintTo(stroke.at, false)
-    this.dab(elapsed)
+    if (!stroke.lost) {
+      this.paintTo(stroke.at, false)
+      this.dab(elapsed)
+    }
     stroke.frame = requestAnimationFrame(this.tick)
   }
 
@@ -307,10 +326,12 @@ export class LotPanel {
     const stroke = this.stroke
     if (!stroke) return
     const from = stroke.painted
-    stroke.painted = [...to]
     // Only the part of the way that can reach the grid is painted, so a drag toward the horizon stays cheap.
     const clipped = this.clipToGrid(from, to)
-    if (!clipped) return
+    if (!clipped) {
+      stroke.painted = [...to]
+      return
+    }
     const [[x, z], [endX, endZ]] = clipped
     const dx = endX - x
     const dz = endZ - z
@@ -322,7 +343,14 @@ export class LotPanel {
       const t = (step * spacing) / length
       this.dab(1, [x + dx * t, z + dz * t], false)
     }
-    if (reach && length - steps * spacing > 1e-4 && this.onGrid(to)) this.dab(1, to, false)
+    // The last dab is where painting goes on from, so moves shorter than the spacing add up instead of being lost.
+    const left = Math.hypot(to[0] - endX, to[1] - endZ) > 1e-4
+    if (left) stroke.painted = [...to]
+    else if (steps > 0) stroke.painted = [x + (dx * steps * spacing) / length, z + (dz * steps * spacing) / length]
+    if (reach && Math.hypot(to[0] - stroke.painted[0], to[1] - stroke.painted[1]) > 1e-4 && this.onGrid(to)) {
+      this.dab(1, to, false)
+      stroke.painted = [...to]
+    }
     this.hooks.engine.flush()
   }
 
