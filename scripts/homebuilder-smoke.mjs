@@ -285,16 +285,25 @@ try {
   await page.screenshot({ path: join(outDir, '06-house-cutaway.png') })
 
   const triangles = {}
+  // Frame statistics lag a view change by a frame or two, more under load: wait for a steady reading.
+  const steadyTriangles = async () => {
+    let last = -1
+    for (let tries = 0; tries < 20; tries++) {
+      await page.waitForTimeout(150)
+      const now = (await status()).triangles
+      if (now === last) return now
+      last = now
+    }
+    return last
+  }
   for (const view of ['Low', 'Hidden', 'Full']) {
     await page.selectOption('#wall-view', view)
-    await page.waitForTimeout(250)
-    triangles[view] = (await status()).triangles
+    triangles[view] = await steadyTriangles()
     await page.screenshot({ path: join(outDir, `07-house-${view.toLowerCase()}.png`) })
   }
   await page.click('#btn-roof')
   await waitFor((st) => st.objectCount === 8, 5000, 'roof')
-  await page.waitForTimeout(250)
-  triangles.Roof = (await status()).triangles
+  triangles.Roof = await steadyTriangles()
   await page.screenshot({ path: join(outDir, '08-house-roof.png') })
   objects = await plan()
   const roof = objects.find((object) => object.kind === 'roof')

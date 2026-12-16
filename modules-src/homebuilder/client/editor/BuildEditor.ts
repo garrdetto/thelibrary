@@ -557,7 +557,7 @@ export class BuildEditor {
   private onPointerUp = (event: PointerEvent) => {
     // A release where the pointer last was adds nothing: picking again would hit ground the stroke has just raised.
     const moved = !this.strokeScreen || this.strokeScreen[0] !== event.clientX || this.strokeScreen[1] !== event.clientY
-    if (this.lot.stroking && this.lot.end(event.pointerId, moved ? this.strokeAt(event) : null)) {
+    if (this.lot.stroking && this.lot.end(event.pointerId, moved ? { point: this.strokeAt(event) } : null)) {
       this.releasePointer(event.pointerId)
       return
     }

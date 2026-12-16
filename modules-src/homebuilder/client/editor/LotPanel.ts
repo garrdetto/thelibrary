@@ -248,6 +248,7 @@ export class LotPanel {
       // Back on the ground: carry on from here, not across where the pointer was off it.
       stroke.lost = false
       stroke.painted = [...stroke.at]
+      if (stroke.mode !== GradeMode.Slope) this.dab(1)
     }
     this.sendOverlay(point)
     if (stroke.mode !== GradeMode.Slope) {
@@ -271,10 +272,11 @@ export class LotPanel {
   }
 
   /** Ends the stroke where the pointer was let go, which may be past the last move the browser reported. */
-  end(pointerId: number, point: GroundPoint | null = null): boolean {
+  end(pointerId: number, release: { point: GroundPoint | null } | null = null): boolean {
     const stroke = this.stroke
     if (!stroke || stroke.pointerId !== pointerId) return false
-    if (point) this.move(point)
+    // A release that moved off the ground leaves the stroke where it last touched it, painting nothing more.
+    if (release) this.move(release.point)
     cancelAnimationFrame(stroke.frame)
     // The stroke reaches where the pointer was let go, even if no frame ran since it last moved.
     if (stroke.mode !== GradeMode.Slope && !stroke.lost) this.paintTo(stroke.at, true)
