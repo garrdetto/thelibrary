@@ -868,6 +868,31 @@ try {
   }
   const along = [5, 6.5, 8, 9.5, 11].map((x) => heightAt(fastLot, x, -9))
   check('A fast Level drag grades its whole path', along.every((height) => height === 1000), along.join(', ') + ' mm')
+  // Let go somewhere past the last move the page heard of: the stroke still reaches it.
+  const releaseAt = async (from, moved, to) => {
+    const [a, b, c] = [await screenOf(...from), await screenOf(...moved), await screenOf(...to)]
+    await page.mouse.move(a.x, a.y)
+    await page.mouse.down()
+    await page.mouse.move(b.x, b.y)
+    await page.evaluate(([x, y]) => {
+      document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true }))
+    }, [c.x, c.y])
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+  }
+  await releaseAt([4, 0, -5], [6, 0, -5], [12, 0, -5])
+  const levelled = await lotState()
+  const released = [5, 8, 11].map((x) => heightAt(levelled, x, -5))
+  await page.click('#lot [data-grade="4"]')
+  await releaseAt([4, 0, -1], [6, 0, -1], [12, 0, -1])
+  const slopeEnd = heightAt(await lotState(), 11.5, -1)
+  check('Level and Slope strokes reach where the pointer is let go', released.every((height) => height === 1000) && slopeEnd > 700,
+    `level ${released.join(', ')} mm; slope ${slopeEnd} mm near its end`)
+  // Adding a block puts the brush down, so editing it never joins a grading stroke.
+  await canvas.focus()
+  await page.keyboard.press('b')
+  await page.waitForTimeout(150)
+  check('Adding a block stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)))
   await page.keyboard.press('Escape')
   await page.click('#lot-close')
   await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)

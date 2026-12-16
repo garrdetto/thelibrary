@@ -1843,3 +1843,23 @@ TEST_CASE("ground graded just below the floor inside a room is drawn, and so is 
   CHECK(distance == doctest::Approx(50.018f));
   checkAgainstMesh(document.lot, downAt(0.5f, 0.5f), &dig);
 }
+
+TEST_CASE("flatten reaches a target a millimetre away, however the floats round") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 1.0f);
+  const uint32_t c = grid.columns / 2;
+  const uint32_t r = grid.rows / 2;
+  lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] = 0.999f;
+  GradeStroke flatten;
+  flatten.mode = GradeMode::Flatten;
+  flatten.to = grid.origin + glm::vec2(static_cast<float>(c), static_cast<float>(r)) * grid.cell;
+  flatten.fromHeight = 1.0f;
+  flatten.radius = 0.25f;
+  flatten.strength = 0.1f;
+  CHECK(grade(lot, flatten));
+  CHECK(lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] == doctest::Approx(1.0f));
+  CHECK_FALSE(grade(lot, flatten));
+}

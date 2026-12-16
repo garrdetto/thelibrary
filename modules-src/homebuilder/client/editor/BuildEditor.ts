@@ -380,6 +380,8 @@ export class BuildEditor {
   }
 
   select(id: number) {
+    // Grading and object editing never share an edit: choosing an object puts the brush down.
+    if (id !== 0) this.lot.setMode(null)
     this.engine.select(id)
     this.engine.flush()
   }
@@ -536,7 +538,7 @@ export class BuildEditor {
   }
 
   private onPointerUp = (event: PointerEvent) => {
-    if (this.lot.stroking && this.lot.end(event.pointerId)) {
+    if (this.lot.stroking && this.lot.end(event.pointerId, this.groundAt(event))) {
       this.releasePointer(event.pointerId)
       return
     }
@@ -579,6 +581,12 @@ export class BuildEditor {
   }
 
   private onCanvasKey = (event: KeyboardEvent) => {
+    // During a grading stroke only Escape (which cancels it) does anything, so no other edit joins the stroke.
+    if (this.lot.stroking && event.key !== 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      return
+    }
     const selection = this.selection
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -659,6 +667,7 @@ export class BuildEditor {
       this.stopPlacing()
       return
     }
+    if (this.lot.stroking) return
     const target = event.target as HTMLElement | null
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
     if (typing) return

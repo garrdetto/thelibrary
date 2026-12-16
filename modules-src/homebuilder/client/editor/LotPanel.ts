@@ -1,6 +1,7 @@
 import type { Engine } from '../wasm/Engine'
 import { GradeMode, LAWN_PATTERNS } from '../wasm/Protocol'
 import type { LawnPatternKey, LawnSettings } from '../wasm/Protocol'
+import { terrainGrid } from '../../shared/project'
 
 export type GroundPoint = { x: number; y: number; z: number }
 
@@ -54,6 +55,8 @@ export class LotPanel {
   mode: number | null = null
   private stroke: Stroke | null = null
   private lawnOpen = false
+  /** The lot's grading cell: a brush never grades less than three quarters of one around its centre. */
+  private cell = 0.5
   /** The lawn as the document holds it; a control only changes its own setting, so the rest keep their exact values. */
   private lawn: LawnSettings = defaultLawn
   private readonly modeButtons: HTMLButtonElement[]
@@ -177,8 +180,10 @@ export class LotPanel {
     if (this.panel.hidden || this.lawnOpen) return
     let lawn = defaultLawn
     try {
-      const parsed = JSON.parse(this.hooks.engine.serialize()) as { lot?: { lawn?: Partial<LawnSettings> } }
+      const parsed = JSON.parse(this.hooks.engine.serialize()) as { lot?: { width?: number; depth?: number; lawn?: Partial<LawnSettings> } }
       lawn = { ...defaultLawn, ...parsed.lot?.lawn }
+      this.cell = terrainGrid(Number(parsed.lot?.width) || 30, Number(parsed.lot?.depth) || 24).cell
+      this.showValues()
     } catch {
       lawn = defaultLawn
     }
@@ -243,9 +248,11 @@ export class LotPanel {
     engine.flush()
   }
 
-  end(pointerId: number): boolean {
+  /** Ends the stroke where the pointer was let go, which may be past the last move the browser reported. */
+  end(pointerId: number, point: GroundPoint | null = null): boolean {
     const stroke = this.stroke
     if (!stroke || stroke.pointerId !== pointerId) return false
+    if (point) this.move(point)
     cancelAnimationFrame(stroke.frame)
     // The stroke reaches where the pointer was let go, even if no frame ran since it last moved.
     if (stroke.mode !== GradeMode.Slope) this.paintTo(stroke.at, true)
@@ -293,20 +300,22 @@ export class LotPanel {
     const dx = to[0] - x
     const dz = to[1] - z
     const length = Math.hypot(dx, dz)
-    const spacing = Math.max(this.brushRadius() * 0.5, 0.1)
-    const steps = Math.min(Math.floor(length / spacing), 400)
+    // Spacing follows the brush the engine really uses, so even the longest drag across a lot stays a few thousand dabs.
+    const spacing = Math.max(this.effectiveRadius() * 0.5, 0.1)
+    const steps = Math.floor(length / spacing)
     for (let step = 1; step <= steps; step++) {
       const t = (step * spacing) / length
-      this.dab(1, [x + dx * t, z + dz * t])
+      this.dab(1, [x + dx * t, z + dz * t], false)
     }
     if (steps > 0) stroke.painted = [x + (dx * steps * spacing) / length, z + (dz * steps * spacing) / length]
     if (reach && Math.hypot(to[0] - stroke.painted[0], to[1] - stroke.painted[1]) > 1e-4) {
-      this.dab(1, to)
+      this.dab(1, to, false)
       stroke.painted = [...to]
     }
+    this.hooks.engine.flush()
   }
 
-  private dab(scale: number, at?: [number, number]) {
+  private dab(scale: number, at?: [number, number], flush = true) {
     const stroke = this.stroke
     if (!stroke) return
     const engine = this.hooks.engine
@@ -321,11 +330,16 @@ export class LotPanel {
       radius: this.brushRadius(),
       strength: Math.min(1, Number(this.strength.value) * 0.2 * scale),
     })
-    engine.flush()
+    if (flush) engine.flush()
   }
 
   private brushRadius() {
     return Math.max(0.25, Math.min(20, Number(this.radius.value) || 2))
+  }
+
+  /** The radius the engine grades with: on a large lot's coarse grid a brush always reaches the nearest sample. */
+  private effectiveRadius() {
+    return Math.max(this.brushRadius(), this.cell * 0.75)
   }
 
   private targetHeight() {
@@ -336,7 +350,7 @@ export class LotPanel {
   private sendOverlay(point: GroundPoint | null = null) {
     const contours = this.contours.checked
     const engine = this.hooks.engine
-    if (this.mode !== null && point) engine.setGroundOverlay(contours, point.x, point.z, this.brushRadius())
+    if (this.mode !== null && point) engine.setGroundOverlay(contours, point.x, point.z, this.effectiveRadius())
     else engine.setGroundOverlay(contours)
     engine.flush()
   }
@@ -372,7 +386,8 @@ export class LotPanel {
       const element = this.panel.querySelector(`#${id}`)
       if (element) element.textContent = text
     }
-    out('lot-radius-out', `${Number(this.radius.value).toFixed(1)} m`)
+    const wider = this.effectiveRadius() > this.brushRadius() + 1e-3
+    out('lot-radius-out', `${Number(this.radius.value).toFixed(1)} m${wider ? ` (at least ${this.effectiveRadius().toFixed(1)} m on a lot this size)` : ''}`)
     out('lot-strength-out', `${Math.round(Number(this.strength.value) * 100)}%`)
     out('lawn-length-out', `${Math.round(Number(this.lawnInputs.length.value) * 100)} cm`)
     out('lawn-stripe-out', `${Number(this.lawnInputs.stripe.value).toFixed(1)} m`)

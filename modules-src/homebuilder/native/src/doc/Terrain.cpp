@@ -224,7 +224,7 @@ bool grade(Lot& lot, const GradeStroke& requested) {
       }
     }
   }
-  if (!changed && keenest < source.size() && std::abs(keenestRoom) >= 0.001f) {
+  if (!changed && keenest < source.size() && std::abs(keenestRoom) >= 0.001f - 1e-6f) {
     const float nudged = clampGrade(source[keenest] + (keenestWant > 0.0f ? 0.001f : -0.001f));
     if (nudged != source[keenest]) {
       next.heights[keenest] = nudged;
