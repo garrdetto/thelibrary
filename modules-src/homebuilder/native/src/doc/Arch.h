@@ -65,4 +65,10 @@ struct Model {
 Model build(const doc::Document& document);
 std::vector<Room> findRooms(const doc::Document& document, uint32_t level);
 
+/**
+ * How far above the floor of `level` the ceiling is at `point`: the underside of the floor slab of the room above, or, with no
+ * room above, the lowest wall of the room on `level` that holds the point. Negative where neither exists (open lot).
+ */
+float ceilingAt(const Model& model, const doc::Document& document, uint32_t level, glm::vec2 point);
+
 }

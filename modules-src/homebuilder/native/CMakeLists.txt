@@ -64,7 +64,7 @@ target_compile_options(homebuilder PRIVATE ${HB_PAGE_FLAGS} -Wall -Wextra -Wno-u
 set(HB_EXPORTS
   _hb_init _hb_resize _hb_frame _hb_shutdown
   _hb_command_ring _hb_event_ring _hb_input_block _hb_query_block _hb_protocol_version
-  _hb_flush _hb_restart _hb_pick _hb_pick_plane _hb_view_proj _hb_rooms _hb_room_data _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message
+  _hb_flush _hb_restart _hb_pick _hb_pick_plane _hb_view_proj _hb_rooms _hb_ceiling _hb_room_data _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message
   _hb_capture_release _hb_debug_lose_device _hb_alloc _hb_free
   _hb_texture_define _hb_texture_upload _hb_texture_wanted _hb_model_wanted _hb_model_upload _hb_sky_define _hb_sky_upload _hb_sky_clear _hb_set_camera
 )

@@ -30,7 +30,13 @@ fn vs_main(in: VertexIn) -> VertexOut {
   var out: VertexOut;
   out.clip = frame.viewProj * world;
   out.world = world.xyz;
-  out.normal = normalize((instance.model * vec4f(in.normal, 0.0)).xyz);
+  // Normals take the inverse transpose of the model's linear part; its cofactor matrix is the same up to scale, and items stretch
+  // unevenly on each axis.
+  let m0 = instance.model[0].xyz;
+  let m1 = instance.model[1].xyz;
+  let m2 = instance.model[2].xyz;
+  let cofactor = mat3x3f(cross(m1, m2), cross(m2, m0), cross(m0, m1));
+  out.normal = normalize(cofactor * in.normal);
   out.material = instance.material.x;
   out.flags = instance.material.y;
   out.uv = in.uv;

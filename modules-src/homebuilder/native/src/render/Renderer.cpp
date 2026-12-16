@@ -430,42 +430,13 @@ uint32_t Renderer::wantedModels(const Scene& scene, uint32_t word) const {
 }
 
 bool Renderer::uploadModel(const Device& device, uint32_t model, const uint8_t* bytes, size_t size) {
-  if (model >= doc::modelCount() || !bytes) return false;
+  if (model >= doc::modelCount()) return false;
   const doc::ModelInfo& info = doc::model(model);
-  const auto readU32 = [&](size_t offset) {
-    uint32_t value = 0;
-    std::memcpy(&value, bytes + offset, 4);
-    return value;
-  };
-  constexpr uint32_t kMagic = 0x314D4248;
-  if (size < 32 || readU32(0) != kMagic || readU32(4) != info.partCount) return false;
-  const size_t header = 32 + static_cast<size_t>(info.partCount) * 8;
-  if (size < header) return false;
-  std::vector<std::pair<uint32_t, uint32_t>> counts;
-  size_t total = header;
-  for (uint32_t p = 0; p < info.partCount; ++p) {
-    const uint32_t vertices = readU32(32 + p * 8);
-    const uint32_t indices = readU32(36 + p * 8);
-    if (indices % 3 != 0) return false;
-    counts.emplace_back(vertices, indices);
-    total += static_cast<size_t>(vertices) * sizeof(Vertex) + static_cast<size_t>(indices) * 4;
-  }
-  if (total != size) return false;
-  size_t offset = header;
+  const std::optional<std::vector<MeshData>> parts = doc::parseModelMesh(model, bytes, size);
+  if (!parts) return false;
   std::vector<GpuMesh> uploaded;
-  for (uint32_t p = 0; p < info.partCount; ++p) {
-    MeshData data;
-    data.vertices.resize(counts[p].first);
-    data.indices.resize(counts[p].second);
-    std::memcpy(data.vertices.data(), bytes + offset, data.vertices.size() * sizeof(Vertex));
-    offset += data.vertices.size() * sizeof(Vertex);
-    std::memcpy(data.indices.data(), bytes + offset, data.indices.size() * 4);
-    offset += data.indices.size() * 4;
-    for (const uint32_t index : data.indices) {
-      if (index >= data.vertices.size()) return false;
-    }
-    uploaded.push_back(data.empty() ? GpuMesh{} : uploadMesh(device.device(), data, "model"));
-  }
+  uploaded.reserve(info.partCount);
+  for (const MeshData& data : *parts) uploaded.push_back(data.empty() ? GpuMesh{} : uploadMesh(device.device(), data, "model"));
   for (uint32_t p = 0; p < info.partCount; ++p) {
     GpuMesh& slot = modelMeshes_[info.firstPart + p];
     if (slot.vertices) slot.vertices.Destroy();

@@ -39,6 +39,7 @@ import {
   PROJECT_SCHEMA_VERSION,
   parseProjectFile,
   projectFile,
+  projectObjectSchema,
 } from '../modules-src/homebuilder/shared/project'
 
 const root = resolve(import.meta.dirname, '..')
@@ -259,6 +260,18 @@ test('wall items land on the face the pointer is on, inside the wall', () => {
   const plan = parsePlan(JSON.stringify(furnished))!
   assert.equal(ceilingHeight(plan, 0), 3)
   assert.equal(ceilingHeight(plan, 2), 3)
+  assert.equal(ceilingHeight(plan, 0, 2.7), 2.7)
+})
+
+test('item records are either free or on a wall, never neither or both', () => {
+  const valid = (record: object) => projectObjectSchema.safeParse({ id: 1, kind: 'item', model: 'sofa-carved', size: [2, 1, 1], ...record }).success
+  assert.equal(valid({ level: 0, position: [0, 0, 0], yaw: 0 }), true)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1.2, side: -1 }), true)
+  assert.equal(valid({}), false)
+  assert.equal(valid({ level: 0, position: [0, 0, 0] }), false)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1.2 }), false)
+  assert.equal(valid({ level: 0, position: [0, 0, 0], yaw: 0, host: 2, offset: 1, elevation: 1, side: 1 }), false)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1, side: 1, yaw: 0 }), false)
 })
 
 test('document limits match native/src/doc/Document.h', () => {

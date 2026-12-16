@@ -117,7 +117,7 @@ export class BuildEditor {
       select: (id) => this.select(id),
       announce: (text) => this.hooks.announce(text),
       status: (text) => this.setToolStatus(text),
-      freeSpot: (start, width, depth) => this.freeSpot(start, width, depth),
+      freeSpot: (start, width, depth, span) => this.freeSpot(start, width, depth, span),
     })
     this.catalog = new CatalogPanel(document.getElementById('catalog') as HTMLElement, button('btn-catalog'), (index, fromKeyboard) => this.placeItem(index, fromKeyboard))
 
@@ -545,6 +545,12 @@ export class BuildEditor {
   }
 
   private onGlobalKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && this.placer.active) {
+      // Placement may start from a catalog button, which keeps the focus; Escape stops it wherever the focus is.
+      event.preventDefault()
+      this.stopPlacing()
+      return
+    }
     const target = event.target as HTMLElement | null
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
     if (typing) return
@@ -590,7 +596,16 @@ export class BuildEditor {
     }
   }
 
+  /** Stops item placement for Undo or Redo: the preview was never kept, so dropping it is the whole step. */
+  private stopPlacing(): boolean {
+    if (!this.placer.cancel()) return false
+    this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
+    this.hooks.announce('Placement stopped.')
+    return true
+  }
+
   undo() {
+    if (this.stopPlacing()) return
     if (this.drag || this.tools.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
@@ -598,6 +613,7 @@ export class BuildEditor {
   }
 
   redo() {
+    if (this.stopPlacing()) return
     if (this.drag || this.tools.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
@@ -628,8 +644,11 @@ export class BuildEditor {
     if (this.view !== 'Full') this.setView('Full')
   }
 
-  /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle. */
-  freeSpot(start: Point, width: number, depth: number): Point {
+  /**
+   * Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle and, given a `span`
+   * (level and height range above its floor), every free item on that level whose height range overlaps it.
+   */
+  freeSpot(start: Point, width: number, depth: number, span?: { level: number; bottom: number; top: number }): Point {
     const plan = this.plan()
     // Only consider spots where the whole footprint is on the lot (the engine would clamp anything else back).
     const limitX = Math.max(0, plan.lot.width / 2 - width / 2)
@@ -637,8 +656,14 @@ export class BuildEditor {
     const legal = (x: number, z: number) => Math.abs(x) <= limitX && Math.abs(z) <= limitZ
     start = [Math.max(-limitX, Math.min(limitX, start[0])), Math.max(-limitZ, Math.min(limitZ, start[1]))]
     const radius = Math.hypot(width, depth) / 2
+    const obstacles = [
+      ...plan.blocks,
+      ...(span
+        ? plan.items.filter((item) => item.host === 0 && item.level === span.level && item.position[1] < span.top && item.position[1] + item.size[1] > span.bottom)
+        : []),
+    ]
     const free = (x: number, z: number) =>
-      plan.blocks.every((block) => Math.hypot(block.position[0] - x, block.position[2] - z) >= radius + Math.hypot(block.size[0], block.size[2]) / 2)
+      obstacles.every((other) => Math.hypot(other.position[0] - x, other.position[2] - z) >= radius + Math.hypot(other.size[0], other.size[2]) / 2)
     if (free(start[0], start[1])) return start
     for (let ring = 1; ring <= 40; ring++) {
       const r = ring * 0.5

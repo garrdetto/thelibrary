@@ -255,10 +255,9 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.level = std::min(object.level, kMaxLevel);
       const glm::vec3 native = model(clean.model).size;
       for (int axis = 0; axis < 3; ++axis) {
-        const float lo = std::max(kMinSize, native[axis] * kMinItemScale);
-        const float hi = std::max(lo, native[axis] * kMaxItemScale);
+        const SizeRange range = itemSizeRange(clean.model, axis);
         const float requested = object.size[axis] > 0.0f ? object.size[axis] : native[axis];
-        clean.size[axis] = clampMm(requested, lo, hi);
+        clean.size[axis] = clampMm(requested, range.lo, range.hi);
       }
       if (object.host != kNoObject) {
         clean.host = object.host;
@@ -280,16 +279,25 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
 }
 
 bool fitToDocument(Object& object, const Document& document) {
+  // Wall models only ever hang on a wall; floor and ceiling models are never hosted.
+  if (object.kind == ObjectKind::Item && (model(object.model).mount == ModelMount::Wall) != (object.host != kNoObject)) return false;
   if (!object.isHosted()) return true;
   const Object* host = document.find(object.host);
   if (!host || host->kind != ObjectKind::Wall) return false;
   if (object.kind == ObjectKind::Item) {
-    // A wall item keeps its whole width on the wall and its base between the floor and the top of the wall.
+    // A wall item stays whole on its wall: narrower than the wall, lower than its top, and gone with a wall too small for it.
     const float length = host->length();
-    const float half = std::min(object.size.x * 0.5f, length * 0.5f);
+    const SizeRange width = itemSizeRange(object.model, 0);
+    const SizeRange height = itemSizeRange(object.model, 1);
+    const float room = std::floor(length * 1000.0f + 1e-3f) / 1000.0f;
+    const float top = std::floor(host->size.y * 1000.0f + 1e-3f) / 1000.0f;
+    if (room < width.lo || top < height.lo) return false;
+    object.size.x = std::min(object.size.x, room);
+    object.size.y = std::min(object.size.y, top);
+    const float half = object.size.x * 0.5f;
     object.level = host->level;
     object.position.x = mm(std::clamp(object.position.x, half, length - half));
-    object.position.y = mm(std::clamp(object.position.y, 0.0f, std::max(0.0f, host->size.y - object.size.y)));
+    object.position.y = std::floor(std::clamp(object.position.y, 0.0f, top - object.size.y) * 1000.0f + 1e-3f) / 1000.0f;
     return true;
   }
   const float length = host->length();

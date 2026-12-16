@@ -399,6 +399,28 @@ try {
   await page.waitForTimeout(100)
   check('Placing is one undo step', afterUndo === 0 && (await items()).length === 1)
 
+  const moveToWorld = async (x, y, z) => {
+    const at = await screenOf(x, y, z)
+    await page.mouse.move(at.x, at.y)
+    await page.waitForTimeout(80)
+  }
+  const settled = await page.evaluate(() => window.__hb.serialize())
+  await page.click('#catalog-list button[data-model="armchair-modern"]')
+  await moveToWorld(-2, 0, 2.5)
+  const previewing = (await items()).length === 2
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(100)
+  s = await status()
+  check('Undo while placing stops placing and leaves the document as it was', previewing && s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === settled,
+    `preview ${previewing}, tool ${s.tool}`)
+  await page.click('#catalog-list button[data-model="armchair-modern"]')
+  await moveToWorld(-2, 0, 2.5)
+  await page.locator('#catalog-list button[data-model="armchair-modern"]').focus()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  s = await status()
+  check('Escape stops placing while the catalog keeps the focus', s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === settled, `tool ${s.tool}`)
+
   await page.click('#catalog-list button[data-model="coffee-table"]')
   await clickWorld(-2, 0, -1.2)
   await page.waitForTimeout(150)
@@ -438,7 +460,16 @@ try {
     if (target) break
   }
   if (target) {
+    const beforeStray = await page.evaluate(() => window.__hb.serialize())
     await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await moveToWorld(target.x, 1.5, target.z)
+    const hovering = (await items()).some((item) => item.model === 'picture-landscape')
+    // The top edge of the view is sky from this camera: nowhere a picture can hang.
+    await page.mouse.click(box.x + box.width / 2, box.y + 4)
+    await page.waitForTimeout(150)
+    s = await status()
+    check('Clicking off any wall places no picture, not even where the preview last was', hovering && s.tool === 'place' && (await page.evaluate(() => window.__hb.serialize())) === beforeStray,
+      `preview ${hovering}, tool ${s.tool}`)
     await clickWorld(target.x, 1.5, target.z)
     await page.waitForTimeout(150)
     const picture = (await items()).find((item) => item.model === 'picture-landscape')
@@ -476,7 +507,16 @@ try {
   await page.keyboard.press('Enter')
   await page.waitForTimeout(150)
   const pendant = (await items()).find((item) => item.model === 'pendant-globe')
-  check('Enter on a catalog item places it at once; a pendant hangs from the ceiling', pendant && Math.abs(pendant.position[1] + pendant.size[1] - 3) < 0.01, pendant ? `${pendant.position.join(', ')}` : 'none placed')
+  // Under the room on floor 1 the ceiling is that floor's underside (3 m less the 0.3 m slab); elsewhere the walls' tops.
+  const ceilingThere = pendant ? await page.evaluate(([x, z]) => window.__hb.engine.ceiling(0, x, z), [pendant.position[0], pendant.position[2]]) : null
+  const expectedTop = ceilingThere ?? 3
+  check('Enter on a catalog item places it at once; a pendant hangs from the ceiling', pendant && Math.abs(pendant.position[1] + pendant.size[1] - expectedTop) < 0.01,
+    pendant ? `${pendant.position.join(', ')}; ceiling ${expectedTop} m` : 'none placed')
+  const underUpper = await page.evaluate(() => {
+    const room = window.__hb.engine.rooms().find((candidate) => candidate.level === 1)
+    return room ? window.__hb.engine.ceiling(0, room.x, room.z) : null
+  })
+  check('Under a room on the floor above, the ceiling is the underside of its slab', underUpper !== null && Math.abs(underUpper - 2.7) < 1e-3, `${underUpper}`)
 
   await canvas.focus()
   await page.keyboard.press('PageUp')

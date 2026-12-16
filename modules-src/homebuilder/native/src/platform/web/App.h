@@ -31,6 +31,7 @@ public:
   uint32_t viewProj();
   /** Rooms as four floats each (level, area, label x, label z); returns the count. */
   uint32_t rooms();
+  float ceiling(uint32_t level, float x, float z);
   const float* roomData() const { return roomData_.data(); }
   uint32_t serialize();
   const char* documentText() const { return documentText_.c_str(); }

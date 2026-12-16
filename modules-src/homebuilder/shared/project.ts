@@ -56,7 +56,13 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     offset: finite.optional(),
     elevation: finite.optional(),
     side: z.union([z.literal(1), z.literal(-1)]).optional(),
-  }),
+  }).refine((item) => {
+    const free = [item.level, item.position, item.yaw]
+    const hosted = [item.host, item.offset, item.elevation, item.side]
+    const all = (values: unknown[]) => values.every((value) => value !== undefined)
+    const none = (values: unknown[]) => values.every((value) => value === undefined)
+    return (all(free) && none(hosted)) || (all(hosted) && none(free))
+  }, 'An item is either free (level, position, yaw) or on a wall (host, offset, elevation, side).'),
 ])
 
 export type ProjectObject = z.infer<typeof projectObjectSchema>

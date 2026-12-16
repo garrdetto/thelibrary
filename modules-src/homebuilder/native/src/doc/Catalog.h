@@ -3,10 +3,12 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "render/Material.h"
+#include "render/MeshData.h"
 
 namespace hb::doc {
 
@@ -46,6 +48,20 @@ std::optional<uint32_t> modelFromKey(std::string_view key);
 /** Items may be resized from half to twice their catalog size on each axis. */
 constexpr float kMinItemScale = 0.5f;
 constexpr float kMaxItemScale = 2.0f;
+
+/** The sizes an item of `model` may have on `axis` (0 width, 1 height, 2 depth), whole millimetres rounded inward. */
+struct SizeRange {
+  float lo = 0.0f;
+  float hi = 0.0f;
+};
+SizeRange itemSizeRange(uint32_t model, int axis);
+
+/**
+ * Reads a model's mesh file (scripts/homebuilder/models.mjs): magic `HBM1`, part count, bounds, per part a vertex and an index count,
+ * then each part's vertices (position, normal, uv) and u32 indices. The bytes come from the network, so every count is checked in
+ * 64 bits against a budget and the exact length before anything is allocated, and indices and coordinates are checked after.
+ */
+std::optional<std::vector<MeshData>> parseModelMesh(uint32_t model, const uint8_t* bytes, size_t size);
 
 /** An item's base point (where its pivot sits in the world) and its heading in radians, counter-clockwise from above. */
 struct ItemPlacement {

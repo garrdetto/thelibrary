@@ -172,6 +172,13 @@ export class Engine {
     return matrix
   }
 
+  /** The ceiling's height above the floor of `level` at (x, z), or null where there is none (see arch::ceilingAt). */
+  ceiling(level: number, x: number, z: number): number | null {
+    const height = this.wasm._hb_ceiling(level, x, z)
+    this.dispatch()
+    return height > 0 ? height : null
+  }
+
   rooms(): RoomLabel[] {
     const count = this.wasm._hb_rooms()
     const pointer = this.wasm._hb_room_data()

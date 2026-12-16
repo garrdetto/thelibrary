@@ -53,6 +53,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_pick_plane(float ndcX, float ndcY, float height
 EMSCRIPTEN_KEEPALIVE uint32_t hb_view_proj() { return app().viewProj(); }
 
 EMSCRIPTEN_KEEPALIVE uint32_t hb_rooms() { return app().rooms(); }
+EMSCRIPTEN_KEEPALIVE float hb_ceiling(uint32_t level, float x, float z) { return app().ceiling(level, x, z); }
 
 EMSCRIPTEN_KEEPALIVE const float* hb_room_data() { return app().roomData(); }
 

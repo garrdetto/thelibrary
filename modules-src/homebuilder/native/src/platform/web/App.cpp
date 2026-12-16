@@ -332,6 +332,11 @@ uint32_t App::rooms() {
   return static_cast<uint32_t>(scene_.arch().rooms.size());
 }
 
+float App::ceiling(uint32_t level, float x, float z) {
+  flush();
+  return arch::ceilingAt(scene_.arch(), editor_.document(), level, glm::vec2(x, z));
+}
+
 uint32_t App::writePick(const doc::PickHit& hit) {
   PickResult result{};
   result.kind = static_cast<uint32_t>(hit.kind);

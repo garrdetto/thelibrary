@@ -145,7 +145,13 @@ void Editor::refitHosted(ObjectId wall) {
   for (const ObjectId id : hosted) {
     const Object before = *document_.find(id);
     Object fitted = before;
-    fitToDocument(fitted, document_);
+    if (!fitToDocument(fitted, document_)) {
+      // The wall became too small for it: it goes in the same step, and undo brings it back.
+      record(id, before, std::nullopt);
+      put(id, std::nullopt);
+      markStructural();
+      continue;
+    }
     if (fitted == before) continue;
     record(id, before, fitted);
     put(id, fitted);

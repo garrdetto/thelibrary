@@ -19,14 +19,18 @@ export type PlacerHost = {
   select: (id: number) => void
   announce: (text: string) => void
   status: (text: string) => void
-  freeSpot: (start: Point, width: number, depth: number) => Point
+  freeSpot: (start: Point, width: number, depth: number, span?: { level: number; bottom: number; top: number }) => Point
 }
 
 /** What the pointer is over: the nearest object or floor (the preview left out), and the cursor on any level plane. */
 export type PlacerInput = { hit: PickHit; plane: (height: number) => Point | null; free: boolean }
 
-/** The ceiling over a level: as high as its tallest wall, or a storey where there are no walls yet. */
-export function ceilingHeight(plan: Plan, level: number): number {
+/**
+ * The ceiling over a point of a level, as the engine measures it (the underside of the floor above, or the lowest wall of the room
+ * there); where there is none, as high as the level's tallest wall, or a storey where there are no walls yet.
+ */
+export function ceilingHeight(plan: Plan, level: number, measured: number | null = null): number {
+  if (measured !== null) return measured
   const heights = plan.walls.filter((wall) => wall.level === level).map((wall) => wall.size[1])
   return heights.length ? Math.max(...heights) : STOREY_HEIGHT
 }
@@ -94,6 +98,7 @@ export class ItemPlacer {
     if (!this.model) return
     const record = this.recordAt(input)
     if (record) this.show(record)
+    else this.hide()
   }
 
   click(input: PlacerInput) {
@@ -101,7 +106,8 @@ export class ItemPlacer {
     if (!model) return
     const record = this.recordAt(input)
     if (record) this.show(record)
-    if (!this.preview) {
+    else this.hide()
+    if (!record || !this.preview) {
       this.host.announce(model.mount === 'wall' ? 'Wall items go on a wall. Click on a wall.' : 'Click on the floor of this level.')
       return
     }
@@ -131,8 +137,8 @@ export class ItemPlacer {
       const height = levelElevation(level) + (model.key === 'wall-sconce' ? SCONCE_CENTRE : WALL_CENTRE)
       record = onWall(near.wall, model, [...model.size], [near.point[0], height, near.point[1]], [centre[0] - near.point[0], centre[1] - near.point[1]])
     } else {
-      const [x, z] = this.host.freeSpot(centre, model.size[0], model.size[2])
-      const y = model.mount === 'ceiling' ? Math.max(0, ceilingHeight(plan, level) - model.size[1]) : 0
+      const y = model.mount === 'ceiling' ? Math.max(0, ceilingHeight(plan, level, this.host.engine.ceiling(level, centre[0], centre[1])) - model.size[1]) : 0
+      const [x, z] = this.host.freeSpot(centre, model.size[0], model.size[2], { level, bottom: y, top: y + model.size[1] })
       record = { ...emptyRecord(ObjectKind.Item), model: model.index, size: [...model.size], level, position: [round(x), round(y), round(z)] }
     }
     const id = this.host.createNow(record)
@@ -166,12 +172,20 @@ export class ItemPlacer {
       if (hit.kind !== PickKind.Object && y < 0.1) y = 0
     } else {
       point = input.plane(floor)
-      if (model.mount === 'ceiling') y = Math.max(0, ceilingHeight(plan, level) - size[1])
     }
     if (!point) return null
     const x = input.free ? point[0] : snapTo(point[0], GRID)
     const z = input.free ? point[1] : snapTo(point[1], GRID)
+    if (model.mount === 'ceiling') y = Math.max(0, ceilingHeight(plan, level, this.host.engine.ceiling(level, x, z)) - size[1])
     return { ...emptyRecord(ObjectKind.Item), model: model.index, size, level, yaw: this.yaw, position: [round(x), round(y), round(z)] }
+  }
+
+  /** Takes the preview away while the pointer is somewhere the item cannot go; placement stays on. */
+  private hide() {
+    if (!this.preview) return
+    this.preview = null
+    this.host.engine.cancel()
+    this.host.engine.flush()
   }
 
   private show(record: ObjectRecord) {
