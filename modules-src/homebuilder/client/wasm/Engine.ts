@@ -6,6 +6,8 @@ import type { EngineEvent, InputDeltas, ObjectRecord, PickHit } from './Protocol
 
 export type Quality = 'low' | 'high' | 'ultra'
 
+export type RoomLabel = { level: number; area: number; x: number; z: number }
+
 const MAX_WIDTH = 3840
 const MAX_HEIGHT = 2160
 const qualityLevels: Record<Quality, number> = { low: 0, high: 1, ultra: 2 }
@@ -133,6 +135,10 @@ export class Engine {
     this.push(CommandType.Select, encode.id(id))
   }
 
+  setView(mode: number, level: number) {
+    this.push(CommandType.SetView, encode.view(mode, level))
+  }
+
   showLab(on: boolean) {
     this.push(CommandType.ShowLab, encode.id(on ? 1 : 0))
   }
@@ -146,6 +152,34 @@ export class Engine {
     const hit = readPick(this.wasm.HEAPU8, this.queryBase, kind)
     this.dispatch()
     return hit
+  }
+
+  /** Where the cursor ray meets the horizontal plane at `height`. */
+  pickPlane(ndcX: number, ndcY: number, height: number): PickHit {
+    const kind = this.wasm._hb_pick_plane(ndcX, ndcY, height)
+    const hit = readPick(this.wasm.HEAPU8, this.queryBase, kind)
+    this.dispatch()
+    return hit
+  }
+
+  /** The camera's view-projection matrix, column-major. */
+  viewProjection(): Float32Array {
+    this.wasm._hb_view_proj()
+    const heap = this.wasm.HEAPU8
+    const matrix = new Float32Array(heap.buffer.slice(heap.byteOffset + this.queryBase, heap.byteOffset + this.queryBase + 64))
+    this.dispatch()
+    return matrix
+  }
+
+  rooms(): RoomLabel[] {
+    const count = this.wasm._hb_rooms()
+    const pointer = this.wasm._hb_room_data()
+    const heap = this.wasm.HEAPU8
+    const data = new Float32Array(heap.buffer.slice(heap.byteOffset + pointer, heap.byteOffset + pointer + count * 16))
+    const rooms: RoomLabel[] = []
+    for (let i = 0; i < count; i++) rooms.push({ level: data[i * 4], area: data[i * 4 + 1], x: data[i * 4 + 2], z: data[i * 4 + 3] })
+    this.dispatch()
+    return rooms
   }
 
   serialize(): string {

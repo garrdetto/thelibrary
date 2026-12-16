@@ -80,10 +80,14 @@ ObjectId Editor::create(Object object, EditStatus* status) {
     if (status) *status = EditStatus::Full;
     return kNoObject;
   }
+  sanitize(object, document_.lot);
+  if (!fitToDocument(object, document_)) {
+    if (status) *status = EditStatus::Rejected;
+    return kNoObject;
+  }
   const bool started = autoBegin("Add");
   markStructural();
   object.id = allocateId(document_);
-  sanitize(object, document_.lot);
   record(object.id, std::nullopt, object);
   put(object.id, object);
   // Leave the cursor on a free id, so a saved document reloads with the same cursor (validate keeps a free one).
@@ -98,12 +102,15 @@ EditStatus Editor::update(const Object& requested) {
   const Object* current = document_.find(requested.id);
   if (!current) return EditStatus::NotFound;
   Object next = requested;
+  next.kind = current->kind;
   sanitize(next, document_.lot);
+  if (!fitToDocument(next, document_)) return EditStatus::Rejected;
   if (next == *current) return EditStatus::Ok;
   const bool started = autoBegin("Edit");
   const Object before = *current;
   record(next.id, before, next);
   put(next.id, next);
+  if (next.kind == ObjectKind::Wall) refitOpenings(next.id);
   autoCommit(started);
   return EditStatus::Ok;
 }
@@ -113,11 +120,36 @@ EditStatus Editor::remove(ObjectId id) {
   if (!current) return EditStatus::NotFound;
   const bool started = autoBegin("Delete");
   markStructural();
-  const Object before = *current;
+  if (current->kind == ObjectKind::Wall) {
+    std::vector<ObjectId> hosted;
+    for (const Object& object : document_.objects) {
+      if (object.isOpening() && object.host == id) hosted.push_back(object.id);
+    }
+    for (const ObjectId opening : hosted) {
+      record(opening, *document_.find(opening), std::nullopt);
+      put(opening, std::nullopt);
+    }
+  }
+  const Object before = *document_.find(id);
   record(id, before, std::nullopt);
   put(id, std::nullopt);
   autoCommit(started);
   return EditStatus::Ok;
+}
+
+void Editor::refitOpenings(ObjectId wall) {
+  std::vector<ObjectId> hosted;
+  for (const Object& object : document_.objects) {
+    if (object.isOpening() && object.host == wall) hosted.push_back(object.id);
+  }
+  for (const ObjectId id : hosted) {
+    const Object before = *document_.find(id);
+    Object fitted = before;
+    fitToDocument(fitted, document_);
+    if (fitted == before) continue;
+    record(id, before, fitted);
+    put(id, fitted);
+  }
 }
 
 EditStatus Editor::begin(std::string label) {

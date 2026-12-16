@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "doc/Document.h"
+#include "render/MeshData.h"
+
+namespace hb::arch {
+
+using doc::ObjectId;
+
+/** Wall heights a part is built for. A view picks one per wall: walls up, cut down to kLowCut, or a kBaseCut outline. */
+enum Variant : uint32_t {
+  VariantFull = 1u << 0,
+  VariantLow = 1u << 1,
+  VariantBase = 1u << 2,
+  VariantAll = VariantFull | VariantLow | VariantBase,
+};
+
+enum class Role : uint32_t { Wall = 0, Opening = 1, Floor = 2, Ceiling = 3, Roof = 4 };
+
+constexpr float kLowCut = 1.0f;
+constexpr float kBaseCut = 0.08f;
+constexpr float kGroundFloorHeight = 0.02f;
+constexpr float kMinRoomArea = 0.5f;
+// Endpoints closer than this are one corner.
+constexpr float kJoinTolerance = 0.02f;
+
+/** One mesh in world space with one finish. Walls and openings come in several variants; the view shows one. */
+struct Part {
+  ObjectId owner = doc::kNoObject;
+  ObjectId wall = doc::kNoObject;
+  uint32_t level = 0;
+  uint32_t variants = VariantAll;
+  Role role = Role::Wall;
+  uint32_t finish = 0;
+  bool castsShadow = true;
+  MeshData mesh;
+};
+
+/** A closed loop of walls on one level, as a centreline polygon running counter-clockwise in (x, z). */
+struct Room {
+  uint32_t level = 0;
+  std::vector<glm::vec2> polygon;
+  float area = 0.0f;
+  glm::vec2 label{0.0f};
+};
+
+struct WallSummary {
+  ObjectId id = doc::kNoObject;
+  uint32_t level = 0;
+  glm::vec2 a{0.0f};
+  glm::vec2 b{0.0f};
+};
+
+struct Model {
+  std::vector<Part> parts;
+  std::vector<Room> rooms;
+  std::vector<WallSummary> walls;
+};
+
+Model build(const doc::Document& document);
+std::vector<Room> findRooms(const doc::Document& document, uint32_t level);
+
+}

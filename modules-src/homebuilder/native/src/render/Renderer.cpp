@@ -232,6 +232,26 @@ wgpu::Buffer Renderer::ensureStorage(const wgpu::Device& device, wgpu::Buffer& b
   return buffer;
 }
 
+void Renderer::syncDynamicMeshes(const wgpu::Device& device, const Scene& scene) {
+  const size_t base = static_cast<size_t>(BuiltinMesh::Count);
+  const std::vector<uint64_t>& versions = scene.dynamicVersions();
+  for (size_t i = base + versions.size(); i < meshes_.size(); ++i) {
+    if (meshes_[i].vertices) meshes_[i].vertices.Destroy();
+    if (meshes_[i].indices) meshes_[i].indices.Destroy();
+  }
+  meshes_.resize(base + versions.size());
+  dynamicVersions_.resize(versions.size(), 0);
+  for (size_t i = 0; i < versions.size(); ++i) {
+    if (dynamicVersions_[i] == versions[i]) continue;
+    GpuMesh& slot = meshes_[base + i];
+    if (slot.vertices) slot.vertices.Destroy();
+    if (slot.indices) slot.indices.Destroy();
+    const MeshData& data = scene.dynamicMesh(i);
+    slot = data.empty() ? GpuMesh{} : uploadMesh(device, data, "architecture");
+    dynamicVersions_[i] = versions[i];
+  }
+}
+
 void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   struct Item {
     uint32_t mesh;
@@ -241,7 +261,7 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   std::vector<Item> items;
   auto view = const_cast<Scene&>(scene).registry().view<const Transform, const MeshRenderer>();
   for (auto [entity, transform, renderer] : view.each()) {
-    if (!renderer.visible) continue;
+    if (!renderer.visible || renderer.mesh >= meshes_.size() || meshes_[renderer.mesh].indexCount == 0) continue;
     const uint32_t material = std::min(renderer.material, materialCount_ - 1);
     items.push_back({renderer.mesh, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, renderer.flags, 0, 0)}});
   }
@@ -348,6 +368,7 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     lightingDirty_ = false;
   }
 
+  syncDynamicMeshes(gpu, scene);
   buildInstances(gpu, scene);
 
   if (groupsDirty_) {

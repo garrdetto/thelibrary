@@ -9,4 +9,8 @@ export const finishes = [
   { key: 'glass-clear', label: 'Glass, clear' },
   { key: 'tile-white', label: 'Tile, white' },
   { key: 'roof-charcoal', label: 'Roofing, charcoal' },
+  { key: 'trim-white', label: 'Trim, white paint' },
+  { key: 'floor-maple', label: 'Floor, maple' },
+  { key: 'stucco-cream', label: 'Stucco, cream' },
+  { key: 'shingle-brown', label: 'Shingles, weathered brown' },
 ] as const

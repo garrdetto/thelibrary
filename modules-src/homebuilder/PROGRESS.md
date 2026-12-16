@@ -5,7 +5,7 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 ## Where the work lives
 
 - Repository `garrdetto/thelibrary`, default branch `main`, every change by pull request (`modules` workflow must pass).
-- Feature branch `claude/homebuilder-build-mode`, worktree `C:\dev\thelibrary-homebuilder` (the main checkout `C:\dev\thelibrary` has unrelated uncommitted work; leave it alone).
+- Phase 1 branch `claude/homebuilder-phase1` (Phase 0 was `claude/homebuilder-build-mode`), worktree `C:\dev\thelibrary-homebuilder` (the main checkout `C:\dev\thelibrary` has unrelated uncommitted work; leave it alone).
 - Module: `modules-src/homebuilder/` (private: `privateModuleIds`, grant `module:homebuilder`). Route on the site: `#module-homebuilder`; page `/modules/homebuilder.html`.
 - Engine decision: `modules-src/homebuilder/docs/engine-decision.md`. Long plan: `ARCHITECTURE_PLAN.md`. Built-status doc: `docs/agents/modules/homebuilder.md`.
 
@@ -26,7 +26,7 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | --- | --- | --- |
 | Earlier milestones (M1 engine check, M2a PBR/IBL/cascades) | merged (#588, #589) | see `docs/agents/modules/homebuilder.md` |
 | 0. Integration | gate passed; Codex: no blocking findings at 02bff6d3, follow-up nits fixed | account smoke 38/38 `.homebuilder-qa/2026-12-15T06-53-59/report.json` (hardware Chrome, RTX 4060; includes the site hub iframe), static 24/24; 20 doctest cases / 150 assertions; 8 TS contract tests |
-| 1. Building editor | not started | |
+| 1. Building editor | built; walls with mitred and T joins, hosted doors and windows, rooms from closed loops, four storeys, gable/hip/shed/flat roofs, Full / Cut away / Low / Hidden | 30 doctest cases / 7,300 assertions; 11 TS contract tests; static smoke 38/38 `.homebuilder-qa/2026-12-16T05-49-19` (hardware Chrome, RTX 4060, 0 validation errors, p50 8.0 ms at 1280×720 High with a two-storey house) |
 | 2. Lot and additions | not started | |
 | 3. Realism and navigation | not started | |
 | 4. Release | not started | |
@@ -43,6 +43,10 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 - 2026-12-15: Recovery drafts are keyed by an opaque per-account tag (SHA-256 of a domain string and the user id, from `/api/homebuilder-projects`); signed-out drafts are kept apart.
 - 2026-12-15: Graphics default is Low (repo rule); the Graphics menu raises it per browser.
 - 2026-12-15: Fixed a site bug that kept granted non-admins from opening any private module in the hub: the client re-hid the modules the server had unhidden.
+- 2026-12-16: Phase 1 data model: one object record for every kind; walls are centrelines on a storey, openings live in a host wall by offset, roofs are parametric over a rectangle. Rooms and floors are derived, never stored, so they cannot disagree with the walls. Names are kept on blocks only (keeps the worst-case document, roofs, at 1.1 MB).
+- 2026-12-16: Architecture geometry is rebuilt on the CPU from the whole document whenever a wall, opening or roof changes (milliseconds for a house); each part is a dynamic mesh slot the renderer re-uploads only when its bytes change. Wall views choose among three prebuilt heights per wall, so switching views or orbiting in cutaway costs nothing.
+- 2026-12-16: Wall sides take the inside finish when a room lies on that side, so walls need no stored orientation.
+- 2026-12-16: Drawing tools preview with an open engine transaction: one click is one undo step, Escape cancels, and saving or switching tools cancels a preview first.
 
 ## Verified commands
 
@@ -57,6 +61,8 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | 2026-12-15 | after P0 fixes: `pnpm homebuilder:test`; `tsx --test scripts/homebuilder-tests.ts`; wasm `--check` | 18 cases / 129 assertions (exact undo with order and nextId, name cleaning, worst-case 5,000-object document = 1,705,260 bytes); 8/8 (limit parity, worst-case compact export round trip); wasm 312 KB current |
 | 2026-12-15 | `node scripts/homebuilder-smoke.mjs --url http://localhost:3000/modules/homebuilder.html --account` after P0 fixes | 32/32: adds the hub iframe (`/#module-homebuilder`, WebGPU ready, 0 errors), signed-out draft not offered to the account, slow save does not attach to the newly opened document, account draft not offered after signing out. Static run on :4178: 22/22 |
 | 2026-12-15 | after second review round | doctest 19 / 141; TS 8/8; account smoke 35/35 (adds 409 for another account's page, 404 for a missing project, late Open ignored); static 22/22 |
+| 2026-12-16 | `pnpm homebuilder:test`; `pnpm homebuilder:wasm` then `--check`; `tsc -p modules-src/homebuilder/tsconfig.json`; `tsx --test scripts/homebuilder-tests.ts` | 30 cases / 7,300 assertions (wall/opening/roof JSON, schema 1 load, host checks, refit, cascade delete with exact undo, rooms with T-walls and dangling walls, mitred bounds, opening cut and pick, finite meshes, gable ridge, ear clipping, worst case per kind); wasm 410 KB current; TS 11/11 |
+| 2026-12-16 | `pnpm homebuilder:page --build-only`, then `node scripts/homebuilder-smoke.mjs` | 38/38 on :4178 |
 | 2026-12-15 | `pnpm test:2` (Windows) | homebuilder steps pass; the shard fails on two steps this branch does not touch: `arena-wasm --check` (hashes raw bytes; `core.autocrlf=true` rewrites line endings) and `quarry-data --check` ("manifest missing" though the file exists). CI on Linux is the gate for those |
 
 ## Review log
@@ -77,6 +83,4 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 
 ## Next runnable step
 
-Phase 0: Codex review of the committed Phase 0 diff, then push and open the PR. Owner action after merge: `wrangler d1 migrations apply thelibrary-db --remote` for 0064 (the first-use fallback covers the gap).
-
-Then Phase 1 (building editor): wall tool with joins, doors and windows hosted in walls, rooms from closed loops, floors/levels, roofs, and wall visibility modes Full / Auto cutaway / Low / Hidden.
+Phase 1 is in its PR. Possible follow-ups inside Phase 1: stairs between storeys, room names, wall split/merge, per-room floor finishes, a 2D plan overlay with dimensions. Then Phase 2 (lot and additions). Owner action still open from Phase 0: `wrangler d1 migrations apply thelibrary-db --remote` for 0064 (the first-use fallback covers the gap).

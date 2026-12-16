@@ -14,6 +14,10 @@ export type HomeBuilderWasm = {
   _hb_flush(): void
   _hb_restart(): number
   _hb_pick(ndcX: number, ndcY: number, flags: number, exclude: number): number
+  _hb_pick_plane(ndcX: number, ndcY: number, height: number): number
+  _hb_view_proj(): number
+  _hb_rooms(): number
+  _hb_room_data(): number
   _hb_doc_serialize(): number
   _hb_doc_text(): number
   _hb_doc_load(text: number, length: number): number

@@ -564,10 +564,12 @@ Built by `vite.modules.ts` like the other modules; the wasm is committed in `mod
 
 - `index.html`, `index.ts`, `client/main.ts` — page (toolbar, inspector, project dialog, recovery banner, device-reset card), WebGPU check, quality sizing, frame loop, saving, capture, `window.__hb`.
 - `client/wasm/Engine.ts`, `client/wasm/Protocol.ts` — loader and C API wrapper (queued, non-reentrant event dispatch); command encoders and event decoder.
-- `client/editor/BuildEditor.ts`, `client/editor/finishes.ts` — selection, ground drag with snap and commit/cancel, inspector, keyboard shortcuts; finish list (order matches the C++ table).
+- `client/editor/BuildEditor.ts`, `client/editor/finishes.ts` — selection, drag for every kind with snap and commit/cancel, floor and wall-view state, room labels, keyboard shortcuts; finish list (order matches the C++ table).
+- `client/editor/DrawTools.ts`, `client/editor/Inspector.ts`, `client/editor/plan.ts` — wall, room, door and window tools (previews are open transactions); per-kind inspector fields; snapping, joined wall ends, opening and roof fitting on the serialised document.
 - `client/save/ProjectStore.ts`, `shared/project.ts` — account API client, export/import files, local recovery draft; Zod project schema shared with the server.
 - `client/capture/Capture.ts` — 4K readback → unpadded RGBA → PNG, decoded again to verify its size.
-- `native/src/doc/Document.*`, `Editor.*`, `Pick.*`, `Finishes.h` — the editable project document (schema, validation, JSON via yyjson), transactional edits with undo/redo and dirty tracking, CPU picking; no GPU code, unit-tested in `native/tests/`.
+- `native/src/doc/Document.*`, `Editor.*`, `Pick.*`, `Finishes.h` — the editable project document (blocks, walls, doors, windows, roofs; schema, validation, JSON via yyjson), transactional edits with undo/redo, dirty tracking, opening refit and cascade delete, CPU picking; no GPU code, unit-tested in `native/tests/`.
+- `native/src/doc/Arch.*`, `Polygon.*`, `native/src/render/MeshData.h` — wall joins, openings, rooms from wall loops, floors, roofs as meshes in three wall heights; polygon helpers.
 - `native/CMakeLists.txt`, `native/CMakePresets.json`, `native/cmake/Dependencies.cmake`, `native/cmake/Shaders.cmake` — build, pins, WGSL embedding.
 - `native/src/core/Ring.*`, `native/src/core/Protocol.h` — command/event record buffers and their types.
 - `native/src/gpu/Device.*` — adapter, device, optional features, canvas surface and configuration.
@@ -575,7 +577,7 @@ Built by `vite.modules.ts` like the other modules; the wasm is committed in `mod
 - `native/src/render/Mesh.*`, `native/src/render/Material.*` — built-in meshes and upload; surface classes and the gloss rule.
 - `native/src/render/SkyIbl.*`, `native/shaders/ibl.wgsl`, `native/shaders/brdf_lut.wgsl`, `native/shaders/sky_model.wgsl` — GPU image-based lighting from the analytic sky.
 - `native/src/render/Renderer.*`, `native/shaders/common.wgsl`, `pbr.wgsl`, `shadow.wgsl`, `post.wgsl` — cascaded shadows, PBR forward pass, sky, ACES tone map, FXAA, quality tiers.
-- `native/src/scene/Scene.*` — EnTT registry derived from the document (lot, objects, selection highlight), orbit camera, sun, optional materials lab.
+- `native/src/scene/Scene.*` — EnTT registry derived from the document (lot, blocks, architecture parts as dynamic meshes, selection highlight), wall views and active floor, orbit camera, sun, optional materials lab.
 - `client/input/CameraInput.ts` — pointer, wheel and keyboard camera input.
 - `native/src/platform/web/App.*`, `native/src/platform/web/exports.cpp` — engine app (commands, flush-before-query, pick, serialize/load, offscreen capture and readback, GPU restart) and the exported `hb_*` functions.
 - `scripts/homebuilder-wasm.mjs` — build, stamp, `--check`, `--test` (engine unit tests in Node). `scripts/homebuilder-tests.ts` — protocol/finish/schema/capture contract tests (`pnpm test`). `scripts/homebuilder-page.ts` — build and serve only this page. `scripts/homebuilder-smoke.mjs` — Playwright smoke on GPU Chrome.

@@ -24,6 +24,10 @@ constexpr FinishInfo kFinishes[] = {
   {"glass-clear", "Glass, clear", {{0.02f, 0.02f, 0.025f}, 0.05f, 0.0f, SurfaceClass::Clear}},
   {"tile-white", "Tile, white", {{0.9f, 0.9f, 0.88f}, 0.3f, 0.0f, SurfaceClass::Glossy}},
   {"roof-charcoal", "Roofing, charcoal", {{0.16f, 0.16f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte}},
+  {"trim-white", "Trim, white paint", {{0.88f, 0.88f, 0.86f}, 0.35f, 0.0f, SurfaceClass::Glossy}},
+  {"floor-maple", "Floor, maple", {{0.66f, 0.5f, 0.34f}, 0.55f, 0.0f, SurfaceClass::Glossy}},
+  {"stucco-cream", "Stucco, cream", {{0.78f, 0.72f, 0.6f}, 0.95f, 0.0f, SurfaceClass::Matte}},
+  {"shingle-brown", "Shingles, weathered brown", {{0.3f, 0.23f, 0.18f}, 0.95f, 0.0f, SurfaceClass::Matte}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -51,6 +55,28 @@ glm::vec3 vec3Or(yyjson_val* value, glm::vec3 fallback) {
   return {static_cast<float>(numberOr(yyjson_arr_get(value, 0), fallback.x)), static_cast<float>(numberOr(yyjson_arr_get(value, 1), fallback.y)),
     static_cast<float>(numberOr(yyjson_arr_get(value, 2), fallback.z))};
 }
+
+glm::vec2 vec2Or(yyjson_val* value, glm::vec2 fallback) {
+  if (!value || !yyjson_is_arr(value) || yyjson_arr_size(value) != 2) return fallback;
+  return {static_cast<float>(numberOr(yyjson_arr_get(value, 0), fallback.x)), static_cast<float>(numberOr(yyjson_arr_get(value, 1), fallback.y))};
+}
+
+void writeVec2(yyjson_mut_doc* doc, yyjson_mut_val* object, const char* key, const glm::vec2& v) {
+  yyjson_mut_val* array = yyjson_mut_arr(doc);
+  yyjson_mut_arr_add_real(doc, array, v.x);
+  yyjson_mut_arr_add_real(doc, array, v.y);
+  yyjson_mut_obj_add_val(doc, object, key, array);
+}
+
+void writeFinish(yyjson_mut_doc* doc, yyjson_mut_val* object, const char* key, uint32_t finish) {
+  const std::string_view text = finishKey(finish);
+  yyjson_mut_obj_add_strn(doc, object, key, text.data(), text.size());
+}
+
+// Architecture is kept to the millimetre: it keeps saved files short and makes every stored value exact.
+float mm(float value) { return std::round(value * 1000.0f) / 1000.0f; }
+
+float clampMm(float value, float lo, float hi) { return mm(std::isfinite(value) ? std::clamp(value, lo, hi) : lo); }
 
 void writeVec3(yyjson_mut_doc* doc, yyjson_mut_val* object, const char* key, const glm::vec3& v) {
   yyjson_mut_val* array = yyjson_mut_arr(doc);
@@ -96,7 +122,8 @@ std::optional<uint32_t> finishFromKey(std::string_view key) {
 
 bool Object::operator==(const Object& other) const {
   return id == other.id && kind == other.kind && name == other.name && position == other.position && yawDegrees == other.yawDegrees &&
-    size == other.size && finish == other.finish;
+    size == other.size && finish == other.finish && finish2 == other.finish2 && level == other.level && host == other.host &&
+    style == other.style && a == other.a && b == other.b && thickness == other.thickness && pitch == other.pitch && overhang == other.overhang;
 }
 
 Object* Document::find(ObjectId id) {
@@ -108,6 +135,43 @@ Object* Document::find(ObjectId id) {
 
 const Object* Document::find(ObjectId id) const { return const_cast<Document*>(this)->find(id); }
 
+float levelElevation(uint32_t level) { return static_cast<float>(std::min(level, kMaxLevel)) * kStoreyHeight; }
+
+std::string_view kindKey(ObjectKind kind) {
+  switch (kind) {
+    case ObjectKind::Wall: return "wall";
+    case ObjectKind::Door: return "door";
+    case ObjectKind::Window: return "window";
+    case ObjectKind::Roof: return "roof";
+    case ObjectKind::Block: break;
+  }
+  return "block";
+}
+
+namespace {
+
+constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat"};
+
+std::optional<ObjectKind> kindFromKey(std::string_view key) {
+  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof}) {
+    if (kindKey(kind) == key) return kind;
+  }
+  return std::nullopt;
+}
+
+uint32_t roofStyleFromKey(std::string_view key) {
+  for (uint32_t i = 0; i < kRoofStyleCount; ++i) {
+    if (kRoofStyles[i] == key) return i;
+  }
+  return 0;
+}
+
+}
+
+std::string_view roofStyleKey(uint32_t style) { return kRoofStyles[style < kRoofStyleCount ? style : 0]; }
+
+uint32_t defaultFinish(std::string_view key) { return finishFromKey(key).value_or(0); }
+
 float normalizeYaw(float degrees) {
   if (!std::isfinite(degrees)) return 0.0f;
   float out = std::fmod(degrees, 360.0f);
@@ -117,31 +181,90 @@ float normalizeYaw(float degrees) {
 }
 
 void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
-  bool changed = false;
-  object.size.x = clampTracked(object.size.x, kMinSize, kMaxSize, changed);
-  object.size.y = clampTracked(object.size.y, kMinSize, kMaxSize, changed);
-  object.size.z = clampTracked(object.size.z, kMinSize, kMaxSize, changed);
+  const Object before = object;
   const float halfW = lot.width * 0.5f;
   const float halfD = lot.depth * 0.5f;
-  object.position.x = clampTracked(object.position.x, -halfW, halfW, changed);
-  object.position.y = clampTracked(object.position.y, kMinElevation, kMaxElevation, changed);
-  object.position.z = clampTracked(object.position.z, -halfD, halfD, changed);
-  const float yaw = normalizeYaw(object.yawDegrees);
-  if (yaw != object.yawDegrees) changed = true;
-  object.yawDegrees = yaw;
-  if (object.finish >= kFinishCount) {
-    object.finish = 0;
-    changed = true;
-  }
-  if (object.kind != ObjectKind::Block) {
+  bool unused = false;
+  if (static_cast<uint32_t>(object.kind) < static_cast<uint32_t>(ObjectKind::Block) || static_cast<uint32_t>(object.kind) > static_cast<uint32_t>(ObjectKind::Roof)) {
     object.kind = ObjectKind::Block;
-    changed = true;
   }
-  if (std::string clean = cleanName(object.name); clean != object.name) {
-    object.name = std::move(clean);
-    changed = true;
+  if (object.finish >= kFinishCount) object.finish = 0;
+  if (object.finish2 >= kFinishCount) object.finish2 = 0;
+  Object clean;
+  clean.id = object.id;
+  clean.kind = object.kind;
+  clean.finish = object.finish;
+  clean.size = glm::vec3(0.0f);
+
+  switch (object.kind) {
+    case ObjectKind::Block: {
+      clean.name = cleanName(object.name);
+      clean.size.x = clampTracked(object.size.x, kMinSize, kMaxSize, unused);
+      clean.size.y = clampTracked(object.size.y, kMinSize, kMaxSize, unused);
+      clean.size.z = clampTracked(object.size.z, kMinSize, kMaxSize, unused);
+      clean.position.x = clampTracked(object.position.x, -halfW, halfW, unused);
+      clean.position.y = clampTracked(object.position.y, kMinElevation, kMaxElevation, unused);
+      clean.position.z = clampTracked(object.position.z, -halfD, halfD, unused);
+      clean.yawDegrees = normalizeYaw(object.yawDegrees);
+      break;
+    }
+    case ObjectKind::Wall: {
+      clean.level = std::min(object.level, kMaxLevel);
+      clean.finish2 = object.finish2;
+      clean.a = {clampMm(object.a.x, -halfW, halfW), clampMm(object.a.y, -halfD, halfD)};
+      clean.b = {clampMm(object.b.x, -halfW, halfW), clampMm(object.b.y, -halfD, halfD)};
+      if (glm::length(clean.b - clean.a) < kMinWallLength) {
+        // Too short to be a wall: grow it from its start, back into the lot if it would leave it.
+        const float step = kMinWallLength;
+        clean.b = {clean.a.x + step <= halfW ? mm(clean.a.x + step) : mm(clean.a.x - step), clean.a.y};
+      }
+      clean.size.y = clampMm(object.size.y, kMinWallHeight, kMaxWallHeight);
+      clean.thickness = clampMm(object.thickness, kMinThickness, kMaxThickness);
+      break;
+    }
+    case ObjectKind::Door:
+    case ObjectKind::Window: {
+      clean.host = object.host;
+      clean.position.x = clampMm(object.position.x, 0.0f, 2.0f * kMaxLot);
+      clean.position.y = clampMm(object.position.y, 0.0f, kMaxSill);
+      clean.size.x = clampMm(object.size.x, kMinOpening, kMaxOpeningWidth);
+      clean.size.y = clampMm(object.size.y, kMinOpening, kMaxOpeningHeight);
+      break;
+    }
+    case ObjectKind::Roof: {
+      clean.level = std::min(object.level, kMaxLevel);
+      clean.finish2 = object.finish2;
+      clean.position.x = clampMm(object.position.x, -halfW, halfW);
+      clean.position.y = clampMm(object.position.y, 0.0f, kMaxElevation);
+      clean.position.z = clampMm(object.position.z, -halfD, halfD);
+      clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
+      if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
+      clean.size.x = clampMm(object.size.x, kMinRoofSide, kMaxRoofSide);
+      clean.size.z = clampMm(object.size.z, kMinRoofSide, kMaxRoofSide);
+      clean.style = object.style < kRoofStyleCount ? object.style : 0;
+      clean.pitch = clampMm(object.pitch, 0.0f, kMaxPitch);
+      clean.overhang = clampMm(object.overhang, 0.0f, kMaxOverhang);
+      break;
+    }
   }
-  if (changed) note(report, "Object " + std::to_string(object.id) + " had out-of-range values and was corrected.");
+  object = std::move(clean);
+  if (!(object == before)) note(report, "Object " + std::to_string(object.id) + " had out-of-range values and was corrected.");
+}
+
+bool fitToDocument(Object& object, const Document& document) {
+  if (!object.isOpening()) return true;
+  const Object* host = document.find(object.host);
+  if (!host || host->kind != ObjectKind::Wall) return false;
+  const float length = host->length();
+  const float height = host->size.y;
+  constexpr float margin = 0.05f;
+  object.size.x = mm(std::clamp(object.size.x, kMinOpening, std::max(kMinOpening, length - 2.0f * margin)));
+  const float lo = object.size.x * 0.5f + margin;
+  const float hi = length - object.size.x * 0.5f - margin;
+  object.position.x = mm(lo <= hi ? std::clamp(object.position.x, lo, hi) : length * 0.5f);
+  object.position.y = mm(std::clamp(object.position.y, 0.0f, std::max(0.0f, height - kMinOpening - margin)));
+  object.size.y = mm(std::clamp(object.size.y, kMinOpening, std::max(kMinOpening, height - margin - object.position.y)));
+  return true;
 }
 
 ValidationReport validate(Document& document) {
@@ -156,18 +279,35 @@ ValidationReport validate(Document& document) {
   std::unordered_set<ObjectId> seen;
   std::vector<Object> kept;
   kept.reserve(std::min(document.objects.size(), kMaxObjects));
-  ObjectId maxId = 0;
   for (Object& object : document.objects) {
-    if (object.id == kNoObject || object.id > kMaxObjectId || seen.count(object.id) || kept.size() >= kMaxObjects || !finite(object.position) || !finite(object.size)) {
+    if (object.id == kNoObject || object.id > kMaxObjectId || seen.count(object.id) || kept.size() >= kMaxObjects || !finite(object.position) ||
+        !finite(object.size)) {
       report.removed++;
       continue;
     }
     seen.insert(object.id);
     sanitize(object, document.lot, &report);
-    maxId = std::max(maxId, object.id);
     kept.push_back(std::move(object));
   }
-  document.objects = std::move(kept);
+  // Openings need their host wall, wherever it is in the list; check them against everything that was kept.
+  Document hosts;
+  hosts.objects = kept;
+  std::vector<Object> fitted;
+  fitted.reserve(kept.size());
+  ObjectId maxId = 0;
+  seen.clear();
+  for (Object& object : kept) {
+    const Object before = object;
+    if (!fitToDocument(object, hosts)) {
+      report.removed++;
+      continue;
+    }
+    if (!(object == before)) note(&report, "Opening " + std::to_string(object.id) + " did not fit its wall and was corrected.");
+    seen.insert(object.id);
+    maxId = std::max(maxId, object.id);
+    fitted.push_back(std::move(object));
+  }
+  document.objects = std::move(fitted);
   // Ids normally grow: a cursor at or below the largest id is repaired to follow it. Once the largest possible id
   // is in use, allocation has wrapped, so an in-range unused cursor is kept and the document reloads exactly.
   // allocateId skips ids in use either way.
@@ -204,13 +344,49 @@ std::string toJson(const Document& document) {
   for (const Object& object : document.objects) {
     yyjson_mut_val* item = yyjson_mut_obj(doc);
     yyjson_mut_obj_add_uint(doc, item, "id", object.id);
-    yyjson_mut_obj_add_str(doc, item, "kind", "block");
-    if (!object.name.empty()) yyjson_mut_obj_add_strn(doc, item, "name", object.name.data(), object.name.size());
-    writeVec3(doc, item, "position", object.position);
-    yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
-    writeVec3(doc, item, "size", object.size);
-    const std::string_view finish = finishKey(object.finish);
-    yyjson_mut_obj_add_strn(doc, item, "finish", finish.data(), finish.size());
+    const std::string_view kind = kindKey(object.kind);
+    yyjson_mut_obj_add_strn(doc, item, "kind", kind.data(), kind.size());
+    switch (object.kind) {
+      case ObjectKind::Block:
+        if (!object.name.empty()) yyjson_mut_obj_add_strn(doc, item, "name", object.name.data(), object.name.size());
+        writeVec3(doc, item, "position", object.position);
+        yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        writeVec3(doc, item, "size", object.size);
+        writeFinish(doc, item, "finish", object.finish);
+        break;
+      case ObjectKind::Wall:
+        yyjson_mut_obj_add_uint(doc, item, "level", object.level);
+        writeVec2(doc, item, "a", object.a);
+        writeVec2(doc, item, "b", object.b);
+        yyjson_mut_obj_add_real(doc, item, "height", object.size.y);
+        yyjson_mut_obj_add_real(doc, item, "thickness", object.thickness);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "inside", object.finish2);
+        break;
+      case ObjectKind::Door:
+      case ObjectKind::Window:
+        yyjson_mut_obj_add_uint(doc, item, "host", object.host);
+        yyjson_mut_obj_add_real(doc, item, "offset", object.position.x);
+        yyjson_mut_obj_add_real(doc, item, "sill", object.position.y);
+        yyjson_mut_obj_add_real(doc, item, "width", object.size.x);
+        yyjson_mut_obj_add_real(doc, item, "height", object.size.y);
+        writeFinish(doc, item, "finish", object.finish);
+        break;
+      case ObjectKind::Roof: {
+        yyjson_mut_obj_add_uint(doc, item, "level", object.level);
+        writeVec3(doc, item, "position", object.position);
+        yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        yyjson_mut_obj_add_real(doc, item, "length", object.size.x);
+        yyjson_mut_obj_add_real(doc, item, "span", object.size.z);
+        const std::string_view style = roofStyleKey(object.style);
+        yyjson_mut_obj_add_strn(doc, item, "style", style.data(), style.size());
+        yyjson_mut_obj_add_real(doc, item, "pitch", object.pitch);
+        yyjson_mut_obj_add_real(doc, item, "overhang", object.overhang);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "gable", object.finish2);
+        break;
+      }
+    }
     yyjson_mut_arr_append(objects, item);
   }
   yyjson_mut_obj_add_val(doc, root, "objects", objects);
@@ -277,8 +453,11 @@ LoadResult fromJson(std::string_view json, Document& out) {
         skipped++;
         continue;
       }
-      yyjson_val* kind = yyjson_obj_get(item, "kind");
-      if (kind && (!yyjson_is_str(kind) || std::string_view(yyjson_get_str(kind)) != "block")) {
+      yyjson_val* kindValue = yyjson_obj_get(item, "kind");
+      // Schema 1 files had only blocks and may leave the kind out.
+      std::optional<ObjectKind> kind = ObjectKind::Block;
+      if (kindValue) kind = yyjson_is_str(kindValue) ? kindFromKey(std::string_view(yyjson_get_str(kindValue), yyjson_get_len(kindValue))) : std::nullopt;
+      if (!kind) {
         skipped++;
         continue;
       }
@@ -289,16 +468,61 @@ LoadResult fromJson(std::string_view json, Document& out) {
       }
       Object object;
       object.id = static_cast<ObjectId>(id);
-      if (yyjson_val* name = yyjson_obj_get(item, "name"); name && yyjson_is_str(name)) {
-        object.name = std::string(yyjson_get_str(name), yyjson_get_len(name));
-      }
-      object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
-      object.yawDegrees = static_cast<float>(numberOr(yyjson_obj_get(item, "yaw"), 0));
-      object.size = vec3Or(yyjson_obj_get(item, "size"), object.size);
-      if (yyjson_val* finish = yyjson_obj_get(item, "finish"); finish && yyjson_is_str(finish)) {
+      object.kind = *kind;
+      const auto number = [item](const char* key, double fallback) { return static_cast<float>(numberOr(yyjson_obj_get(item, key), fallback)); };
+      const auto finishOf = [item, &unknownFinishes](const char* key, uint32_t fallback) {
+        yyjson_val* finish = yyjson_obj_get(item, key);
+        if (!finish || !yyjson_is_str(finish)) return fallback;
         const auto resolved = finishFromKey(std::string_view(yyjson_get_str(finish), yyjson_get_len(finish)));
-        object.finish = resolved.value_or(0);
         if (!resolved) unknownFinishes++;
+        return resolved.value_or(fallback);
+      };
+      const auto levelOf = [item]() {
+        const double level = numberOr(yyjson_obj_get(item, "level"), 0);
+        return level >= 0 && level <= kMaxLevel ? static_cast<uint32_t>(level) : 0u;
+      };
+      switch (object.kind) {
+        case ObjectKind::Block:
+          if (yyjson_val* name = yyjson_obj_get(item, "name"); name && yyjson_is_str(name)) {
+            object.name = std::string(yyjson_get_str(name), yyjson_get_len(name));
+          }
+          object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
+          object.yawDegrees = number("yaw", 0);
+          object.size = vec3Or(yyjson_obj_get(item, "size"), object.size);
+          object.finish = finishOf("finish", 0);
+          break;
+        case ObjectKind::Wall:
+          object.level = levelOf();
+          object.a = vec2Or(yyjson_obj_get(item, "a"), object.a);
+          object.b = vec2Or(yyjson_obj_get(item, "b"), object.b);
+          object.size = {0.0f, number("height", kStoreyHeight), 0.0f};
+          object.thickness = number("thickness", 0.15);
+          object.finish = finishOf("finish", defaultFinish("siding-grey"));
+          object.finish2 = finishOf("inside", defaultFinish("drywall-white"));
+          break;
+        case ObjectKind::Door:
+        case ObjectKind::Window: {
+          const double host = numberOr(yyjson_obj_get(item, "host"), 0);
+          object.host = host >= 1 && host <= kMaxObjectId && host == std::floor(host) ? static_cast<ObjectId>(host) : kNoObject;
+          object.position = {number("offset", 0), number("sill", 0), 0.0f};
+          object.size = {number("width", 0.9), number("height", 2.1), 0.0f};
+          object.finish = finishOf("finish", defaultFinish("trim-white"));
+          break;
+        }
+        case ObjectKind::Roof: {
+          object.level = levelOf();
+          object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
+          object.yawDegrees = number("yaw", 0);
+          object.size = {number("length", 8), 0.0f, number("span", 6)};
+          if (yyjson_val* style = yyjson_obj_get(item, "style"); style && yyjson_is_str(style)) {
+            object.style = roofStyleFromKey(std::string_view(yyjson_get_str(style), yyjson_get_len(style)));
+          }
+          object.pitch = number("pitch", 30);
+          object.overhang = number("overhang", 0.4);
+          object.finish = finishOf("finish", defaultFinish("roof-charcoal"));
+          object.finish2 = finishOf("gable", defaultFinish("siding-grey"));
+          break;
+        }
       }
       loaded.objects.push_back(std::move(object));
     }

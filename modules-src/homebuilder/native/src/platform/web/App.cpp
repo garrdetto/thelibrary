@@ -20,11 +20,20 @@ constexpr uint32_t kMaxCaptureEdge = 8192;
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
   object.id = record.id;
-  object.kind = doc::ObjectKind::Block;
+  object.kind = record.kind >= 1 && record.kind <= 5 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
   object.finish = record.finish;
   object.position = {record.position[0], record.position[1], record.position[2]};
   object.yawDegrees = record.yawDegrees;
   object.size = {record.size[0], record.size[1], record.size[2]};
+  object.finish2 = record.finish2;
+  object.level = record.level;
+  object.host = record.host;
+  object.style = record.style;
+  object.a = {record.a[0], record.a[1]};
+  object.b = {record.b[0], record.b[1]};
+  object.thickness = record.thickness;
+  object.pitch = record.pitch;
+  object.overhang = record.overhang;
   return object;
 }
 
@@ -38,6 +47,17 @@ ObjectRecord toRecord(const doc::Object& object) {
     record.size[i] = object.size[i];
   }
   record.yawDegrees = object.yawDegrees;
+  record.finish2 = object.finish2;
+  record.level = object.level;
+  record.host = object.host;
+  record.style = object.style;
+  record.a[0] = object.a.x;
+  record.a[1] = object.a.y;
+  record.b[0] = object.b.x;
+  record.b[1] = object.b.y;
+  record.thickness = object.thickness;
+  record.pitch = object.pitch;
+  record.overhang = object.overhang;
   return record;
 }
 
@@ -155,7 +175,7 @@ void App::applyCommands() {
         doc::EditStatus status = doc::EditStatus::Ok;
         const doc::ObjectId id = editor_.create(fromRecord(command.object), &status);
         if (status != doc::EditStatus::Ok) {
-          reportRejected(status, "The project has reached its object limit.");
+          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : "Doors and windows go in a wall.");
           return;
         }
         CreatedEvent created{command.tag, id};
@@ -168,7 +188,7 @@ void App::applyCommands() {
         doc::Object object = fromRecord(command);
         if (const doc::Object* current = editor_.document().find(object.id)) object.name = current->name;
         const doc::EditStatus status = editor_.update(object);
-        if (status != doc::EditStatus::Ok) reportRejected(status, "That object no longer exists.");
+        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? "Doors and windows go in a wall." : "That object no longer exists.");
         break;
       }
       case CommandType::DeleteObject: {
@@ -197,6 +217,12 @@ void App::applyCommands() {
         IdCommand command;
         if (!readPayload(record, command)) return;
         select(command.id);
+        break;
+      }
+      case CommandType::SetView: {
+        SetViewCommand command;
+        if (!readPayload(record, command)) return;
+        scene_.setView(static_cast<WallView>(std::min<uint32_t>(command.view, 3)), command.level);
         break;
       }
       case CommandType::Capture: {
@@ -264,14 +290,44 @@ void App::flush() {
   applyCommands();
 }
 
-uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
-  flush();
+glm::mat4 App::viewProjection() const {
   const float width = static_cast<float>(std::max(device_.width() ? device_.width() : pendingWidth_, 1u));
   const float height = static_cast<float>(std::max(device_.height() ? device_.height() : pendingHeight_, 1u));
   const OrbitCamera& camera = scene_.camera();
-  const glm::mat4 viewProj = camera.projection(width / height) * camera.view();
-  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProj), ndcX, ndcY);
-  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude);
+  return camera.projection(width / height) * camera.view();
+}
+
+uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
+  flush();
+  scene_.updateVisibility();
+  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
+  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible());
+  return writePick(hit);
+}
+
+uint32_t App::pickPlane(float ndcX, float ndcY, float height) {
+  flush();
+  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
+  return writePick(doc::pickPlane(ray, height));
+}
+
+uint32_t App::viewProj() {
+  flush();
+  const glm::mat4 matrix = viewProjection();
+  std::memcpy(query_, &matrix, sizeof(matrix));
+  return 1;
+}
+
+uint32_t App::rooms() {
+  flush();
+  roomData_.clear();
+  for (const arch::Room& room : scene_.arch().rooms) {
+    roomData_.insert(roomData_.end(), {static_cast<float>(room.level), room.area, room.label.x, room.label.y});
+  }
+  return static_cast<uint32_t>(scene_.arch().rooms.size());
+}
+
+uint32_t App::writePick(const doc::PickHit& hit) {
   PickResult result{};
   result.kind = static_cast<uint32_t>(hit.kind);
   result.id = hit.id;
@@ -431,6 +487,7 @@ void App::frame(double timeMs) {
   const double started = emscripten_get_now();
   applyCommands();
   applyInput();
+  scene_.updateVisibility();
   if (!rendererReady_ || device_.state() != DeviceState::Ready) return;
   if (captureRequested_ && !captureBusy_) runCapture();
   wgpu::TextureView target;

@@ -4,7 +4,29 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { packRows } from '../modules-src/homebuilder/client/capture/Capture'
 import { finishes } from '../modules-src/homebuilder/client/editor/finishes'
-import { CommandType, EventType, PROTOCOL_VERSION, drainEvents, readObjectRecord, writeObjectRecord } from '../modules-src/homebuilder/client/wasm/Protocol'
+import {
+  CommandType,
+  EventType,
+  OBJECT_RECORD_BYTES,
+  ObjectKind,
+  PROTOCOL_VERSION,
+  PickKind,
+  RoofStyle,
+  WallView,
+  drainEvents,
+  emptyRecord,
+  readObjectRecord,
+  writeObjectRecord,
+} from '../modules-src/homebuilder/client/wasm/Protocol'
+import {
+  defaultWall,
+  endsAt,
+  fitOpeningOffset,
+  parsePlan,
+  projectToScreen,
+  roofOverWalls,
+  snapPoint,
+} from '../modules-src/homebuilder/client/editor/plan'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
 import {
   MAX_NAME_BYTES,
@@ -31,6 +53,14 @@ test('command and event numbers match native/src/core/Protocol.h', () => {
   assert.deepEqual(cppEnum(header, 'CommandType'), { ...CommandType })
   assert.deepEqual(cppEnum(header, 'EventType'), { ...EventType })
   assert.equal(Number(header.match(/kProtocolVersion = (\d+)/)?.[1]), PROTOCOL_VERSION)
+  assert.equal(Number(header.match(/sizeof\(ObjectRecord\) == (\d+)/)?.[1]), OBJECT_RECORD_BYTES)
+})
+
+test('object kinds, roof styles, pick kinds and wall views match the engine', () => {
+  assert.deepEqual(cppEnum(native('src/doc/Document.h'), 'ObjectKind'), { ...ObjectKind })
+  assert.deepEqual(cppEnum(native('src/doc/Document.h'), 'RoofStyle'), { ...RoofStyle })
+  assert.deepEqual(cppEnum(native('src/doc/Pick.h'), 'PickKind'), { ...PickKind })
+  assert.deepEqual(cppEnum(native('src/scene/Scene.h'), 'WallView'), { ...WallView })
 })
 
 test('finish keys and order match the C++ finish table', () => {
@@ -39,16 +69,27 @@ test('finish keys and order match the C++ finish table', () => {
   assert.deepEqual(keys, finishes.map((finish) => finish.key))
 })
 
-test('object records round-trip through the 40-byte layout', () => {
-  const view = new DataView(new ArrayBuffer(40))
-  const object = { id: 7, kind: 1, finish: 3, position: [1.5, 0, -2.25] as [number, number, number], yaw: 90, size: [2, 2.7, 0.15] as [number, number, number] }
+test('object records round-trip through the 88-byte layout', () => {
+  const view = new DataView(new ArrayBuffer(OBJECT_RECORD_BYTES))
+  const object = {
+    ...emptyRecord(ObjectKind.Roof),
+    id: 7,
+    finish: 3,
+    position: [1.5, 3, -2.25] as [number, number, number],
+    yaw: 90,
+    size: [8, 0, 6] as [number, number, number],
+    finish2: 4,
+    level: 2,
+    host: 0,
+    style: RoofStyle.Hip,
+    a: [0.5, -1] as [number, number],
+    b: [4, 2.5] as [number, number],
+    thickness: 0.25,
+    pitch: 35,
+    overhang: 0.5,
+  }
   writeObjectRecord(view, 0, object)
-  const back = readObjectRecord(view, 0)
-  assert.equal(back.id, 7)
-  assert.equal(back.finish, 3)
-  assert.deepEqual(back.position, [1.5, 0, -2.25])
-  assert.equal(back.yaw, 90)
-  assert.ok(Math.abs(back.size[2] - 0.15) < 1e-6)
+  assert.deepEqual(readObjectRecord(view, 0), object)
 })
 
 test('event decoder stops at truncated records and clears the buffer', () => {
@@ -78,6 +119,63 @@ const sample = {
     { id: 2, kind: 'block', name: 'Shed', position: [2, 0, 1], yaw: 45, size: [2, 2.4, 3], finish: 'siding-grey' },
   ],
 }
+
+const house = {
+  schema: 2,
+  units: 'm',
+  name: 'House',
+  lot: { width: 30, depth: 24 },
+  nextId: 7,
+  objects: [
+    { id: 1, kind: 'wall', level: 0, a: [-4, -3], b: [4, -3], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 2, kind: 'wall', level: 0, a: [4, -3], b: [4, 3], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 3, kind: 'wall', level: 0, a: [4, 3], b: [-4, 3], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 4, kind: 'wall', level: 0, a: [-4, 3], b: [-4, -3], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 5, kind: 'door', host: 1, offset: 4, sill: 0, width: 0.9, height: 2.1, finish: 'wood-oak' },
+    { id: 6, kind: 'roof', level: 0, position: [0, 3, 0], yaw: 0, length: 8.2, span: 6.2, style: 'gable', pitch: 30, overhang: 0.4, finish: 'roof-charcoal', gable: 'siding-grey' },
+  ],
+}
+
+test('schema 2 projects with walls, openings and roofs parse; bad kinds do not', () => {
+  const parsed = parseProjectFile(JSON.stringify(house))
+  assert.ok(parsed.ok)
+  assert.deepEqual(parsed.document, house)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...house, objects: [{ ...house.objects[5], style: 'dome' }] })).ok)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...house, objects: [{ ...house.objects[0], level: 9 }] })).ok)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...house, objects: [{ id: 9, kind: 'stair' }] })).ok)
+})
+
+test('the plan helpers snap to wall ends, walls, angles and the grid', () => {
+  const plan = parsePlan(JSON.stringify(house))
+  assert.ok(plan)
+  assert.equal(plan.walls.length, 4)
+  assert.equal(plan.openings.length, 1)
+  assert.deepEqual(plan.records.find((record) => record.id === 6)?.size, [8.2, 0, 6.2])
+  assert.deepEqual(snapPoint(plan, 0, [3.9, -2.9]), { point: [4, -3], kind: 'end' })
+  const onWall = snapPoint(plan, 0, [1.02, -2.9])
+  assert.equal(onWall.kind, 'wall')
+  assert.equal(onWall.wall, 1)
+  assert.deepEqual(onWall.point, [1, -3])
+  assert.deepEqual(snapPoint(plan, 0, [1.03, 1.02]), { point: [1.05, 1], kind: 'grid' })
+  const angled = snapPoint(plan, 0, [2.02, 1.97], { from: [0, 0] })
+  assert.equal(angled.kind, 'angle')
+  assert.ok(Math.abs(angled.point[0] - angled.point[1]) < 1e-3)
+  assert.equal(snapPoint(plan, 0, [1.234, 0.5], { free: true }).kind, 'free')
+  assert.deepEqual(snapPoint(plan, 1, [3.9, -2.9]).kind, 'grid')
+  assert.deepEqual(endsAt(plan, 0, [4, -3]), [{ id: 1, end: 'b' }, { id: 2, end: 'a' }])
+  const wall = defaultWall(0, [0, 0], [3, 0])
+  assert.equal(fitOpeningOffset(wall, 0.1, 0.9), 0.5)
+  assert.equal(fitOpeningOffset(wall, 1.5, 0.9), 1.5)
+  assert.equal(fitOpeningOffset(wall, 9, 0.9), 2.5)
+  const roof = roofOverWalls(plan, 0)
+  assert.ok(roof)
+  assert.deepEqual(roof.size, [8.2, 0, 6.2])
+  assert.deepEqual(roof.position, [0, 3, 0])
+  assert.equal(roof.yaw, 0)
+  assert.equal(roofOverWalls(plan, 1), null)
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  assert.deepEqual(projectToScreen(identity, 0, 0, 0, 200, 100), [100, 50])
+})
 
 test('project files: wrapped, bare, newer and damaged', () => {
   const wrapped = parseProjectFile(JSON.stringify(projectFile(sample as never)))

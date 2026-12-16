@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Home Builder Phase 0 smoke test on real, hardware-accelerated Chrome (Playwright, channel "chrome").
+ * Home Builder smoke test (Phase 0 editor and Phase 1 building tools) on real, hardware-accelerated Chrome (Playwright, channel "chrome").
  *
  *   pnpm homebuilder:page --build-only && node scripts/homebuilder-smoke.mjs [--url http://localhost:4178/modules/homebuilder.html] [--headed]
  *   node scripts/homebuilder-smoke.mjs --url http://localhost:3000/modules/homebuilder.html --account
@@ -140,9 +140,9 @@ try {
   const cancelled = await page.evaluate(() => window.__hb.editor.selection?.position.slice())
   check('Escape during a drag cancels the move', cancelled && cancelled[0] === after[0] && cancelled[2] === after[2], JSON.stringify(cancelled))
 
-  await page.fill('#f-w', '3.5')
-  await page.dispatchEvent('#f-w', 'change')
-  await page.selectOption('#f-finish', '1')
+  await page.fill('#inspector-fields [data-label="Width (m)"]', '3.5')
+  await page.dispatchEvent('#inspector-fields [data-label="Width (m)"]', 'change')
+  await page.selectOption('#inspector-fields [data-label="Finish"]', '1')
   await page.waitForTimeout(100)
   const edited = await page.evaluate(() => window.__hb.editor.selection)
   check('Inspector edits width and finish', edited.size[0] === 3.5 && edited.finish === 1, `size ${edited.size.join('×')}, finish ${edited.finish}`)
@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 1 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 2 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -225,6 +225,141 @@ try {
   check('Restart restores the 3D view with the project intact', s.objectCount === countBefore && (await page.evaluate(() => window.__hb.serialize())) === saved, `${s.objectCount} objects`)
   await page.waitForTimeout(300)
   await page.screenshot({ path: join(outDir, '05-after-restart.png') })
+
+  // Phase 1: a house drawn with the tools, by pointer, on a new project.
+  await page.click('#btn-new')
+  await waitFor((st) => st.objectCount === 0, 5000, 'new project')
+  const screenOf = async (x, y, z) => {
+    const matrix = await page.evaluate(() => [...window.__hb.engine.viewProjection()])
+    const cx = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12]
+    const cy = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13]
+    const cw = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15]
+    return { x: box.x + ((cx / cw + 1) / 2) * box.width, y: box.y + ((1 - cy / cw) / 2) * box.height }
+  }
+  const clickWorld = async (x, y, z) => {
+    const at = await screenOf(x, y, z)
+    await page.mouse.move(at.x - 20, at.y - 10)
+    await page.mouse.move(at.x, at.y, { steps: 4 })
+    await page.mouse.click(at.x, at.y)
+    await page.waitForTimeout(60)
+  }
+  const plan = async () => JSON.parse(await page.evaluate(() => window.__hb.serialize())).objects
+  await canvas.focus()
+  await page.keyboard.press('m')
+  check('M picks the room tool', await waitFor((st) => st.tool === 'room', 2000, 'room tool').catch(() => false))
+  await clickWorld(-4, 0, -3)
+  await clickWorld(4, 0, 3)
+  await waitFor((st) => st.objectCount === 4 && st.rooms.length === 1, 5000, 'room walls')
+  s = await status()
+  check('Room tool draws four walls that close one room', s.rooms.length === 1 && Math.abs(s.rooms[0].area - 48) < 0.01, `${s.objectCount} walls, ${s.rooms[0]?.area.toFixed(2)} m²`)
+  await page.keyboard.press('w')
+  await clickWorld(0, 0, -3)
+  await clickWorld(0, 0, 3)
+  await page.keyboard.press('Enter')
+  await waitFor((st) => st.objectCount === 5 && st.rooms.length === 2, 5000, 'dividing wall')
+  s = await status()
+  check('A wall snapped across the room splits it in two', s.rooms.length === 2 && Math.abs(s.rooms[0].area + s.rooms[1].area - 48) < 0.01,
+    s.rooms.map((room) => `${room.area.toFixed(2)} m²`).join(' + '))
+  await page.keyboard.press('d')
+  await clickWorld(-2, 0, -3)
+  await waitFor((st) => st.objectCount === 6, 5000, 'door')
+  await page.keyboard.press('n')
+  await clickWorld(2, 0, 3)
+  await waitFor((st) => st.objectCount === 7, 5000, 'window')
+  let objects = await plan()
+  const door = objects.find((object) => object.kind === 'door')
+  const windowObject = objects.find((object) => object.kind === 'window')
+  const hostOf = (opening) => objects.find((object) => object.id === opening?.host)
+  check('Door and window tools put openings in the walls clicked', door && windowObject && hostOf(door)?.kind === 'wall' && hostOf(windowObject)?.kind === 'wall',
+    `door in wall ${door?.host} at ${door?.offset} m, window in wall ${windowObject?.host} at ${windowObject?.offset} m`)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  check('Escape goes back to the select tool', await waitFor((st) => st.tool === 'select', 2000, 'select tool').catch(() => false))
+  await page.keyboard.press('Control+z')
+  await waitFor((st) => st.objectCount === 6, 3000, 'undo window')
+  await page.keyboard.press('Control+Shift+z')
+  await waitFor((st) => st.objectCount === 7, 3000, 'redo window')
+  check('Each placed opening is one undo step', true)
+  await page.waitForTimeout(200)
+  check('Room areas are labelled in the view', (await page.locator('#room-labels span:not([hidden])').count()) === 2)
+  await page.screenshot({ path: join(outDir, '06-house-cutaway.png') })
+
+  const triangles = {}
+  for (const view of ['Low', 'Hidden', 'Full']) {
+    await page.selectOption('#wall-view', view)
+    await page.waitForTimeout(250)
+    triangles[view] = (await status()).triangles
+    await page.screenshot({ path: join(outDir, `07-house-${view.toLowerCase()}.png`) })
+  }
+  await page.click('#btn-roof')
+  await waitFor((st) => st.objectCount === 8, 5000, 'roof')
+  await page.waitForTimeout(250)
+  triangles.Roof = (await status()).triangles
+  await page.screenshot({ path: join(outDir, '08-house-roof.png') })
+  objects = await plan()
+  const roof = objects.find((object) => object.kind === 'roof')
+  check('Add roof covers the walls with a gable roof', roof && roof.style === 'gable' && Math.abs(roof.length - 8.2) < 1e-3 && Math.abs(roof.span - 6.2) < 1e-3,
+    `${roof?.length} × ${roof?.span} m at ${roof?.position?.join(', ')}`)
+  check('Wall views draw less for lower walls, and the roof adds geometry',
+    triangles.Hidden < triangles.Low && triangles.Low < triangles.Full && triangles.Roof > triangles.Full, JSON.stringify(triangles))
+
+  // Drag the front-right corner 1 m along x: both walls that meet there follow.
+  const wallsAt = (list, x, z) => list.filter((object) => object.kind === 'wall' && [object.a, object.b].some((end) => Math.hypot(end[0] - x, end[1] - z) < 1e-3))
+  let grabbed = null
+  for (const [x, y, z] of [[3.8, 1.5, -3], [3.8, 1.5, 3], [4, 1.5, -2.8], [4, 1.5, 2.8]]) {
+    const at = await screenOf(x, y, z)
+    const ndc = [((at.x - box.x) / box.width) * 2 - 1, 1 - ((at.y - box.y) / box.height) * 2]
+    const hit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+    const corner = [4, z < 0 ? -3 : 3]
+    if (hit.kind === 2 && wallsAt(objects, ...corner).some((wall) => wall.id === hit.id)) {
+      grabbed = { at, ndc, corner }
+      break
+    }
+  }
+  if (grabbed) {
+    const ground = await page.evaluate(([nx, ny]) => window.__hb.engine.pickPlane(nx, ny, 0).point, grabbed.ndc)
+    const target = await screenOf(ground[0] + 1, 0, ground[2])
+    await page.mouse.move(grabbed.at.x, grabbed.at.y)
+    await page.mouse.down()
+    await page.mouse.move(target.x, target.y, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+    const moved = await plan()
+    const newCorner = [grabbed.corner[0] + 1, grabbed.corner[1]]
+    check('Dragging a wall end moves the corner and both walls that meet there',
+      wallsAt(moved, ...newCorner).length === 2 && wallsAt(moved, ...grabbed.corner).length === 0, `corner now at ${newCorner.join(', ')}`)
+    await page.keyboard.press('Control+z')
+    await page.waitForTimeout(150)
+    check('Undo puts the corner back', wallsAt(await plan(), ...grabbed.corner).length === 2)
+  } else {
+    check('Dragging a wall end moves the corner and both walls that meet there', false, 'no wall end under the cursor from this camera')
+  }
+  await canvas.focus()
+  await page.keyboard.press('PageUp')
+  await page.selectOption('#wall-view', 'Cutaway')
+  await page.keyboard.press('m')
+  await clickWorld(-4, 3, -3)
+  await clickWorld(2, 3, 3)
+  await waitFor((st) => st.rooms.some((room) => room.level === 1), 5000, 'upper room')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(250)
+  s = await status()
+  const upper = s.rooms.filter((room) => room.level === 1)
+  check('A room drawn on floor 1 stands on the storey below', s.level === 1 && upper.length === 1 && Math.abs(upper[0].area - 36) < 0.01 &&
+    (await plan()).filter((object) => object.kind === 'wall' && object.level === 1).length === 4, `${upper[0]?.area.toFixed(2)} m² on floor ${s.level}`)
+  check('Only the active floor is labelled', (await page.locator('#room-labels span:not([hidden])').count()) === 1)
+  await page.screenshot({ path: join(outDir, '09-upper-floor-cutaway.png') })
+  await page.selectOption('#wall-view', 'Full')
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: join(outDir, '10-two-storeys-full.png') })
+  const house = await page.evaluate(() => window.__hb.serialize())
+  const reloaded = await page.evaluate((text) => {
+    const result = window.__hb.engine.load(text)
+    return { ok: result.ok, text: window.__hb.serialize() }
+  }, house)
+  check('The house reloads exactly', reloaded.ok && reloaded.text === house, `${house.length} bytes`)
+  writeFileSync(join(outDir, 'house.json'), house)
 
   const perf = await page.evaluate(async () => {
     const times = []

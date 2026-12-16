@@ -16,7 +16,7 @@ import {
 } from './save/ProjectStore'
 import type { AccountState } from './save/ProjectStore'
 import { Engine, canvasPixels } from './wasm/Engine'
-import type { Quality } from './wasm/Engine'
+import type { Quality, RoomLabel } from './wasm/Engine'
 import { ErrorCode, FeatureBits } from './wasm/Protocol'
 import type { EngineEvent, PickHit } from './wasm/Protocol'
 import { MAX_PROJECT_BYTES, PROJECT_ENVELOPE_BYTES, parseProjectFile } from '../shared/project'
@@ -49,6 +49,10 @@ type HomeBuilderStatus = {
   capture: CaptureStatus
   lastPick: PickHit | null
   restarts: number
+  level: number
+  view: string
+  tool: string
+  rooms: RoomLabel[]
 }
 
 declare global {
@@ -97,6 +101,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     revision: 0, objectCount: 0, selected: 0, canUndo: false, canRedo: false, projectId: null, saved: true,
     account: { reachable: false, signedIn: false, allowed: false, accountKey: '' },
     capture: { state: 'idle', width: 0, height: 0, bytes: 0, verified: false, ms: 0, message: '' }, lastPick: null, restarts: 0,
+    level: 0, view: 'Cutaway', tool: 'select', rooms: [],
   }
   const hooks: HomeBuilderStatus & HomeBuilderHooks = status
   window.__hb = hooks
@@ -177,6 +182,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   }
 
   const currentDocument = (): ProjectDocument => {
+    editor.settle()
     const parsed = parseProjectFile(engine.serialize())
     if (!parsed.ok) throw new Error(parsed.message)
     return parsed.document
@@ -227,6 +233,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   }
 
   const loadDocument = (document: ProjectDocument, projectId: string | null, savedState: boolean) => {
+    editor.settle()
     const result = engine.load(JSON.stringify(document))
     if (!result.ok) {
       setSaveStatus(result.message || 'That project could not be opened.', 'bad')
@@ -399,6 +406,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   })
   byId<HTMLButtonElement>('btn-new').addEventListener('click', () => {
     if (!status.saved && !confirm('Start a new project? Unsaved changes to this one will be lost.')) return
+    editor.settle()
     engine.newDocument(30, 24)
     documentGeneration++
     status.projectId = null
@@ -568,7 +576,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       }
     } else if (event.type === 'lost') {
       status.state = 'lost'
-      editor.cancelDrag()
+      editor.settle()
       lostCard.hidden = false
       byId<HTMLButtonElement>('btn-restart').focus()
       if (status.capture.state === 'rendering') {
@@ -585,6 +593,11 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     status.lastPick = editor.lastPick
     engine.input(cameraInput.take())
     engine.frame(now)
+    editor.updateOverlay()
+    status.level = editor.level
+    status.view = editor.view
+    status.tool = editor.tools.tool
+    status.rooms = editor.rooms
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)

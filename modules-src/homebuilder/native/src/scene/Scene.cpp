@@ -99,15 +99,20 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
     lot.scale = glm::vec3(document.lot.width, 0.04f, document.lot.depth);
     lot.position = glm::vec3(0.0f, -0.02f, 0.0f);
     for (const doc::Object& object : document.objects) {
+      if (object.kind != doc::ObjectKind::Block) continue;
       const entt::entity entity = add(BuiltinMesh::Box, 0, Transform{});
       registry_.emplace<DocObject>(entity, object.id);
       objects_[object.id] = entity;
       applyObject(entity, object);
     }
+    rebuildArch(document);
     return;
   }
+  bool archDirty = false;
   for (const doc::ObjectId id : dirty) {
     const doc::Object* object = document.find(id);
+    if (archIds_.count(id) || (object && object->kind != doc::ObjectKind::Block)) archDirty = true;
+    if (object && object->kind != doc::ObjectKind::Block) object = nullptr;
     auto it = objects_.find(id);
     if (!object) {
       if (it != objects_.end()) {
@@ -123,12 +128,111 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
     }
     applyObject(it->second, *object);
   }
+  if (archDirty) rebuildArch(document);
+}
+
+void Scene::rebuildArch(const doc::Document& document) {
+  arch::Model next = arch::build(document);
+  archIds_.clear();
+  for (const doc::Object& object : document.objects) {
+    if (object.kind != doc::ObjectKind::Block) archIds_.insert(object.id);
+  }
+  std::vector<uint64_t> versions(next.parts.size());
+  for (size_t i = 0; i < next.parts.size(); ++i) {
+    const bool same = i < arch_.parts.size() && i < dynamicVersions_.size() && arch_.parts[i].mesh == next.parts[i].mesh;
+    versions[i] = same ? dynamicVersions_[i] : ++dynamicCounter_;
+  }
+  arch_ = std::move(next);
+  dynamicVersions_ = std::move(versions);
+  while (archEntities_.size() > arch_.parts.size()) {
+    registry_.destroy(archEntities_.back());
+    archEntities_.pop_back();
+  }
+  while (archEntities_.size() < arch_.parts.size()) {
+    const entt::entity entity = registry_.create();
+    registry_.emplace<Transform>(entity);
+    registry_.emplace<MeshRenderer>(entity);
+    registry_.emplace<ArchPartRef>(entity, static_cast<uint32_t>(archEntities_.size()));
+    archEntities_.push_back(entity);
+  }
+  const uint32_t lastFinish = doc::finishCount() - 1;
+  for (size_t i = 0; i < arch_.parts.size(); ++i) {
+    MeshRenderer& renderer = registry_.get<MeshRenderer>(archEntities_[i]);
+    renderer.mesh = static_cast<uint32_t>(BuiltinMesh::Count) + static_cast<uint32_t>(i);
+    renderer.material = finishBase_ + std::min(arch_.parts[i].finish, lastFinish);
+    renderer.castsShadow = arch_.parts[i].castsShadow;
+  }
+  partVisible_.assign(arch_.parts.size(), 0);
+  applyArchHighlight();
+  updateVisibility();
+}
+
+void Scene::applyArchHighlight() {
+  for (size_t i = 0; i < archEntities_.size(); ++i) {
+    MeshRenderer& renderer = registry_.get<MeshRenderer>(archEntities_[i]);
+    const doc::ObjectId owner = arch_.parts[i].owner;
+    renderer.flags = owner != doc::kNoObject && owner == selected_ ? RenderHighlight : 0;
+  }
+}
+
+void Scene::setView(WallView view, uint32_t level) {
+  view_ = view;
+  level_ = std::min(level, doc::kMaxLevel);
+  updateVisibility();
+}
+
+void Scene::updateVisibility() {
+  const glm::vec3 eye = camera_.position();
+  const glm::vec2 camera(eye.x, eye.z);
+  glm::vec2 centre(0.0f);
+  uint32_t count = 0;
+  for (const arch::WallSummary& wall : arch_.walls) {
+    if (wall.level != level_) continue;
+    centre += (wall.a + wall.b) * 0.5f;
+    count++;
+  }
+  if (count) centre /= static_cast<float>(count);
+  std::unordered_set<doc::ObjectId> cut;
+  if (view_ == WallView::Cutaway && count) {
+    const glm::vec2 toCamera = camera - centre;
+    const float reach = glm::length(toCamera);
+    for (const arch::WallSummary& wall : arch_.walls) {
+      if (wall.level != level_) continue;
+      const glm::vec2 offset = (wall.a + wall.b) * 0.5f - centre;
+      // Cut the walls on the camera's side of the level, so the rooms behind them show.
+      if (reach > 1e-3f && glm::dot(offset, toCamera / reach) > 0.25f) cut.insert(wall.id);
+    }
+  }
+  partVisible_.resize(arch_.parts.size());
+  for (size_t i = 0; i < arch_.parts.size(); ++i) {
+    const arch::Part& part = arch_.parts[i];
+    bool show = false;
+    if (view_ == WallView::Full) {
+      show = part.variants & arch::VariantFull;
+    } else if (part.role == arch::Role::Roof || part.level > level_) {
+      show = false;
+    } else if (part.role == arch::Role::Floor || part.role == arch::Role::Ceiling) {
+      show = true;
+    } else {
+      uint32_t variant = arch::VariantFull;
+      if (part.level == level_) {
+        if (view_ == WallView::Low) variant = arch::VariantLow;
+        else if (view_ == WallView::Hidden) variant = arch::VariantBase;
+        else if (cut.count(part.wall)) variant = arch::VariantLow;
+      }
+      show = part.variants & variant;
+    }
+    partVisible_[i] = show ? 1 : 0;
+    if (i < archEntities_.size()) registry_.get<MeshRenderer>(archEntities_[i]).visible = show;
+  }
 }
 
 void Scene::setSelected(doc::ObjectId id) {
   if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags &= ~RenderHighlight;
+  const bool changed = selected_ != id;
   selected_ = id;
   if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags |= RenderHighlight;
+  if (changed) applyArchHighlight();
 }
 
 uint32_t Scene::addMaterial(const Material& material) {

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export const CommandType = {
   SetQuality: 1,
@@ -13,6 +13,7 @@ export const CommandType = {
   Undo: 16,
   Redo: 17,
   Select: 18,
+  SetView: 19,
   Capture: 20,
   ShowLab: 30,
 } as const
@@ -29,10 +30,23 @@ export const EventType = {
   CaptureDone: 20,
 } as const
 
-export const PickKind = { None: 0, Ground: 1, Object: 2 } as const
+export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
+
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5 } as const
+
+export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3 } as const
+
+export const WallView = { Full: 0, Cutaway: 1, Low: 2, Hidden: 3 } as const
 
 export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
 
+/**
+ * One record for every kind (native/src/doc/Document.h). Blocks use position, yaw, size and finish. Walls use a, b,
+ * level, size[1] (height), thickness, finish (outside) and finish2 (inside). Doors and windows use host,
+ * position[0] (offset of the centre from the wall start), position[1] (sill), size[0] (width), size[1] (height) and
+ * finish. Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
+ * overhang, level, finish (roofing) and finish2 (gable ends).
+ */
 export type ObjectRecord = {
   id: number
   kind: number
@@ -40,6 +54,23 @@ export type ObjectRecord = {
   position: [number, number, number]
   yaw: number
   size: [number, number, number]
+  finish2: number
+  level: number
+  host: number
+  style: number
+  a: [number, number]
+  b: [number, number]
+  thickness: number
+  pitch: number
+  overhang: number
+}
+
+export function emptyRecord(kind: number): ObjectRecord {
+  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0 }
+}
+
+export function copyRecord(object: ObjectRecord): ObjectRecord {
+  return { ...object, position: [...object.position], size: [...object.size], a: [...object.a], b: [...object.b] }
 }
 
 export type DocState = {
@@ -61,7 +92,7 @@ export type PickHit = {
   normal: [number, number, number]
 }
 
-const OBJECT_RECORD_BYTES = 40
+export const OBJECT_RECORD_BYTES = 88
 
 export const ErrorCode = {
   NoAdapter: 1,
@@ -206,6 +237,15 @@ export function readObjectRecord(data: DataView, offset: number): ObjectRecord {
     position: [f(12), f(16), f(20)],
     yaw: f(24),
     size: [f(28), f(32), f(36)],
+    finish2: data.getUint32(offset + 40, true),
+    level: data.getUint32(offset + 44, true),
+    host: data.getUint32(offset + 48, true),
+    style: data.getUint32(offset + 52, true),
+    a: [f(56), f(60)],
+    b: [f(64), f(68)],
+    thickness: f(72),
+    pitch: f(76),
+    overhang: f(80),
   }
 }
 
@@ -216,6 +256,18 @@ export function writeObjectRecord(view: DataView, offset: number, object: Object
   object.position.forEach((value, index) => view.setFloat32(offset + 12 + index * 4, value, true))
   view.setFloat32(offset + 24, object.yaw, true)
   object.size.forEach((value, index) => view.setFloat32(offset + 28 + index * 4, value, true))
+  view.setUint32(offset + 40, object.finish2, true)
+  view.setUint32(offset + 44, object.level, true)
+  view.setUint32(offset + 48, object.host, true)
+  view.setUint32(offset + 52, object.style, true)
+  view.setFloat32(offset + 56, object.a[0], true)
+  view.setFloat32(offset + 60, object.a[1], true)
+  view.setFloat32(offset + 64, object.b[0], true)
+  view.setFloat32(offset + 68, object.b[1], true)
+  view.setFloat32(offset + 72, object.thickness, true)
+  view.setFloat32(offset + 76, object.pitch, true)
+  view.setFloat32(offset + 80, object.overhang, true)
+  view.setUint32(offset + 84, 0, true)
 }
 
 export function readPick(heap: Uint8Array, base: number, kind: number): PickHit {
@@ -266,6 +318,13 @@ export const encode = {
     const view = new DataView(payload)
     view.setUint32(0, width, true)
     view.setUint32(4, height, true)
+    return payload
+  },
+  view: (mode: number, level: number) => {
+    const payload = new ArrayBuffer(8)
+    const view = new DataView(payload)
+    view.setUint32(0, mode, true)
+    view.setUint32(4, level, true)
     return payload
   },
   quality: (level: number) => u32Payload(level),

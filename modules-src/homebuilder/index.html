@@ -22,6 +22,13 @@
       #inspector{right:12px;top:72px;width:250px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 200px);overflow:auto}
       #inspector[hidden]{display:none}
       .credits{margin:4px 0 0;font-size:11px}.credits a{color:inherit;opacity:.75}.credits a:hover,.credits a:focus-visible{opacity:1}
+      #tools button[aria-pressed=true]{background:rgba(232,165,90,.3);border-color:rgba(232,165,90,.75)}
+      #tool-status{flex-basis:100%;margin:0;font-size:12px;color:var(--accent)}
+      #inspector-fields{display:flex;flex-direction:column;gap:8px}
+      #tool-status[hidden]{display:none}
+      #room-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+      #room-labels span{position:absolute;left:0;top:0;padding:2px 7px;border-radius:999px;background:rgba(10,16,24,.66);border:1px solid var(--line);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+      #room-labels span[hidden]{display:none}
       #inspector h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
       #inspector .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       #inspector .actions{display:flex;gap:6px;flex-wrap:wrap}
@@ -64,7 +71,8 @@
   </head>
   <body class="loading">
     <div id="stage">
-      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. Escape leaves the view."></canvas>
+      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, click to place walls, rooms, doors and windows. Escape stops drawing, then leaves the view."></canvas>
+      <div id="room-labels" aria-hidden="true"></div>
 
       <section id="toolbar" class="panel" aria-label="Project and build tools">
         <h1>Home Builder</h1>
@@ -85,34 +93,29 @@
           <button type="button" id="btn-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
           <button type="button" id="btn-redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" disabled>Redo</button>
           <button type="button" id="btn-add" title="Add a block at the centre of the view (B)">Add block</button>
+          <button type="button" id="btn-roof" title="Add a roof over the walls of this floor">Add roof</button>
           <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
           <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
+        </div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" id="tools" role="group" aria-label="Tools">
+          <button type="button" id="tool-select" title="Select and move (V)" aria-pressed="true">Select</button>
+          <button type="button" id="tool-wall" title="Draw walls, corner by corner (W)" aria-pressed="false">Wall</button>
+          <button type="button" id="tool-room" title="Draw four walls from corner to corner (M)" aria-pressed="false">Room</button>
+          <button type="button" id="tool-door" title="Put a door in a wall (D)" aria-pressed="false">Door</button>
+          <button type="button" id="tool-window" title="Put a window in a wall (N)" aria-pressed="false">Window</button>
         </div>
         <span class="sep" aria-hidden="true"></span>
         <div class="group">
           <button type="button" id="btn-capture" title="Render a 3840 × 2160 PNG of the current view">4K capture</button>
         </div>
         <span id="save-status" role="status" aria-live="polite">Not saved yet</span>
+        <p id="tool-status" hidden></p>
       </section>
 
       <section id="inspector" class="panel" aria-label="Selected object" hidden>
         <h2 id="inspector-title">Block</h2>
-        <div class="row">
-          <label class="field"><span>X (m)</span><input type="number" id="f-x" step="0.05" /></label>
-          <label class="field"><span>Z (m)</span><input type="number" id="f-z" step="0.05" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Elevation (m)</span><input type="number" id="f-y" step="0.05" /></label>
-          <label class="field"><span>Rotation (°)</span><input type="number" id="f-yaw" step="5" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Width (m)</span><input type="number" id="f-w" step="0.05" min="0.05" max="100" /></label>
-          <label class="field"><span>Depth (m)</span><input type="number" id="f-d" step="0.05" min="0.05" max="100" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Height (m)</span><input type="number" id="f-h" step="0.05" min="0.05" max="100" /></label>
-        </div>
-        <label class="field"><span>Finish</span><select id="f-finish"></select></label>
+        <div id="inspector-fields"></div>
         <div class="actions">
           <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
           <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
@@ -126,6 +129,15 @@
       </section>
 
       <section id="view-controls" class="panel" aria-label="View controls">
+        <label class="field"><span>Floor (PgUp / PgDn)</span><select id="level"></select></label>
+        <label class="field"><span>Walls</span>
+          <select id="wall-view">
+            <option value="Full">Full, with roofs</option>
+            <option value="Cutaway">Cut away near side</option>
+            <option value="Low">Low</option>
+            <option value="Hidden">Hidden</option>
+          </select>
+        </label>
         <label class="field"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38" /></label>
         <label class="field"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50" /></label>
         <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0" /></label>
@@ -143,7 +155,7 @@
 
       <section id="status-panel" class="panel" aria-label="Engine status">
         <p id="engine-status">Starting the engine…</p>
-        <p id="hint">Click to select · drag a selected object to move it (Alt turns off the 5 cm snap) · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
+        <p id="hint">Click to select · drag a selected object to move it, or a wall's end to move that corner (Alt turns off snapping) · W walls, M room, D door, N window, V select · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
         <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
       </section>
 

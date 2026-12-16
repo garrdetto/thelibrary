@@ -7,9 +7,11 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "doc/Arch.h"
 #include "doc/Document.h"
 #include "doc/Editor.h"
 #include "doc/Pick.h"
+#include "doc/Polygon.h"
 
 using namespace hb::doc;
 
@@ -26,6 +28,68 @@ Object block(glm::vec3 position, glm::vec3 size, float yaw = 0.0f, uint32_t fini
 
 Ray downAt(float x, float z) { return {{x, 50.0f, z}, {0.0f, -1.0f, 0.0f}}; }
 
+Object wall(glm::vec2 a, glm::vec2 b, float thickness = 0.2f, float height = 3.0f, uint32_t level = 0) {
+  Object object;
+  object.kind = ObjectKind::Wall;
+  object.a = a;
+  object.b = b;
+  object.thickness = thickness;
+  object.size = {0.0f, height, 0.0f};
+  object.level = level;
+  object.finish = defaultFinish("siding-grey");
+  object.finish2 = defaultFinish("drywall-white");
+  return object;
+}
+
+Object opening(ObjectKind kind, ObjectId host, float offset, float width, float height, float sill = 0.0f) {
+  Object object;
+  object.kind = kind;
+  object.host = host;
+  object.position = {offset, sill, 0.0f};
+  object.size = {width, height, 0.0f};
+  object.finish = defaultFinish("trim-white");
+  return object;
+}
+
+Object roof(glm::vec3 position, float length, float span, RoofStyle style, float pitch, float overhang = 0.3f) {
+  Object object;
+  object.kind = ObjectKind::Roof;
+  object.position = position;
+  object.size = {length, 0.0f, span};
+  object.style = static_cast<uint32_t>(style);
+  object.pitch = pitch;
+  object.overhang = overhang;
+  object.finish = defaultFinish("roof-charcoal");
+  object.finish2 = defaultFinish("siding-grey");
+  return object;
+}
+
+std::vector<ObjectId> rectangle(Editor& editor, float width, float depth, uint32_t level = 0) {
+  const float x = width * 0.5f;
+  const float z = depth * 0.5f;
+  return {editor.create(wall({-x, -z}, {x, -z}, 0.2f, 3.0f, level)), editor.create(wall({x, -z}, {x, z}, 0.2f, 3.0f, level)),
+    editor.create(wall({x, z}, {-x, z}, 0.2f, 3.0f, level)), editor.create(wall({-x, z}, {-x, -z}, 0.2f, 3.0f, level))};
+}
+
+struct Bounds {
+  glm::vec3 lo{1e9f};
+  glm::vec3 hi{-1e9f};
+  size_t triangles = 0;
+};
+
+Bounds boundsOf(const hb::arch::Model& model, hb::arch::Role role, uint32_t variant) {
+  Bounds bounds;
+  for (const hb::arch::Part& part : model.parts) {
+    if (part.role != role || !(part.variants & variant)) continue;
+    for (const auto& vertex : part.mesh.vertices) {
+      bounds.lo = glm::min(bounds.lo, vertex.position);
+      bounds.hi = glm::max(bounds.hi, vertex.position);
+    }
+    bounds.triangles += part.mesh.indices.size() / 3;
+  }
+  return bounds;
+}
+
 }
 
 TEST_CASE("a new document is an empty lot with a schema and metres") {
@@ -33,7 +97,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":1") != std::string::npos);
+  CHECK(json.find("\"schema\":2") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -437,4 +501,217 @@ TEST_CASE("a sparse wrapped id range reloads with the same cursor") {
   Editor reopened;
   reopened.replace(loaded);
   CHECK(reopened.create(block({7, 0, 0}, {1, 1, 1})) == 4);
+}
+
+TEST_CASE("walls, openings and roofs round trip through JSON") {
+  Editor editor;
+  const auto walls = rectangle(editor, 8.0f, 6.0f);
+  const ObjectId door = editor.create(opening(ObjectKind::Door, walls[0], 2.0f, 0.9f, 2.1f));
+  const ObjectId window = editor.create(opening(ObjectKind::Window, walls[1], 3.0f, 1.2f, 1.2f, 0.9f));
+  editor.create(roof({0.0f, 3.0f, 0.0f}, 8.0f, 6.0f, RoofStyle::Hip, 30.0f));
+  REQUIRE(door != kNoObject);
+  REQUIRE(window != kNoObject);
+  const std::string first = toJson(editor.document());
+  CHECK(first.find("\"kind\":\"wall\"") != std::string::npos);
+  CHECK(first.find("\"style\":\"hip\"") != std::string::npos);
+  Document loaded;
+  const LoadResult result = fromJson(first, loaded);
+  REQUIRE(result.ok);
+  CHECK(result.report.clean());
+  REQUIRE(loaded.objects.size() == editor.document().objects.size());
+  for (size_t i = 0; i < loaded.objects.size(); ++i) CHECK(loaded.objects[i] == editor.document().objects[i]);
+  CHECK(toJson(loaded) == first);
+}
+
+TEST_CASE("schema 1 blocks still load") {
+  Document loaded;
+  const LoadResult result = fromJson(R"({"schema":1,"units":"m","objects":[{"id":3,"position":[1,0,1],"size":[1,1,1]}]})", loaded);
+  REQUIRE(result.ok);
+  REQUIRE(loaded.objects.size() == 1);
+  CHECK(loaded.objects[0].kind == ObjectKind::Block);
+  CHECK(loaded.schema == kSchemaVersion);
+}
+
+TEST_CASE("openings need a wall, fit inside it and go when it goes") {
+  Editor editor;
+  const ObjectId block1 = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(opening(ObjectKind::Door, block1, 0.5f, 0.9f, 2.1f), &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+  CHECK(editor.create(opening(ObjectKind::Door, 999, 0.5f, 0.9f, 2.1f), &status) == kNoObject);
+
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}));
+  const ObjectId door = editor.create(opening(ObjectKind::Door, host, 0.0f, 9.0f, 9.0f));
+  REQUIRE(door != kNoObject);
+  const Object& fitted = *editor.document().find(door);
+  CHECK(fitted.size.x <= 4.0f - 0.1f + 1e-4f);
+  CHECK(fitted.size.y <= 3.0f + 1e-4f);
+  CHECK(fitted.position.x - fitted.size.x * 0.5f >= 0.05f - 1e-4f);
+
+  const ObjectId window = editor.create(opening(ObjectKind::Window, host, 3.5f, 0.6f, 1.0f, 1.0f));
+  REQUIRE(window != kNoObject);
+  Object shorter = *editor.document().find(host);
+  shorter.b = {2.0f, 0.0f};
+  REQUIRE(editor.update(shorter) == EditStatus::Ok);
+  const Object& moved = *editor.document().find(window);
+  CHECK(moved.position.x + moved.size.x * 0.5f <= 2.0f - 0.05f + 1e-4f);
+
+  const std::string before = toJson(editor.document());
+  REQUIRE(editor.remove(host) == EditStatus::Ok);
+  CHECK(editor.document().find(door) == nullptr);
+  CHECK(editor.document().find(window) == nullptr);
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+}
+
+TEST_CASE("loading drops openings whose host is missing") {
+  const char* json = R"({"schema":2,"objects":[
+    {"id":1,"kind":"wall","a":[0,0],"b":[4,0],"height":3,"thickness":0.2},
+    {"id":2,"kind":"door","host":1,"offset":1,"width":0.9,"height":2.1},
+    {"id":3,"kind":"window","host":9,"offset":1,"width":0.9,"height":1}]})";
+  Document document;
+  const LoadResult result = fromJson(json, document);
+  REQUIRE(result.ok);
+  CHECK(document.objects.size() == 2);
+  CHECK(result.report.removed == 1);
+}
+
+TEST_CASE("closed wall loops make rooms; T-walls split them and dangling walls do not") {
+  Editor editor;
+  rectangle(editor, 8.0f, 6.0f);
+  auto rooms = hb::arch::findRooms(editor.document(), 0);
+  REQUIRE(rooms.size() == 1);
+  CHECK(rooms[0].area == doctest::Approx(48.0f));
+  CHECK(rooms[0].label.x == doctest::Approx(0.0f).epsilon(0.01));
+
+  editor.create(wall({0, -3}, {0, 3}));
+  editor.create(wall({-4, 0}, {-6, 0}));
+  rooms = hb::arch::findRooms(editor.document(), 0);
+  REQUIRE(rooms.size() == 2);
+  CHECK(rooms[0].area + rooms[1].area == doctest::Approx(48.0f));
+  CHECK(hb::arch::findRooms(editor.document(), 1).empty());
+
+  Editor open;
+  open.create(wall({0, 0}, {4, 0}));
+  open.create(wall({4, 0}, {4, 4}));
+  open.create(wall({4, 4}, {0, 4}));
+  CHECK(hb::arch::findRooms(open.document(), 0).empty());
+}
+
+TEST_CASE("mitred corners close the outline and openings cut the wall") {
+  Editor editor;
+  const auto walls = rectangle(editor, 8.0f, 6.0f);
+  const hb::arch::Model solid = hb::arch::build(editor.document());
+  const Bounds full = boundsOf(solid, hb::arch::Role::Wall, hb::arch::VariantFull);
+  CHECK(full.lo.x == doctest::Approx(-4.1f));
+  CHECK(full.hi.x == doctest::Approx(4.1f));
+  CHECK(full.lo.z == doctest::Approx(-3.1f));
+  CHECK(full.hi.y == doctest::Approx(3.0f));
+  CHECK(boundsOf(solid, hb::arch::Role::Wall, hb::arch::VariantLow).hi.y == doctest::Approx(hb::arch::kLowCut));
+  CHECK(boundsOf(solid, hb::arch::Role::Wall, hb::arch::VariantBase).hi.y == doctest::Approx(hb::arch::kBaseCut));
+  REQUIRE(solid.rooms.size() == 1);
+  CHECK(boundsOf(solid, hb::arch::Role::Floor, hb::arch::VariantAll).triangles >= 2);
+
+  editor.create(opening(ObjectKind::Door, walls[0], 4.0f, 1.0f, 2.1f));
+  const hb::arch::Model cut = hb::arch::build(editor.document());
+  CHECK(boundsOf(cut, hb::arch::Role::Wall, hb::arch::VariantFull).triangles > full.triangles);
+  CHECK(boundsOf(cut, hb::arch::Role::Opening, hb::arch::VariantFull).triangles > 0);
+  // Through the doorway at knee height there is no wall; beside it there is.
+  const Ray through{{0.0f, 0.5f, -10.0f}, {0.0f, 0.0f, 1.0f}};
+  const Ray beside{{2.0f, 0.5f, -10.0f}, {0.0f, 0.0f, 1.0f}};
+  std::vector<uint8_t> walls_only;
+  for (const auto& part : cut.parts) walls_only.push_back(part.role == hb::arch::Role::Wall && (part.variants & hb::arch::VariantFull) ? 1 : 0);
+  const PickHit hitThrough = pick(editor.document(), through, 0, kNoObject, &cut, &walls_only);
+  const PickHit hitBeside = pick(editor.document(), beside, 0, kNoObject, &cut, &walls_only);
+  CHECK(hitBeside.kind == PickKind::Object);
+  CHECK(hitBeside.id == walls[0]);
+  CHECK(hitBeside.point.z == doctest::Approx(-3.1f));
+  CHECK((hitThrough.kind != PickKind::Object || hitThrough.id != walls[0] || hitThrough.point.z > 2.0f));
+}
+
+TEST_CASE("every vertex of a full house is finite and every part has a finish") {
+  Editor editor;
+  const auto walls = rectangle(editor, 10.0f, 7.0f);
+  rectangle(editor, 10.0f, 7.0f, 1);
+  editor.create(wall({0, -3.5f}, {0, 3.5f}));
+  editor.create(opening(ObjectKind::Window, walls[1], 2.0f, 1.6f, 1.2f, 0.9f));
+  for (uint32_t style = 0; style < kRoofStyleCount; ++style) {
+    editor.create(roof({style * 0.0f, 6.0f, 0.0f}, 10.0f, 7.0f, static_cast<RoofStyle>(style), style == 3 ? 0.0f : 35.0f));
+  }
+  const hb::arch::Model model = hb::arch::build(editor.document());
+  CHECK(model.rooms.size() == 3);
+  size_t roofs = 0;
+  for (const auto& part : model.parts) {
+    CHECK(part.finish < finishCount());
+    CHECK_FALSE(part.mesh.empty());
+    if (part.role == hb::arch::Role::Roof) roofs++;
+    for (const auto& vertex : part.mesh.vertices) {
+      CHECK(std::isfinite(vertex.position.x));
+      CHECK(std::isfinite(vertex.position.y));
+      CHECK(std::isfinite(vertex.position.z));
+      CHECK(glm::length(vertex.normal) == doctest::Approx(1.0f).epsilon(0.001));
+    }
+    for (const uint32_t index : part.mesh.indices) CHECK(index < part.mesh.vertices.size());
+  }
+  CHECK(roofs >= 4);
+}
+
+TEST_CASE("a gable roof's ridge stands at half the span times the pitch") {
+  Editor editor;
+  editor.create(roof({0.0f, 3.0f, 0.0f}, 10.0f, 6.0f, RoofStyle::Gable, 45.0f, 0.0f));
+  const hb::arch::Model model = hb::arch::build(editor.document());
+  const Bounds bounds = boundsOf(model, hb::arch::Role::Roof, hb::arch::VariantAll);
+  CHECK(bounds.hi.y == doctest::Approx(6.0f).epsilon(0.001));
+  CHECK(bounds.hi.x == doctest::Approx(5.0f).epsilon(0.001));
+  CHECK(bounds.hi.z == doctest::Approx(3.0f).epsilon(0.001));
+}
+
+TEST_CASE("ear clipping covers a concave polygon exactly") {
+  const std::vector<glm::vec2> shape{{0, 0}, {4, 0}, {4, 1}, {1, 1}, {1, 3}, {0, 3}};
+  const auto triangles = hb::geom::triangulate(shape);
+  CHECK(triangles.size() == 4);
+  float area = 0.0f;
+  for (const auto& t : triangles) {
+    const glm::vec2 a = shape[t[0]];
+    const glm::vec2 b = shape[t[1]];
+    const glm::vec2 c = shape[t[2]];
+    area += 0.5f * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  }
+  CHECK(area == doctest::Approx(hb::geom::signedArea(shape)));
+  CHECK(hb::geom::signedArea(shape) == doctest::Approx(6.0f));
+}
+
+TEST_CASE("a full document of the largest records of any kind fits the byte limit") {
+  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof}) {
+    Document document;
+    document.name = std::string(kMaxNameBytes, '"');
+    document.nextId = 4294967294u;
+    document.lot = {kMaxLot, kMaxLot};
+    const ObjectId hostId = 4294967293u;
+    for (size_t i = 0; i < kMaxObjects; i++) {
+      Object object;
+      if (kind == ObjectKind::Wall || i == 0) {
+        object = wall({-199.876543f, -199.876543f}, {199.123457f, 199.123457f}, 0.123457f, 7.876543f, kMaxLevel);
+      } else if (kind == ObjectKind::Door) {
+        object = opening(ObjectKind::Window, hostId, 100.123457f, 5.876543f, 3.876543f, 3.876543f);
+      } else {
+        object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
+        object.yawDegrees = 359.876543f;
+        object.level = kMaxLevel;
+      }
+      object.id = hostId - static_cast<ObjectId>(i);
+      object.name = std::string(kMaxNameBytes, '"');
+      object.finish = finishCount() - 1;
+      object.finish2 = finishCount() - 1;
+      document.objects.push_back(object);
+    }
+    validate(document);
+    REQUIRE(document.objects.size() == kMaxObjects);
+    const std::string json = toJson(document);
+    MESSAGE(kindKey(kind) << " document: " << json.size() << " bytes");
+    CHECK(json.size() + 4096 <= kMaxDocumentBytes);
+    Document loaded;
+    REQUIRE(fromJson(json, loaded).ok);
+    CHECK(toJson(loaded) == json);
+  }
 }

@@ -70,6 +70,7 @@ private:
   std::vector<ObjectId> order() const;
   void restoreOrder(const std::vector<ObjectId>& order);
   void autoCommit(bool started);
+  void refitOpenings(ObjectId wall);
 
   Document document_;
   std::optional<Edit> transaction_;

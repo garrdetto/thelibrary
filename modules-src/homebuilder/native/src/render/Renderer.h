@@ -82,10 +82,12 @@ private:
   void ensureTargets(const wgpu::Device& device, Targets& targets, uint32_t width, uint32_t height);
   void uploadMaterials(const wgpu::Device& device, const Scene& scene);
   void buildInstances(const wgpu::Device& device, const Scene& scene);
+  void syncDynamicMeshes(const wgpu::Device& device, const Scene& scene);
   void fitCascades(const Scene& scene, float aspect, FrameUniforms& frame);
   wgpu::Buffer ensureStorage(const wgpu::Device& device, wgpu::Buffer& buffer, uint64_t& capacity, uint64_t bytes, const char* label);
 
   std::vector<GpuMesh> meshes_;
+  std::vector<uint64_t> dynamicVersions_;
   SkyIbl ibl_;
 
   wgpu::BindGroupLayout sceneLayout_;
