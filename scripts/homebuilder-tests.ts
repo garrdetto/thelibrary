@@ -27,6 +27,8 @@ import {
   roofOverWalls,
   snapPoint,
 } from '../modules-src/homebuilder/client/editor/plan'
+import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } from '../modules-src/homebuilder/client/editor/catalog'
+import { ceilingHeight, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
 import {
   MAX_NAME_BYTES,
@@ -37,6 +39,7 @@ import {
   PROJECT_SCHEMA_VERSION,
   parseProjectFile,
   projectFile,
+  projectObjectSchema,
 } from '../modules-src/homebuilder/shared/project'
 
 const root = resolve(import.meta.dirname, '..')
@@ -87,6 +90,7 @@ test('object records round-trip through the 88-byte layout', () => {
     thickness: 0.25,
     pitch: 35,
     overhang: 0.5,
+    model: 12,
   }
   writeObjectRecord(view, 0, object)
   assert.deepEqual(readObjectRecord(view, 0), object)
@@ -200,6 +204,74 @@ test('capture rows drop padding, swap BGRA and force opaque alpha', () => {
   assert.deepEqual([...bgra], [30, 20, 10, 255, 60, 50, 40, 255, 3, 2, 1, 255, 7, 6, 5, 255])
   const rgba = packRows(source, width, height, bytesPerRow, false)
   assert.deepEqual([...rgba], [10, 20, 30, 255, 40, 50, 60, 255, 1, 2, 3, 255, 5, 6, 7, 255])
+})
+
+const furnished = {
+  ...house,
+  schema: 3,
+  nextId: 10,
+  objects: [
+    ...house.objects,
+    { id: 7, kind: 'item', model: 'sofa-carved', size: [2.7312, 1.1183, 0.9251], level: 0, position: [0, 0, 1.5], yaw: 180 },
+    { id: 8, kind: 'item', model: 'picture-landscape', size: [0.75, 0.5, 0.03], host: 3, offset: 4, elevation: 1.2, side: -1 },
+    { id: 9, kind: 'item', model: 'vase', size: [0.2, 0.4, 0.2], level: 0, position: [0, 0.4, -1], yaw: 0 },
+  ],
+}
+
+test('schema 3 items parse, become plan records, and keep to the catalog', () => {
+  const parsed = parseProjectFile(JSON.stringify(furnished))
+  assert.ok(parsed.ok)
+  assert.deepEqual(parsed.document, furnished)
+  assert.ok(!parseProjectFile(JSON.stringify({ ...furnished, objects: [{ ...furnished.objects[7], side: 0 }] })).ok)
+  const plan = parsePlan(JSON.stringify(furnished))
+  assert.ok(plan)
+  assert.equal(plan.items.length, 3)
+  const picture = plan.items.find((item) => item.id === 8)
+  assert.deepEqual(picture?.position, [4, 1.2, -1])
+  assert.equal(picture?.host, 3)
+  assert.equal(picture?.model, catalogIndex('picture-landscape'))
+  const unknown = parsePlan(JSON.stringify({ ...furnished, objects: [{ id: 1, kind: 'item', model: 'spaceship', size: [1, 1, 1] }] }))
+  assert.equal(unknown?.items.length, 0)
+})
+
+test('the page catalog matches the engine table, model for model', () => {
+  const source = native('src/doc/Catalog.inc')
+  const keys = [...source.matchAll(/^\s*\{"([a-z0-9-]+)", ModelMount::(\w+),/gm)].map((match) => [match[1], match[2].toLowerCase()])
+  assert.deepEqual(keys, catalog.map((model) => [model.key, model.mount]))
+  const header = native('src/doc/Catalog.h')
+  assert.equal(Number(header.match(/kMinItemScale = ([\d.]+)f/)?.[1]), MIN_ITEM_SCALE)
+  assert.equal(Number(header.match(/kMaxItemScale = ([\d.]+)f/)?.[1]), MAX_ITEM_SCALE)
+  assert.equal(Number(native('src/doc/Document.h').match(/kSchemaVersion = (\d+)/)?.[1]), PROJECT_SCHEMA_VERSION)
+  assert.ok(searchCatalog('chair', '').every((model) => model.label.toLowerCase().includes('chair')))
+  assert.ok(searchCatalog('', 'Lighting').every((model) => model.category === 'Lighting'))
+})
+
+test('wall items land on the face the pointer is on, inside the wall', () => {
+  const wall = defaultWall(1, [0, 0], [4, 0])
+  wall.id = 5
+  const picture = catalog[catalogIndex('picture-landscape')!]
+  const left = onWall(wall, picture, [...picture.size], [3.9, 3 + 1.5, 0.1], [0, 1])
+  assert.equal(left.host, 5)
+  assert.equal(left.position[2], 1)
+  assert.equal(left.position[0], Math.round((4 - picture.size[0] / 2) * 1000) / 1000)
+  assert.equal(left.position[1], Math.round((1.5 - picture.size[1] / 2) * 1000) / 1000)
+  assert.equal(onWall(wall, picture, [...picture.size], [1, 3 + 1.5, -0.1], [0, -1]).position[2], -1)
+  assert.equal(onWall(wall, picture, [...picture.size], [1, 3 + 9, 0], [0, 1]).position[1], wall.size[1] - picture.size[1])
+  const plan = parsePlan(JSON.stringify(furnished))!
+  assert.equal(ceilingHeight(plan, 0), 3)
+  assert.equal(ceilingHeight(plan, 2), 3)
+  assert.equal(ceilingHeight(plan, 0, 2.7), 2.7)
+})
+
+test('item records are either free or on a wall, never neither or both', () => {
+  const valid = (record: object) => projectObjectSchema.safeParse({ id: 1, kind: 'item', model: 'sofa-carved', size: [2, 1, 1], ...record }).success
+  assert.equal(valid({ level: 0, position: [0, 0, 0], yaw: 0 }), true)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1.2, side: -1 }), true)
+  assert.equal(valid({}), false)
+  assert.equal(valid({ level: 0, position: [0, 0, 0] }), false)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1.2 }), false)
+  assert.equal(valid({ level: 0, position: [0, 0, 0], yaw: 0, host: 2, offset: 1, elevation: 1, side: 1 }), false)
+  assert.equal(valid({ host: 2, offset: 1, elevation: 1, side: 1, yaw: 0 }), false)
 })
 
 test('document limits match native/src/doc/Document.h', () => {

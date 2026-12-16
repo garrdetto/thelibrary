@@ -639,7 +639,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     editor.updateOverlay()
     status.level = editor.level
     status.view = editor.view
-    status.tool = editor.tools.tool
+    status.tool = editor.placer.active ? 'place' : editor.tools.tool
     status.rooms = editor.rooms
     requestAnimationFrame(tick)
   }

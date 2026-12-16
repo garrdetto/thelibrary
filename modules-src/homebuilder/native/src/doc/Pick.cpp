@@ -5,6 +5,8 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "doc/Catalog.h"
+
 namespace hb::doc {
 
 Ray rayFromNdc(const glm::mat4& invViewProj, float ndcX, float ndcY) {
@@ -17,13 +19,29 @@ Ray rayFromNdc(const glm::mat4& invViewProj, float ndcX, float ndcY) {
 }
 
 bool intersectObject(const Ray& ray, const Object& object, float& distance, glm::vec3& normal) {
-  const float yaw = glm::radians(object.yawDegrees);
+  return intersectBox(ray, object.centre(), glm::radians(object.yawDegrees), object.size * 0.5f, distance, normal);
+}
+
+bool itemBox(const Document& document, const Object& item, glm::vec3& centre, float& yaw, glm::vec3& half) {
+  const ItemPlacement placement = placeItem(document, item);
+  if (!placement.valid) return false;
+  const bool wall = item.host != kNoObject;
+  // The box's centre in the item's own frame: wall items stand out from the wall (+z), the rest are centred on their pivot.
+  const glm::vec3 local(0.0f, item.size.y * 0.5f, wall ? item.size.z * 0.5f : 0.0f);
+  const float c = std::cos(placement.yaw);
+  const float s = std::sin(placement.yaw);
+  centre = placement.base + glm::vec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
+  yaw = placement.yaw;
+  half = item.size * 0.5f;
+  return true;
+}
+
+bool intersectBox(const Ray& ray, const glm::vec3& centre, float yaw, const glm::vec3& half, float& distance, glm::vec3& normal) {
   const float c = std::cos(yaw);
   const float s = std::sin(yaw);
-  const glm::vec3 offset = ray.origin - object.centre();
+  const glm::vec3 offset = ray.origin - centre;
   const glm::vec3 localOrigin(c * offset.x - s * offset.z, offset.y, s * offset.x + c * offset.z);
   const glm::vec3 localDir(c * ray.direction.x - s * ray.direction.z, ray.direction.y, s * ray.direction.x + c * ray.direction.z);
-  const glm::vec3 half = object.size * 0.5f;
 
   float tNear = -std::numeric_limits<float>::infinity();
   float tFar = std::numeric_limits<float>::infinity();
@@ -61,17 +79,27 @@ bool intersectObject(const Ray& ray, const Object& object, float& distance, glm:
 }
 
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId exclude, const arch::Model* model,
-  const std::vector<uint8_t>* visible) {
+  const std::vector<uint8_t>* visible, const std::unordered_set<ObjectId>* hidden) {
   PickHit best;
   float bestDistance = std::numeric_limits<float>::infinity();
 
   if (!(flags & PickGroundOnly)) {
     for (const Object& object : document.objects) {
-      if (object.kind != ObjectKind::Block) continue;
+      if (object.kind != ObjectKind::Block && object.kind != ObjectKind::Item) continue;
       if ((flags & PickExcludeObject) && object.id == exclude) continue;
+      if (hidden && hidden->count(object.id)) continue;
       float distance = 0.0f;
       glm::vec3 normal;
-      if (intersectObject(ray, object, distance, normal) && distance < bestDistance) {
+      bool hit = false;
+      if (object.kind == ObjectKind::Block) {
+        hit = intersectObject(ray, object, distance, normal);
+      } else {
+        glm::vec3 centre;
+        glm::vec3 half;
+        float yaw = 0.0f;
+        hit = itemBox(document, object, centre, yaw, half) && intersectBox(ray, centre, yaw, half, distance, normal);
+      }
+      if (hit && distance < bestDistance) {
         bestDistance = distance;
         best.kind = PickKind::Object;
         best.id = object.id;

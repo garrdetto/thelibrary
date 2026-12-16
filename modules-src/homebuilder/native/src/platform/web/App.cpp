@@ -22,7 +22,7 @@ constexpr uint32_t kCaptureSamples = 16;
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
   object.id = record.id;
-  object.kind = record.kind >= 1 && record.kind <= 5 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
+  object.kind = record.kind >= 1 && record.kind <= 6 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
   object.finish = record.finish;
   object.position = {record.position[0], record.position[1], record.position[2]};
   object.yawDegrees = record.yawDegrees;
@@ -36,6 +36,7 @@ doc::Object fromRecord(const ObjectRecord& record) {
   object.thickness = record.thickness;
   object.pitch = record.pitch;
   object.overhang = record.overhang;
+  object.model = record.model;
   return object;
 }
 
@@ -60,6 +61,7 @@ ObjectRecord toRecord(const doc::Object& object) {
   record.thickness = object.thickness;
   record.pitch = object.pitch;
   record.overhang = object.overhang;
+  record.model = object.model;
   return record;
 }
 
@@ -138,6 +140,15 @@ void App::resize(uint32_t width, uint32_t height) {
   if (device_.state() == DeviceState::Ready) device_.configure(width, height);
 }
 
+namespace {
+
+const char* refusal(uint32_t kind) {
+  return kind == static_cast<uint32_t>(doc::ObjectKind::Item) ? "That does not fit there: wall pieces need a wall long and tall enough for them."
+                                                               : "Doors and windows go in a wall.";
+}
+
+}
+
 void App::reportRejected(doc::EditStatus status, std::string_view message) {
   EditRejectedEvent event{static_cast<uint32_t>(status)};
   events_.pushWithText(static_cast<uint16_t>(EventType::EditRejected), &event, sizeof(event), message);
@@ -178,7 +189,7 @@ void App::applyCommands() {
         doc::EditStatus status = doc::EditStatus::Ok;
         const doc::ObjectId id = editor_.create(fromRecord(command.object), &status);
         if (status != doc::EditStatus::Ok) {
-          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : "Doors and windows go in a wall.");
+          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : refusal(command.object.kind));
           return;
         }
         CreatedEvent created{command.tag, id};
@@ -191,7 +202,7 @@ void App::applyCommands() {
         doc::Object object = fromRecord(command);
         if (const doc::Object* current = editor_.document().find(object.id)) object.name = current->name;
         const doc::EditStatus status = editor_.update(object);
-        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? "Doors and windows go in a wall." : "That object no longer exists.");
+        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? refusal(command.kind) : "That object no longer exists.");
         break;
       }
       case CommandType::DeleteObject: {
@@ -304,7 +315,7 @@ uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
   flush();
   scene_.updateVisibility();
   const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
-  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible());
+  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible(), &scene_.hiddenItems());
   return writePick(hit);
 }
 
@@ -328,6 +339,11 @@ uint32_t App::rooms() {
     roomData_.insert(roomData_.end(), {static_cast<float>(room.level), room.area, room.label.x, room.label.y});
   }
   return static_cast<uint32_t>(scene_.arch().rooms.size());
+}
+
+float App::ceiling(uint32_t level, float x, float z) {
+  flush();
+  return arch::ceilingAt(scene_.arch(), level, glm::vec2(x, z));
 }
 
 uint32_t App::writePick(const doc::PickHit& hit) {
@@ -515,9 +531,19 @@ uint32_t App::uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t 
   return renderer_.textures().upload(device_.device(), index, kind, bitmap, width, height) ? 1 : 0;
 }
 
-uint32_t App::wantedTextures() const {
+uint32_t App::wantedTextures(uint32_t word) const {
   if (!rendererReady_) return 0;
-  return renderer_.wantedTextures(scene_);
+  return renderer_.wantedTextures(word);
+}
+
+uint32_t App::wantedModels(uint32_t word) const {
+  if (!rendererReady_) return 0;
+  return renderer_.wantedModels(scene_, word);
+}
+
+uint32_t App::uploadModel(uint32_t model, const uint8_t* bytes, uint32_t size) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  return renderer_.uploadModel(device_, model, bytes, size) ? 1 : 0;
 }
 
 void App::defineSky(const SkyDefinition& sky) {

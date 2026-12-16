@@ -64,8 +64,20 @@
       .card h2{margin:0 0 8px;font-size:18px}
       .card p{margin:0 0 12px;color:var(--ink-dim);line-height:1.5}
       .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+      #catalog{left:12px;top:72px;width:260px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 200px)}
+      #catalog[hidden]{display:none}
+      #catalog header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      #catalog h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+      #catalog .row{display:grid;grid-template-columns:1fr auto;gap:6px}
+      #catalog input,#catalog select{width:100%;box-sizing:border-box}
+      #catalog-count{margin:0;font-size:11px;color:var(--ink-dim)}
+      #catalog-list{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
+      #catalog-list button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px}
+      #catalog-list .meta{font-size:11px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+      #catalog-list .empty{font-size:12px;color:var(--ink-dim);padding:4px 2px}
+      #btn-catalog[aria-expanded=true]{background:rgba(232,165,90,.3);border-color:rgba(232,165,90,.75)}
       @media (min-width:761px) and (max-width:1200px){#status-panel{bottom:96px}}
-      @media (max-width:760px){#inspector{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}#view-controls{left:12px}#status-panel{display:none}}
+      @media (max-width:760px){#inspector,#catalog{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}#view-controls{left:12px}#status-panel{display:none}}
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
     </style>
   </head>
@@ -94,6 +106,7 @@
           <button type="button" id="btn-redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" disabled>Redo</button>
           <button type="button" id="btn-add" title="Add a block at the centre of the view (B)">Add block</button>
           <button type="button" id="btn-roof" title="Add a roof over the walls of this floor">Add roof</button>
+          <button type="button" id="btn-catalog" title="Furniture and decor (F)" aria-controls="catalog" aria-expanded="false">Furniture</button>
           <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
           <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
         </div>
@@ -120,6 +133,16 @@
           <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
           <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
         </div>
+      </section>
+
+      <section id="catalog" class="panel" aria-label="Furniture and decor" hidden>
+        <header><h2>Furniture &amp; decor</h2><button type="button" id="catalog-close" title="Close (Escape)">Close</button></header>
+        <div class="row">
+          <label class="field"><span>Search</span><input type="text" id="catalog-search" placeholder="sofa, lamp, plant…" autocomplete="off" /></label>
+          <label class="field"><span>Room</span><select id="catalog-category"></select></label>
+        </div>
+        <p id="catalog-count" aria-live="polite"></p>
+        <ul id="catalog-list"></ul>
       </section>
 
       <section id="recovery" class="panel" role="alert" hidden>
@@ -156,7 +179,7 @@
 
       <section id="status-panel" class="panel" aria-label="Engine status">
         <p id="engine-status">Starting the engine…</p>
-        <p id="hint">Click to select · drag a selected object to move it, or a wall's end to move that corner (Alt turns off snapping) · W walls, M room, D door, N window, V select · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
+        <p id="hint">Click to select · drag a selected object to move it, or a wall's end to move that corner (Alt turns off snapping) · W walls, M room, D door, N window, F furniture, V select · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
         <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
       </section>
 

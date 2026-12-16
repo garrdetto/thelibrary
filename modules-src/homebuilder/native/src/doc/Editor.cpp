@@ -35,7 +35,20 @@ void Editor::record(ObjectId id, const std::optional<Object>& before, const std:
   transaction_->changes.push_back({id, before, after});
 }
 
+void Editor::endTransaction() {
+  transaction_.reset();
+  refitBase_.clear();
+  refitRemoved_.clear();
+}
+
+void Editor::forgetRefit(ObjectId id) {
+  refitBase_.erase(id);
+  refitRemoved_.erase(id);
+}
+
 void Editor::startTransaction(std::string label) {
+  refitBase_.clear();
+  refitRemoved_.clear();
   transaction_ = Edit{};
   transaction_->label = std::move(label);
   transaction_->nextIdBefore = document_.nextId;
@@ -76,7 +89,7 @@ void Editor::autoCommit(bool started) {
 }
 
 ObjectId Editor::create(Object object, EditStatus* status) {
-  if (document_.objects.size() >= kMaxObjects) {
+  if (document_.objects.size() + refitRemoved_.size() >= kMaxObjects) {
     if (status) *status = EditStatus::Full;
     return kNoObject;
   }
@@ -87,12 +100,14 @@ ObjectId Editor::create(Object object, EditStatus* status) {
   }
   const bool started = autoBegin("Add");
   markStructural();
-  object.id = allocateId(document_);
+  // Ids of objects a refit took off a wall stay theirs until the edit ends: they come back under the same id.
+  object.id = allocateId(document_, &refitRemoved_);
   record(object.id, std::nullopt, object);
   put(object.id, object);
+  if (transaction_ && object.isHosted()) refitBase_[object.id] = object;
   // Leave the cursor on a free id, so a saved document reloads with the same cursor (validate keeps a free one).
   document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
-  document_.nextId = allocateId(document_);
+  document_.nextId = allocateId(document_, &refitRemoved_);
   autoCommit(started);
   if (status) *status = EditStatus::Ok;
   return object.id;
@@ -110,7 +125,9 @@ EditStatus Editor::update(const Object& requested) {
   const Object before = *current;
   record(next.id, before, next);
   put(next.id, next);
-  if (next.kind == ObjectKind::Wall) refitOpenings(next.id);
+  forgetRefit(next.id);
+  if (next.isHosted()) refitBase_[next.id] = next;
+  if (next.kind == ObjectKind::Wall) refitHosted(next.id);
   autoCommit(started);
   return EditStatus::Ok;
 }
@@ -123,13 +140,22 @@ EditStatus Editor::remove(ObjectId id) {
   if (current->kind == ObjectKind::Wall) {
     std::vector<ObjectId> hosted;
     for (const Object& object : document_.objects) {
-      if (object.isOpening() && object.host == id) hosted.push_back(object.id);
+      if (object.isHosted() && object.host == id) hosted.push_back(object.id);
     }
     for (const ObjectId opening : hosted) {
       record(opening, *document_.find(opening), std::nullopt);
       put(opening, std::nullopt);
+      forgetRefit(opening);
     }
+    // Whatever a refit took off this wall goes with it for good.
+    std::vector<ObjectId> waiting;
+    for (const ObjectId removed : refitRemoved_) {
+      const auto base = refitBase_.find(removed);
+      if (base != refitBase_.end() && base->second.host == id) waiting.push_back(removed);
+    }
+    for (const ObjectId removed : waiting) forgetRefit(removed);
   }
+  forgetRefit(id);
   const Object before = *document_.find(id);
   record(id, before, std::nullopt);
   put(id, std::nullopt);
@@ -137,18 +163,40 @@ EditStatus Editor::remove(ObjectId id) {
   return EditStatus::Ok;
 }
 
-void Editor::refitOpenings(ObjectId wall) {
+void Editor::refitHosted(ObjectId wall) {
   std::vector<ObjectId> hosted;
   for (const Object& object : document_.objects) {
-    if (object.isOpening() && object.host == wall) hosted.push_back(object.id);
+    if (object.isHosted() && object.host == wall) hosted.push_back(object.id);
+  }
+  for (const ObjectId id : refitRemoved_) {
+    const auto base = refitBase_.find(id);
+    if (base != refitBase_.end() && base->second.host == wall) hosted.push_back(id);
   }
   for (const ObjectId id : hosted) {
-    const Object before = *document_.find(id);
-    Object fitted = before;
-    fitToDocument(fitted, document_);
-    if (fitted == before) continue;
-    record(id, before, fitted);
+    const Object* found = document_.find(id);
+    const std::optional<Object> current = found ? std::optional<Object>(*found) : std::nullopt;
+    auto base = refitBase_.find(id);
+    if (base == refitBase_.end()) {
+      if (!current) continue;
+      base = refitBase_.emplace(id, *current).first;
+    }
+    Object fitted = base->second;
+    if (!fitToDocument(fitted, document_)) {
+      // The wall became too small for it: it goes in the same step, and undo (or growing the wall again) brings it back.
+      if (!current) continue;
+      markStructural();
+      record(id, current, std::nullopt);
+      put(id, std::nullopt);
+      refitRemoved_.insert(id);
+      continue;
+    }
+    if (current && fitted == *current) continue;
+    record(id, current, fitted);
     put(id, fitted);
+    if (!current) {
+      refitRemoved_.erase(id);
+      restoreOrder(transaction_->orderBefore);
+    }
   }
 }
 
@@ -161,7 +209,7 @@ EditStatus Editor::begin(std::string label) {
 EditStatus Editor::commit() {
   if (!transaction_) return EditStatus::NoTransaction;
   Edit edit = std::move(*transaction_);
-  transaction_.reset();
+  endTransaction();
   edit.changes.erase(std::remove_if(edit.changes.begin(), edit.changes.end(),
                        [](const Change& change) { return change.before == change.after; }),
     edit.changes.end());
@@ -184,7 +232,7 @@ EditStatus Editor::commit() {
 EditStatus Editor::cancel() {
   if (!transaction_) return EditStatus::NoTransaction;
   Edit edit = std::move(*transaction_);
-  transaction_.reset();
+  endTransaction();
   for (auto it = edit.changes.rbegin(); it != edit.changes.rend(); ++it) put(it->id, it->before);
   if (edit.structural) restoreOrder(edit.orderBefore);
   document_.nextId = edit.nextIdBefore;
@@ -217,7 +265,7 @@ bool Editor::redo() {
 void Editor::replace(Document document) {
   validate(document);
   document_ = std::move(document);
-  transaction_.reset();
+  endTransaction();
   undo_.clear();
   redo_.clear();
   dirty_.clear();

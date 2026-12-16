@@ -1,5 +1,6 @@
 import { ObjectKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
+import { catalogModel } from './catalog'
 import { finishes } from './finishes'
 import { round, wallLength } from './plan'
 
@@ -37,9 +38,13 @@ const kindNames: Record<number, string> = {
   [ObjectKind.Door]: 'Door',
   [ObjectKind.Window]: 'Window',
   [ObjectKind.Roof]: 'Roof',
+  [ObjectKind.Item]: 'Item',
 }
 
 export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
+
+/** What to call a record in messages and the panel title: the catalog name for items, the kind for the rest. */
+export const recordName = (record: ObjectRecord) => (record.kind === ObjectKind.Item ? catalogModel(record.model).label : kindName(record.kind))
 
 const finish = (label: string, which: 'finish' | 'finish2'): ChoiceField => ({
   type: 'choice',
@@ -88,7 +93,29 @@ const wallLengthField: NumberField = {
   },
 }
 
-const fieldsByKind: Record<number, Field[]> = {
+const itemSize = [axis('Width (m)', 'size', 0, 0.05, 0.05, 10), axis('Depth (m)', 'size', 2, 0.05, 0.01, 10), axis('Height (m)', 'size', 1, 0.05, 0.05, 10)]
+
+const ITEM_ON_WALL = 'item-wall'
+
+const fieldsByKind: Record<string, Field[]> = {
+  [ObjectKind.Item]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), axis('Above floor (m)', 'position', 1, 0.05, 0, 20), yaw, ...itemSize],
+  [ITEM_ON_WALL]: [
+    axis('From wall start (m)', 'position', 0, 0.05, 0),
+    axis('Above floor (m)', 'position', 1, 0.05, 0, 8),
+    {
+      type: 'choice',
+      label: 'Side of the wall',
+      options: [
+        { value: 1, label: 'Left, looking from the start' },
+        { value: -1, label: 'Right, looking from the start' },
+      ],
+      get: (record) => (record.position[2] < 0 ? -1 : 1),
+      set: (record, value) => {
+        record.position[2] = value < 0 ? -1 : 1
+      },
+    },
+    ...itemSize,
+  ],
   [ObjectKind.Block]: [
     axis('X (m)', 'position', 0, 0.05),
     axis('Z (m)', 'position', 2, 0.05),
@@ -173,8 +200,10 @@ const fieldsByKind: Record<number, Field[]> = {
 }
 
 /** The selection panel: one field per property of the selected kind, applied to the engine on change. */
+const fieldKey = (record: ObjectRecord) => (record.kind === ObjectKind.Item && record.host ? ITEM_ON_WALL : String(record.kind))
+
 export class Inspector {
-  private kind = 0
+  private key = ''
   private controls: { field: Field; element: HTMLInputElement | HTMLSelectElement }[] = []
   private record: ObjectRecord | null = null
 
@@ -186,19 +215,20 @@ export class Inspector {
 
   show(record: ObjectRecord) {
     this.record = record
-    if (record.kind !== this.kind) this.build(record.kind)
-    this.title.textContent = `${kindName(record.kind)} #${record.id}`
+    const key = fieldKey(record)
+    if (key !== this.key) this.build(key)
+    this.title.textContent = `${recordName(record)} #${record.id}`
     for (const { field, element } of this.controls) {
       if (document.activeElement === element) continue
       element.value = String(field.type === 'number' ? round(field.get(record)) : field.get(record))
     }
   }
 
-  private build(kind: number) {
-    this.kind = kind
+  private build(key: string) {
+    this.key = key
     this.controls = []
     this.container.replaceChildren()
-    const fields = fieldsByKind[kind] ?? []
+    const fields = fieldsByKind[key] ?? []
     let row: HTMLDivElement | null = null
     for (const field of fields) {
       const label = document.createElement('label')

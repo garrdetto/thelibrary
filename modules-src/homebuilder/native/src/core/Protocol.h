@@ -65,7 +65,7 @@ struct SetSunCommand {
   float elevationRadians;
 };
 
-// The first 40 bytes are the protocol 2 block record; walls, openings and roofs use the fields after them.
+// The first 40 bytes are the protocol 2 block record; walls, openings, roofs and items use the fields after them.
 struct ObjectRecord {
   uint32_t id;
   uint32_t kind;
@@ -82,7 +82,7 @@ struct ObjectRecord {
   float thickness;
   float pitch;
   float overhang;
-  uint32_t reserved;
+  uint32_t model;
 };
 
 static_assert(sizeof(ObjectRecord) == 88);
@@ -170,7 +170,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 3;
+constexpr uint32_t kProtocolVersion = 4;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

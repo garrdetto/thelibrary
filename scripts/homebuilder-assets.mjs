@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { buildModel, catalogSource, modelFiles } from './homebuilder/models.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sourcesPath = join(root, 'scripts/homebuilder/asset-sources.json')
@@ -26,6 +27,7 @@ const cacheDir = join(root, '.homebuilder-assets')
 const outDir = join(root, 'public/modules/homebuilder/assets')
 const clientManifestPath = join(root, 'modules-src/homebuilder/shared/assets.json')
 const serverManifestPath = join(root, 'src/server/homebuilder-assets-manifest.json')
+const catalogPath = join(root, 'modules-src/homebuilder/native/src/doc/Catalog.inc')
 export const KEY_PREFIX = 'homebuilder-assets/'
 const PIPELINE_VERSION = 1
 const SKY_WIDTHS = [4096, 8192]
@@ -400,9 +402,17 @@ async function build() {
     skies.push(kept ?? await buildSky(sky, lock))
     writeFileSync(lockPath, `${JSON.stringify(lock, null, 1)}\n`)
   }
+  const helpers = { fail, fetchJson, writeAvif, download: (url, name, md5) => download(url, name, lock, md5) }
+  const models = []
+  for (const model of sources.models) {
+    const kept = previous?.pipeline === PIPELINE_VERSION && only && !only.includes(model.key) ? previous.models?.find((m) => m.key === model.key) : null
+    models.push(kept ?? await buildModel(model, sources.modelTiers, outDir, helpers))
+    writeFileSync(lockPath, `${JSON.stringify(lock, null, 1)}\n`)
+  }
+  writeFileSync(catalogPath, catalogSource(models))
   const files = scanFiles()
   const versions = Object.fromEntries(Object.entries(files).map(([path, file]) => [path, file.sha.slice(0, 16)]))
-  writeFileSync(clientManifestPath, `${JSON.stringify({ pipeline: PIPELINE_VERSION, tiers: sources.tiers, sets, skies, versions }, null, 1)}\n`)
+  writeFileSync(clientManifestPath, `${JSON.stringify({ pipeline: PIPELINE_VERSION, tiers: sources.tiers, modelTiers: sources.modelTiers, sets, skies, models, versions }, null, 1)}\n`)
   writeFileSync(serverManifestPath, `${JSON.stringify({ prefix: KEY_PREFIX, files }, null, 1)}\n`)
   const total = Object.values(files).reduce((sum, file) => sum + file.size, 0)
   console.log(`wrote ${Object.keys(files).length} files (${(total / 1048576).toFixed(1)} MB) and both manifests`)
@@ -422,9 +432,18 @@ function check() {
   if (client.pipeline !== PIPELINE_VERSION) problems.push(`pipeline ${client.pipeline} is not ${PIPELINE_VERSION}`)
   if (keys(client.sets) !== keys(sources.sets)) problems.push('material sets differ from scripts/homebuilder/asset-sources.json')
   if (keys(client.skies) !== keys(sources.skies)) problems.push('skies differ from scripts/homebuilder/asset-sources.json')
+  if (keys(client.models ?? []) !== keys(sources.models)) problems.push('models differ from scripts/homebuilder/asset-sources.json')
+  for (const model of client.models ?? []) {
+    const source = sources.models.find((entry) => entry.key === model.key)
+    if (source && (source.mount !== model.mount || source.id !== model.source)) problems.push(`model ${model.key} differs from its source entry`)
+  }
+  let catalog = ''
+  try { catalog = readFileSync(catalogPath, 'utf8') } catch {}
+  if (catalog.replace(/\r\n/g, '\n') !== catalogSource(client.models ?? [])) problems.push('native/src/doc/Catalog.inc does not match the client manifest')
   const referenced = [
     ...client.sets.flatMap((set) => Object.values(set.tiers).flatMap((tier) => [tier.albedo, tier.detail])),
     ...client.skies.flatMap((sky) => Object.values(sky.tiers).map((tier) => tier.file)),
+    ...modelFiles(client.models ?? []),
   ]
   for (const path of referenced) if (!server.files[path]) problems.push(`${path} is not in the server manifest`)
   for (const [path, file] of Object.entries(server.files)) {

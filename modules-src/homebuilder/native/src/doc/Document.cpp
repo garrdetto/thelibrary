@@ -7,6 +7,7 @@
 
 #include <yyjson.h>
 
+#include "doc/Catalog.h"
 #include "doc/Finishes.h"
 
 namespace hb::doc {
@@ -123,7 +124,8 @@ std::optional<uint32_t> finishFromKey(std::string_view key) {
 bool Object::operator==(const Object& other) const {
   return id == other.id && kind == other.kind && name == other.name && position == other.position && yawDegrees == other.yawDegrees &&
     size == other.size && finish == other.finish && finish2 == other.finish2 && level == other.level && host == other.host &&
-    style == other.style && a == other.a && b == other.b && thickness == other.thickness && pitch == other.pitch && overhang == other.overhang;
+    style == other.style && a == other.a && b == other.b && thickness == other.thickness && pitch == other.pitch && overhang == other.overhang &&
+    model == other.model;
 }
 
 Object* Document::find(ObjectId id) {
@@ -143,6 +145,7 @@ std::string_view kindKey(ObjectKind kind) {
     case ObjectKind::Door: return "door";
     case ObjectKind::Window: return "window";
     case ObjectKind::Roof: return "roof";
+    case ObjectKind::Item: return "item";
     case ObjectKind::Block: break;
   }
   return "block";
@@ -153,7 +156,7 @@ namespace {
 constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
-  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof}) {
+  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item}) {
     if (kindKey(kind) == key) return kind;
   }
   return std::nullopt;
@@ -185,7 +188,7 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
   const float halfW = lot.width * 0.5f;
   const float halfD = lot.depth * 0.5f;
   bool unused = false;
-  if (static_cast<uint32_t>(object.kind) < static_cast<uint32_t>(ObjectKind::Block) || static_cast<uint32_t>(object.kind) > static_cast<uint32_t>(ObjectKind::Roof)) {
+  if (static_cast<uint32_t>(object.kind) < static_cast<uint32_t>(ObjectKind::Block) || static_cast<uint32_t>(object.kind) > static_cast<uint32_t>(ObjectKind::Item)) {
     object.kind = ObjectKind::Block;
   }
   if (object.finish >= kFinishCount) object.finish = 0;
@@ -246,15 +249,57 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.overhang = clampMm(object.overhang, 0.0f, kMaxOverhang);
       break;
     }
+    case ObjectKind::Item: {
+      clean.finish = 0;
+      clean.model = object.model < modelCount() ? object.model : 0;
+      clean.level = std::min(object.level, kMaxLevel);
+      const glm::vec3 native = model(clean.model).size;
+      for (int axis = 0; axis < 3; ++axis) {
+        const SizeRange range = itemSizeRange(clean.model, axis);
+        const float requested = object.size[axis] > 0.0f ? object.size[axis] : native[axis];
+        clean.size[axis] = clampMm(requested, range.lo, range.hi);
+      }
+      if (object.host != kNoObject) {
+        clean.host = object.host;
+        clean.position.x = clampMm(object.position.x, 0.0f, 2.0f * kMaxLot);
+        clean.position.y = clampMm(object.position.y, 0.0f, kMaxWallHeight);
+        clean.position.z = object.position.z < 0.0f ? -1.0f : 1.0f;
+      } else {
+        clean.position.x = clampMm(object.position.x, -halfW, halfW);
+        clean.position.y = clampMm(object.position.y, 0.0f, kMaxItemElevation);
+        clean.position.z = clampMm(object.position.z, -halfD, halfD);
+        clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
+        if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
+      }
+      break;
+    }
   }
   object = std::move(clean);
   if (!(object == before)) note(report, "Object " + std::to_string(object.id) + " had out-of-range values and was corrected.");
 }
 
 bool fitToDocument(Object& object, const Document& document) {
-  if (!object.isOpening()) return true;
+  // Wall models only ever hang on a wall; floor and ceiling models are never hosted.
+  if (object.kind == ObjectKind::Item && (model(object.model).mount == ModelMount::Wall) != (object.host != kNoObject)) return false;
+  if (!object.isHosted()) return true;
   const Object* host = document.find(object.host);
   if (!host || host->kind != ObjectKind::Wall) return false;
+  if (object.kind == ObjectKind::Item) {
+    // A wall item stays whole on its wall: narrower than the wall, lower than its top, and gone with a wall too small for it.
+    const float length = host->length();
+    const SizeRange width = itemSizeRange(object.model, 0);
+    const SizeRange height = itemSizeRange(object.model, 1);
+    const float room = std::floor(length * 1000.0f + 1e-3f) / 1000.0f;
+    const float top = std::floor(host->size.y * 1000.0f + 1e-3f) / 1000.0f;
+    if (room < width.lo || top < height.lo) return false;
+    object.size.x = std::min(object.size.x, room);
+    object.size.y = std::min(object.size.y, top);
+    const float half = object.size.x * 0.5f;
+    object.level = host->level;
+    object.position.x = mm(std::clamp(object.position.x, half, length - half));
+    object.position.y = std::floor(std::clamp(object.position.y, 0.0f, top - object.size.y) * 1000.0f + 1e-3f) / 1000.0f;
+    return true;
+  }
   const float length = host->length();
   const float height = host->size.y;
   constexpr float margin = 0.05f;
@@ -302,7 +347,7 @@ ValidationReport validate(Document& document) {
       report.removed++;
       continue;
     }
-    if (!(object == before)) note(&report, "Opening " + std::to_string(object.id) + " did not fit its wall and was corrected.");
+    if (!(object == before)) note(&report, "Object " + std::to_string(object.id) + " did not fit its wall and was corrected.");
     seen.insert(object.id);
     maxId = std::max(maxId, object.id);
     fitted.push_back(std::move(object));
@@ -317,13 +362,14 @@ ValidationReport validate(Document& document) {
   return report;
 }
 
-ObjectId allocateId(const Document& document) {
+ObjectId allocateId(const Document& document, const std::unordered_set<ObjectId>* reserved) {
   ObjectId candidate = document.nextId == kNoObject || document.nextId > kMaxObjectId ? 1 : document.nextId;
-  if (!document.find(candidate)) return candidate;
+  if (!document.find(candidate) && !(reserved && reserved->count(candidate))) return candidate;
   std::unordered_set<ObjectId> used;
-  used.reserve(document.objects.size());
+  used.reserve(document.objects.size() + (reserved ? reserved->size() : 0));
   for (const Object& object : document.objects) used.insert(object.id);
-  // At most objects.size() + 1 probes: there are fewer objects than ids.
+  if (reserved) used.insert(reserved->begin(), reserved->end());
+  // At most objects.size() + reserved + 1 probes: the object limit counts reserved ids, so there are fewer of both than ids.
   while (used.count(candidate)) candidate = candidate >= kMaxObjectId ? 1 : candidate + 1;
   return candidate;
 }
@@ -384,6 +430,22 @@ std::string toJson(const Document& document) {
         yyjson_mut_obj_add_real(doc, item, "overhang", object.overhang);
         writeFinish(doc, item, "finish", object.finish);
         writeFinish(doc, item, "gable", object.finish2);
+        break;
+      }
+      case ObjectKind::Item: {
+        const std::string_view key = model(object.model).key;
+        yyjson_mut_obj_add_strn(doc, item, "model", key.data(), key.size());
+        if (object.host != kNoObject) {
+          yyjson_mut_obj_add_uint(doc, item, "host", object.host);
+          yyjson_mut_obj_add_real(doc, item, "offset", object.position.x);
+          yyjson_mut_obj_add_real(doc, item, "elevation", object.position.y);
+          yyjson_mut_obj_add_int(doc, item, "side", object.position.z < 0.0f ? -1 : 1);
+        } else {
+          yyjson_mut_obj_add_uint(doc, item, "level", object.level);
+          writeVec3(doc, item, "position", object.position);
+          yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        }
+        writeVec3(doc, item, "size", object.size);
         break;
       }
     }
@@ -521,6 +583,26 @@ LoadResult fromJson(std::string_view json, Document& out) {
           object.overhang = number("overhang", 0.4);
           object.finish = finishOf("finish", defaultFinish("roof-charcoal"));
           object.finish2 = finishOf("gable", defaultFinish("siding-grey"));
+          break;
+        }
+        case ObjectKind::Item: {
+          yyjson_val* key = yyjson_obj_get(item, "model");
+          const auto index = key && yyjson_is_str(key) ? modelFromKey(std::string_view(yyjson_get_str(key), yyjson_get_len(key))) : std::nullopt;
+          if (!index) {
+            skipped++;
+            continue;
+          }
+          object.model = *index;
+          object.size = vec3Or(yyjson_obj_get(item, "size"), model(*index).size);
+          const double host = numberOr(yyjson_obj_get(item, "host"), 0);
+          object.host = host >= 1 && host <= kMaxObjectId && host == std::floor(host) ? static_cast<ObjectId>(host) : kNoObject;
+          if (object.host != kNoObject) {
+            object.position = {number("offset", 0), number("elevation", 0), number("side", 1) < 0 ? -1.0f : 1.0f};
+          } else {
+            object.level = levelOf();
+            object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
+            object.yawDegrees = number("yaw", 0);
+          }
           break;
         }
       }

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 export const CommandType = {
   SetQuality: 1,
@@ -32,7 +32,7 @@ export const EventType = {
 
 export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
 
-export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5 } as const
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6 } as const
 
 export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3 } as const
 
@@ -45,7 +45,9 @@ export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
  * level, size[1] (height), thickness, finish (outside) and finish2 (inside). Doors and windows use host,
  * position[0] (offset of the centre from the wall start), position[1] (sill), size[0] (width), size[1] (height) and
  * finish. Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
- * overhang, level, finish (roofing) and finish2 (gable ends).
+ * overhang, level, finish (roofing) and finish2 (gable ends). Items use model (catalog index), size, level and either
+ * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
+ * position[1] (height above the floor) and position[2] (±1, the wall's side).
  */
 export type ObjectRecord = {
   id: number
@@ -63,10 +65,11 @@ export type ObjectRecord = {
   thickness: number
   pitch: number
   overhang: number
+  model: number
 }
 
 export function emptyRecord(kind: number): ObjectRecord {
-  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0 }
+  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0, model: 0 }
 }
 
 export function copyRecord(object: ObjectRecord): ObjectRecord {
@@ -246,6 +249,7 @@ export function readObjectRecord(data: DataView, offset: number): ObjectRecord {
     thickness: f(72),
     pitch: f(76),
     overhang: f(80),
+    model: data.getUint32(offset + 84, true),
   }
 }
 
@@ -267,7 +271,7 @@ export function writeObjectRecord(view: DataView, offset: number, object: Object
   view.setFloat32(offset + 72, object.thickness, true)
   view.setFloat32(offset + 76, object.pitch, true)
   view.setFloat32(offset + 80, object.overhang, true)
-  view.setUint32(offset + 84, 0, true)
+  view.setUint32(offset + 84, object.model, true)
 }
 
 export function readPick(heap: Uint8Array, base: number, kind: number): PickHit {

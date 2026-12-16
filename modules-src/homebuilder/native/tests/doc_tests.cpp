@@ -3,17 +3,22 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <string>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "doc/Arch.h"
+#include "doc/Catalog.h"
 #include "doc/Document.h"
 #include "doc/Editor.h"
 #include "doc/Pick.h"
 #include "doc/Polygon.h"
 
 using namespace hb::doc;
+namespace arch = hb::arch;
+using hb::Vertex;
 
 namespace {
 
@@ -48,6 +53,33 @@ Object opening(ObjectKind kind, ObjectId host, float offset, float width, float 
   object.position = {offset, sill, 0.0f};
   object.size = {width, height, 0.0f};
   object.finish = defaultFinish("trim-white");
+  return object;
+}
+
+uint32_t modelIndex(std::string_view key) {
+  const auto index = modelFromKey(key);
+  REQUIRE(index.has_value());
+  return *index;
+}
+
+Object item(std::string_view key, glm::vec3 position, float yaw = 0.0f, uint32_t level = 0) {
+  Object object;
+  object.kind = ObjectKind::Item;
+  object.model = modelIndex(key);
+  object.position = position;
+  object.yawDegrees = yaw;
+  object.level = level;
+  object.size = model(object.model).size;
+  return object;
+}
+
+Object wallItem(std::string_view key, ObjectId host, float offset, float elevation, float side = 1.0f) {
+  Object object;
+  object.kind = ObjectKind::Item;
+  object.model = modelIndex(key);
+  object.host = host;
+  object.position = {offset, elevation, side};
+  object.size = model(object.model).size;
   return object;
 }
 
@@ -97,7 +129,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":2") != std::string::npos);
+  CHECK(json.find("\"schema\":3") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -682,7 +714,7 @@ TEST_CASE("ear clipping covers a concave polygon exactly") {
 }
 
 TEST_CASE("a full document of the largest records of any kind fits the byte limit") {
-  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof}) {
+  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item}) {
     Document document;
     document.name = std::string(kMaxNameBytes, '"');
     document.nextId = 4294967294u;
@@ -694,10 +726,17 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object = wall({-199.876543f, -199.876543f}, {199.123457f, 199.123457f}, 0.123457f, 7.876543f, kMaxLevel);
       } else if (kind == ObjectKind::Door) {
         object = opening(ObjectKind::Window, hostId, 100.123457f, 5.876543f, 3.876543f, 3.876543f);
-      } else {
+      } else if (kind == ObjectKind::Roof) {
         object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
         object.yawDegrees = 359.876543f;
         object.level = kMaxLevel;
+      } else {
+        size_t longest = 0;
+        for (uint32_t m = 0; m < modelCount(); ++m) {
+          if (model(m).mount != ModelMount::Wall && model(m).key.size() > model(static_cast<uint32_t>(longest)).key.size()) longest = m;
+        }
+        object = item(model(static_cast<uint32_t>(longest)).key, {-199.876543f, 19.876543f, -199.876543f}, 359.876543f, kMaxLevel);
+        object.size = model(object.model).size * 1.876543f;
       }
       object.id = hostId - static_cast<ObjectId>(i);
       object.name = std::string(kMaxNameBytes, '"');
@@ -714,4 +753,527 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
     REQUIRE(fromJson(json, loaded).ok);
     CHECK(toJson(loaded) == json);
   }
+}
+
+TEST_CASE("the catalog is consistent: every model has parts, a size and a unique key") {
+  REQUIRE(modelCount() > 0);
+  uint32_t parts = 0;
+  for (uint32_t m = 0; m < modelCount(); ++m) {
+    const ModelInfo& info = model(m);
+    CHECK(info.partCount > 0);
+    CHECK(info.firstPart == parts);
+    parts += info.partCount;
+    CHECK(info.size.x > 0.0f);
+    CHECK(info.size.y > 0.0f);
+    CHECK(info.size.z > 0.0f);
+    CHECK(modelFromKey(info.key) == m);
+  }
+  CHECK(parts == modelPartCount());
+  CHECK(!modelFromKey("not-a-model").has_value());
+}
+
+TEST_CASE("free items keep to the lot and to the catalog's size range") {
+  Editor editor;
+  Object big = item("sofa-carved", {999.0f, -5.0f, 999.0f}, -30.0f, 9);
+  const glm::vec3 native = big.size;
+  big.size = native * 10.0f;
+  const ObjectId id = editor.create(big);
+  REQUIRE(id != kNoObject);
+  const Object& placed = *editor.document().find(id);
+  CHECK(placed.position.x <= editor.document().lot.width * 0.5f + 1e-4f);
+  CHECK(placed.position.y == 0.0f);
+  CHECK(placed.yawDegrees == doctest::Approx(330.0f));
+  CHECK(placed.level == kMaxLevel);
+  CHECK(placed.size.x == doctest::Approx(native.x * kMaxItemScale).epsilon(0.001));
+  Object tiny = placed;
+  tiny.size = {0.0f, 0.001f, 0.001f};
+  REQUIRE(editor.update(tiny) == EditStatus::Ok);
+  const Object& shrunk = *editor.document().find(id);
+  CHECK(shrunk.size.x == doctest::Approx(native.x).epsilon(0.001));
+  CHECK(shrunk.size.y == doctest::Approx(native.y * kMinItemScale).epsilon(0.001));
+  Object stray = shrunk;
+  stray.model = 100000;
+  REQUIRE(editor.update(stray) == EditStatus::Ok);
+  CHECK(editor.document().find(id)->model == 0);
+}
+
+TEST_CASE("wall items need a wall, stay on it, follow it and go with it") {
+  Editor editor;
+  const ObjectId block1 = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(wallItem("picture-landscape", block1, 1.0f, 1.2f), &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}, 0.2f, 3.0f, 1));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 9.0f, 9.0f, -1.0f));
+  REQUIRE(picture != kNoObject);
+  const Object& fitted = *editor.document().find(picture);
+  CHECK(fitted.level == 1);
+  CHECK(fitted.position.x + fitted.size.x * 0.5f <= 4.0f + 1e-4f);
+  CHECK(fitted.position.y + fitted.size.y <= 3.0f + 1e-4f);
+  CHECK(fitted.position.z == -1.0f);
+
+  const ItemPlacement placement = placeItem(editor.document(), fitted);
+  REQUIRE(placement.valid);
+  // Side -1 of a wall running +x hangs on the -z... the +n side is (-d.y, d.x) = (0, 1) in (x, z), so -1 faces -z.
+  CHECK(placement.base.z == doctest::Approx(-0.1f));
+  CHECK(placement.base.y == doctest::Approx(levelElevation(1) + fitted.position.y));
+  CHECK(std::sin(placement.yaw) == doctest::Approx(0.0f).epsilon(1e-4));
+  CHECK(std::cos(placement.yaw) == doctest::Approx(-1.0f));
+
+  Object moved = *editor.document().find(host);
+  moved.a = {0.0f, 2.0f};
+  moved.b = {2.0f, 2.0f};
+  REQUIRE(editor.update(moved) == EditStatus::Ok);
+  const Object& refit = *editor.document().find(picture);
+  CHECK(refit.position.x + refit.size.x * 0.5f <= 2.0f + 1e-4f);
+  CHECK(placeItem(editor.document(), refit).base.z == doctest::Approx(1.9f));
+
+  const std::string before = toJson(editor.document());
+  REQUIRE(editor.remove(host) == EditStatus::Ok);
+  CHECK(editor.document().find(picture) == nullptr);
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+}
+
+TEST_CASE("items round trip through JSON; unknown models are skipped") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}));
+  REQUIRE(editor.create(item("dining-table", {1.25f, 0.0f, -2.5f}, 90.0f)) != kNoObject);
+  REQUIRE(editor.create(item("vase", {1.25f, 0.88f, -2.5f})) != kNoObject);
+  REQUIRE(editor.create(wallItem("wall-sconce", host, 2.0f, 1.7f, -1.0f)) != kNoObject);
+  const std::string first = toJson(editor.document());
+  CHECK(first.find("\"kind\":\"item\"") != std::string::npos);
+  CHECK(first.find("\"model\":\"wall-sconce\"") != std::string::npos);
+  CHECK(first.find("\"side\":-1") != std::string::npos);
+  Document loaded;
+  const LoadResult result = fromJson(first, loaded);
+  REQUIRE(result.ok);
+  CHECK(result.report.clean());
+  REQUIRE(loaded.objects.size() == editor.document().objects.size());
+  for (size_t i = 0; i < loaded.objects.size(); ++i) CHECK(loaded.objects[i] == editor.document().objects[i]);
+  CHECK(toJson(loaded) == first);
+
+  Document partial;
+  const LoadResult skipped = fromJson(R"({"schema":3,"objects":[
+    {"id":1,"kind":"item","model":"vase","position":[0,0,0],"size":[0.2,0.4,0.2]},
+    {"id":2,"kind":"item","model":"spaceship","position":[0,0,0]},
+    {"id":3,"kind":"item","model":"mirror","host":7,"offset":1,"elevation":1,"side":1}]})",
+    partial);
+  REQUIRE(skipped.ok);
+  CHECK(partial.objects.size() == 1);
+  CHECK(!skipped.report.clean());
+}
+
+TEST_CASE("picking finds items by their catalog box and skips hidden ones") {
+  Editor editor;
+  const ObjectId table = editor.create(item("dining-table", {0.0f, 0.0f, 0.0f}));
+  REQUIRE(table != kNoObject);
+  const PickHit hit = pick(editor.document(), downAt(0.5f, 0.3f));
+  CHECK(hit.kind == PickKind::Object);
+  CHECK(hit.id == table);
+  CHECK(hit.point.y == doctest::Approx(model(modelIndex("dining-table")).size.y).epsilon(0.001));
+  const std::unordered_set<ObjectId> hidden{table};
+  CHECK(pick(editor.document(), downAt(0.5f, 0.3f), 0, kNoObject, nullptr, nullptr, &hidden).kind == PickKind::Ground);
+
+  const ObjectId host = editor.create(wall({-4, 3}, {4, 3}));
+  const ObjectId mirror = editor.create(wallItem("mirror", host, 4.0f, 1.0f, -1.0f));
+  REQUIRE(mirror != kNoObject);
+  const Ray toWall{{0.0f, 1.3f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+  const PickHit onMirror = pick(editor.document(), toWall);
+  CHECK(onMirror.id == mirror);
+  CHECK(onMirror.point.z < 2.9f);
+}
+
+TEST_CASE("every catalog size range stays inside half to twice the model, in whole millimetres") {
+  Editor editor;
+  for (uint32_t m = 0; m < modelCount(); ++m) {
+    const glm::vec3 native = model(m).size;
+    for (const float scale : {1e-6f, 1e6f}) {
+      if (model(m).mount == ModelMount::Wall) continue;
+      Object object = item(model(m).key, {0, 0, 0});
+      object.size = native * scale;
+      const ObjectId id = editor.create(object);
+      REQUIRE(id != kNoObject);
+      const Object& made = *editor.document().find(id);
+      for (int axis = 0; axis < 3; ++axis) {
+        CHECK(made.size[axis] >= native[axis] * kMinItemScale - 1e-6f);
+        CHECK(made.size[axis] <= native[axis] * kMaxItemScale + 1e-6f);
+        CHECK(std::round(made.size[axis] * 1000.0f) == doctest::Approx(made.size[axis] * 1000.0f).epsilon(1e-5));
+      }
+      editor.remove(id);
+    }
+  }
+  const SizeRange depth = itemSizeRange(modelIndex("picture-portrait"), 2);
+  CHECK(depth.hi <= model(modelIndex("picture-portrait")).size.z * kMaxItemScale + 1e-6f);
+}
+
+TEST_CASE("wall models hang only on walls, and floor and ceiling models never do") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}));
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(item("picture-portrait", {0, 1, 0}), &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+  CHECK(editor.create(wallItem("sofa-carved", host, 2.0f, 0.0f), &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+  const ObjectId picture = editor.create(wallItem("picture-portrait", host, 2.0f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  Object loose = *editor.document().find(picture);
+  loose.host = kNoObject;
+  CHECK(editor.update(loose) == EditStatus::Rejected);
+
+  Document imported;
+  const LoadResult result = fromJson(R"({"schema":3,"objects":[
+    {"id":1,"kind":"item","model":"picture-portrait","level":0,"position":[0,1,0],"yaw":0,"size":[0.5,0.7,0.02]},
+    {"id":2,"kind":"wall","level":0,"a":[0,0],"b":[4,0],"height":3,"thickness":0.2,"finish":"drywall-white","inside":"drywall-white"},
+    {"id":3,"kind":"item","model":"sofa-carved","host":2,"offset":2,"elevation":0,"side":1,"size":[2,1,1]}]})",
+    imported);
+  REQUIRE(result.ok);
+  REQUIRE(imported.objects.size() == 1);
+  CHECK(imported.objects[0].kind == ObjectKind::Wall);
+}
+
+TEST_CASE("a wall item shrinks with a shorter or lower wall and goes with one too small for it") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {2, 0}, 0.2f, 3.0f));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.0f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  const glm::vec3 native = model(modelIndex("picture-landscape")).size;
+  const SizeRange width = itemSizeRange(modelIndex("picture-landscape"), 0);
+
+  Object shorter = *editor.document().find(host);
+  const float length = (native.x + width.lo) * 0.5f;
+  shorter.b = {length, 0.0f};
+  REQUIRE(editor.update(shorter) == EditStatus::Ok);
+  const Object& narrowed = *editor.document().find(picture);
+  const float actual = editor.document().find(host)->length();
+  CHECK(actual < native.x);
+  CHECK(narrowed.size.x <= actual + 1e-5f);
+  CHECK(narrowed.position.x - narrowed.size.x * 0.5f >= -1e-3f);
+  CHECK(narrowed.position.x + narrowed.size.x * 0.5f <= actual + 1e-3f);
+
+  Object lower = *editor.document().find(host);
+  lower.size.y = std::max(kMinWallHeight, native.y * 0.75f);
+  REQUIRE(editor.update(lower) == EditStatus::Ok);
+  const Object& shortened = *editor.document().find(picture);
+  CHECK(shortened.position.y + shortened.size.y <= lower.size.y + 1e-5f);
+
+  const std::string before = toJson(editor.document());
+  Object tiny = *editor.document().find(host);
+  tiny.b = {width.lo * 0.5f, 0.0f};
+  REQUIRE(editor.update(tiny) == EditStatus::Ok);
+  CHECK(editor.document().find(picture) == nullptr);
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+}
+
+TEST_CASE("model mesh files are checked before anything is allocated or uploaded") {
+  const uint32_t index = modelIndex("vase");
+  const uint32_t parts = model(index).partCount;
+  const auto file = [&](uint32_t vertices, uint32_t indices, uint32_t magic = 0x314D4248) {
+    std::vector<uint8_t> bytes(32 + parts * 8, 0);
+    const auto put = [&](size_t at, uint32_t value) { std::memcpy(bytes.data() + at, &value, 4); };
+    put(0, magic);
+    put(4, parts);
+    for (uint32_t p = 0; p < parts; ++p) {
+      put(32 + p * 8, vertices);
+      put(36 + p * 8, indices);
+    }
+    for (uint32_t p = 0; p < parts; ++p) {
+      std::vector<Vertex> vertexData(vertices, Vertex{glm::vec3(0.1f), glm::vec3(0, 1, 0), glm::vec2(0.5f)});
+      const uint8_t* raw = reinterpret_cast<const uint8_t*>(vertexData.data());
+      bytes.insert(bytes.end(), raw, raw + vertexData.size() * sizeof(Vertex));
+      for (uint32_t i = 0; i < indices; ++i) {
+        const uint32_t value = i % std::max(vertices, 1u);
+        const uint8_t* v = reinterpret_cast<const uint8_t*>(&value);
+        bytes.insert(bytes.end(), v, v + 4);
+      }
+    }
+    return bytes;
+  };
+  const std::vector<uint8_t> good = file(3, 3);
+  const auto parsed = parseModelMesh(index, good.data(), good.size());
+  REQUIRE(parsed.has_value());
+  CHECK(parsed->size() == parts);
+  CHECK((*parsed)[0].indices.size() == 3);
+
+  std::vector<uint8_t> wrapped = file(0, 0);
+  const uint32_t huge = 134217728u;
+  std::memcpy(wrapped.data() + 32, &huge, 4);
+  CHECK(!parseModelMesh(index, wrapped.data(), wrapped.size()).has_value());
+  std::vector<uint8_t> wrappedIndices = file(0, 0);
+  const uint32_t hugeIndices = 0x40000002u;
+  std::memcpy(wrappedIndices.data() + 36, &hugeIndices, 4);
+  CHECK(!parseModelMesh(index, wrappedIndices.data(), wrappedIndices.size()).has_value());
+
+  const std::vector<uint8_t> badMagic = file(3, 3, 0x12345678);
+  CHECK(!parseModelMesh(index, badMagic.data(), badMagic.size()).has_value());
+  std::vector<uint8_t> shortFile = good;
+  shortFile.pop_back();
+  CHECK(!parseModelMesh(index, shortFile.data(), shortFile.size()).has_value());
+  std::vector<uint8_t> outOfRange = good;
+  const uint32_t far = 7;
+  std::memcpy(outOfRange.data() + 32 + parts * 8 + 3 * sizeof(Vertex), &far, 4);
+  CHECK(!parseModelMesh(index, outOfRange.data(), outOfRange.size()).has_value());
+  std::vector<uint8_t> notFinite = good;
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  std::memcpy(notFinite.data() + 32 + parts * 8, &nan, 4);
+  CHECK(!parseModelMesh(index, notFinite.data(), notFinite.size()).has_value());
+  std::vector<uint8_t> notTriangles = file(3, 2);
+  CHECK(!parseModelMesh(index, notTriangles.data(), notTriangles.size()).has_value());
+}
+
+TEST_CASE("ceilings are the underside of the floor above, else the room's lowest wall") {
+  Editor editor;
+  const auto square = [&](uint32_t level, float height, float size) {
+    editor.create(wall({0, 0}, {size, 0}, 0.2f, height, level));
+    editor.create(wall({size, 0}, {size, size}, 0.2f, height, level));
+    editor.create(wall({size, size}, {0, size}, 0.2f, height, level));
+    editor.create(wall({0, size}, {0, 0}, 0.2f, height, level));
+  };
+  square(0, 3.0f, 8.0f);
+  square(1, 2.6f, 4.0f);
+  const arch::Model built = arch::build(editor.document());
+  CHECK(arch::ceilingAt(built, 0, {2.0f, 2.0f}) == doctest::Approx(kStoreyHeight - kSlabThickness));
+  CHECK(arch::ceilingAt(built, 0, {6.0f, 6.0f}) == doctest::Approx(3.0f));
+  CHECK(arch::ceilingAt(built, 1, {2.0f, 2.0f}) == doctest::Approx(2.6f));
+  CHECK(arch::ceilingAt(built, 0, {20.0f, 20.0f}) < 0.0f);
+}
+
+TEST_CASE("dragging a wall in and back out leaves what hangs on it exactly as it was") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 2.4f, 1.2f));
+  const ObjectId later = editor.create(block({5, 0, 5}, {1, 1, 1}));
+  REQUIRE(picture != kNoObject);
+  REQUIRE(later != kNoObject);
+  const std::string before = toJson(editor.document());
+  const size_t history = editor.undoDepth();
+
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  Object dragged = *editor.document().find(host);
+  for (const float end : {2.0f, 1.0f, 0.2f, 1.5f, 3.0f}) {
+    dragged.b = {end, 0.0f};
+    REQUIRE(editor.update(dragged) == EditStatus::Ok);
+    if (end == 0.2f) CHECK(editor.document().find(picture) == nullptr);
+  }
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.undoDepth() == history);
+
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  dragged.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(dragged) == EditStatus::Ok);
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+}
+
+TEST_CASE("a wall item removed by a shorter wall comes back in its place on undo, and goes again on redo") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId first = editor.create(wallItem("picture-landscape", host, 0.8f, 1.2f));
+  const ObjectId second = editor.create(wallItem("mirror", host, 2.2f, 1.2f));
+  const ObjectId later = editor.create(block({5, 0, 5}, {1, 1, 1}));
+  REQUIRE((first && second && later));
+  const std::string before = toJson(editor.document());
+  Object tiny = *editor.document().find(host);
+  tiny.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(tiny) == EditStatus::Ok);
+  CHECK(editor.document().find(first) == nullptr);
+  CHECK(editor.document().find(second) == nullptr);
+  const std::string after = toJson(editor.document());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == after);
+}
+
+TEST_CASE("a room's ceiling with no floor above is its lowest wall, even one merged into a longer outline edge") {
+  Editor editor;
+  editor.create(wall({0, 0}, {1, 0}, 0.2f, 2.4f));
+  editor.create(wall({1, 0}, {6, 0}, 0.2f, 3.0f));
+  editor.create(wall({6, 0}, {6, 4}, 0.2f, 3.0f));
+  editor.create(wall({6, 4}, {0, 4}, 0.2f, 3.0f));
+  editor.create(wall({0, 4}, {0, 0}, 0.2f, 3.0f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 1);
+  CHECK(arch::ceilingAt(built, 0, {3.0f, 2.0f}) == doctest::Approx(2.4f));
+}
+
+TEST_CASE("refits inside one edit start from each item's last deliberate state") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}));
+  const ObjectId other = editor.create(wall({0, 3}, {4, 3}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.0f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  Object moved = *editor.document().find(picture);
+  moved.position.x = 3.4f;
+  REQUIRE(editor.update(moved) == EditStatus::Ok);
+  const Object deliberate = *editor.document().find(picture);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {2.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture)->position.x < 2.0f);
+  wallEdit.b = {4.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(*editor.document().find(picture) == deliberate);
+
+  Object rehung = *editor.document().find(picture);
+  rehung.host = other;
+  REQUIRE(editor.update(rehung) == EditStatus::Ok);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture)->host == other);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("an item made in the same edit comes back when its wall grows again; one deleted on purpose does not") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  const ObjectId fresh = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(fresh != kNoObject);
+  const Object made = *editor.document().find(fresh);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(fresh) == nullptr);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(fresh) != nullptr);
+  CHECK(*editor.document().find(fresh) == made);
+
+  wallEdit.b = {1.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.remove(fresh) == EditStatus::Ok);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(fresh) == nullptr);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("an item waiting to come back keeps its place in the object limit") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  while (editor.document().objects.size() < kMaxObjects) {
+    REQUIRE(editor.create(block({0, 0, 0}, {1, 1, 1})) != kNoObject);
+  }
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(picture) == nullptr);
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(block({1, 0, 1}, {1, 1, 1}), &status) == kNoObject);
+  CHECK(status == EditStatus::Full);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture) != nullptr);
+  CHECK(editor.document().objects.size() == kMaxObjects);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("a low wall that bounds two rooms in part sets both rooms' ceilings") {
+  Editor editor;
+  editor.create(wall({0, 0}, {10, 0}, 0.2f, 2.4f));
+  editor.create(wall({10, 0}, {10, 4}, 0.2f, 3.0f));
+  editor.create(wall({10, 4}, {0, 4}, 0.2f, 3.0f));
+  editor.create(wall({0, 4}, {0, 0}, 0.2f, 3.0f));
+  editor.create(wall({2, 0}, {2, 4}, 0.2f, 3.0f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 2);
+  CHECK(arch::ceilingAt(built, 0, {1.0f, 2.0f}) == doctest::Approx(2.4f));
+  CHECK(arch::ceilingAt(built, 0, {6.0f, 2.0f}) == doctest::Approx(2.4f));
+}
+
+TEST_CASE("ids of items waiting off a too-small wall are never given to new objects") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  Document wrapped = editor.document();
+  Object top = block({4, 0, 4}, {1, 1, 1});
+  top.id = kMaxObjectId;
+  wrapped.objects.push_back(top);
+  wrapped.nextId = picture;
+  editor.replace(wrapped);
+  REQUIRE(editor.document().find(picture) != nullptr);
+  const std::string before = toJson(editor.document());
+
+  const auto shrinkThenAdd = [&]() {
+    REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+    Object wallEdit = *editor.document().find(host);
+    wallEdit.b = {0.2f, 0.0f};
+    REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+    REQUIRE(editor.document().find(picture) == nullptr);
+    const ObjectId first = editor.create(block({6, 0, 6}, {1, 1, 1}));
+    const ObjectId second = editor.create(block({8, 0, 8}, {1, 1, 1}));
+    CHECK(first != picture);
+    CHECK(second != picture);
+    CHECK(editor.document().nextId != picture);
+    wallEdit.b = {3.0f, 0.0f};
+    REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+    REQUIRE(editor.document().find(picture) != nullptr);
+    CHECK(editor.document().find(picture)->kind == ObjectKind::Item);
+    CHECK(editor.document().find(first)->kind == ObjectKind::Block);
+    CHECK(editor.document().find(second)->kind == ObjectKind::Block);
+  };
+  shrinkThenAdd();
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+  shrinkThenAdd();
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  const std::string after = toJson(editor.document());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == after);
+
+  Document reloaded;
+  REQUIRE(fromJson(after, reloaded).ok);
+  CHECK(toJson(reloaded) == after);
+}
+
+TEST_CASE("a low angled partition ending on a thick wall still sets both rooms' ceilings") {
+  Editor editor;
+  editor.create(wall({0, 0}, {10, 0}, 0.6f, 3.0f));
+  editor.create(wall({10, 0}, {10, 6}, 0.6f, 3.0f));
+  editor.create(wall({10, 6}, {0, 6}, 0.6f, 3.0f));
+  editor.create(wall({0, 6}, {0, 0}, 0.6f, 3.0f));
+  editor.create(wall({4.0f, 0.25f}, {6.0f, 5.75f}, 0.1f, 2.2f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 2);
+  CHECK(arch::ceilingAt(built, 0, {1.0f, 3.0f}) == doctest::Approx(2.2f));
+  CHECK(arch::ceilingAt(built, 0, {9.0f, 3.0f}) == doctest::Approx(2.2f));
+}
+
+TEST_CASE("the id cursor steps over a waiting item's id") {
+  Document document;
+  Object host = wall({0, 0}, {3, 0});
+  host.id = 5;
+  Object picture = wallItem("picture-landscape", 5, 1.5f, 1.2f);
+  picture.id = 4;
+  // With the top id in use the ids have wrapped, so loading keeps a free cursor below the others where it is.
+  Object top = block({4, 0, 4}, {1, 1, 1});
+  top.id = kMaxObjectId;
+  document.objects = {host, picture, top};
+  document.nextId = 3;
+  Editor editor;
+  editor.replace(document);
+  REQUIRE(editor.document().nextId == 3);
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  Object wallEdit = *editor.document().find(5);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(4) == nullptr);
+  CHECK(editor.create(block({6, 0, 6}, {1, 1, 1})) == 3);
+  CHECK(editor.document().nextId == 6);
+  CHECK(editor.create(block({8, 0, 8}, {1, 1, 1})) == 6);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(4)->kind == ObjectKind::Item);
+  REQUIRE(editor.commit() == EditStatus::Ok);
 }

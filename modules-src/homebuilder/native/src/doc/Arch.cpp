@@ -549,14 +549,19 @@ uint64_t halfEdgeKey(uint32_t a, uint32_t b) { return (static_cast<uint64_t>(a) 
 
 }
 
-std::vector<Room> findRooms(const Document& document, uint32_t level) {
-  struct Segment {
-    glm::vec2 a, b;
-    float thickness;
-  };
+namespace {
+
+/** A level's walls as the room graph sees them: each end that stops on another wall (a T) moved onto that wall's centreline. */
+struct Segment {
+  glm::vec2 a, b;
+  float thickness;
+  float height;
+};
+
+std::vector<Segment> roomSegments(const Document& document, uint32_t level) {
   std::vector<Segment> segments;
   for (const Object& object : document.objects) {
-    if (object.kind == ObjectKind::Wall && object.level == level) segments.push_back({object.a, object.b, object.thickness});
+    if (object.kind == ObjectKind::Wall && object.level == level) segments.push_back({object.a, object.b, object.thickness, object.size.y});
   }
   // An end that stops on another wall (a T) joins that wall's centreline.
   for (size_t i = 0; i < segments.size(); ++i) {
@@ -576,6 +581,13 @@ std::vector<Room> findRooms(const Document& document, uint32_t level) {
     }
   }
 
+  return segments;
+}
+
+}
+
+std::vector<Room> findRooms(const Document& document, uint32_t level) {
+  const std::vector<Segment> segments = roomSegments(document, level);
   std::vector<glm::vec2> vertices;
   const auto vertexOf = [&vertices](glm::vec2 p) {
     for (uint32_t i = 0; i < vertices.size(); ++i) {
@@ -711,11 +723,45 @@ Model build(const Document& document) {
       model.walls.push_back({w.object->id, level, w.a, w.b});
     }
   }
+  // A wall bounds a room when it runs along a stretch of the room's outline: both ends on the line of an outline edge and a
+  // length of it shared with that edge (outline edges merge collinear walls; one wall may bound several rooms in part).
+  std::vector<std::vector<Segment>> levelSegments;
+  for (uint32_t level = 0; level <= doc::kMaxLevel; ++level) levelSegments.push_back(roomSegments(document, level));
+  for (Room& room : model.rooms) {
+    for (const Segment& object : levelSegments[room.level]) {
+      const float tolerance = object.thickness * 0.5f + 0.02f;
+      for (size_t i = 0; i < room.polygon.size(); ++i) {
+        const glm::vec2 p = room.polygon[i];
+        const glm::vec2 d = room.polygon[(i + 1) % room.polygon.size()] - p;
+        const float length = glm::length(d);
+        if (length < 1e-4f) continue;
+        const glm::vec2 e = d / length;
+        const glm::vec2 n(-e.y, e.x);
+        if (std::abs(glm::dot(object.a - p, n)) > tolerance || std::abs(glm::dot(object.b - p, n)) > tolerance) continue;
+        const float ta = glm::dot(object.a - p, e);
+        const float tb = glm::dot(object.b - p, e);
+        if (std::min(std::max(ta, tb), length) - std::max(std::min(ta, tb), 0.0f) > 0.01f) {
+          room.lowestWall = room.lowestWall < 0.0f ? object.height : std::min(room.lowestWall, object.height);
+          break;
+        }
+      }
+    }
+  }
   for (const Room& room : model.rooms) buildFloors(model, room);
   for (const Object& object : document.objects) {
     if (object.kind == ObjectKind::Roof) buildRoof(model, object);
   }
   return model;
+}
+
+float ceilingAt(const Model& model, uint32_t level, glm::vec2 point) {
+  for (const Room& room : model.rooms) {
+    if (room.level == level + 1 && geom::contains(room.polygon, point)) return doc::kStoreyHeight - doc::kSlabThickness;
+  }
+  for (const Room& room : model.rooms) {
+    if (room.level == level && room.lowestWall > 0.0f && geom::contains(room.polygon, point)) return room.lowestWall;
+  }
+  return -1.0f;
 }
 
 }

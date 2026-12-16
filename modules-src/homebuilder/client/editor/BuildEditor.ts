@@ -1,9 +1,11 @@
 import type { Engine, RoomLabel } from '../wasm/Engine'
 import { ObjectKind, PickFlags, PickKind, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
+import { CatalogPanel } from './CatalogPanel'
 import { DrawTools } from './DrawTools'
 import type { ToolName } from './DrawTools'
-import { Inspector, kindName } from './Inspector'
+import { Inspector, recordName } from './Inspector'
+import { ItemPlacer } from './ItemPlacer'
 import {
   GRID,
   MAX_LEVEL,
@@ -51,8 +53,11 @@ type Drag = {
   node: 'a' | 'b' | null
 }
 
-const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [] }
+const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [] }
 const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
+/** Openings and wall items: they slide along their wall. */
+const isHosted = (record: ObjectRecord) => isOpening(record) || (record.kind === ObjectKind.Item && record.host !== 0)
+const turns = (record: ObjectRecord) => record.kind === ObjectKind.Block || record.kind === ObjectKind.Roof || record.kind === ObjectKind.Item
 
 export class BuildEditor {
   doc: DocState = { revision: 0, objectCount: 0, canUndo: false, canRedo: false, inTransaction: false, selected: 0 }
@@ -62,6 +67,8 @@ export class BuildEditor {
   view: ViewName = 'Cutaway'
   rooms: RoomLabel[] = []
   readonly tools: DrawTools
+  readonly placer: ItemPlacer
+  readonly catalog: CatalogPanel
   private drag: Drag | null = null
   private clickCandidate: { x: number; y: number } | null = null
   private pendingSelect = new Map<number, string>()
@@ -102,6 +109,18 @@ export class BuildEditor {
       select: (id) => this.select(id),
     })
 
+    this.placer = new ItemPlacer({
+      engine,
+      plan: () => this.plan(),
+      level: () => this.level,
+      createNow: (record) => this.createNow(record),
+      select: (id) => this.select(id),
+      announce: (text) => this.hooks.announce(text),
+      status: (text) => this.setToolStatus(text),
+      freeSpot: (start, width, depth, span) => this.freeSpot(start, width, depth, span),
+    })
+    this.catalog = new CatalogPanel(document.getElementById('catalog') as HTMLElement, button('btn-catalog'), (index, fromKeyboard) => this.placeItem(index, fromKeyboard))
+
     canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true })
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerup', this.onPointerUp)
@@ -131,17 +150,23 @@ export class BuildEditor {
   onDocChanged(state: DocState) {
     this.doc = state
     if (state.selected === 0) this.selection = null
-    this.buttons.undo.disabled = !state.canUndo
-    this.buttons.redo.disabled = !state.canRedo
+    this.refreshHistory()
     this.buttons.delete.disabled = state.selected === 0
     this.buttons.duplicate.disabled = state.selected === 0
     this.inspectorPanel.hidden = state.selected === 0
   }
 
+  /** Undo and Redo also stop item placement, so they stay available while placing (its preview holds an open edit). */
+  private refreshHistory() {
+    this.buttons.undo.disabled = !this.doc.canUndo && !this.placer.active
+    this.buttons.redo.disabled = !this.doc.canRedo && !this.placer.active
+  }
+
   onObject(object: ObjectRecord) {
     if (object.id !== this.doc.selected) return
     this.selection = object
-    this.buttons.rotate.disabled = !(object.kind === ObjectKind.Block || object.kind === ObjectKind.Roof)
+    this.buttons.rotate.disabled = !turns(object)
+    this.buttons.rotate.textContent = object.kind === ObjectKind.Item && object.host ? 'Other side' : 'Rotate 15°'
     this.inspector.show(object)
   }
 
@@ -175,10 +200,39 @@ export class BuildEditor {
   settle() {
     this.cancelDrag()
     this.tools.cancel()
+    if (this.placer.cancel()) this.refreshHistory()
+  }
+
+  /** Starts placing a catalog item, or (from the keyboard) places it near the middle of the view at once. */
+  placeItem(index: number, fromKeyboard: boolean) {
+    this.settle()
+    if (this.tools.active) this.setTool('select')
+    if (this.doc.selected !== 0) this.select(0)
+    if (fromKeyboard) {
+      const centre = this.engine.pickPlane(0, 0, levelElevation(this.level))
+      this.placer.placeNow(index, centre.kind === PickKind.None ? [0, 0] : [snapTo(centre.point[0], GRID), snapTo(centre.point[2], GRID)])
+      return
+    }
+    this.placer.start(index)
+    this.refreshHistory()
+    this.canvas.style.cursor = 'crosshair'
+    if (window.matchMedia('(max-width: 760px)').matches) this.catalog.show(false)
+  }
+
+  private placerInput(event: PointerEvent) {
+    return {
+      hit: this.pickAt(event, this.placer.previewId ? PickFlags.ExcludeObject : 0, this.placer.previewId),
+      plane: (height: number) => this.planeAt(event, height),
+      free: event.altKey,
+    }
   }
 
   setTool(tool: ToolName) {
     this.cancelDrag()
+    if (this.placer.cancel()) {
+      this.canvas.style.cursor = ''
+      this.refreshHistory()
+    }
     this.tools.setTool(tool)
     for (const [name, element] of Object.entries(this.toolButtons)) element.setAttribute('aria-pressed', String(name === tool))
     this.canvas.style.cursor = tool === 'select' ? '' : 'crosshair'
@@ -274,7 +328,7 @@ export class BuildEditor {
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || this.drag) return
-    if (this.tools.active) {
+    if (this.tools.active || this.placer.active) {
       this.clickCandidate = { x: event.clientX, y: event.clientY }
       return
     }
@@ -307,10 +361,12 @@ export class BuildEditor {
       const ends: WallEnd[] = node ? endsAt(plan, object.level, object[node]) : [...endsAt(plan, object.level, object.a), ...endsAt(plan, object.level, object.b)]
       moves = this.collectMoves(plan, ends)
       if (!moves.some((move) => move.record.id === object.id)) moves.push({ record: copyRecord(object), ends: node ? [node] : ['a', 'b'] })
-    } else if (isOpening(object)) {
+    } else if (isHosted(object)) {
       const host = plan.walls.find((wall) => wall.id === object.host)
       if (!host) return null
       plane = levelElevation(host.level)
+    } else if (object.kind === ObjectKind.Item) {
+      plane = levelElevation(object.level) + object.position[1]
     }
     const start = this.planeAt(event, plane)
     // Above the horizon there is no plane under the cursor to measure the drag from: select, but do not drag.
@@ -333,7 +389,8 @@ export class BuildEditor {
   private onPointerMove = (event: PointerEvent) => {
     const drag = this.drag
     if (!drag) {
-      if (this.tools.active && event.buttons === 0) this.tools.hover(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
+      if (this.placer.active && event.buttons === 0) this.placer.hover(this.placerInput(event))
+      else if (this.tools.active && event.buttons === 0) this.tools.hover(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
       return
     }
     if (event.pointerId !== drag.pointerId) return
@@ -370,11 +427,11 @@ export class BuildEditor {
       this.moveWalls(drag.moves, delta)
       return
     }
-    if (isOpening(original)) {
+    if (isHosted(original)) {
       const host = plan.walls.find((wall) => wall.id === original.host)
       if (!host) return
-      const offset = fitOpeningOffset(host, projectOnWall(host, point).offset, original.size[0])
-      this.engine.update({ ...copyRecord(original), position: [offset, original.position[1], 0] })
+      const offset = this.fitOnWall(host, original, projectOnWall(host, point).offset)
+      this.engine.update({ ...copyRecord(original), position: [offset, original.position[1], original.position[2]] })
       return
     }
     let x = original.position[0] + point[0] - drag.start[0]
@@ -384,6 +441,13 @@ export class BuildEditor {
       z = snapTo(z, GRID)
     }
     this.engine.update({ ...copyRecord(original), position: [round(x), original.position[1], round(z)] })
+  }
+
+  /** Keeps an opening (with its margins) or a wall item inside its wall. */
+  private fitOnWall(host: ObjectRecord, record: ObjectRecord, offset: number): number {
+    if (isOpening(record)) return fitOpeningOffset(host, offset, record.size[0])
+    const half = Math.min(record.size[0] / 2, wallLength(host) / 2)
+    return round(Math.max(half, Math.min(wallLength(host) - half, offset)))
   }
 
   private moveWalls(moves: Move[], delta: Point) {
@@ -410,6 +474,13 @@ export class BuildEditor {
     const click = this.clickCandidate
     this.clickCandidate = null
     if (!click || event.button !== 0 || Math.hypot(event.clientX - click.x, event.clientY - click.y) >= DRAG_THRESHOLD) return
+    if (this.placer.active) {
+      this.canvas.focus({ preventScroll: true })
+      this.placer.click(this.placerInput(event))
+      this.refreshHistory()
+      if (!this.placer.active) this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
+      return
+    }
     if (this.tools.active) {
       this.canvas.focus({ preventScroll: true })
       this.tools.click(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
@@ -428,6 +499,12 @@ export class BuildEditor {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (this.cancelDrag()) return
+      if (this.placer.cancel()) {
+        this.refreshHistory()
+        this.canvas.style.cursor = ''
+        this.hooks.announce('Placement stopped.')
+        return
+      }
       if (this.tools.cancel()) {
         this.hooks.announce('Drawing stopped.')
         return
@@ -467,11 +544,11 @@ export class BuildEditor {
       this.engine.begin()
       this.moveWalls(moves, delta)
       this.engine.commit()
-    } else if (isOpening(selection)) {
+    } else if (isHosted(selection)) {
       const host = this.plan().walls.find((wall) => wall.id === selection.host)
       if (!host) return
       const along = delta[0] !== 0 ? delta[0] : -delta[1]
-      this.engine.update({ ...copyRecord(selection), position: [fitOpeningOffset(host, selection.position[0] + along, selection.size[0]), selection.position[1], 0] })
+      this.engine.update({ ...copyRecord(selection), position: [this.fitOnWall(host, selection, selection.position[0] + along), selection.position[1], selection.position[2]] })
     } else {
       this.engine.update({ ...copyRecord(selection), position: [round(selection.position[0] + delta[0]), selection.position[1], round(selection.position[2] + delta[1])] })
     }
@@ -479,12 +556,23 @@ export class BuildEditor {
   }
 
   private onGlobalKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && this.placer.active) {
+      // Placement may start from a catalog button, which keeps the focus; Escape stops it wherever the focus is.
+      event.preventDefault()
+      this.stopPlacing()
+      return
+    }
     const target = event.target as HTMLElement | null
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
     const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window' }
+    if (key === 'r' && !mod && !event.altKey && this.placer.active) {
+      event.preventDefault()
+      this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
+      return
+    }
     if (mod && key === 'z') {
       event.preventDefault()
       if (event.shiftKey) this.redo()
@@ -503,6 +591,9 @@ export class BuildEditor {
     } else if (key === 'b') {
       event.preventDefault()
       this.addBlock()
+    } else if (key === 'f') {
+      event.preventDefault()
+      this.catalog.show(!this.catalog.open)
     } else if (key === 'r' && this.selection) {
       event.preventDefault()
       this.rotate(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -516,7 +607,17 @@ export class BuildEditor {
     }
   }
 
+  /** Stops item placement for Undo or Redo: the preview was never kept, so dropping it is the whole step. */
+  private stopPlacing(): boolean {
+    if (!this.placer.cancel()) return false
+    this.refreshHistory()
+    this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
+    this.hooks.announce('Placement stopped.')
+    return true
+  }
+
   undo() {
+    if (this.stopPlacing()) return
     if (this.drag || this.tools.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
@@ -524,6 +625,7 @@ export class BuildEditor {
   }
 
   redo() {
+    if (this.stopPlacing()) return
     if (this.drag || this.tools.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
@@ -534,7 +636,12 @@ export class BuildEditor {
     this.settle()
     const centre = this.engine.pick(0, 0, PickFlags.GroundOnly)
     const start: Point = centre.kind === PickKind.None ? [0, 0] : [snapTo(centre.point[0], GRID), snapTo(centre.point[2], GRID)]
-    const [x, z] = this.freeSpot(start, 2, 2)
+    const spot = this.freeSpot(start, 2, 2)
+    if (!spot) {
+      this.hooks.announce('There is no free spot for a block near the middle of the view.')
+      return
+    }
+    const [x, z] = spot
     const tag = this.engine.create({ ...emptyRecord(ObjectKind.Block), position: [round(x), 0, round(z)], size: [2, 1, 2] })
     this.pendingSelect.set(tag, 'Block added.')
     this.engine.flush()
@@ -554,8 +661,11 @@ export class BuildEditor {
     if (this.view !== 'Full') this.setView('Full')
   }
 
-  /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle. */
-  freeSpot(start: Point, width: number, depth: number): Point {
+  /**
+   * Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle and, given a `span`
+   * (level and height range above its floor), every free item on that level whose height range overlaps it.
+   */
+  freeSpot(start: Point, width: number, depth: number, span?: { level: number; range: (point: Point) => [number, number] }): Point | null {
     const plan = this.plan()
     // Only consider spots where the whole footprint is on the lot (the engine would clamp anything else back).
     const limitX = Math.max(0, plan.lot.width / 2 - width / 2)
@@ -563,8 +673,14 @@ export class BuildEditor {
     const legal = (x: number, z: number) => Math.abs(x) <= limitX && Math.abs(z) <= limitZ
     start = [Math.max(-limitX, Math.min(limitX, start[0])), Math.max(-limitZ, Math.min(limitZ, start[1]))]
     const radius = Math.hypot(width, depth) / 2
-    const free = (x: number, z: number) =>
-      plan.blocks.every((block) => Math.hypot(block.position[0] - x, block.position[2] - z) >= radius + Math.hypot(block.size[0], block.size[2]) / 2)
+    const items = span ? plan.items.filter((item) => item.host === 0 && item.level === span.level) : []
+    const clear = (other: ObjectRecord, x: number, z: number) => Math.hypot(other.position[0] - x, other.position[2] - z) >= radius + Math.hypot(other.size[0], other.size[2]) / 2
+    const free = (x: number, z: number) => {
+      if (!plan.blocks.every((block) => clear(block, x, z))) return false
+      if (!span) return true
+      const [bottom, top] = span.range([x, z])
+      return items.every((item) => item.position[1] >= top || item.position[1] + item.size[1] <= bottom || clear(item, x, z))
+    }
     if (free(start[0], start[1])) return start
     for (let ring = 1; ring <= 40; ring++) {
       const r = ring * 0.5
@@ -576,7 +692,7 @@ export class BuildEditor {
         if (legal(x, z) && free(x, z)) return [x, z]
       }
     }
-    return start
+    return null
   }
 
   duplicate() {
@@ -588,15 +704,15 @@ export class BuildEditor {
     if (selection.kind === ObjectKind.Wall) {
       copy.a = [round(selection.a[0] + 1), round(selection.a[1] + 1)]
       copy.b = [round(selection.b[0] + 1), round(selection.b[1] + 1)]
-    } else if (isOpening(selection)) {
+    } else if (isHosted(selection)) {
       const host = this.plan().walls.find((wall) => wall.id === selection.host)
       if (!host) return
-      copy.position[0] = fitOpeningOffset(host, selection.position[0] + selection.size[0] + 0.3, selection.size[0])
+      copy.position[0] = this.fitOnWall(host, selection, selection.position[0] + selection.size[0] + 0.3)
     } else {
       copy.position = [round(selection.position[0] + 1), selection.position[1], round(selection.position[2] + 1)]
     }
     const tag = this.engine.create(copy)
-    this.pendingSelect.set(tag, `${kindName(selection.kind)} duplicated.`)
+    this.pendingSelect.set(tag, `${recordName(selection)} duplicated.`)
     this.engine.flush()
   }
 
@@ -605,17 +721,26 @@ export class BuildEditor {
     const id = this.doc.selected
     if (!id) return
     this.settle()
-    const hosted = selection?.kind === ObjectKind.Wall ? this.plan().openings.filter((opening) => opening.host === id).length : 0
+    const plan = selection?.kind === ObjectKind.Wall ? this.plan() : null
+    const openings = plan ? plan.openings.filter((opening) => opening.host === id).length : 0
+    const items = plan ? plan.items.filter((item) => item.host === id).length : 0
     this.engine.remove(id)
     this.engine.flush()
-    this.hooks.announce(hosted ? `Deleted, with ${hosted} ${hosted === 1 ? 'opening' : 'openings'} in it.` : 'Deleted.')
+    const parts = [openings ? `${openings} ${openings === 1 ? 'opening' : 'openings'}` : '', items ? `${items} ${items === 1 ? 'thing' : 'things'} hung on it` : ''].filter(Boolean)
+    this.hooks.announce(parts.length ? `Deleted, with ${parts.join(' and ')}.` : 'Deleted.')
   }
 
   rotate(degrees: number) {
     const selection = this.selection
     if (!selection) return
-    if (selection.kind !== ObjectKind.Block && selection.kind !== ObjectKind.Roof) {
-      this.hooks.announce('Turn walls by dragging their ends.')
+    if (!turns(selection)) {
+      this.hooks.announce(isOpening(selection) ? 'Doors and windows turn with their wall.' : 'Turn walls by dragging their ends.')
+      return
+    }
+    if (isHosted(selection)) {
+      this.engine.update({ ...copyRecord(selection), position: [selection.position[0], selection.position[1], selection.position[2] < 0 ? 1 : -1] })
+      this.engine.flush()
+      this.hooks.announce('Moved to the other side of the wall.')
       return
     }
     this.engine.update({ ...copyRecord(selection), yaw: (((selection.yaw + degrees) % 360) + 360) % 360 })

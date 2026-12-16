@@ -19,6 +19,10 @@ struct Material {
   SurfaceClass surface = SurfaceClass::Matte;
   /** Key of the photographic texture set (see scripts/homebuilder/asset-sources.json), or null for a flat colour. */
   const char* textureSet = nullptr;
+  /** Model parts: textures follow the mesh's own UVs instead of world-planar metres. */
+  bool meshUv = false;
+  /** Model parts with see-through areas (leaves, fringe): texels below half opacity are cut out. */
+  bool cutout = false;
 };
 
 /** How a texture set dresses a material: its real-world size, whether the finish colour tints it, and its relief depth. */
@@ -30,6 +34,7 @@ struct TextureSetInfo {
 };
 
 struct GpuMaterial {
+  /** rgb base colour; w how textures map: 0 world-planar metres, 1 the mesh's UVs, 2 the mesh's UVs with alpha cut-out. */
   glm::vec4 baseColor;
   float roughness;
   float metallic;

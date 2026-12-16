@@ -4,6 +4,7 @@
 
 #include <glm/glm.hpp>
 
+#include <unordered_set>
 #include <vector>
 
 #include "doc/Arch.h"
@@ -33,13 +34,18 @@ struct PickHit {
 
 Ray rayFromNdc(const glm::mat4& invViewProj, float ndcX, float ndcY);
 bool intersectObject(const Ray& ray, const Object& object, float& distance, glm::vec3& normal);
+/** A box of half extents `half` around `centre`, turned by `yaw` radians counter-clockwise from above. */
+bool intersectBox(const Ray& ray, const glm::vec3& centre, float yaw, const glm::vec3& half, float& distance, glm::vec3& normal);
+/** An item's catalog-sized box in the world (false when a wall item has lost its wall). */
+bool itemBox(const Document& document, const Object& item, glm::vec3& centre, float& yaw, glm::vec3& half);
 bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float& distance);
 /**
- * Nearest block, architecture part or lot ground under the ray. Parts are tested triangle by triangle, and only
- * those `visible` marks (one byte per part in `model`), so picking follows the wall view.
+ * Nearest block, item, architecture part or lot ground under the ray. Parts are tested triangle by triangle, and only
+ * those `visible` marks (one byte per part in `model`), so picking follows the wall view; objects in `hidden` (items the
+ * view does not show) are skipped.
  */
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags = 0, ObjectId exclude = kNoObject, const arch::Model* model = nullptr,
-  const std::vector<uint8_t>* visible = nullptr);
+  const std::vector<uint8_t>* visible = nullptr, const std::unordered_set<ObjectId>* hidden = nullptr);
 /** Where the ray meets the horizontal plane at `height` (kind Ground), or kind None. */
 PickHit pickPlane(const Ray& ray, float height);
 

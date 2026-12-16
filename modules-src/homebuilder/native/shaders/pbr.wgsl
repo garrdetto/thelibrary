@@ -18,7 +18,10 @@ struct VertexOut {
   @location(1) normal: vec3f,
   @location(2) @interpolate(flat) material: u32,
   @location(3) @interpolate(flat) flags: u32,
+  @location(4) uv: vec2f,
 };
+
+const GLOSS_SHARE: f32 = 0.15;
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
@@ -27,14 +30,35 @@ fn vs_main(in: VertexIn) -> VertexOut {
   var out: VertexOut;
   out.clip = frame.viewProj * world;
   out.world = world.xyz;
-  out.normal = normalize((instance.model * vec4f(in.normal, 0.0)).xyz);
+  // Normals take the inverse transpose of the model's linear part; its cofactor matrix is the same up to scale, and items stretch
+  // unevenly on each axis.
+  let m0 = instance.model[0].xyz;
+  let m1 = instance.model[1].xyz;
+  let m2 = instance.model[2].xyz;
+  let cofactor = mat3x3f(cross(m1, m2), cross(m2, m0), cross(m0, m1));
+  out.normal = normalize(cofactor * in.normal);
   out.material = instance.material.x;
   out.flags = instance.material.y;
+  out.uv = in.uv;
   return out;
 }
 
 @fragment
 fn fs_prepass(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  var n = normalize(in.normal);
+  if (!frontFacing) { n = -n; }
+  return vec4f((frame.view * vec4f(n, 0.0)).xyz, 1.0);
+}
+
+/** Model parts with see-through texels (leaves, fringe) drop them in every pass, so depth, shadows and colour agree. */
+fn cutAway(material: Material, uv: vec2f, dx: vec2f, dy: vec2f) -> bool {
+  if (material.baseColor.w < 1.5 || material.texture.w < 0.5) { return false; }
+  return textureSampleGrad(albedoMap, materialSampler, uv, dx, dy).a < 0.5;
+}
+
+@fragment
+fn fs_prepass_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  if (cutAway(materials[in.material], in.uv, dpdx(in.uv), dpdy(in.uv))) { discard; }
   var n = normalize(in.normal);
   if (!frontFacing) { n = -n; }
   return vec4f((frame.view * vec4f(n, 0.0)).xyz, 1.0);
@@ -134,6 +158,41 @@ fn surfaceAt(in: VertexOut, material: Material, basis: SurfaceFrame, uvMetres: v
   return surface;
 }
 
+/** The tangent frame of the mesh's own UVs from screen derivatives (no stored tangents): t along +u, v along +v (DirectX normal maps). */
+fn uvFrame(n: vec3f, p: vec3f, uv: vec2f) -> SurfaceFrame {
+  let dp1 = dpdx(p);
+  let dp2 = dpdy(p);
+  let duv1 = dpdx(uv);
+  let duv2 = dpdy(uv);
+  let dp2perp = cross(dp2, n);
+  let dp1perp = cross(n, dp1);
+  let t = dp2perp * duv1.x + dp1perp * duv2.x;
+  let b = dp2perp * duv1.y + dp1perp * duv2.y;
+  let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+  return SurfaceFrame(t * scale, b * scale, n);
+}
+
+/** A model part's surface from its own textures; the gloss rule applies to the texture's roughness (matte parts have no specular). */
+fn modelSurface(material: Material, basis: SurfaceFrame, uv: vec2f, dx: vec2f, dy: vec2f) -> Surface {
+  var surface: Surface;
+  surface.albedo = material.baseColor.rgb;
+  surface.normal = basis.n;
+  surface.roughness = material.roughness;
+  surface.occlusion = 1.0;
+  if (material.texture.w < 0.5) { return surface; }
+  let albedo = textureSampleGrad(albedoMap, materialSampler, uv, dx, dy);
+  let detail = textureSampleGrad(detailMap, materialSampler, uv, dx, dy);
+  surface.albedo = clamp(albedo.rgb * material.baseColor.rgb, vec3f(0.0), vec3f(0.95));
+  let xy = detail.xy * 2.0 - 1.0;
+  let ts = vec3f(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+  surface.normal = normalize(basis.t * ts.x + basis.v * ts.y + basis.n * ts.z);
+  surface.occlusion = mix(1.0, detail.a, 0.85);
+  if (material.surface > 0.5 && material.surface < 1.5) {
+    surface.roughness = 1.0 - GLOSS_SHARE * (1.0 - detail.b);
+  }
+  return surface;
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
   let material = materials[in.material];
@@ -145,6 +204,24 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let dxMetres = dpdx(uvMetres);
   let dyMetres = dpdy(uvMetres);
   let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
+  return vec4f(shade(in, material, geometric, surface, v), 1.0);
+}
+
+@fragment
+fn fs_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  let material = materials[in.material];
+  var geometric = normalize(in.normal);
+  if (!frontFacing) { geometric = -geometric; }
+  let basis = uvFrame(geometric, in.world, in.uv);
+  let dx = dpdx(in.uv);
+  let dy = dpdy(in.uv);
+  if (cutAway(material, in.uv, dx, dy)) { discard; }
+  let v = normalize(frame.cameraPos.xyz - in.world);
+  let surface = modelSurface(material, basis, in.uv, dx, dy);
+  return vec4f(shade(in, material, geometric, surface, v), 1.0);
+}
+
+fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, v: vec3f) -> vec3f {
   let n = surface.normal;
   let l = normalize(frame.sunDir.xyz);
   let h = normalize(v + l);
@@ -192,5 +269,5 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
     let tint = vec3f(1.0, 0.55, 0.15) * max(luminance(color), 0.25) * (1.6 + 2.5 * rim);
     color = mix(color, tint, 0.45 + 0.35 * rim);
   }
-  return vec4f(finishColor(color, in.world), 1.0);
+  return finishColor(color, in.world);
 }

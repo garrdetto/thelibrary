@@ -20,6 +20,9 @@ export class Engine {
   private handler: (event: EngineEvent) => void = () => {}
   private queue: EngineEvent[] = []
   private dispatching = false
+  private quiet = 0
+  /** How many edits the engine has refused so far; a caller compares it before and after its own edit. */
+  rejections = 0
 
   private constructor(
     private readonly wasm: HomeBuilderWasm,
@@ -70,9 +73,25 @@ export class Engine {
     if (this.dispatching) return
     this.dispatching = true
     try {
-      for (let event = this.queue.shift(); event; event = this.queue.shift()) this.handler(event)
+      for (let event = this.queue.shift(); event; event = this.queue.shift()) {
+        if (event.type === 'rejected') {
+          this.rejections++
+          if (this.quiet > 0) continue
+        }
+        this.handler(event)
+      }
     } finally {
       this.dispatching = false
+    }
+  }
+
+  /** Runs `work` (which should flush) with refused edits counted but not reported, for previews that try places out. */
+  quietly<T>(work: () => T): T {
+    this.quiet++
+    try {
+      return work()
+    } finally {
+      this.quiet--
     }
   }
 
@@ -172,6 +191,13 @@ export class Engine {
     return matrix
   }
 
+  /** The ceiling's height above the floor of `level` at (x, z), or null where there is none (see arch::ceilingAt). */
+  ceiling(level: number, x: number, z: number): number | null {
+    const height = this.wasm._hb_ceiling(level, x, z)
+    this.dispatch()
+    return height > 0 ? height : null
+  }
+
   rooms(): RoomLabel[] {
     const count = this.wasm._hb_rooms()
     const pointer = this.wasm._hb_room_data()
@@ -254,9 +280,38 @@ export class Engine {
     return this.withBitmap(bitmap, (id) => this.wasm._hb_texture_upload(index, kind, id, bitmap.width, bitmap.height) === 1)
   }
 
-  /** Texture sets the scene needs and does not have yet, one bit per index. */
-  wantedTextures(): number {
-    return this.wasm._hb_texture_wanted() >>> 0
+  /** Texture sets the scene needs and does not have yet, by index. */
+  wantedTextures(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_texture_wanted(word))
+  }
+
+  /** Catalog models the document uses whose meshes the engine does not have yet, by index. */
+  wantedModels(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_model_wanted(word))
+  }
+
+  /** Hands the engine a model's mesh file (scripts/homebuilder/models.mjs). False when it does not match the engine's catalog. */
+  uploadModel(index: number, bytes: Uint8Array): boolean {
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    if (!pointer) return false
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_model_upload(index, pointer, bytes.length) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  private wantedBits(count: number, read: (word: number) => number): number[] {
+    const wanted: number[] = []
+    for (let word = 0; word * 32 < count; word++) {
+      const bits = read(word) >>> 0
+      if (!bits) continue
+      for (let bit = 0; bit < 32 && word * 32 + bit < count; bit++) {
+        if (bits & (1 << bit)) wanted.push(word * 32 + bit)
+      }
+    }
+    return wanted
   }
 
   /** sun direction, sun irradiance, ground radiance, log low, log high (three each), lowest elevation in degrees. */

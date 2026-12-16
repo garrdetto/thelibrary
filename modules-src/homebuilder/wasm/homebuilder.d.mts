@@ -17,6 +17,7 @@ export type HomeBuilderWasm = {
   _hb_pick_plane(ndcX: number, ndcY: number, height: number): number
   _hb_view_proj(): number
   _hb_rooms(): number
+  _hb_ceiling(level: number, x: number, z: number): number
   _hb_room_data(): number
   _hb_doc_serialize(): number
   _hb_doc_text(): number
@@ -30,7 +31,9 @@ export type HomeBuilderWasm = {
   _hb_free(pointer: number): void
   _hb_texture_define(index: number, key: number, keyLength: number, metres: number, paint: number, height: number, r: number, g: number, b: number): number
   _hb_texture_upload(index: number, kind: number, bitmap: number, width: number, height: number): number
-  _hb_texture_wanted(): number
+  _hb_texture_wanted(word: number): number
+  _hb_model_wanted(word: number): number
+  _hb_model_upload(model: number, bytes: number, size: number): number
   _hb_sky_define(values: number): void
   _hb_sky_upload(bitmap: number, width: number, height: number): number
   _hb_sky_clear(): void

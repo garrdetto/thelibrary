@@ -58,8 +58,13 @@ public:
   void clearSky();
   bool hasSky() const { return skyActive_; }
   const SkyDefinition& sky() const { return skyDefinition_; }
-  /** The texture sets the visible scene uses and that are not on the GPU yet, one bit per set index. */
-  uint32_t wantedTextures(const Scene& scene) const;
+  /** Word `word` of the texture sets the visible scene uses and that are not on the GPU yet, one bit per set index. */
+  uint32_t wantedTextures(uint32_t word) const;
+  /** Word `word` of the catalog models the document uses whose meshes are not on the GPU yet, one bit per model. */
+  uint32_t wantedModels(const Scene& scene, uint32_t word) const;
+  /** Takes a model's mesh file (see scripts/homebuilder/models.mjs). False when it does not match the catalog. */
+  bool uploadModel(const Device& device, uint32_t model, const uint8_t* bytes, size_t size);
+  bool modelLoaded(uint32_t model) const { return model < modelLoaded_.size() && modelLoaded_[model]; }
 
 private:
   struct FrameUniforms {
@@ -94,6 +99,17 @@ private:
     int set;
     uint32_t first;
     uint32_t count;
+    bool model = false;
+  };
+
+  /** How one pass draws its ranges: the pipeline for architecture and blocks, the one for model parts, and where each binds texture sets. */
+  struct PassPipelines {
+    wgpu::RenderPipeline normal;
+    wgpu::RenderPipeline model;
+    int normalSetGroup = -1;
+    int modelSetGroup = -1;
+    bool skipGround = false;
+    bool count = false;
   };
 
   struct Targets {
@@ -137,8 +153,11 @@ private:
   glm::vec3 sunDirection(const Scene& scene) const;
   wgpu::Buffer ensureStorage(const wgpu::Device& device, wgpu::Buffer& buffer, uint64_t& capacity, uint64_t bytes, const char* label);
   const wgpu::TextureView& panoramaView() const;
+  const GpuMesh* meshFor(uint32_t id) const;
 
   std::vector<GpuMesh> meshes_;
+  std::vector<GpuMesh> modelMeshes_;
+  std::vector<uint8_t> modelLoaded_;
   std::vector<uint64_t> dynamicVersions_;
   SkyIbl ibl_;
   TextureSets textures_;
@@ -160,6 +179,11 @@ private:
   wgpu::RenderPipeline taaPipeline_;
   wgpu::RenderPipeline tonemapPipeline_;
   wgpu::RenderPipeline grassPipeline_;
+  wgpu::RenderPipeline prepassModelPipeline_;
+  wgpu::RenderPipeline pbrModelPipeline_;
+  wgpu::RenderPipeline shadowModelPipeline_;
+  wgpu::BindGroupLayout emptyLayout_;
+  wgpu::BindGroup emptyGroup_;
 
   wgpu::Buffer frameBuffer_;
   wgpu::Buffer cascadeBuffer_;
@@ -173,7 +197,7 @@ private:
   uint64_t packedTextureVersion_ = 0;
   std::vector<int> materialSets_;
   /** Texture sets the last frame's visible materials use, one bit per set. */
-  uint32_t usedSets_ = 0;
+  std::array<uint32_t, TextureSets::kMaxSets / 32> usedSets_{};
 
   wgpu::Sampler linearClamp_;
   wgpu::Sampler shadowSampler_;

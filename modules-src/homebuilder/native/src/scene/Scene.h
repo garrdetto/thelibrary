@@ -71,6 +71,9 @@ struct Sun {
 
 enum class BuiltinMesh : uint32_t { Sphere = 0, Ground = 1, Box = 2, Count = 3 };
 
+/** Mesh ids from here on are model parts: kModelMeshBase + the part's index in doc::modelPart. */
+constexpr uint32_t kModelMeshBase = 1u << 24;
+
 /** How walls on the active level show: all up, cut down on the camera's side, cut down, or only a footprint. */
 enum class WallView : uint32_t { Full = 0, Cutaway = 1, Low = 2, Hidden = 3 };
 
@@ -100,6 +103,10 @@ public:
   /** Generated meshes, one per architecture part; a version changes whenever that part's mesh does. */
   const std::vector<uint64_t>& dynamicVersions() const { return dynamicVersions_; }
   const MeshData& dynamicMesh(size_t index) const { return arch_.parts[index].mesh; }
+  /** Items the current view leaves out (on a floor above, or on a wall that is cut down); picking skips them too. */
+  const std::unordered_set<doc::ObjectId>& hiddenItems() const { return hiddenItems_; }
+  /** How many items use each catalog model, indexed like doc::model. */
+  const std::vector<uint32_t>& modelUse() const { return modelUse_; }
   void setSelected(doc::ObjectId id);
   doc::ObjectId selected() const { return selected_; }
   void showLab(bool on);
@@ -115,6 +122,20 @@ private:
   void rebuildArch(const doc::Document& document);
   void applyArchHighlight();
 
+  struct ItemState {
+    uint32_t model = 0;
+    uint32_t level = 0;
+    doc::ObjectId host = doc::kNoObject;
+    float elevation = 0.0f;
+    float height = 0.0f;
+    bool placed = false;
+    bool valid = false;
+    std::vector<entt::entity> parts;
+  };
+  void applyItem(ItemState& state, const doc::Object& object, const doc::Document& document);
+  void removeItem(doc::ObjectId id);
+  void setItemFlags(doc::ObjectId id);
+
   entt::registry registry_;
   OrbitCamera camera_;
   Sun sun_;
@@ -125,6 +146,10 @@ private:
   uint32_t lawnMaterial_ = 0;
   glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
   uint32_t finishBase_ = 0;
+  uint32_t modelMaterialBase_ = 0;
+  std::unordered_map<doc::ObjectId, ItemState> items_;
+  std::unordered_set<doc::ObjectId> hiddenItems_;
+  std::vector<uint32_t> modelUse_;
   bool labVisible_ = false;
 
   arch::Model arch_;
