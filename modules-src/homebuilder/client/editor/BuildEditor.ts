@@ -228,7 +228,7 @@ export class BuildEditor {
 
   /** True while the user is in the middle of an edit: a drag, a drawing, a grading stroke, a lawn slider or an item preview. */
   get editing() {
-    return this.drag !== null || this.tools.busy || this.lot.busy || this.placer.active
+    return this.drag !== null || this.tools.drawing || this.lot.busy || this.placer.active
   }
 
   /** Ends any drag or drawing preview, so the document holds only what the user placed. */

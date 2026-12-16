@@ -94,7 +94,10 @@ export class LotPanel {
     // Dragging a lawn slider previews the change live and keeps it as one undo step when let go.
     for (const field of ['length', 'stripe', 'angle'] as const) {
       this.lawnInputs[field].addEventListener('input', () => this.previewLawn(field))
-      this.lawnInputs[field].addEventListener('change', () => this.commitLawn())
+      // A drag the browser cuts short may never send change; letting go, losing the pointer or the focus all end it.
+      for (const end of ['change', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) {
+        this.lawnInputs[field].addEventListener(end, () => this.commitLawn())
+      }
     }
     this.lawnInputs.pattern.addEventListener('change', () => {
       this.previewLawn('pattern')
@@ -138,7 +141,7 @@ export class LotPanel {
 
   show(open: boolean) {
     if (!open) {
-      this.cancelStroke()
+      this.settle()
       this.setMode(null)
     }
     this.panel.hidden = !open
@@ -151,6 +154,7 @@ export class LotPanel {
   }
 
   setMode(mode: number | null) {
+    this.commitLawn()
     if (mode === this.mode) return
     this.cancelStroke()
     this.mode = mode
@@ -192,7 +196,7 @@ export class LotPanel {
 
   begin(event: PointerEvent, point: GroundPoint) {
     if (this.mode === null) return
-    this.cancelStroke()
+    this.settle()
     const engine = this.hooks.engine
     engine.begin()
     this.stroke = {

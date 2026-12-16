@@ -1618,3 +1618,170 @@ TEST_CASE("each wall digs only its own footprint, so a thick wall elsewhere does
   CHECK(dugOut(dig, {10.0f, -6.4f}));
   CHECK_FALSE(dugOut(dig, {10.0f, -7.0f}));
 }
+
+namespace {
+
+/** The nearest hit on any triangle of the ground mesh that the shader draws: what picking must agree with. */
+bool meshGround(const Lot& lot, const Ray& ray, const DigMap* dig, float& nearest) {
+  const hb::MeshData mesh = groundMesh(lot);
+  nearest = std::numeric_limits<float>::max();
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    float t = 0.0f;
+    if (!intersectTriangle(ray, mesh.vertices[mesh.indices[i]].position, mesh.vertices[mesh.indices[i + 1]].position,
+          mesh.vertices[mesh.indices[i + 2]].position, t)) {
+      continue;
+    }
+    const glm::vec3 p = ray.origin + ray.direction * t;
+    if (dig && p.y > -0.02f && dugOut(*dig, glm::vec2(p.x, p.z))) continue;
+    nearest = std::min(nearest, t);
+  }
+  return nearest < std::numeric_limits<float>::max();
+}
+
+void checkAgainstMesh(const Lot& lot, const Ray& ray, const DigMap* dig = nullptr) {
+  float expected = 0.0f;
+  const bool meshHit = meshGround(lot, ray, dig, expected);
+  float distance = 0.0f;
+  glm::vec3 normal(0.0f);
+  const bool hit = intersectGround(lot, ray, distance, normal, dig);
+  CAPTURE(ray.origin);
+  CAPTURE(ray.direction);
+  REQUIRE(hit == meshHit);
+  if (hit) CHECK(distance == doctest::Approx(expected).epsilon(1e-4).scale(1.0));
+}
+
+}
+
+TEST_CASE("picking meets the ground exactly where the mesh draws it, ridges and grazing rays included") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  // A ridge one sample wide and 8 m high: a ray just under its crest must still be stopped by it.
+  const uint32_t ridge = grid.columns / 2;
+  for (uint32_t r = 0; r < grid.rows; ++r) lot.terrain.heights[static_cast<size_t>(r) * grid.columns + ridge] = 8.0f;
+  const float crest = grid.origin.x + static_cast<float>(ridge) * grid.cell;
+  for (const float below : {0.05f, 0.5f, 2.0f}) {
+    Ray grazing{{crest - 30.0f, 8.0f - below, 0.3f}, glm::normalize(glm::vec3(1.0f, 0.0f, 0.013f))};
+    float distance = 0.0f;
+    glm::vec3 normal(0.0f);
+    REQUIRE(intersectGround(lot, grazing, distance, normal));
+    const glm::vec3 p = grazing.origin + grazing.direction * distance;
+    CHECK(p.x < crest);
+    CHECK(p.x > crest - grid.cell);
+    checkAgainstMesh(lot, grazing);
+  }
+  // Rough ground and many rays from every side, steep and shallow.
+  GradeStroke dab;
+  for (int i = 0; i < 16; ++i) {
+    dab.mode = i % 3 == 0 ? GradeMode::Lower : GradeMode::Raise;
+    dab.to = {static_cast<float>((i * 7) % 26) - 13.0f, static_cast<float>((i * 5) % 20) - 10.0f};
+    dab.radius = 0.6f + static_cast<float>(i % 4);
+    dab.strength = 1.0f;
+    grade(lot, dab);
+  }
+  uint32_t seed = 12345;
+  const auto random = [&seed](float lo, float hi) {
+    seed = seed * 1664525u + 1013904223u;
+    return lo + (hi - lo) * static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+  };
+  for (int i = 0; i < 150; ++i) {
+    const glm::vec3 origin(random(-30.0f, 30.0f), random(0.5f, 25.0f), random(-30.0f, 30.0f));
+    const glm::vec3 target(random(-16.0f, 16.0f), random(-2.0f, 2.0f), random(-13.0f, 13.0f));
+    checkAgainstMesh(lot, Ray{origin, glm::normalize(target - origin)});
+  }
+}
+
+TEST_CASE("on a lot that is not whole cells wide, the last cell's height, mesh and picking agree") {
+  Lot lot;
+  lot.width = 30.25f;
+  lot.depth = 24.3f;
+  const TerrainGrid grid = terrainGrid(lot);
+  REQUIRE(grid.origin.x + static_cast<float>(grid.columns - 1) * grid.cell > lot.width * 0.5f);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  for (uint32_t r = 0; r < grid.rows; ++r) {
+    lot.terrain.heights[static_cast<size_t>(r) * grid.columns + grid.columns - 1] = 8.0f;
+    lot.terrain.heights[static_cast<size_t>(grid.rows - 1) * grid.columns + (r % grid.columns)] = -6.0f;
+  }
+  const hb::MeshData mesh = groundMesh(lot);
+  const glm::vec2 far = grid.origin + glm::vec2(static_cast<float>(grid.columns - 1), static_cast<float>(grid.rows - 1)) * grid.cell;
+  size_t tested = 0;
+  float worst = 0.0f;
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const glm::vec3 a = mesh.vertices[mesh.indices[i]].position;
+    const glm::vec3 b = mesh.vertices[mesh.indices[i + 1]].position;
+    const glm::vec3 d = mesh.vertices[mesh.indices[i + 2]].position;
+    const auto onGrid = [&](const glm::vec3& p) {
+      return p.x >= grid.origin.x - 1e-4f && p.z >= grid.origin.y - 1e-4f && p.x <= far.x + 1e-4f && p.z <= far.y + 1e-4f;
+    };
+    if (!onGrid(a) || !onGrid(b) || !onGrid(d)) continue;
+    const glm::vec3 p = (a + b + d) / 3.0f;
+    worst = std::max(worst, std::abs(groundHeight(lot, glm::vec2(p.x, p.z)) - p.y));
+    ++tested;
+  }
+  CHECK(tested > 5000);
+  CHECK(worst < 1e-3f);
+  for (const float z : {-5.0f, 0.0f, 7.0f}) {
+    checkAgainstMesh(lot, Ray{{lot.width * 0.5f - 0.1f, 30.0f, z}, {0.0f, -1.0f, 0.0f}});
+    checkAgainstMesh(lot, Ray{{0.0f, 3.0f, z}, glm::normalize(glm::vec3(1.0f, -0.02f, 0.01f))});
+  }
+}
+
+TEST_CASE("an oblique click through a dug-out room finds the ground the shader draws, not the room's edge") {
+  Document document;
+  ObjectId next = 1;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
+         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
+    Object side = wall(a, b, 0.2f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  document.nextId = next;
+  GradeStroke bank;
+  bank.mode = GradeMode::Level;
+  bank.to = {0.0f, 0.0f};
+  bank.fromHeight = 2.0f;
+  bank.radius = 12.0f;
+  REQUIRE(grade(document.lot, bank));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  // From inside the room, below the bank, looking out and down: the ray leaves the dug-out area under the bank.
+  for (const glm::vec3 direction : {glm::vec3(1.0f, -0.05f, 0.1f), glm::vec3(-0.3f, -0.08f, 1.0f), glm::vec3(1.0f, 0.02f, 0.3f)}) {
+    const Ray ray{{0.0f, 1.0f, 0.0f}, glm::normalize(direction)};
+    checkAgainstMesh(document.lot, ray, &dig);
+    float distance = 0.0f;
+    glm::vec3 normal(0.0f);
+    if (intersectGround(document.lot, ray, distance, normal, &dig)) {
+      const glm::vec3 p = ray.origin + ray.direction * distance;
+      CHECK_FALSE(dugOut(dig, glm::vec2(p.x, p.z)));
+    }
+  }
+  // From above at a low angle across the room onto the bank beyond it.
+  for (int i = 0; i < 40; ++i) {
+    const float angle = static_cast<float>(i) * 0.157f;
+    const glm::vec3 origin(std::cos(angle) * 14.0f, 6.0f, std::sin(angle) * 14.0f);
+    checkAgainstMesh(document.lot, Ray{origin, glm::normalize(glm::vec3(-origin.x, -3.5f, -origin.z))}, &dig);
+  }
+}
+
+TEST_CASE("a brush always reaches a sample on a large lot's coarse grid") {
+  Lot lot;
+  lot.width = 400.0f;
+  lot.depth = 400.0f;
+  const TerrainGrid grid = terrainGrid(lot);
+  REQUIRE(grid.cell > 3.0f);
+  GradeStroke dab;
+  dab.mode = GradeMode::Raise;
+  dab.to = grid.origin + glm::vec2(grid.cell * 60.5f);
+  dab.radius = kMinBrush;
+  dab.strength = 1.0f;
+  CHECK(grade(lot, dab));
+  CHECK(groundRange(lot).y > 0.0f);
+}

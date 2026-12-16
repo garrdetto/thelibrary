@@ -96,7 +96,6 @@ void Scene::syncLot(const doc::Document& document) {
   heightMap_ = doc::groundHeightMap(document.lot);
   groundRange_ = doc::groundRange(document.lot);
   groundVersion_++;
-  digBuilt_ = false;
   updateDig(document);
 }
 

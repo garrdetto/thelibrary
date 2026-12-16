@@ -6,6 +6,26 @@ export const PROJECT_SCHEMA_VERSION = 4
 export const MAX_PROJECT_BYTES = 1_900_000
 /** Mirrors doc::kMaxTerrainSamples: the most grading samples along either side of the lot. */
 export const MAX_TERRAIN_SAMPLES = 129
+/** Mirror doc::kTerrainCell, kMinLot and kMaxLot. */
+export const TERRAIN_CELL = 0.5
+export const MIN_LOT = 4
+export const MAX_LOT = 400
+/** Mirror doc::kMinGrassLength, kMaxGrassLength, kMinStripe and kMaxStripe (metres). */
+export const LAWN_LIMITS = { length: [0.02, 0.4], stripe: [0.4, 4] } as const
+
+/** The grading grid the engine uses for a lot (doc::terrainGrid, in the engine's 32-bit floats). */
+export function terrainGrid(width: number, depth: number) {
+  const f = Math.fround
+  const w = f(Math.min(Math.max(f(width), MIN_LOT), MAX_LOT))
+  const d = f(Math.min(Math.max(f(depth), MIN_LOT), MAX_LOT))
+  const wanted = f(Math.max(w, d) / (MAX_TERRAIN_SAMPLES - 1))
+  const cell = Math.max(TERRAIN_CELL, f(Math.ceil(f(f(wanted * 4) - 1e-4)) / 4))
+  const samples = (side: number) => Math.min(Math.max(Math.ceil(f(f(side / cell) - 1e-4)) + 1, 2), MAX_TERRAIN_SAMPLES)
+  return { cell, columns: samples(w), rows: samples(d) }
+}
+
+const atPrecision = (step: number) => (value: number) => Math.abs(value / step - Math.round(value / step)) < 1e-3
+
 /** Export files and save requests wrap the document; this is the most that wrapper may add. */
 export const PROJECT_ENVELOPE_BYTES = 4096
 export const MAX_PROJECTS = 50
@@ -76,12 +96,13 @@ export const projectDocumentSchema = z.object({
   lot: z.object({
     width: finite,
     depth: finite,
+    // Only values the engine keeps as they are: in range, to the millimetre (angles to a tenth of a degree).
     lawn: z
       .object({
         pattern: z.enum(['plain', 'stripes', 'diamonds', 'checker']),
-        length: finite,
-        stripe: finite,
-        angle: finite,
+        length: finite.min(LAWN_LIMITS.length[0]).max(LAWN_LIMITS.length[1]).refine(atPrecision(0.001), 'Grass length is kept to the millimetre.'),
+        stripe: finite.min(LAWN_LIMITS.stripe[0]).max(LAWN_LIMITS.stripe[1]).refine(atPrecision(0.001), 'Stripe width is kept to the millimetre.'),
+        angle: finite.gt(-90).max(90).refine(atPrecision(0.1), 'The mowing angle is kept to a tenth of a degree.'),
       })
       .optional(),
     terrain: z
@@ -92,7 +113,11 @@ export const projectDocumentSchema = z.object({
       })
       .refine((terrain) => terrain.heights.length === terrain.columns * terrain.rows, 'The grading grid has the wrong number of heights.')
       .optional(),
-  }),
+  }).refine((lot) => {
+    if (!lot.terrain) return true
+    const grid = terrainGrid(lot.width, lot.depth)
+    return lot.terrain.columns === grid.columns && lot.terrain.rows === grid.rows
+  }, 'The grading grid does not fit the lot.'),
   nextId: z.number().int().min(1).max(4_294_967_295),
   objects: z.array(projectObjectSchema).max(MAX_OBJECTS),
 })

@@ -795,9 +795,35 @@ try {
   check('A lawn edit keeps the other settings exact and commits no unfinished wall',
     lawnNow.pattern === 'checker' && lawnNow.length === 0.123 && lawnNow.stripe === 1.234 && lawnNow.angle === 17.3 && (await status()).objectCount === objectsBefore,
     `${JSON.stringify(lawnNow)}, ${(await status()).objectCount - objectsBefore} objects added`)
+  // A slider drag that never sends change is still ended, and kept, when the panel closes.
+  await page.evaluate(() => {
+    const range = document.querySelector('#lawn-length')
+    range.value = '0.2'
+    range.dispatchEvent(new Event('input'))
+  })
+  const heldOpen = await page.evaluate(() => window.__hb.editor.lot.busy)
+  await page.click('#lot-close')
+  const afterClose = await page.evaluate(() => ({ busy: window.__hb.editor.lot.busy, length: JSON.parse(window.__hb.serialize()).lot.lawn.length }))
+  check('Closing the panel ends an unfinished lawn slider drag and keeps it', heldOpen && !afterClose.busy && afterClose.length === 0.2, JSON.stringify(afterClose))
   await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify({ ...precise, lot: exact }))
   await page.waitForTimeout(150)
-  await page.click('#lot-close')
+  // A pause between wall clicks, longer than the recovery autosave's delay, keeps the chain going.
+  const beforeChain = await page.evaluate(() => window.__hb.serialize())
+  const wallsBefore = (await status()).objectCount
+  await canvas.focus()
+  await page.keyboard.press('w')
+  for (const [index, [x, z]] of [[-12, 10], [-8, 10], [-8, 6]].entries()) {
+    const at = await screenOf(x, 0, z)
+    await page.mouse.move(at.x, at.y, { steps: 4 })
+    await page.mouse.click(at.x, at.y)
+    if (index === 1) await page.waitForTimeout(1800)
+  }
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  check('A wall chain survives a pause longer than the recovery autosave', (await status()).objectCount - wallsBefore === 2, `${(await status()).objectCount - wallsBefore} walls`)
+  await page.keyboard.press('Escape')
+  await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
+  await page.waitForTimeout(150)
   const graded = await page.evaluate(() => window.__hb.serialize())
   const gradedReload = await page.evaluate((text) => {
     const result = window.__hb.engine.load(text)

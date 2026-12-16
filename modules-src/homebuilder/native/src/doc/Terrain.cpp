@@ -85,7 +85,7 @@ void sanitizeLawn(Lawn& lawn) {
 
 static float cellHeight(float h00, float h10, float h01, float h11, float fx, float fz) {
   // The same two triangles the ground mesh draws: split along the diagonal that bends least.
-  if (std::abs(h00 - h11) <= std::abs(h10 - h01)) {
+  if (splitsMainDiagonal(h00, h10, h01, h11)) {
     if (fx >= fz) return h00 + fx * (h10 - h00) + fz * (h11 - h10);
     return h00 + fz * (h01 - h00) + fx * (h11 - h01);
   }
@@ -98,10 +98,9 @@ float groundHeight(const Lot& lot, glm::vec2 point) {
   if (terrain.flat() || !finite2(point)) return 0.0f;
   const TerrainGrid grid = terrainGrid(lot);
   if (terrain.columns != grid.columns || terrain.rows != grid.rows) return 0.0f;
-  const glm::vec2 half(lot.width * 0.5f, lot.depth * 0.5f);
-  const glm::vec2 inside = glm::clamp(point, -half, half);
-  const glm::vec2 local = glm::clamp((inside - grid.origin) / grid.cell, glm::vec2(0.0f),
-    glm::vec2(static_cast<float>(grid.columns - 1), static_cast<float>(grid.rows - 1)));
+  const glm::vec2 last(static_cast<float>(grid.columns - 1), static_cast<float>(grid.rows - 1));
+  const glm::vec2 inside = glm::clamp(point, grid.origin, grid.origin + last * grid.cell);
+  const glm::vec2 local = glm::clamp((inside - grid.origin) / grid.cell, glm::vec2(0.0f), last);
   const uint32_t c0 = std::min(static_cast<uint32_t>(local.x), grid.columns - 2);
   const uint32_t r0 = std::min(static_cast<uint32_t>(local.y), grid.rows - 2);
   const float fx = local.x - static_cast<float>(c0);
@@ -136,6 +135,8 @@ bool grade(Lot& lot, const GradeStroke& requested) {
   if (stroke.mode == GradeMode::Slope && pathLength < 0.05f) return false;
 
   const TerrainGrid grid = terrainGrid(lot);
+  // A brush always reaches the nearest sample, however coarse the grid of a large lot.
+  stroke.radius = std::max(stroke.radius, grid.cell * 0.75f);
   Terrain next = lot.terrain;
   if (next.flat()) {
     next.columns = grid.columns;
@@ -220,32 +221,37 @@ bool grade(Lot& lot, const GradeStroke& requested) {
 namespace {
 
 /** Grid lines along one axis: the lot's samples, then steps that widen through the margin, then the horizon. */
-std::vector<float> groundLines(float lotHalf, float origin, float cell, uint32_t samples) {
+std::vector<float> lines(float origin, float cell, uint32_t samples) {
   constexpr float kHorizon = 4000.0f;
-  std::vector<float> lines;
+  std::vector<float> out;
   std::vector<float> before;
   float step = cell;
   for (float d = step; d < kTerrainMargin + 1e-3f; d += step) {
     before.push_back(origin - d);
     step = std::min(step * 1.3f, 4.0f);
   }
-  lines.push_back(-kHorizon);
-  if (before.empty() || before.back() > -lotHalf - kTerrainMargin) before.push_back(-lotHalf - kTerrainMargin);
-  for (auto it = before.rbegin(); it != before.rend(); ++it) lines.push_back(*it);
-  for (uint32_t i = 0; i < samples; ++i) lines.push_back(origin + static_cast<float>(i) * cell);
-  const float last = lines.back();
+  out.push_back(-kHorizon);
+  if (before.empty() || before.back() > origin - kTerrainMargin) before.push_back(origin - kTerrainMargin);
+  for (auto it = before.rbegin(); it != before.rend(); ++it) out.push_back(*it);
+  for (uint32_t i = 0; i < samples; ++i) out.push_back(origin + static_cast<float>(i) * cell);
+  const float last = out.back();
   step = cell;
   float d = step;
-  while (last + d < lotHalf + kTerrainMargin - 1e-3f) {
-    lines.push_back(last + d);
+  while (last + d < last + kTerrainMargin - 1e-3f) {
+    out.push_back(last + d);
     step = std::min(step * 1.3f, 4.0f);
     d += step;
   }
-  lines.push_back(std::max(lotHalf + kTerrainMargin, last + cell));
-  lines.push_back(kHorizon);
-  return lines;
+  out.push_back(last + kTerrainMargin);
+  out.push_back(kHorizon);
+  return out;
 }
 
+}
+
+GroundLines groundLines(const Lot& lot) {
+  const TerrainGrid grid = terrainGrid(lot);
+  return {lines(grid.origin.x, grid.cell, grid.columns), lines(grid.origin.y, grid.cell, grid.rows)};
 }
 
 MeshData groundMesh(const Lot& lot) {
@@ -264,8 +270,9 @@ MeshData groundMesh(const Lot& lot) {
     return mesh;
   }
   const TerrainGrid grid = terrainGrid(lot);
-  const std::vector<float> xs = groundLines(lot.width * 0.5f, grid.origin.x, grid.cell, grid.columns);
-  const std::vector<float> zs = groundLines(lot.depth * 0.5f, grid.origin.y, grid.cell, grid.rows);
+  const GroundLines lines = groundLines(lot);
+  const std::vector<float>& xs = lines.xs;
+  const std::vector<float>& zs = lines.zs;
   const float e = grid.cell * 0.5f;
   mesh.vertices.reserve(xs.size() * zs.size());
   for (const float z : zs) {
@@ -285,9 +292,7 @@ MeshData groundMesh(const Lot& lot) {
       const uint32_t d = a + width;
       const uint32_t f = d + 1;
       // Split each quad along the diagonal that bends least, so ridges and valleys keep their shape.
-      const float ab = std::abs(mesh.vertices[a].position.y - mesh.vertices[f].position.y);
-      const float bd = std::abs(mesh.vertices[b].position.y - mesh.vertices[d].position.y);
-      if (ab <= bd) mesh.indices.insert(mesh.indices.end(), {a, d, f, a, f, b});
+      if (splitsMainDiagonal(mesh.vertices[a].position.y, mesh.vertices[b].position.y, mesh.vertices[d].position.y, mesh.vertices[f].position.y)) mesh.indices.insert(mesh.indices.end(), {a, d, f, a, f, b});
       else mesh.indices.insert(mesh.indices.end(), {a, d, b, b, d, f});
     }
   }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -26,7 +27,10 @@ TerrainGrid terrainGrid(const Lot& lot);
 bool sanitizeTerrain(Lot& lot);
 void sanitizeLawn(Lawn& lawn);
 
-/** The graded height of the ground at a point; past the lot's edge it eases back to 0 over kTerrainMargin metres. */
+/**
+ * The graded height of the ground at a point, on the mesh's own triangles; past the grid's edge (the lot's, rounded up to
+ * whole cells) it eases back to 0 over kTerrainMargin metres.
+ */
 float groundHeight(const Lot& lot, glm::vec2 point);
 /** The lowest and highest ground anywhere. */
 glm::vec2 groundRange(const Lot& lot);
@@ -54,6 +58,15 @@ constexpr float kMaxBrush = 20.0f;
 
 /** Applies one dab to the lot's terrain; false when it changed nothing (or the stroke made no sense). */
 bool grade(Lot& lot, const GradeStroke& stroke);
+
+/** Where the ground mesh's vertices lie along x and z (the samples, the margin, then the horizon), sorted. */
+struct GroundLines {
+  std::vector<float> xs;
+  std::vector<float> zs;
+};
+GroundLines groundLines(const Lot& lot);
+/** Which of a cell's two triangles the mesh draws: true splits along the a–f diagonal (corner heights h00 to h11). */
+inline bool splitsMainDiagonal(float h00, float h10, float h01, float h11) { return std::abs(h00 - h11) <= std::abs(h10 - h01); }
 
 /** The ground as one mesh: the graded lot and its margin on a grid, then level ground out to the horizon. */
 MeshData groundMesh(const Lot& lot);

@@ -159,63 +159,79 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
 
 bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal, const DigMap* dig) {
   normal = glm::vec3(0.0f, 1.0f, 0.0f);
+  // The shader's own test: ground at or above the floor inside a ground-floor room is not drawn.
+  const auto discarded = [dig](const glm::vec3& p) { return dig && p.y > -0.02f && dugOut(*dig, glm::vec2(p.x, p.z)); };
   if (lot.terrain.flat()) {
     if (std::abs(ray.direction.y) <= 1e-6f) return false;
     distance = -ray.origin.y / ray.direction.y;
-    if (distance < 0.0f) return false;
-    const glm::vec3 p = ray.origin + ray.direction * distance;
-    return !(dig && dugOut(*dig, glm::vec2(p.x, p.z)));
+    return distance >= 0.0f && !discarded(ray.origin + ray.direction * distance);
   }
+  // Walk the mesh's cells in the order the ray crosses them and test the two triangles each one draws.
+  const GroundLines lines = groundLines(lot);
+  const std::vector<float>& xs = lines.xs;
+  const std::vector<float>& zs = lines.zs;
   const glm::vec2 range = groundRange(lot);
-  constexpr float kFar = 4000.0f;
+  const glm::vec3 lo(xs.front(), range.x - 0.01f, zs.front());
+  const glm::vec3 hi(xs.back(), range.y + 0.01f, zs.back());
   float t0 = 0.0f;
-  float t1 = kFar;
-  if (std::abs(ray.direction.y) > 1e-6f) {
-    float a = (range.x - 0.01f - ray.origin.y) / ray.direction.y;
-    float b = (range.y + 0.01f - ray.origin.y) / ray.direction.y;
+  float t1 = std::numeric_limits<float>::max();
+  for (int axis = 0; axis < 3; ++axis) {
+    const float o = ray.origin[axis];
+    const float d = ray.direction[axis];
+    if (std::abs(d) <= 1e-9f) {
+      if (o < lo[axis] || o > hi[axis]) return false;
+      continue;
+    }
+    float a = (lo[axis] - o) / d;
+    float b = (hi[axis] - o) / d;
     if (a > b) std::swap(a, b);
-    t0 = std::max(a, 0.0f);
-    t1 = std::min(b, kFar);
-  } else if (ray.origin.y < range.x - 0.01f || ray.origin.y > range.y + 0.01f) {
-    return false;
+    t0 = std::max(t0, a);
+    t1 = std::min(t1, b);
   }
   if (t0 > t1) return false;
-  const auto above = [&lot, &ray, dig](float t) {
-    const glm::vec3 p = ray.origin + ray.direction * t;
-    if (dig && dugOut(*dig, glm::vec2(p.x, p.z))) return 1.0f;
-    return p.y - groundHeight(lot, glm::vec2(p.x, p.z));
+  const glm::vec3 entry = ray.origin + ray.direction * t0;
+  const auto cellOf = [](const std::vector<float>& at, float value) {
+    const auto it = std::upper_bound(at.begin(), at.end(), value);
+    return static_cast<int>(std::clamp<std::ptrdiff_t>((it - at.begin()) - 1, 0, static_cast<std::ptrdiff_t>(at.size()) - 2));
   };
-  const float horizontal = std::max(glm::length(glm::vec2(ray.direction.x, ray.direction.z)), 1e-3f);
-  const float step = std::max(terrainGrid(lot).cell * 0.4f / horizontal, (t1 - t0) / 20000.0f);
-  float previous = t0;
-  if (above(previous) <= 0.0f) {
-    distance = previous;
-  } else {
-    bool found = false;
-    for (float t = t0 + step; previous < t1; t += step) {
-      const float clamped = std::min(t, t1);
-      if (above(clamped) <= 0.0f) {
-        float lo = previous;
-        float hi = clamped;
-        for (int i = 0; i < 24; ++i) {
-          const float mid = (lo + hi) * 0.5f;
-          if (above(mid) > 0.0f) lo = mid;
-          else hi = mid;
-        }
-        distance = hi;
-        found = true;
-        break;
-      }
-      previous = clamped;
+  int column = cellOf(xs, entry.x);
+  int row = cellOf(zs, entry.z);
+  const int stepX = ray.direction.x > 0.0f ? 1 : (ray.direction.x < 0.0f ? -1 : 0);
+  const int stepZ = ray.direction.z > 0.0f ? 1 : (ray.direction.z < 0.0f ? -1 : 0);
+  const int columns = static_cast<int>(xs.size()) - 1;
+  const int rows = static_cast<int>(zs.size()) - 1;
+  const auto vertex = [&lot](float x, float z) { return glm::vec3(x, groundHeight(lot, glm::vec2(x, z)), z); };
+  for (int guard = columns + rows + 2; guard > 0 && column >= 0 && column < columns && row >= 0 && row < rows; --guard) {
+    const glm::vec3 a = vertex(xs[column], zs[row]);
+    const glm::vec3 b = vertex(xs[column + 1], zs[row]);
+    const glm::vec3 d = vertex(xs[column], zs[row + 1]);
+    const glm::vec3 f = vertex(xs[column + 1], zs[row + 1]);
+    const bool main = splitsMainDiagonal(a.y, b.y, d.y, f.y);
+    const glm::vec3 triangles[2][3] = {{a, d, main ? f : b}, {main ? a : b, main ? f : d, main ? b : f}};
+    float best = std::numeric_limits<float>::max();
+    for (const auto& triangle : triangles) {
+      float t = 0.0f;
+      if (!intersectTriangle(ray, triangle[0], triangle[1], triangle[2], t) || t >= best) continue;
+      if (discarded(ray.origin + ray.direction * t)) continue;
+      best = t;
+      normal = glm::normalize(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
+      if (normal.y < 0.0f) normal = -normal;
     }
-    if (!found) return false;
+    // A triangle lies inside its cell, so the first cell with a hit holds the nearest one.
+    if (best < std::numeric_limits<float>::max()) {
+      distance = best;
+      return true;
+    }
+    const float nextX = stepX > 0 ? (xs[column + 1] - ray.origin.x) / ray.direction.x
+      : stepX < 0 ? (xs[column] - ray.origin.x) / ray.direction.x : std::numeric_limits<float>::max();
+    const float nextZ = stepZ > 0 ? (zs[row + 1] - ray.origin.z) / ray.direction.z
+      : stepZ < 0 ? (zs[row] - ray.origin.z) / ray.direction.z : std::numeric_limits<float>::max();
+    if (std::min(nextX, nextZ) > t1) break;
+    if (nextX <= nextZ) column += stepX;
+    if (nextZ <= nextX) row += stepZ;
   }
-  const glm::vec3 p = ray.origin + ray.direction * distance;
-  constexpr float e = 0.05f;
-  const float dx = groundHeight(lot, glm::vec2(p.x + e, p.z)) - groundHeight(lot, glm::vec2(p.x - e, p.z));
-  const float dz = groundHeight(lot, glm::vec2(p.x, p.z + e)) - groundHeight(lot, glm::vec2(p.x, p.z - e));
-  normal = glm::normalize(glm::vec3(-dx, 2.0f * e, -dz));
-  return true;
+  normal = glm::vec3(0.0f, 1.0f, 0.0f);
+  return false;
 }
 
 bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float& distance) {

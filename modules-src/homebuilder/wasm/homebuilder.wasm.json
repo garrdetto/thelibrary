@@ -1,9 +1,9 @@
 {
   "emscripten": "7.0.1",
-  "source": "e2766e3dabedfb993df958d2ea85d72363a7a18e97998903192ad0e21fbf2bfe",
+  "source": "3cd9586340f30ffdc95e9b965cced5fbb8949a8f8b77a269753c3e08927eb511",
   "outputs": {
     "homebuilder.mjs": "52440a18f87075c7cc31c984ca41e9c0f62d2e404141aab3dfa1cada21e2fbe7",
-    "homebuilder.wasm": "21f36bcd5705601f3dc9a4e7006d3b1560c77c753ecc5e272f6b67241d22dc23"
+    "homebuilder.wasm": "61e828b1dbdb8f96a3ae5a40f9d224f9f87b649e04bf37e62793e12f57820a2f"
   },
-  "wasmBytes": 548772
+  "wasmBytes": 549981
 }
