@@ -43,6 +43,8 @@ type Stroke = {
   start: [number, number]
   startHeight: number
   at: [number, number]
+  /** Where the last dab landed. */
+  painted: [number, number]
   last: number
   frame: number
 }
@@ -205,6 +207,7 @@ export class LotPanel {
       start: [point.x, point.z],
       startHeight: point.y,
       at: [point.x, point.z],
+      painted: [point.x, point.z],
       last: performance.now(),
       frame: 0,
     }
@@ -220,7 +223,10 @@ export class LotPanel {
     if (!stroke || !point) return
     stroke.at = [point.x, point.z]
     this.sendOverlay(point)
-    if (stroke.mode !== GradeMode.Slope) return
+    if (stroke.mode !== GradeMode.Slope) {
+      this.paintTo(stroke.at, false)
+      return
+    }
     const engine = this.hooks.engine
     // A slope is redrawn whole from the start of the drag each time, so it always runs straight from start to cursor.
     engine.cancel()
@@ -241,6 +247,8 @@ export class LotPanel {
     const stroke = this.stroke
     if (!stroke || stroke.pointerId !== pointerId) return false
     cancelAnimationFrame(stroke.frame)
+    // The stroke reaches where the pointer was let go, even if no frame ran since it last moved.
+    if (stroke.mode !== GradeMode.Slope) this.paintTo(stroke.at, true)
     this.stroke = null
     this.hooks.engine.commit()
     this.hooks.engine.flush()
@@ -269,19 +277,45 @@ export class LotPanel {
     // Brushes work at the same rate however fast the screen refreshes.
     const elapsed = Math.min(Math.max((now - stroke.last) / (1000 / 60), 0.25), 3)
     stroke.last = now
+    this.paintTo(stroke.at, false)
     this.dab(elapsed)
     stroke.frame = requestAnimationFrame(this.tick)
   }
 
-  private dab(scale: number) {
+  /**
+   * Dabs along the way from the last dab to `to`, half a brush apart, so a fast drag grades its whole path; with
+   * `reach` the last dab lands on `to` itself.
+   */
+  private paintTo(to: [number, number], reach: boolean) {
+    const stroke = this.stroke
+    if (!stroke) return
+    const [x, z] = stroke.painted
+    const dx = to[0] - x
+    const dz = to[1] - z
+    const length = Math.hypot(dx, dz)
+    const spacing = Math.max(this.brushRadius() * 0.5, 0.1)
+    const steps = Math.min(Math.floor(length / spacing), 400)
+    for (let step = 1; step <= steps; step++) {
+      const t = (step * spacing) / length
+      this.dab(1, [x + dx * t, z + dz * t])
+    }
+    if (steps > 0) stroke.painted = [x + (dx * steps * spacing) / length, z + (dz * steps * spacing) / length]
+    if (reach && Math.hypot(to[0] - stroke.painted[0], to[1] - stroke.painted[1]) > 1e-4) {
+      this.dab(1, to)
+      stroke.painted = [...to]
+    }
+  }
+
+  private dab(scale: number, at?: [number, number]) {
     const stroke = this.stroke
     if (!stroke) return
     const engine = this.hooks.engine
     const level = stroke.mode === GradeMode.Level
+    if (!at) stroke.painted = [...stroke.at]
     engine.grade({
       mode: stroke.mode,
       from: stroke.start,
-      to: stroke.at,
+      to: at ?? stroke.at,
       fromHeight: level ? this.targetHeight() : stroke.startHeight,
       toHeight: 0,
       radius: this.brushRadius(),

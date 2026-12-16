@@ -146,7 +146,7 @@ export class BuildEditor {
     })
     // The lot and catalog panels share a place on screen: opening one closes the other.
     button('btn-catalog').addEventListener('click', () => {
-      if (this.catalog.open) this.lot.show(false)
+      if (this.catalog.open) this.catalogOpened()
     })
 
     canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true })
@@ -235,6 +235,13 @@ export class BuildEditor {
   settle() {
     this.lot.settle()
     this.settleOthers()
+  }
+
+  /** Opening the catalog ends whatever edit was open and closes the lot panel, which shares its place on screen. */
+  private catalogOpened() {
+    this.settle()
+    this.lot.show(false)
+    if (this.tools.active) this.setTool('select')
   }
 
   /** Ends a drag, a drawing preview or an item preview, leaving the lot panel's own edits alone. */
@@ -684,7 +691,7 @@ export class BuildEditor {
     } else if (key === 'f') {
       event.preventDefault()
       this.catalog.show(!this.catalog.open)
-      if (this.catalog.open) this.lot.show(false)
+      if (this.catalog.open) this.catalogOpened()
     } else if (key === 'l') {
       event.preventDefault()
       this.lot.show(!this.lot.open)

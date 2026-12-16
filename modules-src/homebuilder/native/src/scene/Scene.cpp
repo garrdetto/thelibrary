@@ -69,7 +69,7 @@ Scene::Scene() {
   modelUse_.assign(doc::modelCount(), 0);
 
   Transform ground;
-  ground.position.y = -0.005f;
+  ground.position.y = -doc::kGroundDrop;
   groundMesh_ = doc::groundMesh(doc::Lot{});
   ground_ = add(BuiltinMesh::Ground, lawnMaterial_, ground, false);
   registry_.get<MeshRenderer>(ground_).flags = RenderGround;

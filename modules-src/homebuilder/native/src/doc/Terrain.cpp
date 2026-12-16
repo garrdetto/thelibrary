@@ -159,6 +159,11 @@ bool grade(Lot& lot, const GradeStroke& requested) {
   const int r1 = std::min(row(hi.y) + 1, static_cast<int>(grid.rows) - 1);
 
   bool changed = false;
+  // The sample a dab most wants to move, and how far it could go: a dab too gentle to move any sample a whole
+  // millimetre still moves that one, so a small brush on a coarse grid always makes progress.
+  size_t keenest = source.size();
+  float keenestWant = 0.0f;
+  float keenestRoom = 0.0f;
   for (int r = r0; r <= r1; ++r) {
     for (int c = c0; c <= c1; ++c) {
       const glm::vec2 point = grid.origin + glm::vec2(static_cast<float>(c), static_cast<float>(r)) * grid.cell;
@@ -204,11 +209,26 @@ bool grade(Lot& lot, const GradeStroke& requested) {
           break;
         }
       }
+      if (stroke.mode != GradeMode::Level && stroke.mode != GradeMode::Slope && std::isfinite(result) &&
+          std::abs(result - height) > std::abs(keenestWant)) {
+        keenest = index;
+        keenestWant = result - height;
+        keenestRoom = stroke.mode == GradeMode::Flatten ? stroke.fromHeight - height
+          : stroke.mode == GradeMode::Smooth ? (keenestWant / std::max(stroke.strength * falloff(glm::length(point - stroke.to), stroke.radius), 1e-6f))
+          : keenestWant * 1e6f;
+      }
       result = clampGrade(result);
       if (result != height) {
         next.heights[index] = result;
         changed = true;
       }
+    }
+  }
+  if (!changed && keenest < source.size() && std::abs(keenestRoom) >= 0.001f) {
+    const float nudged = clampGrade(source[keenest] + (keenestWant > 0.0f ? 0.001f : -0.001f));
+    if (nudged != source[keenest]) {
+      next.heights[keenest] = nudged;
+      changed = true;
     }
   }
   if (!changed) return false;
@@ -369,11 +389,27 @@ DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const st
       return inside || nearest <= kSeam;
     });
   }
-  // Each wall only digs its own footprint, so one thick wall never widens the cut around other rooms.
+  // Each wall digs only its own footprint, and only along a stretch that bounds a room: freestanding walls, and a
+  // wall's run past the room, stand on the ground.
+  const auto nearRoom = [&rooms, &segmentDistance](glm::vec2 p, float tolerance) {
+    for (const arch::Room& room : rooms) {
+      if (room.level != 0 || room.polygon.size() < 3) continue;
+      const size_t n = room.polygon.size();
+      for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        if (segmentDistance(p, room.polygon[i], room.polygon[j]) <= tolerance) return true;
+      }
+    }
+    return false;
+  };
   for (const DigWall& wall : walls) {
     const float reach = std::max(wall.half, 0.0f) + kSeam;
-    fill(glm::min(wall.a, wall.b) - glm::vec2(reach), glm::max(wall.a, wall.b) + glm::vec2(reach),
-      [&](glm::vec2 p) { return segmentDistance(p, wall.a, wall.b) <= reach; });
+    const glm::vec2 along = wall.b - wall.a;
+    const float lengthSquared = std::max(glm::dot(along, along), 1e-8f);
+    fill(glm::min(wall.a, wall.b) - glm::vec2(reach), glm::max(wall.a, wall.b) + glm::vec2(reach), [&](glm::vec2 p) {
+      if (segmentDistance(p, wall.a, wall.b) > reach) return false;
+      const glm::vec2 centre = wall.a + along * std::clamp(glm::dot(p - wall.a, along) / lengthSquared, 0.0f, 1.0f);
+      return nearRoom(centre, reach);
+    });
   }
   return map;
 }

@@ -105,6 +105,20 @@ Object roof(glm::vec3 position, float length, float span, RoofStyle style, float
   return object;
 }
 
+/** A 8 × 6 m room of 0.2 m walls, added straight to a document. */
+std::vector<ObjectId> rectangleIds(Document& document, ObjectId& next) {
+  std::vector<ObjectId> ids;
+  const glm::vec2 corners[] = {{-4.0f, -3.0f}, {4.0f, -3.0f}, {4.0f, 3.0f}, {-4.0f, 3.0f}};
+  for (size_t i = 0; i < 4; ++i) {
+    Object side = wall(corners[i], corners[(i + 1) % 4], 0.2f);
+    side.id = next++;
+    ids.push_back(side.id);
+    document.objects.push_back(side);
+  }
+  document.nextId = next;
+  return ids;
+}
+
 std::vector<ObjectId> rectangle(Editor& editor, float width, float depth, uint32_t level = 0) {
   const float x = width * 0.5f;
   const float z = depth * 0.5f;
@@ -1593,30 +1607,32 @@ TEST_CASE("clicks pass through ground dug out inside rooms; grading still reache
   CHECK(outside.point.y == doctest::Approx(2.0f).epsilon(0.001));
 }
 
-TEST_CASE("each wall digs only its own footprint, so a thick wall elsewhere does not widen a room's cut") {
+TEST_CASE("walls dig only their own footprint along a room; freestanding walls stand on the ground") {
   Document document;
   ObjectId next = 1;
   const float x = 4.0f;
   const float z = 3.0f;
-  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
-         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
-    Object side = wall(a, b, 0.1f);
+  const std::pair<glm::vec2, glm::vec2> sides[] = {{{-x, -z}, {x, -z}}, {{x, -z}, {x, z}}, {{x, z}, {-x, z}}, {{-x, z}, {-x, -z}}};
+  for (size_t i = 0; i < 4; ++i) {
+    Object side = wall(sides[i].first, sides[i].second, i == 1 ? 1.0f : 0.1f);
     side.id = next++;
     document.objects.push_back(side);
   }
-  Object thick = wall({8.0f, -6.0f}, {12.0f, -6.0f}, 1.0f);
-  thick.id = next++;
-  document.objects.push_back(thick);
+  Object freestanding = wall({8.0f, -6.0f}, {12.0f, -6.0f}, 1.0f);
+  freestanding.id = next++;
+  document.objects.push_back(freestanding);
   document.nextId = next;
   const arch::Model model = arch::build(document);
+  REQUIRE_FALSE(model.rooms.empty());
   std::vector<DigWall> walls;
   for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
   const DigMap dig = excavation(document.lot, model.rooms, walls);
   CHECK(dugOut(dig, {0.0f, 0.0f}));
-  CHECK(dugOut(dig, {x + 0.04f, 0.0f}));
-  CHECK_FALSE(dugOut(dig, {x + 0.3f, 0.0f}));
-  CHECK(dugOut(dig, {10.0f, -6.4f}));
-  CHECK_FALSE(dugOut(dig, {10.0f, -7.0f}));
+  CHECK(dugOut(dig, {x + 0.45f, 0.0f}));
+  CHECK(dugOut(dig, {0.0f, z + 0.04f}));
+  CHECK_FALSE(dugOut(dig, {0.0f, z + 0.3f}));
+  CHECK_FALSE(dugOut(dig, {10.0f, -6.0f}));
+  CHECK_FALSE(dugOut(dig, {10.0f, -6.4f}));
 }
 
 namespace {
@@ -1632,7 +1648,8 @@ bool meshGround(const Lot& lot, const Ray& ray, const DigMap* dig, float& neares
       continue;
     }
     const glm::vec3 p = ray.origin + ray.direction * t;
-    if (dig && p.y > -0.02f && dugOut(*dig, glm::vec2(p.x, p.z))) continue;
+    // The mesh is drawn kGroundDrop lower; the shader decides in world space.
+    if (dig && groundDiscarded(dugOut(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop)) continue;
     nearest = std::min(nearest, t);
   }
   return nearest < std::numeric_limits<float>::max();
@@ -1771,17 +1788,58 @@ TEST_CASE("an oblique click through a dug-out room finds the ground the shader d
   }
 }
 
-TEST_CASE("a brush always reaches a sample on a large lot's coarse grid") {
+TEST_CASE("a small, gentle brush still grades a large lot's coarse grid") {
   Lot lot;
   lot.width = 400.0f;
   lot.depth = 400.0f;
   const TerrainGrid grid = terrainGrid(lot);
   REQUIRE(grid.cell > 3.0f);
   GradeStroke dab;
-  dab.mode = GradeMode::Raise;
   dab.to = grid.origin + glm::vec2(grid.cell * 60.5f);
-  dab.radius = kMinBrush;
-  dab.strength = 1.0f;
-  CHECK(grade(lot, dab));
-  CHECK(groundRange(lot).y > 0.0f);
+  dab.radius = 0.5f;
+  // The page's default strength for one frame.
+  dab.strength = 0.1f;
+  const auto total = [&lot] {
+    float sum = 0.0f;
+    for (const float height : lot.terrain.heights) sum += height;
+    return sum;
+  };
+  // Each dab moves the ground at least a millimetre, in the brush's direction.
+  dab.mode = GradeMode::Raise;
+  for (int i = 0; i < 5; ++i) CHECK(grade(lot, dab));
+  CHECK(total() >= 0.005f - 1e-6f);
+  dab.mode = GradeMode::Lower;
+  const float raised = total();
+  for (int i = 0; i < 3; ++i) CHECK(grade(lot, dab));
+  CHECK(total() <= raised - 0.003f + 1e-6f);
+  // Flatten moves toward its height but never past it.
+  dab.mode = GradeMode::Flatten;
+  dab.fromHeight = 0.0f;
+  for (int i = 0; i < 50; ++i) grade(lot, dab);
+  CHECK(groundRange(lot).x == doctest::Approx(0.0f));
+  CHECK(groundRange(lot).y == doctest::Approx(0.0f));
+  CHECK_FALSE(grade(lot, dab));
+}
+
+TEST_CASE("ground graded just below the floor inside a room is drawn, and so is picked") {
+  Document document;
+  ObjectId next = 1;
+  for (const ObjectId id : rectangleIds(document, next)) (void)id;
+  GradeStroke dip;
+  dip.mode = GradeMode::Level;
+  dip.to = {0.0f, 0.0f};
+  dip.fromHeight = -0.018f;
+  dip.radius = 12.0f;
+  REQUIRE(grade(document.lot, dip));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  REQUIRE(dugOut(dig, {0.0f, 0.0f}));
+  // -18 mm graded is drawn at -23 mm, below the shader's cut, so it shows (under the floor) and the ground pick meets it.
+  float distance = 0.0f;
+  glm::vec3 normal(0.0f);
+  CHECK(intersectGround(document.lot, downAt(0.0f, 0.0f), distance, normal, &dig));
+  CHECK(distance == doctest::Approx(50.018f));
+  checkAgainstMesh(document.lot, downAt(0.5f, 0.5f), &dig);
 }

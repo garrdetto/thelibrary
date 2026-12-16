@@ -822,6 +822,54 @@ try {
   await page.waitForTimeout(150)
   check('A wall chain survives a pause longer than the recovery autosave', (await status()).objectCount - wallsBefore === 2, `${(await status()).objectCount - wallsBefore} walls`)
   await page.keyboard.press('Escape')
+  // Opening the catalog in the middle of a wall ends it, so nothing is left half drawn.
+  await canvas.focus()
+  await page.keyboard.press('w')
+  const wallFrom = await screenOf(-12, 0, 10)
+  const wallTo = await screenOf(-9, 0, 10)
+  await page.mouse.click(wallFrom.x, wallFrom.y)
+  await page.mouse.move(wallTo.x, wallTo.y, { steps: 4 })
+  await page.waitForTimeout(100)
+  await page.keyboard.press('f')
+  await page.waitForTimeout(100)
+  const afterCatalog = await page.evaluate(() => ({ editing: window.__hb.editor.editing, catalog: window.__hb.editor.catalog.open }))
+  check('Opening the catalog mid-wall ends the drawing', afterCatalog.catalog && !afterCatalog.editing, JSON.stringify(afterCatalog))
+  await page.click('#catalog-close')
+  await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
+  await page.waitForTimeout(150)
+  // A fast Level drag, let go before the next frame, still grades its whole path.
+  await canvas.focus()
+  await page.keyboard.press('l')
+  await page.evaluate(() => {
+    const set = (id, value) => {
+      const input = document.getElementById(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('change'))
+    }
+    set('lot-height', '1')
+    set('lot-radius', '0.5')
+  })
+  await page.click('#lot [data-grade="5"]')
+  const fastFrom = await screenOf(4, 0, -9)
+  const fastTo = await screenOf(12, 0, -9)
+  await page.mouse.move(fastFrom.x, fastFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(fastTo.x, fastTo.y)
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const fastLot = await lotState()
+  const heightAt = (lot, x, z) => {
+    if (!lot.terrain) return 0
+    const cell = Math.max(0.5, Math.ceil(Math.max(lot.width, lot.depth) / 128 * 4 - 1e-4) / 4)
+    const column = Math.round((x + lot.width / 2) / cell)
+    const row = Math.round((z + lot.depth / 2) / cell)
+    return lot.terrain.heights[row * lot.terrain.columns + column]
+  }
+  const along = [5, 6.5, 8, 9.5, 11].map((x) => heightAt(fastLot, x, -9))
+  check('A fast Level drag grades its whole path', along.every((height) => height === 1000), along.join(', ') + ' mm')
+  await page.keyboard.press('Escape')
+  await page.click('#lot-close')
   await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
   await page.waitForTimeout(150)
   const graded = await page.evaluate(() => window.__hb.serialize())

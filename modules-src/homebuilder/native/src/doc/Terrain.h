@@ -90,6 +90,10 @@ struct DigMap {
   std::vector<uint8_t> texels{0};
 };
 constexpr float kDigTexel = 0.1f;
+/** The ground is drawn this far below its graded height, so floors at 0 never fight it. */
+constexpr float kGroundDrop = 0.005f;
+/** The shader's test for ground that is not drawn: dug out, and at or above the floor (world height). */
+inline bool groundDiscarded(bool dug, float worldY) { return dug && worldY > -0.02f; }
 constexpr uint32_t kMaxDigTexels = 1024;
 /** A wall at ground level: its centreline and half its thickness. */
 struct DigWall {
@@ -98,7 +102,7 @@ struct DigWall {
   float half = 0.0f;
   bool operator==(const DigWall& other) const { return a == other.a && b == other.b && half == other.half; }
 };
-/** Dug out: inside the ground-level rooms and under each ground-level wall's own footprint (empty when there are no rooms). */
+/** Dug out: inside the ground-level rooms and under the footprint of the walls that bound them (empty when there are no rooms). */
 DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const std::vector<DigWall>& walls);
 /** Whether the ground is dug out at a point (the shader's test, on the same texels). */
 bool dugOut(const DigMap& map, glm::vec2 point);
