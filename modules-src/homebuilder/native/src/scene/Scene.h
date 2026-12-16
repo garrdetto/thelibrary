@@ -11,6 +11,7 @@
 
 #include "doc/Arch.h"
 #include "doc/Document.h"
+#include "doc/Terrain.h"
 #include "render/Material.h"
 
 namespace hb {
@@ -113,6 +114,20 @@ public:
   void frameLot(const doc::Lot& lot);
   /** The lot on the ground: min x, min z, max x, max z, in metres. */
   glm::vec4 lotRect() const { return lotRect_; }
+  /** Takes the lot's lawn and grading: rebuilds the ground when the grading changed. */
+  void syncLot(const doc::Document& document);
+  const doc::Lawn& lawn() const { return lawn_; }
+  const MeshData& groundMesh() const { return groundMesh_; }
+  const doc::HeightMap& heightMap() const { return heightMap_; }
+  /** The lowest and highest ground. */
+  glm::vec2 groundRange() const { return groundRange_; }
+  /** Changes whenever the ground mesh and height map do. */
+  uint64_t groundVersion() const { return groundVersion_; }
+  const doc::DigMap& digMap() const { return digMap_; }
+  uint64_t digVersion() const { return digVersion_; }
+  void setGroundOverlay(bool contours, glm::vec2 brush, float radius);
+  /** Contours on (1) or off (0), then the grading brush's centre x, z and radius (0 when hidden). */
+  glm::vec4 groundOverlay() const { return groundOverlay_; }
 
 private:
   uint32_t addMaterial(const Material& material);
@@ -145,6 +160,21 @@ private:
   entt::entity ground_ = entt::null;
   uint32_t lawnMaterial_ = 0;
   glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
+  doc::Lawn lawn_;
+  doc::Terrain terrain_;
+  glm::vec2 lotSize_{0.0f};
+  MeshData groundMesh_;
+  doc::HeightMap heightMap_;
+  glm::vec2 groundRange_{0.0f};
+  uint64_t groundVersion_ = 1;
+  doc::DigMap digMap_;
+  uint64_t digVersion_ = 1;
+  std::vector<std::vector<glm::vec2>> dugRooms_;
+  std::vector<doc::DigWall> dugWalls_;
+  glm::vec2 dugLot_{0.0f};
+  bool digBuilt_ = false;
+  glm::vec4 groundOverlay_{0.0f};
+  void updateDig(const doc::Document& document);
   uint32_t finishBase_ = 0;
   uint32_t modelMaterialBase_ = 0;
   std::unordered_map<doc::ObjectId, ItemState> items_;

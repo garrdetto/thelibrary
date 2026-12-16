@@ -57,6 +57,11 @@ export class DrawTools {
     return this.preview.length > 0
   }
 
+  /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
+  get drawing() {
+    return this.busy || this.segmentStart !== null || this.corner !== null
+  }
+
   setTool(tool: ToolName) {
     this.cancel()
     this.tool = tool

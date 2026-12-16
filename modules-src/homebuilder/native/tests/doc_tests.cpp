@@ -15,12 +15,21 @@
 #include "doc/Editor.h"
 #include "doc/Pick.h"
 #include "doc/Polygon.h"
+#include "doc/Terrain.h"
 
 using namespace hb::doc;
 namespace arch = hb::arch;
 using hb::Vertex;
 
 namespace {
+
+/** Grades every sample of the lot to the widest number the file can hold. */
+void fillTerrain(Lot& lot) {
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, kMinGrade + 0.001f);
+}
 
 Object block(glm::vec3 position, glm::vec3 size, float yaw = 0.0f, uint32_t finish = 0) {
   Object object;
@@ -96,6 +105,20 @@ Object roof(glm::vec3 position, float length, float span, RoofStyle style, float
   return object;
 }
 
+/** A 8 × 6 m room of 0.2 m walls, added straight to a document. */
+std::vector<ObjectId> rectangleIds(Document& document, ObjectId& next) {
+  std::vector<ObjectId> ids;
+  const glm::vec2 corners[] = {{-4.0f, -3.0f}, {4.0f, -3.0f}, {4.0f, 3.0f}, {-4.0f, 3.0f}};
+  for (size_t i = 0; i < 4; ++i) {
+    Object side = wall(corners[i], corners[(i + 1) % 4], 0.2f);
+    side.id = next++;
+    ids.push_back(side.id);
+    document.objects.push_back(side);
+  }
+  document.nextId = next;
+  return ids;
+}
+
 std::vector<ObjectId> rectangle(Editor& editor, float width, float depth, uint32_t level = 0) {
   const float x = width * 0.5f;
   const float z = depth * 0.5f;
@@ -129,7 +152,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":3") != std::string::npos);
+  CHECK(json.find("\"schema\":4") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -456,8 +479,13 @@ TEST_CASE("the largest valid document fits the shared byte limit") {
     object.name = std::string(kMaxNameBytes, '"');
     document.objects.push_back(object);
   }
+  document.lot.width = 64.0f;
+  document.lot.depth = 64.0f;
+  fillTerrain(document.lot);
+  document.lot.lawn = {LawnPattern::Diamonds, 0.123f, 1.234f, -89.9f};
   validate(document);
   REQUIRE(document.objects.size() == kMaxObjects);
+  REQUIRE(document.lot.terrain.heights.size() == kMaxTerrainSamples * kMaxTerrainSamples);
   const std::string json = toJson(document);
   MESSAGE("worst-case document: " << json.size() << " bytes, " << json.size() / kMaxObjects << " per object");
   // 4 KiB headroom for the export file wrapper and the save request envelope.
@@ -744,8 +772,10 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
       object.finish2 = finishCount() - 1;
       document.objects.push_back(object);
     }
+    fillTerrain(document.lot);
     validate(document);
     REQUIRE(document.objects.size() == kMaxObjects);
+    REQUIRE(!document.lot.terrain.flat());
     const std::string json = toJson(document);
     MESSAGE(kindKey(kind) << " document: " << json.size() << " bytes");
     CHECK(json.size() + 4096 <= kMaxDocumentBytes);
@@ -1276,4 +1306,577 @@ TEST_CASE("the id cursor steps over a waiting item's id") {
   REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
   CHECK(editor.document().find(4)->kind == ObjectKind::Item);
   REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("the lawn and the lot's grading save and reload exactly, and bad values are corrected") {
+  Document document;
+  document.lot.lawn = {LawnPattern::Checker, 0.15f, 2.5f, 30.0f};
+  GradeStroke stroke;
+  stroke.mode = GradeMode::Raise;
+  stroke.to = {2.0f, -3.0f};
+  stroke.radius = 3.0f;
+  stroke.strength = 1.0f;
+  for (int i = 0; i < 5; ++i) REQUIRE(grade(document.lot, stroke));
+  validate(document);
+  const std::string json = toJson(document);
+  CHECK(json.find("\"pattern\":\"checker\"") != std::string::npos);
+  CHECK(json.find("\"terrain\"") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.lot == document.lot);
+  CHECK(toJson(loaded) == json);
+  CHECK(groundHeight(loaded.lot, {2.0f, -3.0f}) == doctest::Approx(0.5f).epsilon(0.01));
+
+  // A schema 3 file has no lawn or grading: it loads flat, with the default lawn.
+  Document old;
+  REQUIRE(fromJson(R"({"schema":3,"units":"m","lot":{"width":30,"depth":24},"objects":[]})", old).ok);
+  CHECK(old.lot.terrain.flat());
+  CHECK(old.lot.lawn == Lawn{});
+
+  Document wild;
+  const LoadResult result = fromJson(
+    R"({"schema":4,"lot":{"width":30,"depth":24,"lawn":{"pattern":"zigzag","length":3,"stripe":-1,"angle":135},)"
+    R"("terrain":{"columns":5,"rows":5,"heights":[1,2,3]}},"objects":[]})", wild);
+  REQUIRE(result.ok);
+  CHECK(wild.lot.lawn.pattern == LawnPattern::Stripes);
+  CHECK(wild.lot.lawn.length == kMaxGrassLength);
+  CHECK(wild.lot.lawn.stripe == kMinStripe);
+  CHECK(wild.lot.lawn.angle == doctest::Approx(-45.0f));
+  CHECK(wild.lot.terrain.flat());
+  CHECK(result.report.corrected > 0);
+
+  // A grid of the wrong shape for the lot, or heights past the limits, are corrected by validate.
+  Document shaped;
+  shaped.lot.terrain = {3, 3, std::vector<float>(9, 1.0f)};
+  validate(shaped);
+  CHECK(shaped.lot.terrain.flat());
+  fillTerrain(shaped.lot);
+  shaped.lot.terrain.heights[0] = 100.0f;
+  shaped.lot.terrain.heights[1] = std::numeric_limits<float>::quiet_NaN();
+  validate(shaped);
+  CHECK(shaped.lot.terrain.heights[0] == kMaxGrade);
+  CHECK(shaped.lot.terrain.heights[1] == 0.0f);
+}
+
+TEST_CASE("grading tools: raise, lower, flatten, level, smooth and slope") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  CHECK(grid.cell == kTerrainCell);
+  CHECK(grid.columns == 61);
+  CHECK(grid.rows == 49);
+
+  GradeStroke raise;
+  raise.mode = GradeMode::Raise;
+  raise.to = {0.0f, 0.0f};
+  raise.radius = 4.0f;
+  raise.strength = 1.0f;
+  REQUIRE(grade(lot, raise));
+  CHECK(groundHeight(lot, {0.0f, 0.0f}) == doctest::Approx(0.1f));
+  CHECK(groundHeight(lot, {2.0f, 0.0f}) < 0.1f);
+  CHECK(groundHeight(lot, {2.0f, 0.0f}) > 0.0f);
+  CHECK(groundHeight(lot, {5.0f, 0.0f}) == 0.0f);
+
+  GradeStroke lower = raise;
+  lower.mode = GradeMode::Lower;
+  REQUIRE(grade(lot, lower));
+  CHECK(lot.terrain.flat());
+
+  GradeStroke level;
+  level.mode = GradeMode::Level;
+  level.to = {-5.0f, 4.0f};
+  level.fromHeight = 1.2f;
+  level.radius = 3.0f;
+  REQUIRE(grade(lot, level));
+  CHECK(groundHeight(lot, {-5.0f, 4.0f}) == doctest::Approx(1.2f));
+  CHECK(groundHeight(lot, {-4.0f, 4.0f}) == doctest::Approx(1.2f));
+  CHECK(groundHeight(lot, {-9.0f, 4.0f}) == 0.0f);
+
+  GradeStroke flatten = level;
+  flatten.mode = GradeMode::Flatten;
+  flatten.fromHeight = 0.0f;
+  flatten.strength = 0.5f;
+  REQUIRE(grade(lot, flatten));
+  CHECK(groundHeight(lot, {-5.0f, 4.0f}) == doctest::Approx(0.6f));
+
+  GradeStroke smooth = level;
+  smooth.mode = GradeMode::Smooth;
+  smooth.to = {-2.0f, 4.0f};
+  smooth.strength = 1.0f;
+  const float edge = groundHeight(lot, {-2.0f, 4.0f});
+  REQUIRE(grade(lot, smooth));
+  CHECK(groundHeight(lot, {-2.0f, 4.0f}) > edge);
+
+  GradeStroke slope;
+  slope.mode = GradeMode::Slope;
+  slope.from = {8.0f, -8.0f};
+  slope.to = {8.0f, 2.0f};
+  slope.fromHeight = 0.0f;
+  slope.toHeight = -2.5f;
+  slope.radius = 2.0f;
+  REQUIRE(grade(lot, slope));
+  CHECK(groundHeight(lot, {8.0f, -8.0f}) == doctest::Approx(0.0f));
+  CHECK(groundHeight(lot, {8.0f, -3.0f}) == doctest::Approx(-1.25f));
+  CHECK(groundHeight(lot, {8.0f, 2.0f}) == doctest::Approx(-2.5f));
+  CHECK(groundRange(lot).x == doctest::Approx(-2.5f));
+
+  // Past the lot's edge the ground eases back to level.
+  GradeStroke corner = level;
+  corner.to = {15.0f, 12.0f};
+  corner.fromHeight = 2.0f;
+  REQUIRE(grade(lot, corner));
+  CHECK(groundHeight(lot, {15.0f, 12.0f}) == doctest::Approx(2.0f));
+  CHECK(groundHeight(lot, {15.0f + kTerrainMargin * 0.5f, 12.0f}) == doctest::Approx(1.0f));
+  CHECK(groundHeight(lot, {15.0f + kTerrainMargin, 12.0f}) == 0.0f);
+
+  GradeStroke nonsense = slope;
+  nonsense.to = nonsense.from;
+  CHECK(!grade(lot, nonsense));
+  nonsense = raise;
+  nonsense.radius = std::numeric_limits<float>::infinity();
+  CHECK(!grade(lot, nonsense));
+  nonsense = raise;
+  nonsense.mode = static_cast<GradeMode>(99);
+  CHECK(!grade(lot, nonsense));
+}
+
+TEST_CASE("a grading stroke is one undo step, and lawn changes undo too") {
+  Editor editor;
+  editor.replace(Document{});
+  CHECK(editor.takeLotDirty());
+  GradeStroke dab;
+  dab.mode = GradeMode::Raise;
+  dab.radius = 3.0f;
+  dab.strength = 1.0f;
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  for (int i = 0; i < 10; ++i) {
+    dab.to = {static_cast<float>(i) * 0.5f, 0.0f};
+    CHECK(editor.grade(dab) == EditStatus::Ok);
+  }
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(editor.takeLotDirty());
+  CHECK(editor.undoDepth() == 1);
+  const Lot graded = editor.document().lot;
+  CHECK(!graded.terrain.flat());
+  REQUIRE(editor.undo());
+  CHECK(editor.document().lot.terrain.flat());
+  CHECK(editor.takeLotDirty());
+  REQUIRE(editor.redo());
+  CHECK(editor.document().lot == graded);
+
+  // A cancelled stroke leaves the ground as it was; a stroke that changes nothing leaves no step.
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  dab.to = {-6.0f, -6.0f};
+  editor.grade(dab);
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(editor.document().lot == graded);
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  GradeStroke idle = dab;
+  idle.strength = 0.0f;
+  editor.grade(idle);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(editor.undoDepth() == 1);
+
+  Lawn lawn;
+  lawn.pattern = LawnPattern::Diamonds;
+  lawn.length = 0.25f;
+  CHECK(editor.setLawn(lawn) == EditStatus::Ok);
+  CHECK(editor.document().lot.lawn.pattern == LawnPattern::Diamonds);
+  CHECK(editor.undoDepth() == 2);
+  REQUIRE(editor.undo());
+  CHECK(editor.document().lot.lawn == Lawn{});
+  CHECK(editor.document().lot.terrain == graded.terrain);
+}
+
+TEST_CASE("picking finds graded ground, and its slope") {
+  Document document;
+  GradeStroke level;
+  level.mode = GradeMode::Level;
+  level.to = {0.0f, 0.0f};
+  level.fromHeight = 1.5f;
+  level.radius = 4.0f;
+  REQUIRE(grade(document.lot, level));
+  Ray down;
+  down.origin = {0.0f, 20.0f, 0.0f};
+  down.direction = {0.0f, -1.0f, 0.0f};
+  PickHit hit = pick(document, down, PickGroundOnly);
+  REQUIRE(hit.kind == PickKind::Ground);
+  CHECK(hit.point.y == doctest::Approx(1.5f).epsilon(0.001));
+  CHECK(hit.normal.y == doctest::Approx(1.0f));
+
+  // A low ray along the ground meets the side of the mound, not the level ground behind it.
+  Ray across;
+  across.origin = {-12.0f, 0.5f, 0.0f};
+  across.direction = glm::normalize(glm::vec3(1.0f, -0.001f, 0.0f));
+  hit = pick(document, across, PickGroundOnly);
+  REQUIRE(hit.kind == PickKind::Ground);
+  CHECK(hit.point.x < -2.0f);
+  CHECK(hit.point.x > -5.0f);
+  CHECK(hit.normal.x < -0.1f);
+
+  // Beyond the mound the ray from above meets level ground at 0.
+  down.origin = {10.0f, 20.0f, 0.0f};
+  hit = pick(document, down, PickGroundOnly);
+  CHECK(hit.point.y == doctest::Approx(0.0f));
+}
+
+TEST_CASE("the ground's height lies on the triangles the ground mesh draws") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  // One corner of a cell at 4 m, the other three level: the mesh bends along the other diagonal, so the cell's
+  // centre is on level ground, not the bilinear 1 m.
+  const uint32_t c = grid.columns / 2;
+  const uint32_t r = grid.rows / 2;
+  lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] = 4.0f;
+  const glm::vec2 corner = grid.origin + glm::vec2(static_cast<float>(c), static_cast<float>(r)) * grid.cell;
+  CHECK(groundHeight(lot, corner) == doctest::Approx(4.0f));
+  CHECK(groundHeight(lot, corner + glm::vec2(grid.cell * 0.5f)) == doctest::Approx(0.0f).epsilon(1e-5));
+
+  // A rough graded lot: every triangle of the mesh inside the lot agrees with groundHeight across its face.
+  GradeStroke dab;
+  for (int i = 0; i < 12; ++i) {
+    dab.mode = i % 3 == 0 ? GradeMode::Lower : GradeMode::Raise;
+    dab.to = {static_cast<float>((i * 7) % 20) - 10.0f, static_cast<float>((i * 5) % 16) - 8.0f};
+    dab.radius = 0.6f + static_cast<float>(i % 4);
+    dab.strength = 1.0f;
+    grade(lot, dab);
+  }
+  const hb::MeshData mesh = groundMesh(lot);
+  const glm::vec2 half(lot.width * 0.5f, lot.depth * 0.5f);
+  size_t tested = 0;
+  float worst = 0.0f;
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const glm::vec3 a = mesh.vertices[mesh.indices[i]].position;
+    const glm::vec3 b = mesh.vertices[mesh.indices[i + 1]].position;
+    const glm::vec3 d = mesh.vertices[mesh.indices[i + 2]].position;
+    const auto inside = [&half](const glm::vec3& p) { return std::abs(p.x) <= half.x && std::abs(p.z) <= half.y; };
+    if (!inside(a) || !inside(b) || !inside(d)) continue;
+    for (const glm::vec3 weights : {glm::vec3(1.0f / 3.0f), glm::vec3(0.6f, 0.3f, 0.1f), glm::vec3(0.1f, 0.2f, 0.7f)}) {
+      const glm::vec3 p = a * weights.x + b * weights.y + d * weights.z;
+      worst = std::max(worst, std::abs(groundHeight(lot, glm::vec2(p.x, p.z)) - p.y));
+    }
+    ++tested;
+  }
+  CHECK(tested > 1000);
+  CHECK(worst < 1e-3f);
+}
+
+TEST_CASE("clicks pass through ground dug out inside rooms; grading still reaches it") {
+  Document document;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  ObjectId next = 1;
+  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
+         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
+    Object side = wall(a, b, 0.2f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  Object stool = block({0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f});
+  stool.id = next++;
+  document.objects.push_back(stool);
+  document.nextId = next;
+  GradeStroke bank;
+  bank.mode = GradeMode::Level;
+  bank.to = {0.0f, 0.0f};
+  bank.fromHeight = 2.0f;
+  bank.radius = 10.0f;
+  REQUIRE(grade(document.lot, bank));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) {
+    if (object.kind == ObjectKind::Wall) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  }
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  CHECK(dugOut(dig, {0.0f, 0.0f}));
+  CHECK_FALSE(dugOut(dig, {x + 0.5f, 0.0f}));
+
+  // Without the dig map the buried ground 2 m up would hide the stool; with it the click finds the stool.
+  CHECK(pick(document, downAt(0.0f, 0.0f), 0, kNoObject, &model).kind == PickKind::Ground);
+  const PickHit hit = pick(document, downAt(0.0f, 0.0f), 0, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(hit.kind == PickKind::Object);
+  CHECK(hit.id == stool.id);
+  // Grading picks the ground itself, dug out or not, and outside the room the bank is picked as usual.
+  const PickHit grading = pick(document, downAt(0.0f, 0.0f), PickGroundOnly, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(grading.kind == PickKind::Ground);
+  CHECK(grading.point.y == doctest::Approx(2.0f).epsilon(0.001));
+  const PickHit outside = pick(document, downAt(x + 1.0f, 0.0f), 0, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(outside.kind == PickKind::Ground);
+  CHECK(outside.point.y == doctest::Approx(2.0f).epsilon(0.001));
+}
+
+TEST_CASE("walls dig only their own footprint along a room; freestanding walls stand on the ground") {
+  Document document;
+  ObjectId next = 1;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  const std::pair<glm::vec2, glm::vec2> sides[] = {{{-x, -z}, {x, -z}}, {{x, -z}, {x, z}}, {{x, z}, {-x, z}}, {{-x, z}, {-x, -z}}};
+  for (size_t i = 0; i < 4; ++i) {
+    Object side = wall(sides[i].first, sides[i].second, i == 1 ? 1.0f : 0.1f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  Object freestanding = wall({8.0f, -6.0f}, {12.0f, -6.0f}, 1.0f);
+  freestanding.id = next++;
+  document.objects.push_back(freestanding);
+  document.nextId = next;
+  const arch::Model model = arch::build(document);
+  REQUIRE_FALSE(model.rooms.empty());
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  CHECK(dugOut(dig, {0.0f, 0.0f}));
+  CHECK(dugOut(dig, {x + 0.45f, 0.0f}));
+  CHECK(dugOut(dig, {0.0f, z + 0.04f}));
+  CHECK_FALSE(dugOut(dig, {0.0f, z + 0.3f}));
+  CHECK_FALSE(dugOut(dig, {10.0f, -6.0f}));
+  CHECK_FALSE(dugOut(dig, {10.0f, -6.4f}));
+}
+
+namespace {
+
+/** The nearest hit on any triangle of the ground mesh that the shader draws: what picking must agree with. */
+bool meshGround(const Lot& lot, const Ray& ray, const DigMap* dig, float& nearest) {
+  const hb::MeshData mesh = groundMesh(lot);
+  nearest = std::numeric_limits<float>::max();
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    float t = 0.0f;
+    if (!intersectTriangle(ray, mesh.vertices[mesh.indices[i]].position, mesh.vertices[mesh.indices[i + 1]].position,
+          mesh.vertices[mesh.indices[i + 2]].position, t)) {
+      continue;
+    }
+    const glm::vec3 p = ray.origin + ray.direction * t;
+    // The mesh is drawn kGroundDrop lower; the shader decides in world space.
+    if (dig && groundDiscarded(dugOut(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop)) continue;
+    nearest = std::min(nearest, t);
+  }
+  return nearest < std::numeric_limits<float>::max();
+}
+
+void checkAgainstMesh(const Lot& lot, const Ray& ray, const DigMap* dig = nullptr) {
+  float expected = 0.0f;
+  const bool meshHit = meshGround(lot, ray, dig, expected);
+  float distance = 0.0f;
+  glm::vec3 normal(0.0f);
+  const bool hit = intersectGround(lot, ray, distance, normal, dig);
+  CAPTURE(ray.origin);
+  CAPTURE(ray.direction);
+  REQUIRE(hit == meshHit);
+  if (hit) CHECK(distance == doctest::Approx(expected).epsilon(1e-4).scale(1.0));
+}
+
+}
+
+TEST_CASE("picking meets the ground exactly where the mesh draws it, ridges and grazing rays included") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  // A ridge one sample wide and 8 m high: a ray just under its crest must still be stopped by it.
+  const uint32_t ridge = grid.columns / 2;
+  for (uint32_t r = 0; r < grid.rows; ++r) lot.terrain.heights[static_cast<size_t>(r) * grid.columns + ridge] = 8.0f;
+  const float crest = grid.origin.x + static_cast<float>(ridge) * grid.cell;
+  for (const float below : {0.05f, 0.5f, 2.0f}) {
+    Ray grazing{{crest - 30.0f, 8.0f - below, 0.3f}, glm::normalize(glm::vec3(1.0f, 0.0f, 0.013f))};
+    float distance = 0.0f;
+    glm::vec3 normal(0.0f);
+    REQUIRE(intersectGround(lot, grazing, distance, normal));
+    const glm::vec3 p = grazing.origin + grazing.direction * distance;
+    CHECK(p.x < crest);
+    CHECK(p.x > crest - grid.cell);
+    checkAgainstMesh(lot, grazing);
+  }
+  // Rough ground and many rays from every side, steep and shallow.
+  GradeStroke dab;
+  for (int i = 0; i < 16; ++i) {
+    dab.mode = i % 3 == 0 ? GradeMode::Lower : GradeMode::Raise;
+    dab.to = {static_cast<float>((i * 7) % 26) - 13.0f, static_cast<float>((i * 5) % 20) - 10.0f};
+    dab.radius = 0.6f + static_cast<float>(i % 4);
+    dab.strength = 1.0f;
+    grade(lot, dab);
+  }
+  uint32_t seed = 12345;
+  const auto random = [&seed](float lo, float hi) {
+    seed = seed * 1664525u + 1013904223u;
+    return lo + (hi - lo) * static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+  };
+  for (int i = 0; i < 150; ++i) {
+    const glm::vec3 origin(random(-30.0f, 30.0f), random(0.5f, 25.0f), random(-30.0f, 30.0f));
+    const glm::vec3 target(random(-16.0f, 16.0f), random(-2.0f, 2.0f), random(-13.0f, 13.0f));
+    checkAgainstMesh(lot, Ray{origin, glm::normalize(target - origin)});
+  }
+}
+
+TEST_CASE("on a lot that is not whole cells wide, the last cell's height, mesh and picking agree") {
+  Lot lot;
+  lot.width = 30.25f;
+  lot.depth = 24.3f;
+  const TerrainGrid grid = terrainGrid(lot);
+  REQUIRE(grid.origin.x + static_cast<float>(grid.columns - 1) * grid.cell > lot.width * 0.5f);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  for (uint32_t r = 0; r < grid.rows; ++r) {
+    lot.terrain.heights[static_cast<size_t>(r) * grid.columns + grid.columns - 1] = 8.0f;
+    lot.terrain.heights[static_cast<size_t>(grid.rows - 1) * grid.columns + (r % grid.columns)] = -6.0f;
+  }
+  const hb::MeshData mesh = groundMesh(lot);
+  const glm::vec2 far = grid.origin + glm::vec2(static_cast<float>(grid.columns - 1), static_cast<float>(grid.rows - 1)) * grid.cell;
+  size_t tested = 0;
+  float worst = 0.0f;
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const glm::vec3 a = mesh.vertices[mesh.indices[i]].position;
+    const glm::vec3 b = mesh.vertices[mesh.indices[i + 1]].position;
+    const glm::vec3 d = mesh.vertices[mesh.indices[i + 2]].position;
+    const auto onGrid = [&](const glm::vec3& p) {
+      return p.x >= grid.origin.x - 1e-4f && p.z >= grid.origin.y - 1e-4f && p.x <= far.x + 1e-4f && p.z <= far.y + 1e-4f;
+    };
+    if (!onGrid(a) || !onGrid(b) || !onGrid(d)) continue;
+    const glm::vec3 p = (a + b + d) / 3.0f;
+    worst = std::max(worst, std::abs(groundHeight(lot, glm::vec2(p.x, p.z)) - p.y));
+    ++tested;
+  }
+  CHECK(tested > 5000);
+  CHECK(worst < 1e-3f);
+  for (const float z : {-5.0f, 0.0f, 7.0f}) {
+    checkAgainstMesh(lot, Ray{{lot.width * 0.5f - 0.1f, 30.0f, z}, {0.0f, -1.0f, 0.0f}});
+    checkAgainstMesh(lot, Ray{{0.0f, 3.0f, z}, glm::normalize(glm::vec3(1.0f, -0.02f, 0.01f))});
+  }
+}
+
+TEST_CASE("an oblique click through a dug-out room finds the ground the shader draws, not the room's edge") {
+  Document document;
+  ObjectId next = 1;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
+         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
+    Object side = wall(a, b, 0.2f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  document.nextId = next;
+  GradeStroke bank;
+  bank.mode = GradeMode::Level;
+  bank.to = {0.0f, 0.0f};
+  bank.fromHeight = 2.0f;
+  bank.radius = 12.0f;
+  REQUIRE(grade(document.lot, bank));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  // From inside the room, below the bank, looking out and down: the ray leaves the dug-out area under the bank.
+  for (const glm::vec3 direction : {glm::vec3(1.0f, -0.05f, 0.1f), glm::vec3(-0.3f, -0.08f, 1.0f), glm::vec3(1.0f, 0.02f, 0.3f)}) {
+    const Ray ray{{0.0f, 1.0f, 0.0f}, glm::normalize(direction)};
+    checkAgainstMesh(document.lot, ray, &dig);
+    float distance = 0.0f;
+    glm::vec3 normal(0.0f);
+    if (intersectGround(document.lot, ray, distance, normal, &dig)) {
+      const glm::vec3 p = ray.origin + ray.direction * distance;
+      CHECK_FALSE(dugOut(dig, glm::vec2(p.x, p.z)));
+    }
+  }
+  // From above at a low angle across the room onto the bank beyond it.
+  for (int i = 0; i < 40; ++i) {
+    const float angle = static_cast<float>(i) * 0.157f;
+    const glm::vec3 origin(std::cos(angle) * 14.0f, 6.0f, std::sin(angle) * 14.0f);
+    checkAgainstMesh(document.lot, Ray{origin, glm::normalize(glm::vec3(-origin.x, -3.5f, -origin.z))}, &dig);
+  }
+}
+
+TEST_CASE("a small, gentle brush still grades a large lot's coarse grid") {
+  Lot lot;
+  lot.width = 400.0f;
+  lot.depth = 400.0f;
+  const TerrainGrid grid = terrainGrid(lot);
+  REQUIRE(grid.cell > 3.0f);
+  GradeStroke dab;
+  dab.to = grid.origin + glm::vec2(grid.cell * 60.5f);
+  dab.radius = 0.5f;
+  // The page's default strength for one frame.
+  dab.strength = 0.1f;
+  const auto total = [&lot] {
+    float sum = 0.0f;
+    for (const float height : lot.terrain.heights) sum += height;
+    return sum;
+  };
+  // Each dab moves the ground at least a millimetre, in the brush's direction.
+  dab.mode = GradeMode::Raise;
+  for (int i = 0; i < 5; ++i) CHECK(grade(lot, dab));
+  CHECK(total() >= 0.005f - 1e-6f);
+  dab.mode = GradeMode::Lower;
+  const float raised = total();
+  for (int i = 0; i < 3; ++i) CHECK(grade(lot, dab));
+  CHECK(total() <= raised - 0.003f + 1e-6f);
+  // Flatten moves toward its height but never past it.
+  dab.mode = GradeMode::Flatten;
+  dab.fromHeight = 0.0f;
+  for (int i = 0; i < 50; ++i) grade(lot, dab);
+  CHECK(groundRange(lot).x == doctest::Approx(0.0f));
+  CHECK(groundRange(lot).y == doctest::Approx(0.0f));
+  CHECK_FALSE(grade(lot, dab));
+}
+
+TEST_CASE("ground graded just below the floor inside a room is drawn, and so is picked") {
+  Document document;
+  ObjectId next = 1;
+  for (const ObjectId id : rectangleIds(document, next)) (void)id;
+  GradeStroke dip;
+  dip.mode = GradeMode::Level;
+  dip.to = {0.0f, 0.0f};
+  dip.fromHeight = -0.018f;
+  dip.radius = 12.0f;
+  REQUIRE(grade(document.lot, dip));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  REQUIRE(dugOut(dig, {0.0f, 0.0f}));
+  // -18 mm graded is drawn at -23 mm, below the shader's cut, so it shows (under the floor) and the ground pick meets it.
+  float distance = 0.0f;
+  glm::vec3 normal(0.0f);
+  CHECK(intersectGround(document.lot, downAt(0.0f, 0.0f), distance, normal, &dig));
+  CHECK(distance == doctest::Approx(50.018f));
+  checkAgainstMesh(document.lot, downAt(0.5f, 0.5f), &dig);
+}
+
+TEST_CASE("flatten reaches a target a millimetre away, however the floats round") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 1.0f);
+  const uint32_t c = grid.columns / 2;
+  const uint32_t r = grid.rows / 2;
+  lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] = 0.999f;
+  GradeStroke flatten;
+  flatten.mode = GradeMode::Flatten;
+  flatten.to = grid.origin + glm::vec2(static_cast<float>(c), static_cast<float>(r)) * grid.cell;
+  flatten.fromHeight = 1.0f;
+  flatten.radius = 0.25f;
+  flatten.strength = 0.1f;
+  CHECK(grade(lot, flatten));
+  CHECK(lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] == doctest::Approx(1.0f));
+  CHECK_FALSE(grade(lot, flatten));
+}
+
+TEST_CASE("a dab that cannot reach the grid changes nothing") {
+  Lot lot;
+  GradeStroke far;
+  far.mode = GradeMode::Raise;
+  far.to = {5000.0f, -3000.0f};
+  far.radius = 2.0f;
+  far.strength = 1.0f;
+  CHECK_FALSE(grade(lot, far));
+  CHECK(lot.terrain.flat());
+  far.mode = GradeMode::Slope;
+  far.from = {900.0f, 900.0f};
+  far.to = {950.0f, 900.0f};
+  far.toHeight = 3.0f;
+  CHECK_FALSE(grade(lot, far));
+  CHECK(lot.terrain.flat());
 }

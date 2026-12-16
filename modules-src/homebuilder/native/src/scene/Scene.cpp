@@ -1,6 +1,7 @@
 #include "scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -68,8 +69,8 @@ Scene::Scene() {
   modelUse_.assign(doc::modelCount(), 0);
 
   Transform ground;
-  ground.scale = glm::vec3(100.0f, 1.0f, 100.0f);
-  ground.position.y = -0.005f;
+  ground.position.y = -doc::kGroundDrop;
+  groundMesh_ = doc::groundMesh(doc::Lot{});
   ground_ = add(BuiltinMesh::Ground, lawnMaterial_, ground, false);
   registry_.get<MeshRenderer>(ground_).flags = RenderGround;
 
@@ -83,6 +84,43 @@ void Scene::frameLot(const doc::Lot& lot) {
   camera_.distance = std::clamp(std::max(lot.width, lot.depth) * 1.1f, 6.0f, 110.0f);
   camera_.yaw = 0.6f;
   camera_.pitch = 0.62f;
+}
+
+void Scene::syncLot(const doc::Document& document) {
+  lawn_ = document.lot.lawn;
+  const glm::vec2 size(document.lot.width, document.lot.depth);
+  if (document.lot.terrain == terrain_ && size == lotSize_) return;
+  terrain_ = document.lot.terrain;
+  lotSize_ = size;
+  groundMesh_ = doc::groundMesh(document.lot);
+  heightMap_ = doc::groundHeightMap(document.lot);
+  groundRange_ = doc::groundRange(document.lot);
+  groundVersion_++;
+  updateDig(document);
+}
+
+void Scene::updateDig(const doc::Document& document) {
+  std::vector<std::vector<glm::vec2>> rooms;
+  for (const arch::Room& room : arch_.rooms) {
+    if (room.level == 0) rooms.push_back(room.polygon);
+  }
+  std::vector<doc::DigWall> walls;
+  for (const doc::Object& object : document.objects) {
+    if (object.kind == doc::ObjectKind::Wall && object.level == 0) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  }
+  const glm::vec2 lot(document.lot.width, document.lot.depth);
+  if (rooms == dugRooms_ && walls == dugWalls_ && lot == dugLot_ && digBuilt_) return;
+  dugRooms_ = std::move(rooms);
+  dugWalls_ = walls;
+  dugLot_ = lot;
+  digBuilt_ = true;
+  digMap_ = doc::excavation(document.lot, arch_.rooms, walls);
+  digVersion_++;
+}
+
+void Scene::setGroundOverlay(bool contours, glm::vec2 brush, float radius) {
+  const bool finite = std::isfinite(brush.x) && std::isfinite(brush.y) && std::isfinite(radius);
+  groundOverlay_ = glm::vec4(contours ? 1.0f : 0.0f, finite ? brush.x : 0.0f, finite ? brush.y : 0.0f, finite ? std::clamp(radius, 0.0f, 50.0f) : 0.0f);
 }
 
 void Scene::showLab(bool on) {
@@ -226,6 +264,7 @@ void Scene::rebuildArch(const doc::Document& document) {
   }
   arch_ = std::move(next);
   dynamicVersions_ = std::move(versions);
+  updateDig(document);
   while (archEntities_.size() > arch_.parts.size()) {
     registry_.destroy(archEntities_.back());
     archEntities_.pop_back();

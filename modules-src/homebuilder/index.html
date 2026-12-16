@@ -77,6 +77,20 @@
       #catalog-list .empty{font-size:12px;color:var(--ink-dim);padding:4px 2px}
       #btn-catalog[aria-expanded=true]{background:rgba(232,165,90,.3);border-color:rgba(232,165,90,.75)}
       @media (min-width:761px) and (max-width:1200px){#status-panel{bottom:96px}}
+      #lot{left:12px;top:72px;width:270px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 200px);overflow:auto}
+      #lot[hidden]{display:none}
+      #lot header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      #lot h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+      #lot h3{margin:4px 0 0;font-size:12px;font-weight:600;color:var(--ink)}
+      #lot .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+      #lot .modes button[aria-pressed=true]{background:rgba(232,165,90,.3);border-color:rgba(232,165,90,.75)}
+      #lot .field span{display:flex;justify-content:space-between;gap:6px}
+      #lot .field output{font-variant-numeric:tabular-nums;color:var(--ink)}
+      #lot .field input[type=range]{width:100%}
+      #lot .check{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-dim)}
+      #lot-hint{margin:0;font-size:11px;line-height:1.45;color:var(--ink-dim)}
+      #btn-lot[aria-expanded=true]{background:rgba(232,165,90,.3);border-color:rgba(232,165,90,.75)}
+      @media (max-width:760px){#lot{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}}
       @media (max-width:760px){#inspector,#catalog{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}#view-controls{left:12px}#status-panel{display:none}}
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
     </style>
@@ -107,6 +121,7 @@
           <button type="button" id="btn-add" title="Add a block at the centre of the view (B)">Add block</button>
           <button type="button" id="btn-roof" title="Add a roof over the walls of this floor">Add roof</button>
           <button type="button" id="btn-catalog" title="Furniture and decor (F)" aria-controls="catalog" aria-expanded="false">Furniture</button>
+          <button type="button" id="btn-lot" title="Grade the lot and mow the lawn (L)" aria-controls="lot" aria-expanded="false">Lot &amp; lawn</button>
           <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
           <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
         </div>
@@ -133,6 +148,34 @@
           <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
           <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
         </div>
+      </section>
+
+      <section id="lot" class="panel" aria-label="Lot and lawn" hidden>
+        <header><h2>Lot &amp; lawn</h2><button type="button" id="lot-close" title="Close (Escape)">Close</button></header>
+        <h3 id="lot-grading">Grading</h3>
+        <div class="modes" role="group" aria-labelledby="lot-grading">
+          <button type="button" data-grade="0" aria-pressed="false" title="Build the ground up">Raise</button>
+          <button type="button" data-grade="1" aria-pressed="false" title="Dig the ground down">Lower</button>
+          <button type="button" data-grade="2" aria-pressed="false" title="Bring the ground to the height where you pressed">Flatten</button>
+          <button type="button" data-grade="3" aria-pressed="false" title="Soften bumps and ridges">Smooth</button>
+          <button type="button" data-grade="5" aria-pressed="false" title="Make a level pad at the set height">Level</button>
+          <button type="button" data-grade="4" aria-pressed="false" title="Drag an even slope down to the set height">Slope</button>
+        </div>
+        <p id="lot-hint">Choose a brush to grade the ground.</p>
+        <label class="field"><span>Brush size <output id="lot-radius-out"></output></span><input type="range" id="lot-radius" min="0.5" max="10" step="0.25" value="2.5" /></label>
+        <label class="field"><span>Strength <output id="lot-strength-out"></output></span><input type="range" id="lot-strength" min="0.05" max="1" step="0.05" value="0.5" /></label>
+        <label class="field"><span>Height for Level and Slope (m)</span><input type="number" id="lot-height" min="-8" max="8" step="0.05" value="0" /></label>
+        <label class="check"><input type="checkbox" id="lot-contours" /> Contour lines every 25 cm</label>
+        <h3>Lawn</h3>
+        <label class="field"><span>Mowing pattern</span><select id="lawn-pattern">
+          <option value="plain">Plain</option>
+          <option value="stripes">Stripes</option>
+          <option value="diamonds">Diamonds</option>
+          <option value="checker">Checkerboard</option>
+        </select></label>
+        <label class="field"><span>Grass length <output id="lawn-length-out"></output></span><input type="range" id="lawn-length" min="0.02" max="0.4" step="0.01" value="0.06" /></label>
+        <label class="field"><span>Stripe width <output id="lawn-stripe-out"></output></span><input type="range" id="lawn-stripe" min="0.4" max="4" step="0.1" value="1" /></label>
+        <label class="field"><span>Mowing direction <output id="lawn-angle-out"></output></span><input type="range" id="lawn-angle" min="-90" max="90" step="5" value="0" /></label>
       </section>
 
       <section id="catalog" class="panel" aria-label="Furniture and decor" hidden>
@@ -179,7 +222,7 @@
 
       <section id="status-panel" class="panel" aria-label="Engine status">
         <p id="engine-status">Starting the engine…</p>
-        <p id="hint">Click to select · drag a selected object to move it, or a wall's end to move that corner (Alt turns off snapping) · W walls, M room, D door, N window, F furniture, V select · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
+        <p id="hint">Click to select · drag a selected object to move it, or a wall's end to move that corner (Alt turns off snapping) · W walls, M room, D door, N window, F furniture, L lot &amp; lawn (grading and mowing), V select · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
         <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
       </section>
 

@@ -19,6 +19,9 @@ enum class CommandType : uint16_t {
   Select = 18,
   SetView = 19,
   Capture = 20,
+  Grade = 21,
+  SetLawn = 22,
+  SetGroundOverlay = 23,
   ShowLab = 30,
 };
 
@@ -101,6 +104,32 @@ struct IdCommand {
   uint32_t id;
 };
 
+struct GradeCommand {
+  uint32_t mode;
+  float from[2];
+  float to[2];
+  float fromHeight;
+  float toHeight;
+  float radius;
+  float strength;
+};
+
+static_assert(sizeof(GradeCommand) == 36);
+
+struct LawnCommand {
+  uint32_t pattern;
+  float length;
+  float stripe;
+  float angleDegrees;
+};
+
+/** Contour lines on the ground, and the grading brush's ring (radius 0 hides it). */
+struct GroundOverlayCommand {
+  uint32_t contours;
+  float brush[2];
+  float radius;
+};
+
 struct CaptureCommand {
   uint32_t width;
   uint32_t height;
@@ -170,7 +199,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 4;
+constexpr uint32_t kProtocolVersion = 5;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

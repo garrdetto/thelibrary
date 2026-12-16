@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 3 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 4 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -285,16 +285,25 @@ try {
   await page.screenshot({ path: join(outDir, '06-house-cutaway.png') })
 
   const triangles = {}
+  // Frame statistics lag a view change by a frame or two, more under load: wait for a steady reading.
+  const steadyTriangles = async () => {
+    let last = -1
+    for (let tries = 0; tries < 20; tries++) {
+      await page.waitForTimeout(150)
+      const now = (await status()).triangles
+      if (now === last) return now
+      last = now
+    }
+    return last
+  }
   for (const view of ['Low', 'Hidden', 'Full']) {
     await page.selectOption('#wall-view', view)
-    await page.waitForTimeout(250)
-    triangles[view] = (await status()).triangles
+    triangles[view] = await steadyTriangles()
     await page.screenshot({ path: join(outDir, `07-house-${view.toLowerCase()}.png`) })
   }
   await page.click('#btn-roof')
   await waitFor((st) => st.objectCount === 8, 5000, 'roof')
-  await page.waitForTimeout(250)
-  triangles.Roof = (await status()).triangles
+  triangles.Roof = await steadyTriangles()
   await page.screenshot({ path: join(outDir, '08-house-roof.png') })
   objects = await plan()
   const roof = objects.find((object) => object.kind === 'roof')
@@ -567,6 +576,110 @@ try {
   const plantHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), plantNdc)
   check('Items on the floor above are hidden and unpickable from the ground floor', plantHit.id !== plant.id, `picked ${plantHit.id}`)
 
+  // Phase 1 gate: an L-shaped room drawn wall by wall on floor 2, resized by dragging a wall, with a window, a picture and a
+  // chair; every wall view keeps them; a low wall does not block picking what is behind it.
+  await canvas.focus()
+  await page.keyboard.press('PageUp')
+  await page.keyboard.press('PageUp')
+  await page.selectOption('#wall-view', 'Full')
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.6, pitch: 1.25, distance: 17, target: [-3, 6, -1] }))
+  await page.waitForTimeout(100)
+  await canvas.focus()
+  await page.keyboard.press('w')
+  for (const [x, z] of [[-6, -4], [0, -4], [0, -1], [-3, -1], [-3, 2], [-6, 2], [-6, -4]]) await clickWorld(x, 6, z)
+  const lDrawn = (await waitFor((st) => st.rooms.some((room) => room.level === 2), 5000, 'L room').catch(() => false)) ? await status() : null
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  const lRoom = lDrawn?.rooms.find((room) => room.level === 2)
+  check('Gate: an L-shaped room drawn wall by wall closes into one room', lRoom && Math.abs(lRoom.area - 27) < 0.01, lRoom ? `${lRoom.area.toFixed(2)} m²` : 'no room')
+  const lWalls = () => plan().then((list) => list.filter((object) => object.kind === 'wall' && object.level === 2))
+  let spine = (await lWalls()).find((wall) => wall.a[0] === 0 && wall.b[0] === 0)
+  let resized = false
+  if (spine) {
+    const grab = await screenOf(0, 6 + 2.9, -2.5)
+    const grabNdc = [((grab.x - box.x) / box.width) * 2 - 1, 1 - ((grab.y - box.y) / box.height) * 2]
+    const grabHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), grabNdc)
+    if (grabHit.id === spine.id) {
+      // Drags follow the cursor on the active floor's plane.
+      const ground = await page.evaluate(([nx, ny]) => window.__hb.engine.pickPlane(nx, ny, 6).point, grabNdc)
+      const to = await screenOf(ground[0] + 1, 6, ground[2])
+      await page.mouse.move(grab.x, grab.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(200)
+      const grown = (await status()).rooms.find((room) => room.level === 2)
+      spine = (await lWalls()).find((wall) => wall.id === spine.id)
+      resized = grown && Math.abs(grown.area - 30) < 0.05 && Math.abs(spine.a[0] - 1) < 0.03
+      check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', resized, `${grown?.area.toFixed(2)} m², wall at x = ${spine.a[0]}`)
+    } else {
+      check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', false, `picked ${grabHit.id}, wall ${spine.id}`)
+    }
+  } else {
+    check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', false, 'no wall at x = 0')
+  }
+  const front = (await lWalls()).find((wall) => wall.a[1] === -4 && wall.b[1] === -4)
+  await page.evaluate((host) => {
+    const engine = window.__hb.engine
+    engine.create({ ...window.__hb.editor.plan().walls.find((wall) => wall.id === host), id: 0, kind: 4, host, position: [2.0, 0.9, 0], size: [1.2, 1.2, 0], finish: 0 })
+    engine.flush()
+  }, front.id)
+  if (!(await page.isVisible('#catalog'))) {
+    await canvas.focus()
+    await page.keyboard.press('f')
+  }
+  await page.fill('#catalog-search', '')
+  await page.locator('#catalog-list button[data-model="armchair-classic"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  const chair = (await items()).find((item) => item.model === 'armchair-classic')
+  const lOpening = (await plan()).find((object) => object.kind === 'window' && object.host === front.id)
+  check('Gate: an opening and furniture go into the L room', !!chair && chair.level === 2 && !!lOpening, chair ? `chair at ${chair.position.join(', ')}` : 'no chair')
+  // Stand the chair just inside the front wall, then look over that wall at it.
+  await page.evaluate(([id, wall]) => {
+    const engine = window.__hb.engine
+    const record = window.__hb.editor.plan().items.find((item) => item.id === id)
+    engine.update({ ...record, position: [-1.5, 0, wall + 0.8] })
+    engine.flush()
+  }, [chair.id, -4])
+  const chairNow = (await items()).find((item) => item.id === chair.id)
+  const beforeViews = await page.evaluate(() => window.__hb.serialize())
+  for (const view of ['Full', 'Cutaway', 'Low', 'Hidden', 'Full']) {
+    await page.selectOption('#wall-view', view)
+    await page.waitForTimeout(120)
+  }
+  check('Gate: toggling every wall view keeps the walls, the opening and the furniture exactly', (await page.evaluate(() => window.__hb.serialize())) === beforeViews)
+  let behind = null
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4]) {
+    await page.selectOption('#wall-view', 'Full')
+    await page.evaluate((y) => window.__hb.engine.setCamera({ yaw: y, pitch: 0.42, distance: 6, target: [-1.5, 6.4, -3.2] }), yaw)
+    await page.waitForTimeout(80)
+    const at = await screenOf(chairNow.position[0], 6 + chairNow.size[1] * 0.6, chairNow.position[2])
+    const ndc = [((at.x - box.x) / box.width) * 2 - 1, 1 - ((at.y - box.y) / box.height) * 2]
+    const full = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+    if (full.id !== front.id) continue
+    await page.selectOption('#wall-view', 'Low')
+    await page.waitForTimeout(120)
+    const low = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+    if (low.id === chair.id) {
+      behind = at
+      break
+    }
+  }
+  if (behind) {
+    await page.mouse.click(behind.x, behind.y)
+    await page.waitForTimeout(150)
+    s = await status()
+    check('Gate: with low walls, a click selects the chair the full wall would hide', s.selected === chair.id, `selected ${s.selected}`)
+  } else {
+    check('Gate: with low walls, a click selects the chair the full wall would hide', false, 'no camera found where the full wall hides the chair')
+  }
+  await page.screenshot({ path: join(outDir, '11-gate-l-room-low.png') })
+  await canvas.focus()
+  await page.keyboard.press('PageDown')
+  await page.keyboard.press('PageDown')
+  await page.selectOption('#wall-view', 'Cutaway')
+
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.__hb.editor.select(0))
   await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.7, pitch: 0.55, distance: 9, target: [-1.5, 0.6, 0] }))
@@ -605,6 +718,247 @@ try {
   })
   check('Frame timing recorded', perf.p50 > 0, `p50 ${perf.p50.toFixed(2)} ms, p95 ${perf.p95.toFixed(2)} ms at 1280×720 (High), ${perf.draws} draws, ${perf.triangles} triangles`)
   results.perf = perf
+
+  // Phase 2, first slice: the lot panel, lawn patterns and grading by pointer.
+  const lotState = async () => JSON.parse(await page.evaluate(() => window.__hb.serialize())).lot
+  const peak = (lot) => Math.max(0, ...(lot.terrain?.heights ?? [0]))
+  await page.selectOption('#wall-view', 'Full')
+  await page.evaluate(() => window.__hb.editor.select(0))
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.6, pitch: 0.75, distance: 14, target: [9, 0, 6] }))
+  await canvas.focus()
+  await page.keyboard.press('l')
+  check('L opens the lot and lawn panel', await page.isVisible('#lot'))
+  const lawnBefore = (await lotState()).lawn?.pattern ?? 'stripes'
+  const lawnAfter = lawnBefore === 'diamonds' ? 'checker' : 'diamonds'
+  await page.selectOption('#lawn-pattern', lawnAfter)
+  await page.waitForTimeout(150)
+  const mown = (await lotState()).lawn?.pattern
+  await canvas.focus()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(150)
+  const unmown = (await lotState()).lawn?.pattern ?? 'stripes'
+  await page.keyboard.press('Control+y')
+  await page.waitForTimeout(150)
+  check('A lawn pattern change saves with the project and undoes as one step', mown === lawnAfter && unmown === lawnBefore &&
+    (await lotState()).lawn?.pattern === lawnAfter, `${lawnBefore} → ${mown} → undo ${unmown}`)
+  const flatPeak = peak(await lotState())
+  await page.click('#lot [data-grade="0"]')
+  check('The Raise brush is chosen', await page.evaluate(() => window.__hb.editor.lot.grading))
+  const spot = await screenOf(9, 0, 6)
+  await page.mouse.move(spot.x, spot.y)
+  await page.mouse.down()
+  // Held past the recovery draft's delay (the lawn change above scheduled one): the draft must not cut the stroke short.
+  for (let step = 1; step <= 12; step++) {
+    await page.mouse.move(spot.x + step * 3, spot.y + (step % 2) * 2)
+    await page.waitForTimeout(220)
+  }
+  await page.mouse.up()
+  await page.waitForTimeout(250)
+  const raisedLot = await lotState()
+  const ndc = [((spot.x - box.x) / box.width) * 2 - 1, 1 - ((spot.y - box.y) / box.height) * 2]
+  const groundHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+  check('A Raise stroke held by pointer builds the ground up where it was drawn, through a recovery autosave', peak(raisedLot) > flatPeak + 20 && groundHit.point[1] > 0.02,
+    `peak ${peak(raisedLot)} mm, ground picked at ${groundHit.point[1].toFixed(3)} m`)
+  await page.screenshot({ path: join(outDir, '13-graded-lot.png') })
+  await canvas.focus()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(200)
+  const undoneLot = await lotState()
+  check('The whole stroke undoes as one step', peak(undoneLot) === flatPeak && undoneLot.lawn?.pattern === lawnAfter, `peak ${peak(undoneLot)} mm`)
+  await page.keyboard.press('Control+y')
+  await page.waitForTimeout(200)
+  await canvas.focus()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  check('Escape stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)) && peak(await lotState()) === peak(raisedLot))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  check('The next Escape closes the lot panel', !(await page.isVisible('#lot')))
+  await canvas.focus()
+  await page.keyboard.press('l')
+  await page.click('#lot [data-grade="1"]')
+  await canvas.focus()
+  await page.keyboard.press('v')
+  await page.waitForTimeout(100)
+  check('Choosing the Select tool stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)))
+  // A lawn edit changes only the setting touched, and never commits a drawing left open.
+  const exact = await lotState()
+  const precise = JSON.parse(await page.evaluate(() => window.__hb.serialize()))
+  precise.lot.lawn = { pattern: 'stripes', length: 0.123, stripe: 1.234, angle: 17.3 }
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify(precise))
+  await page.waitForTimeout(150)
+  const objectsBefore = (await status()).objectCount
+  await page.click('#lot-close')
+  await canvas.focus()
+  await page.keyboard.press('w')
+  const startAt = await screenOf(-12, 0, 9)
+  const endAt = await screenOf(-9, 0, 9)
+  await page.mouse.click(startAt.x, startAt.y)
+  await page.mouse.move(endAt.x, endAt.y, { steps: 4 })
+  await page.waitForTimeout(100)
+  await page.keyboard.press('l')
+  await page.waitForTimeout(100)
+  await page.selectOption('#lawn-pattern', 'checker')
+  await page.waitForTimeout(150)
+  const lawnNow = (await lotState()).lawn
+  check('A lawn edit keeps the other settings exact and commits no unfinished wall',
+    lawnNow.pattern === 'checker' && lawnNow.length === 0.123 && lawnNow.stripe === 1.234 && lawnNow.angle === 17.3 && (await status()).objectCount === objectsBefore,
+    `${JSON.stringify(lawnNow)}, ${(await status()).objectCount - objectsBefore} objects added`)
+  // A slider drag that never sends change is still ended, and kept, when the panel closes.
+  await page.evaluate(() => {
+    const range = document.querySelector('#lawn-length')
+    range.value = '0.2'
+    range.dispatchEvent(new Event('input'))
+  })
+  const heldOpen = await page.evaluate(() => window.__hb.editor.lot.busy)
+  await page.click('#lot-close')
+  const afterClose = await page.evaluate(() => ({ busy: window.__hb.editor.lot.busy, length: JSON.parse(window.__hb.serialize()).lot.lawn.length }))
+  check('Closing the panel ends an unfinished lawn slider drag and keeps it', heldOpen && !afterClose.busy && afterClose.length === 0.2, JSON.stringify(afterClose))
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify({ ...precise, lot: exact }))
+  await page.waitForTimeout(150)
+  // A pause between wall clicks, longer than the recovery autosave's delay, keeps the chain going.
+  const beforeChain = await page.evaluate(() => window.__hb.serialize())
+  const wallsBefore = (await status()).objectCount
+  await canvas.focus()
+  await page.keyboard.press('w')
+  for (const [index, [x, z]] of [[-12, 10], [-8, 10], [-8, 6]].entries()) {
+    const at = await screenOf(x, 0, z)
+    await page.mouse.move(at.x, at.y, { steps: 4 })
+    await page.mouse.click(at.x, at.y)
+    if (index === 1) await page.waitForTimeout(1800)
+  }
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  check('A wall chain survives a pause longer than the recovery autosave', (await status()).objectCount - wallsBefore === 2, `${(await status()).objectCount - wallsBefore} walls`)
+  await page.keyboard.press('Escape')
+  // Opening the catalog in the middle of a wall ends it, so nothing is left half drawn.
+  await canvas.focus()
+  await page.keyboard.press('w')
+  const wallFrom = await screenOf(-12, 0, 10)
+  const wallTo = await screenOf(-9, 0, 10)
+  await page.mouse.click(wallFrom.x, wallFrom.y)
+  await page.mouse.move(wallTo.x, wallTo.y, { steps: 4 })
+  await page.waitForTimeout(100)
+  await page.keyboard.press('f')
+  await page.waitForTimeout(100)
+  const afterCatalog = await page.evaluate(() => ({ editing: window.__hb.editor.editing, catalog: window.__hb.editor.catalog.open }))
+  check('Opening the catalog mid-wall ends the drawing', afterCatalog.catalog && !afterCatalog.editing, JSON.stringify(afterCatalog))
+  await page.click('#catalog-close')
+  await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
+  await page.waitForTimeout(150)
+  // A fast Level drag, let go before the next frame, still grades its whole path.
+  await canvas.focus()
+  await page.keyboard.press('l')
+  await page.evaluate(() => {
+    const set = (id, value) => {
+      const input = document.getElementById(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('change'))
+    }
+    set('lot-height', '1')
+    set('lot-radius', '0.5')
+  })
+  await page.click('#lot [data-grade="5"]')
+  const fastFrom = await screenOf(4, 0, -9)
+  const fastTo = await screenOf(12, 0, -9)
+  await page.mouse.move(fastFrom.x, fastFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(fastTo.x, fastTo.y)
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const fastLot = await lotState()
+  const heightAt = (lot, x, z) => {
+    if (!lot.terrain) return 0
+    const cell = Math.max(0.5, Math.ceil(Math.max(lot.width, lot.depth) / 128 * 4 - 1e-4) / 4)
+    const column = Math.round((x + lot.width / 2) / cell)
+    const row = Math.round((z + lot.depth / 2) / cell)
+    return lot.terrain.heights[row * lot.terrain.columns + column]
+  }
+  const along = [5, 6.5, 8, 9.5, 11].map((x) => heightAt(fastLot, x, -9))
+  check('A fast Level drag grades its whole path', along.every((height) => height === 1000), along.join(', ') + ' mm')
+  // Let go somewhere past the last move the page heard of: the stroke still reaches it.
+  const releaseAt = async (from, moved, to) => {
+    const [a, b, c] = [await screenOf(...from), await screenOf(...moved), await screenOf(...to)]
+    await page.mouse.move(a.x, a.y)
+    await page.mouse.down()
+    await page.mouse.move(b.x, b.y)
+    await page.evaluate(([x, y]) => {
+      document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true }))
+    }, [c.x, c.y])
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+  }
+  await releaseAt([4, 0, -5], [6, 0, -5], [12, 0, -5])
+  const levelled = await lotState()
+  const released = [5, 8, 11].map((x) => heightAt(levelled, x, -5))
+  await page.click('#lot [data-grade="4"]')
+  await releaseAt([4, 0, -1], [6, 0, -1], [12, 0, -1])
+  const slopeEnd = heightAt(await lotState(), 11.5, -1)
+  check('Level and Slope strokes reach where the pointer is let go', released.every((height) => height === 1000) && slopeEnd > 700,
+    `level ${released.join(', ')} mm; slope ${slopeEnd} mm near its end`)
+  // A click let go where it was pressed grades under the brush only, even though the pad it raises meets the ray sooner.
+  const flatLot = JSON.parse(beforeChain)
+  delete flatLot.lot.terrain
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify(flatLot))
+  await page.waitForTimeout(150)
+  await page.evaluate(() => {
+    const set = (id, value) => {
+      const input = document.getElementById(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('change'))
+    }
+    set('lot-height', '4')
+    set('lot-radius', '2.5')
+  })
+  await page.click('#lot [data-grade="5"]')
+  const still = await screenOf(0, 0, -6)
+  await page.mouse.move(still.x, still.y)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const padLot = await lotState()
+  const padCell = Math.max(0.5, Math.ceil(Math.max(padLot.width, padLot.depth) / 128 * 4 - 1e-4) / 4)
+  let farthest = 0
+  padLot.terrain?.heights.forEach((height, index) => {
+    if (!height) return
+    const x = -padLot.width / 2 + (index % padLot.terrain.columns) * padCell
+    const z = -padLot.depth / 2 + Math.floor(index / padLot.terrain.columns) * padCell
+    farthest = Math.max(farthest, Math.hypot(x, z + 6))
+  })
+  check('A click released where it was pressed grades only under the brush', padLot.terrain && farthest <= 2.5 + padCell, `graded out to ${farthest.toFixed(2)} m`)
+  check('Strength is off for Level, which sets the height outright', await page.isDisabled('#lot-strength'))
+  // A move shorter than the dab spacing, let go at once, still grades where it ended.
+  await page.evaluate(() => {
+    const input = document.getElementById('lot-radius')
+    input.value = '0.5'
+    input.dispatchEvent(new Event('input'))
+  })
+  const shortFrom = await screenOf(8, 0, 2)
+  const shortTo = await screenOf(8.45, 0, 2)
+  await page.mouse.move(shortFrom.x, shortFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(shortTo.x, shortTo.y)
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const shortEnd = heightAt(await lotState(), 8.5, 2)
+  check('A short move released at once grades where it ended', shortEnd >= 900, `${shortEnd} mm at its end`)
+  // Adding a block puts the brush down, so editing it never joins a grading stroke.
+  await canvas.focus()
+  await page.keyboard.press('b')
+  await page.waitForTimeout(150)
+  check('Adding a block stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)))
+  await page.keyboard.press('Escape')
+  await page.click('#lot-close')
+  await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
+  await page.waitForTimeout(150)
+  const graded = await page.evaluate(() => window.__hb.serialize())
+  const gradedReload = await page.evaluate((text) => {
+    const result = window.__hb.engine.load(text)
+    return { ok: result.ok, text: window.__hb.serialize() }
+  }, graded)
+  check('The graded, mown lot reloads exactly', gradedReload.ok && gradedReload.text === graded, `${graded.length} bytes`)
 
   if (withAccount) {
     // One stable local QA account, created on first use with a random password kept in the git-ignored

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 export const CommandType = {
   SetQuality: 1,
@@ -15,6 +15,9 @@ export const CommandType = {
   Select: 18,
   SetView: 19,
   Capture: 20,
+  Grade: 21,
+  SetLawn: 22,
+  SetGroundOverlay: 23,
   ShowLab: 30,
 } as const
 
@@ -29,6 +32,30 @@ export const EventType = {
   EditRejected: 13,
   CaptureDone: 20,
 } as const
+
+/** Grading brush modes, as doc::GradeMode. */
+export const GradeMode = { Raise: 0, Lower: 1, Flatten: 2, Smooth: 3, Slope: 4, Level: 5 } as const
+
+/** Lawn mowing patterns, as doc::LawnPattern, with their file keys. */
+export const LAWN_PATTERNS = ['plain', 'stripes', 'diamonds', 'checker'] as const
+export type LawnPatternKey = (typeof LAWN_PATTERNS)[number]
+
+export interface GradeStroke {
+  mode: number
+  from: [number, number]
+  to: [number, number]
+  fromHeight: number
+  toHeight: number
+  radius: number
+  strength: number
+}
+
+export interface LawnSettings {
+  pattern: LawnPatternKey
+  length: number
+  stripe: number
+  angle: number
+}
 
 export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
 
@@ -329,6 +356,33 @@ export const encode = {
     const view = new DataView(payload)
     view.setUint32(0, mode, true)
     view.setUint32(4, level, true)
+    return payload
+  },
+  grade: (stroke: GradeStroke) => {
+    const payload = new ArrayBuffer(36)
+    const view = new DataView(payload)
+    view.setUint32(0, stroke.mode, true)
+    ;[stroke.from[0], stroke.from[1], stroke.to[0], stroke.to[1], stroke.fromHeight, stroke.toHeight, stroke.radius, stroke.strength].forEach(
+      (value, index) => view.setFloat32(4 + index * 4, value, true),
+    )
+    return payload
+  },
+  lawn: (lawn: LawnSettings) => {
+    const payload = new ArrayBuffer(16)
+    const view = new DataView(payload)
+    view.setUint32(0, Math.max(0, LAWN_PATTERNS.indexOf(lawn.pattern)), true)
+    view.setFloat32(4, lawn.length, true)
+    view.setFloat32(8, lawn.stripe, true)
+    view.setFloat32(12, lawn.angle, true)
+    return payload
+  },
+  groundOverlay: (contours: boolean, x: number, z: number, radius: number) => {
+    const payload = new ArrayBuffer(16)
+    const view = new DataView(payload)
+    view.setUint32(0, contours ? 1 : 0, true)
+    view.setFloat32(4, x, true)
+    view.setFloat32(8, z, true)
+    view.setFloat32(12, radius, true)
     return payload
   },
   quality: (level: number) => u32Payload(level),

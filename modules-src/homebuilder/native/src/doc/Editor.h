@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "doc/Document.h"
+#include "doc/Terrain.h"
 
 namespace hb::doc {
 
@@ -27,6 +28,9 @@ struct Edit {
   std::vector<ObjectId> orderAfter;
   ObjectId nextIdBefore = 1;
   ObjectId nextIdAfter = 1;
+  // The lot (its lawn and grading) on both sides, when the edit changed it.
+  std::optional<Lot> lotBefore;
+  std::optional<Lot> lotAfter;
 };
 
 enum class EditStatus : uint32_t { Ok = 0, NotFound = 1, Rejected = 2, NoTransaction = 3, Busy = 4, Full = 5 };
@@ -42,6 +46,11 @@ public:
   ObjectId create(Object object, EditStatus* status = nullptr);
   EditStatus update(const Object& object);
   EditStatus remove(ObjectId id);
+
+  /** Mows the lawn another way; one undo step unless a transaction is open. */
+  EditStatus setLawn(const Lawn& lawn);
+  /** One dab of a grading brush; open a transaction around a stroke's dabs so the stroke undoes as one step. */
+  EditStatus grade(const GradeStroke& stroke);
 
   EditStatus begin(std::string label);
   EditStatus commit();
@@ -60,6 +69,8 @@ public:
 
   uint64_t revision() const { return revision_; }
   bool takeDirty(std::unordered_set<ObjectId>& ids, bool& all);
+  /** True once after the lot's lawn or grading changed (or the document was replaced). */
+  bool takeLotDirty();
 
 private:
   void record(ObjectId id, const std::optional<Object>& before, const std::optional<Object>& after);
@@ -72,6 +83,8 @@ private:
   void restoreOrder(const std::vector<ObjectId>& order);
   void autoCommit(bool started);
   void refitHosted(ObjectId wall);
+  EditStatus changeLot(const Lot& next, const char* label);
+  void restoreLot(const Lot& lot);
 
   Document document_;
   std::optional<Edit> transaction_;
@@ -88,6 +101,7 @@ private:
   std::unordered_set<ObjectId> refitRemoved_;
   std::unordered_set<ObjectId> dirty_;
   bool dirtyAll_ = true;
+  bool lotDirty_ = true;
   uint64_t revision_ = 0;
 };
 

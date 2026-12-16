@@ -86,6 +86,10 @@ private:
     glm::vec4 lot;
     glm::vec4 grass;
     glm::vec4 lawn;
+    glm::vec4 terrain;
+    glm::vec4 dig;
+    glm::vec4 mow;
+    glm::vec4 overlay;
     SkyParams sky;
   };
 
@@ -204,6 +208,16 @@ private:
   wgpu::Texture shadowMap_;
   wgpu::TextureView shadowArrayView_;
   std::array<wgpu::TextureView, kMaxCascades> shadowLayerViews_;
+
+  uint64_t groundVersion_ = 0;
+  uint64_t digVersion_ = 0;
+  wgpu::Texture heightMap_;
+  wgpu::TextureView heightMapView_;
+  glm::vec4 heightMapRect_{0.0f, 0.0f, 1.0f, 0.0f};
+  wgpu::Texture digMap_;
+  wgpu::TextureView digMapView_;
+  glm::vec4 digRect_{0.0f, 0.0f, 1.0f, 1.0f};
+  void syncGround(const wgpu::Device& device, const Scene& scene);
 
   wgpu::Texture grassMask_;
   wgpu::TextureView grassMaskView_;

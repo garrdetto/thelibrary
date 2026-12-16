@@ -26,6 +26,10 @@ struct Frame {
   lot: vec4f,
   grass: vec4f,
   lawn: vec4f,
+  terrain: vec4f,
+  dig: vec4f,
+  mow: vec4f,
+  overlay: vec4f,
   sky: SkyParams,
 };
 

@@ -12,6 +12,8 @@
 
 namespace hb::doc {
 
+struct DigMap;
+
 enum class PickKind : uint32_t { None = 0, Ground = 1, Object = 2, Floor = 3 };
 
 enum PickFlags : uint32_t {
@@ -45,7 +47,12 @@ bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, c
  * view does not show) are skipped.
  */
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags = 0, ObjectId exclude = kNoObject, const arch::Model* model = nullptr,
-  const std::vector<uint8_t>* visible = nullptr, const std::unordered_set<ObjectId>* hidden = nullptr);
+  const std::vector<uint8_t>* visible = nullptr, const std::unordered_set<ObjectId>* hidden = nullptr, const DigMap* dig = nullptr);
+/**
+ * Where the ray first meets the lot's graded ground (or the level ground around it). Ground that `dig` marks as dug out
+ * (inside ground-floor rooms, where it is not drawn) is passed through.
+ */
+bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal, const DigMap* dig = nullptr);
 /** Where the ray meets the horizontal plane at `height` (kind Ground), or kind None. */
 PickHit pickPlane(const Ray& ray, float height);
 

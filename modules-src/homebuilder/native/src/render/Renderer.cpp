@@ -98,6 +98,10 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   const wgpu::Device& gpu = device.device();
   surfaceFormat_ = device.format();
   meshes_.resize(static_cast<size_t>(BuiltinMesh::Count));
+  groundVersion_ = 0;
+  digVersion_ = 0;
+  heightMap_ = nullptr;
+  digMap_ = nullptr;
   meshes_[static_cast<size_t>(BuiltinMesh::Sphere)] = uploadMesh(gpu, makeSphere(1.0f, 96, 48), "sphere");
   meshes_[static_cast<size_t>(BuiltinMesh::Ground)] = uploadMesh(gpu, makePlane(80.0f, 80.0f, 2.0f), "ground");
   meshes_[static_cast<size_t>(BuiltinMesh::Box)] = uploadMesh(gpu, makeBox(glm::vec3(1.0f), 1.0f), "box");
@@ -139,6 +143,8 @@ void Renderer::createPipelines(const Device& device) {
     {Kind::Uniform, vf, e2D, none, sizeof(FrameUniforms)},
     {Kind::Storage, vertex},
     {Kind::Storage, fragment},
+    {Kind::UnfilterableTexture, vf},
+    {Kind::UnfilterableTexture, vf},
   });
   lightingLayout_ = gpu::createBindGroupLayout(gpu, "lighting", {
     {Kind::DepthTexture, fragment, wgpu::TextureViewDimension::e2DArray},
@@ -511,7 +517,50 @@ wgpu::Buffer Renderer::ensureStorage(const wgpu::Device& device, wgpu::Buffer& b
   return buffer;
 }
 
+namespace {
+
+template <typename T>
+wgpu::Texture uploadMap(const wgpu::Device& device, const char* label, wgpu::TextureFormat format, uint32_t width, uint32_t height, const std::vector<T>& texels) {
+  wgpu::Texture texture = gpu::createTexture(device, label, width, height, 1, format, wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst);
+  wgpu::TexelCopyTextureInfo destination{};
+  destination.texture = texture;
+  wgpu::TexelCopyBufferLayout layout{};
+  layout.bytesPerRow = width * static_cast<uint32_t>(sizeof(T));
+  layout.rowsPerImage = height;
+  const wgpu::Extent3D size{width, height, 1};
+  device.GetQueue().WriteTexture(&destination, texels.data(), texels.size() * sizeof(T), &layout, &size);
+  return texture;
+}
+
+}
+
+void Renderer::syncGround(const wgpu::Device& device, const Scene& scene) {
+  if (scene.groundVersion() != groundVersion_ || !heightMap_) {
+    GpuMesh& slot = meshes_[static_cast<size_t>(BuiltinMesh::Ground)];
+    if (slot.vertices) slot.vertices.Destroy();
+    if (slot.indices) slot.indices.Destroy();
+    slot = uploadMesh(device, scene.groundMesh(), "ground");
+    const doc::HeightMap& map = scene.heightMap();
+    if (heightMap_) heightMap_.Destroy();
+    heightMap_ = uploadMap(device, "ground heights", wgpu::TextureFormat::R32Float, map.columns, map.rows, map.heights);
+    heightMapView_ = heightMap_.CreateView();
+    heightMapRect_ = glm::vec4(map.origin, map.cell, map.heights.size() > 1 ? 1.0f : 0.0f);
+    groundVersion_ = scene.groundVersion();
+    groupsDirty_ = true;
+  }
+  if (scene.digVersion() != digVersion_ || !digMap_) {
+    const doc::DigMap& map = scene.digMap();
+    if (digMap_) digMap_.Destroy();
+    digMap_ = uploadMap(device, "ground dig", wgpu::TextureFormat::R8Unorm, map.width, map.height, map.texels);
+    digMapView_ = digMap_.CreateView();
+    digRect_ = glm::vec4(map.min, 1.0f / map.size.x, 1.0f / map.size.y);
+    digVersion_ = scene.digVersion();
+    groupsDirty_ = true;
+  }
+}
+
 void Renderer::syncDynamicMeshes(const wgpu::Device& device, const Scene& scene) {
+  syncGround(device, scene);
   const size_t base = static_cast<size_t>(BuiltinMesh::Count);
   const std::vector<uint64_t>& versions = scene.dynamicVersions();
   for (size_t i = base + versions.size(); i < meshes_.size(); ++i) {
@@ -590,7 +639,12 @@ void Renderer::buildGrassTiles(const wgpu::Device& device, const Scene& scene, c
   grassTileCount_ = 0;
   const glm::vec3 eye = scene.camera().position();
   const float radius = grassRadius_;
-  if (eye.y > radius) return;
+  const glm::vec2 range = scene.groundRange();
+  // Height above the highest ground: grass is near enough to draw only when the eye is near the lawn.
+  const float above = std::max(eye.y - range.y, 0.0f);
+  if (above > radius) return;
+  const float bottom = range.x;
+  const float top = range.y + 0.5f;
   std::vector<glm::vec4> tiles;
   tiles.reserve(kMaxGrassTiles);
   const int x0 = static_cast<int>(std::floor((eye.x - radius) / kGrassTile));
@@ -602,11 +656,11 @@ void Renderer::buildGrassTiles(const wgpu::Device& device, const Scene& scene, c
       const glm::vec2 corner(static_cast<float>(x) * kGrassTile, static_cast<float>(z) * kGrassTile);
       const glm::vec2 centre = corner + glm::vec2(kGrassTile * 0.5f);
       const glm::vec2 nearest = glm::clamp(glm::vec2(eye.x, eye.z), corner, corner + glm::vec2(kGrassTile));
-      const float distance = std::sqrt(glm::dot(nearest - glm::vec2(eye.x, eye.z), nearest - glm::vec2(eye.x, eye.z)) + eye.y * eye.y);
+      const float distance = std::sqrt(glm::dot(nearest - glm::vec2(eye.x, eye.z), nearest - glm::vec2(eye.x, eye.z)) + above * above);
       if (distance > radius) continue;
       bool outside[6] = {true, true, true, true, true, true};
       for (int corner3 = 0; corner3 < 8; ++corner3) {
-        const glm::vec4 p = viewProj * glm::vec4(corner.x + ((corner3 & 1) ? kGrassTile : 0.0f), (corner3 & 4) ? 0.3f : 0.0f,
+        const glm::vec4 p = viewProj * glm::vec4(corner.x + ((corner3 & 1) ? kGrassTile : 0.0f), (corner3 & 4) ? top : bottom,
           corner.y + ((corner3 & 2) ? kGrassTile : 0.0f), 1.0f);
         outside[0] = outside[0] && p.x < -p.w;
         outside[1] = outside[1] && p.x > p.w;
@@ -616,7 +670,7 @@ void Renderer::buildGrassTiles(const wgpu::Device& device, const Scene& scene, c
         outside[5] = outside[5] && p.z > p.w;
       }
       if (std::any_of(std::begin(outside), std::end(outside), [](bool v) { return v; })) continue;
-      const float centreDistance = std::sqrt(glm::dot(centre - glm::vec2(eye.x, eye.z), centre - glm::vec2(eye.x, eye.z)) + eye.y * eye.y);
+      const float centreDistance = std::sqrt(glm::dot(centre - glm::vec2(eye.x, eye.z), centre - glm::vec2(eye.x, eye.z)) + above * above);
       const float t = std::clamp((centreDistance - radius * 0.3f) / (radius * 0.7f), 0.0f, 1.0f);
       const float density = 1.0f - t * t * (3.0f - 2.0f * t);
       if (density <= 0.01f) continue;
@@ -733,7 +787,8 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
 
   if (groupsDirty_) {
     sceneGroup_ = gpu::createBindGroup(gpu, "scene", sceneLayout_, {
-      gpu::bindBuffer(frameBuffer_), gpu::bindBuffer(instanceBuffer_), gpu::bindBuffer(materialBuffer_),
+      gpu::bindBuffer(frameBuffer_), gpu::bindBuffer(instanceBuffer_), gpu::bindBuffer(materialBuffer_), gpu::bindView(heightMapView_),
+      gpu::bindView(digMapView_),
     });
     shadowGroup_ = gpu::createBindGroup(gpu, "shadow", shadowLayout_, {
       gpu::bindBuffer(cascadeBuffer_, 64), gpu::bindBuffer(shadowInstanceBuffer_),
@@ -814,6 +869,11 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   frame.grass = grassMaskRect_;
   const TextureSetInfo* lawnInfo = textures_.info(lawnSet);
   frame.lawn = glm::vec4(timeSeconds_, 1.0f, static_cast<float>(grassBlades_), 1.0f / std::max(lawnInfo ? lawnInfo->metres : 1.4f, 0.05f));
+  frame.terrain = heightMapRect_;
+  frame.dig = digRect_;
+  const doc::Lawn& lawn = scene.lawn();
+  frame.mow = glm::vec4(static_cast<float>(lawn.pattern), lawn.stripe, glm::radians(lawn.angle), lawn.length);
+  frame.overlay = scene.groundOverlay();
   frame.sky = sky;
   gpu.GetQueue().WriteBuffer(frameBuffer_, 0, &frame, sizeof(frame));
 

@@ -1,5 +1,7 @@
 #include "doc/Pick.h"
+#include "doc/Terrain.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -79,7 +81,7 @@ bool intersectBox(const Ray& ray, const glm::vec3& centre, float yaw, const glm:
 }
 
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId exclude, const arch::Model* model,
-  const std::vector<uint8_t>* visible, const std::unordered_set<ObjectId>* hidden) {
+  const std::vector<uint8_t>* visible, const std::unordered_set<ObjectId>* hidden, const DigMap* dig) {
   PickHit best;
   float bestDistance = std::numeric_limits<float>::infinity();
 
@@ -135,8 +137,11 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
     }
   }
 
-  if (std::abs(ray.direction.y) > 1e-6f) {
-    const float t = -ray.origin.y / ray.direction.y;
+  float groundT = 0.0f;
+  glm::vec3 groundNormal(0.0f, 1.0f, 0.0f);
+  // Grading reaches the ground everywhere; every other pick sees only the ground that is drawn.
+  if (intersectGround(document.lot, ray, groundT, groundNormal, (flags & PickGroundOnly) ? nullptr : dig)) {
+    const float t = groundT;
     if (t >= 0.0f && t < bestDistance) {
       const glm::vec3 point = ray.origin + ray.direction * t;
       const bool onLot = std::abs(point.x) <= document.lot.width * 0.5f && std::abs(point.z) <= document.lot.depth * 0.5f;
@@ -145,11 +150,88 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
         best.id = kNoObject;
         best.distance = t;
         best.point = point;
-        best.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        best.normal = groundNormal;
       }
     }
   }
   return best;
+}
+
+bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal, const DigMap* dig) {
+  normal = glm::vec3(0.0f, 1.0f, 0.0f);
+  // The shader's own test: ground at or above the floor inside a ground-floor room is not drawn.
+  const auto discarded = [dig](const glm::vec3& p) { return dig && groundDiscarded(dugOut(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop); };
+  if (lot.terrain.flat()) {
+    if (std::abs(ray.direction.y) <= 1e-6f) return false;
+    distance = -ray.origin.y / ray.direction.y;
+    return distance >= 0.0f && !discarded(ray.origin + ray.direction * distance);
+  }
+  // Walk the mesh's cells in the order the ray crosses them and test the two triangles each one draws.
+  const GroundLines lines = groundLines(lot);
+  const std::vector<float>& xs = lines.xs;
+  const std::vector<float>& zs = lines.zs;
+  const glm::vec2 range = groundRange(lot);
+  const glm::vec3 lo(xs.front(), range.x - 0.01f, zs.front());
+  const glm::vec3 hi(xs.back(), range.y + 0.01f, zs.back());
+  float t0 = 0.0f;
+  float t1 = std::numeric_limits<float>::max();
+  for (int axis = 0; axis < 3; ++axis) {
+    const float o = ray.origin[axis];
+    const float d = ray.direction[axis];
+    if (std::abs(d) <= 1e-9f) {
+      if (o < lo[axis] || o > hi[axis]) return false;
+      continue;
+    }
+    float a = (lo[axis] - o) / d;
+    float b = (hi[axis] - o) / d;
+    if (a > b) std::swap(a, b);
+    t0 = std::max(t0, a);
+    t1 = std::min(t1, b);
+  }
+  if (t0 > t1) return false;
+  const glm::vec3 entry = ray.origin + ray.direction * t0;
+  const auto cellOf = [](const std::vector<float>& at, float value) {
+    const auto it = std::upper_bound(at.begin(), at.end(), value);
+    return static_cast<int>(std::clamp<std::ptrdiff_t>((it - at.begin()) - 1, 0, static_cast<std::ptrdiff_t>(at.size()) - 2));
+  };
+  int column = cellOf(xs, entry.x);
+  int row = cellOf(zs, entry.z);
+  const int stepX = ray.direction.x > 0.0f ? 1 : (ray.direction.x < 0.0f ? -1 : 0);
+  const int stepZ = ray.direction.z > 0.0f ? 1 : (ray.direction.z < 0.0f ? -1 : 0);
+  const int columns = static_cast<int>(xs.size()) - 1;
+  const int rows = static_cast<int>(zs.size()) - 1;
+  const auto vertex = [&lot](float x, float z) { return glm::vec3(x, groundHeight(lot, glm::vec2(x, z)), z); };
+  for (int guard = columns + rows + 2; guard > 0 && column >= 0 && column < columns && row >= 0 && row < rows; --guard) {
+    const glm::vec3 a = vertex(xs[column], zs[row]);
+    const glm::vec3 b = vertex(xs[column + 1], zs[row]);
+    const glm::vec3 d = vertex(xs[column], zs[row + 1]);
+    const glm::vec3 f = vertex(xs[column + 1], zs[row + 1]);
+    const bool main = splitsMainDiagonal(a.y, b.y, d.y, f.y);
+    const glm::vec3 triangles[2][3] = {{a, d, main ? f : b}, {main ? a : b, main ? f : d, main ? b : f}};
+    float best = std::numeric_limits<float>::max();
+    for (const auto& triangle : triangles) {
+      float t = 0.0f;
+      if (!intersectTriangle(ray, triangle[0], triangle[1], triangle[2], t) || t >= best) continue;
+      if (discarded(ray.origin + ray.direction * t)) continue;
+      best = t;
+      normal = glm::normalize(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
+      if (normal.y < 0.0f) normal = -normal;
+    }
+    // A triangle lies inside its cell, so the first cell with a hit holds the nearest one.
+    if (best < std::numeric_limits<float>::max()) {
+      distance = best;
+      return true;
+    }
+    const float nextX = stepX > 0 ? (xs[column + 1] - ray.origin.x) / ray.direction.x
+      : stepX < 0 ? (xs[column] - ray.origin.x) / ray.direction.x : std::numeric_limits<float>::max();
+    const float nextZ = stepZ > 0 ? (zs[row + 1] - ray.origin.z) / ray.direction.z
+      : stepZ < 0 ? (zs[row] - ray.origin.z) / ray.direction.z : std::numeric_limits<float>::max();
+    if (std::min(nextX, nextZ) > t1) break;
+    if (nextX <= nextZ) column += stepX;
+    if (nextZ <= nextX) row += stepZ;
+  }
+  normal = glm::vec3(0.0f, 1.0f, 0.0f);
+  return false;
 }
 
 bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float& distance) {

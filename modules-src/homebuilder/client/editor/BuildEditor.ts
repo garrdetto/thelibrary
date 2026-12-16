@@ -6,6 +6,7 @@ import { DrawTools } from './DrawTools'
 import type { ToolName } from './DrawTools'
 import { Inspector, recordName } from './Inspector'
 import { ItemPlacer } from './ItemPlacer'
+import { LotPanel } from './LotPanel'
 import {
   GRID,
   MAX_LEVEL,
@@ -69,6 +70,9 @@ export class BuildEditor {
   readonly tools: DrawTools
   readonly placer: ItemPlacer
   readonly catalog: CatalogPanel
+  /** Where on screen the grading stroke's pointer was last heard of. */
+  private strokeScreen: [number, number] | null = null
+  readonly lot: LotPanel
   private drag: Drag | null = null
   private clickCandidate: { x: number; y: number } | null = null
   private pendingSelect = new Map<number, string>()
@@ -120,6 +124,32 @@ export class BuildEditor {
       freeSpot: (start, width, depth, span) => this.freeSpot(start, width, depth, span),
     })
     this.catalog = new CatalogPanel(document.getElementById('catalog') as HTMLElement, button('btn-catalog'), (index, fromKeyboard) => this.placeItem(index, fromKeyboard))
+    this.lot = new LotPanel(document.getElementById('lot') as HTMLElement, button('btn-lot'), {
+      engine,
+      groundAt: (event) => this.groundAt(event),
+      announce: (text) => this.hooks.announce(text),
+      status: (text) => this.setToolStatus(text),
+      grading: (on) => {
+        if (!on) {
+          this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
+          return
+        }
+        this.cancelDrag()
+        if (this.placer.cancel()) this.refreshHistory()
+        if (this.tools.active) this.setTool('select', { keepGrading: true })
+        if (this.doc.selected !== 0) this.select(0)
+        this.canvas.style.cursor = 'crosshair'
+      },
+      opened: () => {
+        this.settleOthers()
+        this.catalog.show(false)
+      },
+      settleOthers: () => this.settleOthers(),
+    })
+    // The lot and catalog panels share a place on screen: opening one closes the other.
+    button('btn-catalog').addEventListener('click', () => {
+      if (this.catalog.open) this.catalogOpened()
+    })
 
     canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true })
     canvas.addEventListener('pointermove', this.onPointerMove)
@@ -148,7 +178,9 @@ export class BuildEditor {
   }
 
   onDocChanged(state: DocState) {
+    const revised = state.revision !== this.doc.revision
     this.doc = state
+    if (revised && !state.inTransaction) this.lot.refresh()
     if (state.selected === 0) this.selection = null
     this.refreshHistory()
     this.buttons.delete.disabled = state.selected === 0
@@ -196,11 +228,32 @@ export class BuildEditor {
     return id
   }
 
+  /** True while the user is in the middle of an edit: a drag, a drawing, a grading stroke, a lawn slider or an item preview. */
+  get editing() {
+    return this.drag !== null || this.tools.drawing || this.lot.busy || this.placer.active
+  }
+
   /** Ends any drag or drawing preview, so the document holds only what the user placed. */
   settle() {
+    this.lot.settle()
+    this.settleOthers()
+  }
+
+  /** Opening the catalog ends whatever edit was open and closes the lot panel, which shares its place on screen. */
+  private catalogOpened() {
+    this.settle()
+    this.lot.show(false)
+    if (this.tools.active) this.setTool('select')
+  }
+
+  /** Ends a drag, a drawing preview or an item preview, leaving the lot panel's own edits alone. */
+  private settleOthers() {
     this.cancelDrag()
     this.tools.cancel()
-    if (this.placer.cancel()) this.refreshHistory()
+    if (this.placer.cancel()) {
+      this.canvas.style.cursor = ''
+      this.refreshHistory()
+    }
   }
 
   /** Starts placing a catalog item, or (from the keyboard) places it near the middle of the view at once. */
@@ -227,7 +280,9 @@ export class BuildEditor {
     }
   }
 
-  setTool(tool: ToolName) {
+  /** Switching tools stops grading, except when a brush itself drops the drawing tool. */
+  setTool(tool: ToolName, options: { keepGrading?: boolean } = {}) {
+    if (!options.keepGrading) this.lot.setMode(null)
     this.cancelDrag()
     if (this.placer.cancel()) {
       this.canvas.style.cursor = ''
@@ -315,19 +370,48 @@ export class BuildEditor {
     return this.lastPick
   }
 
+  private groundAt(event: { clientX: number; clientY: number }) {
+    const hit = this.pickAt(event, PickFlags.GroundOnly)
+    return hit.kind === PickKind.Ground ? { x: hit.point[0], y: hit.point[1], z: hit.point[2] } : null
+  }
+
   private planeAt(event: { clientX: number; clientY: number }, height: number): Point | null {
     const [x, y] = this.ndc(event)
     const hit = this.engine.pickPlane(x, y, height)
     return hit.kind === PickKind.None ? null : [hit.point[0], hit.point[2]]
   }
 
+  /**
+   * Where a grading stroke is under the pointer. A slope is found on the level of its start, so the slope it is
+   * drawing never moves its own end; other brushes follow the ground as it is graded.
+   */
+  private strokeAt(event: { clientX: number; clientY: number }) {
+    const height = this.lot.planeHeight()
+    if (height === null) return this.groundAt(event)
+    const point = this.planeAt(event, height)
+    return point ? { x: point[0], y: height, z: point[1] } : null
+  }
+
   select(id: number) {
+    // Grading and object editing never share an edit: choosing an object puts the brush down.
+    if (id !== 0) this.lot.setMode(null)
     this.engine.select(id)
     this.engine.flush()
   }
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || this.drag) return
+    if (this.lot.grading && !this.lot.stroking) {
+      const ground = this.groundAt(event)
+      if (!ground) return
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      this.canvas.focus({ preventScroll: true })
+      this.canvas.setPointerCapture(event.pointerId)
+      this.strokeScreen = [event.clientX, event.clientY]
+      this.lot.begin(event, ground)
+      return
+    }
     if (this.tools.active || this.placer.active) {
       this.clickCandidate = { x: event.clientX, y: event.clientY }
       return
@@ -387,6 +471,17 @@ export class BuildEditor {
   }
 
   private onPointerMove = (event: PointerEvent) => {
+    if (this.lot.stroking) {
+      if (event.pointerId === this.lot.pointerId()) {
+        this.strokeScreen = [event.clientX, event.clientY]
+        this.lot.move(this.strokeAt(event))
+      }
+      return
+    }
+    if (this.lot.grading && event.buttons === 0) {
+      this.lot.hover(this.groundAt(event))
+      return
+    }
     const drag = this.drag
     if (!drag) {
       if (this.placer.active && event.buttons === 0) this.placer.hover(this.placerInput(event))
@@ -460,6 +555,12 @@ export class BuildEditor {
   }
 
   private onPointerUp = (event: PointerEvent) => {
+    // A release where the pointer last was adds nothing: picking again would hit ground the stroke has just raised.
+    const moved = !this.strokeScreen || this.strokeScreen[0] !== event.clientX || this.strokeScreen[1] !== event.clientY
+    if (this.lot.stroking && this.lot.end(event.pointerId, moved ? { point: this.strokeAt(event) } : null)) {
+      this.releasePointer(event.pointerId)
+      return
+    }
     const drag = this.drag
     if (drag && event.pointerId === drag.pointerId) {
       this.releasePointer(drag.pointerId)
@@ -490,15 +591,33 @@ export class BuildEditor {
   }
 
   private onPointerCancel = (event: PointerEvent) => {
+    if (this.lot.stroking && event.pointerId === this.lot.pointerId()) {
+      this.lot.cancelStroke()
+      this.releasePointer(event.pointerId)
+      return
+    }
     if (this.drag && event.pointerId === this.drag.pointerId) this.cancelDrag()
   }
 
   private onCanvasKey = (event: KeyboardEvent) => {
+    // During a grading stroke only Escape (which cancels it) does anything, so no other edit joins the stroke.
+    if (this.lot.stroking && event.key !== 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      return
+    }
     const selection = this.selection
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (this.cancelDrag()) return
+      if (this.lot.cancelStroke()) return
+      if (this.lot.grading) {
+        this.lot.setMode(null)
+        this.canvas.style.cursor = ''
+        this.hooks.announce('Grading stopped.')
+        return
+      }
       if (this.placer.cancel()) {
         this.refreshHistory()
         this.canvas.style.cursor = ''
@@ -517,6 +636,11 @@ export class BuildEditor {
       if (this.doc.selected !== 0) {
         this.select(0)
         this.hooks.announce('Selection cleared.')
+        return
+      }
+      if (this.lot.open) {
+        this.lot.show(false)
+        this.hooks.announce('Lot and lawn panel closed.')
         return
       }
       this.hooks.leaveView()
@@ -562,6 +686,7 @@ export class BuildEditor {
       this.stopPlacing()
       return
     }
+    if (this.lot.stroking) return
     const target = event.target as HTMLElement | null
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
     if (typing) return
@@ -594,6 +719,10 @@ export class BuildEditor {
     } else if (key === 'f') {
       event.preventDefault()
       this.catalog.show(!this.catalog.open)
+      if (this.catalog.open) this.catalogOpened()
+    } else if (key === 'l') {
+      event.preventDefault()
+      this.lot.show(!this.lot.open)
     } else if (key === 'r' && this.selection) {
       event.preventDefault()
       this.rotate(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -618,7 +747,7 @@ export class BuildEditor {
 
   undo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy) this.settle()
+    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
     this.hooks.announce('Undone.')
@@ -626,7 +755,7 @@ export class BuildEditor {
 
   redo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy) this.settle()
+    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
     this.hooks.announce('Redone.')
