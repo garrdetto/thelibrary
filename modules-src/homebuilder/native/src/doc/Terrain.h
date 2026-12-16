@@ -78,7 +78,17 @@ struct DigMap {
 };
 constexpr float kDigTexel = 0.1f;
 constexpr uint32_t kMaxDigTexels = 1024;
-DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, float halfThickness);
+/** A wall at ground level: its centreline and half its thickness. */
+struct DigWall {
+  glm::vec2 a{0.0f};
+  glm::vec2 b{0.0f};
+  float half = 0.0f;
+  bool operator==(const DigWall& other) const { return a == other.a && b == other.b && half == other.half; }
+};
+/** Dug out: inside the ground-level rooms and under each ground-level wall's own footprint (empty when there are no rooms). */
+DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const std::vector<DigWall>& walls);
+/** Whether the ground is dug out at a point (the shader's test, on the same texels). */
+bool dugOut(const DigMap& map, glm::vec2 point);
 
 std::string_view lawnPatternKey(LawnPattern pattern);
 std::optional<LawnPattern> lawnPatternFromKey(std::string_view key);

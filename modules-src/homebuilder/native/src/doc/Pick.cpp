@@ -81,7 +81,7 @@ bool intersectBox(const Ray& ray, const glm::vec3& centre, float yaw, const glm:
 }
 
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId exclude, const arch::Model* model,
-  const std::vector<uint8_t>* visible, const std::unordered_set<ObjectId>* hidden) {
+  const std::vector<uint8_t>* visible, const std::unordered_set<ObjectId>* hidden, const DigMap* dig) {
   PickHit best;
   float bestDistance = std::numeric_limits<float>::infinity();
 
@@ -139,7 +139,8 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
 
   float groundT = 0.0f;
   glm::vec3 groundNormal(0.0f, 1.0f, 0.0f);
-  if (intersectGround(document.lot, ray, groundT, groundNormal)) {
+  // Grading reaches the ground everywhere; every other pick sees only the ground that is drawn.
+  if (intersectGround(document.lot, ray, groundT, groundNormal, (flags & PickGroundOnly) ? nullptr : dig)) {
     const float t = groundT;
     if (t >= 0.0f && t < bestDistance) {
       const glm::vec3 point = ray.origin + ray.direction * t;
@@ -156,12 +157,14 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
   return best;
 }
 
-bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal) {
+bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal, const DigMap* dig) {
   normal = glm::vec3(0.0f, 1.0f, 0.0f);
   if (lot.terrain.flat()) {
     if (std::abs(ray.direction.y) <= 1e-6f) return false;
     distance = -ray.origin.y / ray.direction.y;
-    return distance >= 0.0f;
+    if (distance < 0.0f) return false;
+    const glm::vec3 p = ray.origin + ray.direction * distance;
+    return !(dig && dugOut(*dig, glm::vec2(p.x, p.z)));
   }
   const glm::vec2 range = groundRange(lot);
   constexpr float kFar = 4000.0f;
@@ -177,8 +180,9 @@ bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3&
     return false;
   }
   if (t0 > t1) return false;
-  const auto above = [&lot, &ray](float t) {
+  const auto above = [&lot, &ray, dig](float t) {
     const glm::vec3 p = ray.origin + ray.direction * t;
+    if (dig && dugOut(*dig, glm::vec2(p.x, p.z))) return 1.0f;
     return p.y - groundHeight(lot, glm::vec2(p.x, p.z));
   };
   const float horizontal = std::max(glm::length(glm::vec2(ray.direction.x, ray.direction.z)), 1e-3f);

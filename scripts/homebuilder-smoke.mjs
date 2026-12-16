@@ -738,16 +738,17 @@ try {
   const spot = await screenOf(9, 0, 6)
   await page.mouse.move(spot.x, spot.y)
   await page.mouse.down()
+  // Held past the recovery draft's delay (the lawn change above scheduled one): the draft must not cut the stroke short.
   for (let step = 1; step <= 12; step++) {
     await page.mouse.move(spot.x + step * 3, spot.y + (step % 2) * 2)
-    await page.waitForTimeout(30)
+    await page.waitForTimeout(220)
   }
   await page.mouse.up()
   await page.waitForTimeout(250)
   const raisedLot = await lotState()
   const ndc = [((spot.x - box.x) / box.width) * 2 - 1, 1 - ((spot.y - box.y) / box.height) * 2]
   const groundHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
-  check('A Raise stroke by pointer builds the ground up where it was drawn', peak(raisedLot) > flatPeak + 20 && groundHit.point[1] > 0.02,
+  check('A Raise stroke held by pointer builds the ground up where it was drawn, through a recovery autosave', peak(raisedLot) > flatPeak + 20 && groundHit.point[1] > 0.02,
     `peak ${peak(raisedLot)} mm, ground picked at ${groundHit.point[1].toFixed(3)} m`)
   await page.screenshot({ path: join(outDir, '13-graded-lot.png') })
   await canvas.focus()
@@ -761,6 +762,42 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(100)
   check('Escape stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)) && peak(await lotState()) === peak(raisedLot))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  check('The next Escape closes the lot panel', !(await page.isVisible('#lot')))
+  await canvas.focus()
+  await page.keyboard.press('l')
+  await page.click('#lot [data-grade="1"]')
+  await canvas.focus()
+  await page.keyboard.press('v')
+  await page.waitForTimeout(100)
+  check('Choosing the Select tool stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)))
+  // A lawn edit changes only the setting touched, and never commits a drawing left open.
+  const exact = await lotState()
+  const precise = JSON.parse(await page.evaluate(() => window.__hb.serialize()))
+  precise.lot.lawn = { pattern: 'stripes', length: 0.123, stripe: 1.234, angle: 17.3 }
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify(precise))
+  await page.waitForTimeout(150)
+  const objectsBefore = (await status()).objectCount
+  await page.click('#lot-close')
+  await canvas.focus()
+  await page.keyboard.press('w')
+  const startAt = await screenOf(-12, 0, 9)
+  const endAt = await screenOf(-9, 0, 9)
+  await page.mouse.click(startAt.x, startAt.y)
+  await page.mouse.move(endAt.x, endAt.y, { steps: 4 })
+  await page.waitForTimeout(100)
+  await page.keyboard.press('l')
+  await page.waitForTimeout(100)
+  await page.selectOption('#lawn-pattern', 'checker')
+  await page.waitForTimeout(150)
+  const lawnNow = (await lotState()).lawn
+  check('A lawn edit keeps the other settings exact and commits no unfinished wall',
+    lawnNow.pattern === 'checker' && lawnNow.length === 0.123 && lawnNow.stripe === 1.234 && lawnNow.angle === 17.3 && (await status()).objectCount === objectsBefore,
+    `${JSON.stringify(lawnNow)}, ${(await status()).objectCount - objectsBefore} objects added`)
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify({ ...precise, lot: exact }))
+  await page.waitForTimeout(150)
+  await page.click('#lot-close')
   const graded = await page.evaluate(() => window.__hb.serialize())
   const gradedReload = await page.evaluate((text) => {
     const result = window.__hb.engine.load(text)

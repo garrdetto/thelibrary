@@ -347,7 +347,7 @@ uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
   flush();
   scene_.updateVisibility();
   const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
-  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible(), &scene_.hiddenItems());
+  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible(), &scene_.hiddenItems(), &scene_.digMap());
   return writePick(hit);
 }
 

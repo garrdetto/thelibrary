@@ -93,7 +93,7 @@ fn lawnMacro(world: vec3f) -> vec3f {
   return tone;
 }
 
-/** The graded ground's height at a point, bilinear between the height map's samples (0 on a level lot). */
+/** The graded ground's height at a point, on the same two triangles per cell as the ground mesh (0 on a level lot). */
 fn groundHeightAt(p: vec2f) -> f32 {
   if (frame.terrain.w < 0.5) { return 0.0; }
   let size = vec2i(textureDimensions(groundHeights));
@@ -104,7 +104,12 @@ fn groundHeightAt(p: vec2f) -> f32 {
   let h10 = textureLoad(groundHeights, i0 + vec2i(1, 0), 0).r;
   let h01 = textureLoad(groundHeights, i0 + vec2i(0, 1), 0).r;
   let h11 = textureLoad(groundHeights, i0 + vec2i(1, 1), 0).r;
-  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+  if (abs(h00 - h11) <= abs(h10 - h01)) {
+    if (f.x >= f.y) { return h00 + f.x * (h10 - h00) + f.y * (h11 - h10); }
+    return h00 + f.y * (h01 - h00) + f.x * (h11 - h01);
+  }
+  if (f.x + f.y <= 1.0) { return h00 + f.x * (h10 - h00) + f.y * (h01 - h00); }
+  return h11 + (1.0 - f.x) * (h01 - h11) + (1.0 - f.y) * (h10 - h11);
 }
 
 /** Inside the rooms (and under the walls) of the storey at ground level, where the ground is dug out below the floor. */

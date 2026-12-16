@@ -134,11 +134,15 @@ export class BuildEditor {
         }
         this.cancelDrag()
         if (this.placer.cancel()) this.refreshHistory()
-        if (this.tools.active) this.setTool('select')
+        if (this.tools.active) this.setTool('select', { keepGrading: true })
         if (this.doc.selected !== 0) this.select(0)
         this.canvas.style.cursor = 'crosshair'
       },
-      opened: () => this.catalog.show(false),
+      opened: () => {
+        this.settleOthers()
+        this.catalog.show(false)
+      },
+      settleOthers: () => this.settleOthers(),
     })
     // The lot and catalog panels share a place on screen: opening one closes the other.
     button('btn-catalog').addEventListener('click', () => {
@@ -222,12 +226,25 @@ export class BuildEditor {
     return id
   }
 
+  /** True while the user is in the middle of an edit: a drag, a drawing, a grading stroke, a lawn slider or an item preview. */
+  get editing() {
+    return this.drag !== null || this.tools.busy || this.lot.busy || this.placer.active
+  }
+
   /** Ends any drag or drawing preview, so the document holds only what the user placed. */
   settle() {
     this.lot.settle()
+    this.settleOthers()
+  }
+
+  /** Ends a drag, a drawing preview or an item preview, leaving the lot panel's own edits alone. */
+  private settleOthers() {
     this.cancelDrag()
     this.tools.cancel()
-    if (this.placer.cancel()) this.refreshHistory()
+    if (this.placer.cancel()) {
+      this.canvas.style.cursor = ''
+      this.refreshHistory()
+    }
   }
 
   /** Starts placing a catalog item, or (from the keyboard) places it near the middle of the view at once. */
@@ -254,8 +271,9 @@ export class BuildEditor {
     }
   }
 
-  setTool(tool: ToolName) {
-    if (tool !== 'select') this.lot.setMode(null)
+  /** Switching tools stops grading, except when a brush itself drops the drawing tool. */
+  setTool(tool: ToolName, options: { keepGrading?: boolean } = {}) {
+    if (!options.keepGrading) this.lot.setMode(null)
     this.cancelDrag()
     if (this.placer.cancel()) {
       this.canvas.style.cursor = ''
@@ -584,6 +602,11 @@ export class BuildEditor {
       if (this.doc.selected !== 0) {
         this.select(0)
         this.hooks.announce('Selection cleared.')
+        return
+      }
+      if (this.lot.open) {
+        this.lot.show(false)
+        this.hooks.announce('Lot and lawn panel closed.')
         return
       }
       this.hooks.leaveView()

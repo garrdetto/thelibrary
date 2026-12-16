@@ -1504,3 +1504,117 @@ TEST_CASE("picking finds graded ground, and its slope") {
   hit = pick(document, down, PickGroundOnly);
   CHECK(hit.point.y == doctest::Approx(0.0f));
 }
+
+TEST_CASE("the ground's height lies on the triangles the ground mesh draws") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  // One corner of a cell at 4 m, the other three level: the mesh bends along the other diagonal, so the cell's
+  // centre is on level ground, not the bilinear 1 m.
+  const uint32_t c = grid.columns / 2;
+  const uint32_t r = grid.rows / 2;
+  lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] = 4.0f;
+  const glm::vec2 corner = grid.origin + glm::vec2(static_cast<float>(c), static_cast<float>(r)) * grid.cell;
+  CHECK(groundHeight(lot, corner) == doctest::Approx(4.0f));
+  CHECK(groundHeight(lot, corner + glm::vec2(grid.cell * 0.5f)) == doctest::Approx(0.0f).epsilon(1e-5));
+
+  // A rough graded lot: every triangle of the mesh inside the lot agrees with groundHeight across its face.
+  GradeStroke dab;
+  for (int i = 0; i < 12; ++i) {
+    dab.mode = i % 3 == 0 ? GradeMode::Lower : GradeMode::Raise;
+    dab.to = {static_cast<float>((i * 7) % 20) - 10.0f, static_cast<float>((i * 5) % 16) - 8.0f};
+    dab.radius = 0.6f + static_cast<float>(i % 4);
+    dab.strength = 1.0f;
+    grade(lot, dab);
+  }
+  const hb::MeshData mesh = groundMesh(lot);
+  const glm::vec2 half(lot.width * 0.5f, lot.depth * 0.5f);
+  size_t tested = 0;
+  float worst = 0.0f;
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const glm::vec3 a = mesh.vertices[mesh.indices[i]].position;
+    const glm::vec3 b = mesh.vertices[mesh.indices[i + 1]].position;
+    const glm::vec3 d = mesh.vertices[mesh.indices[i + 2]].position;
+    const auto inside = [&half](const glm::vec3& p) { return std::abs(p.x) <= half.x && std::abs(p.z) <= half.y; };
+    if (!inside(a) || !inside(b) || !inside(d)) continue;
+    for (const glm::vec3 weights : {glm::vec3(1.0f / 3.0f), glm::vec3(0.6f, 0.3f, 0.1f), glm::vec3(0.1f, 0.2f, 0.7f)}) {
+      const glm::vec3 p = a * weights.x + b * weights.y + d * weights.z;
+      worst = std::max(worst, std::abs(groundHeight(lot, glm::vec2(p.x, p.z)) - p.y));
+    }
+    ++tested;
+  }
+  CHECK(tested > 1000);
+  CHECK(worst < 1e-3f);
+}
+
+TEST_CASE("clicks pass through ground dug out inside rooms; grading still reaches it") {
+  Document document;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  ObjectId next = 1;
+  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
+         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
+    Object side = wall(a, b, 0.2f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  Object stool = block({0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f});
+  stool.id = next++;
+  document.objects.push_back(stool);
+  document.nextId = next;
+  GradeStroke bank;
+  bank.mode = GradeMode::Level;
+  bank.to = {0.0f, 0.0f};
+  bank.fromHeight = 2.0f;
+  bank.radius = 10.0f;
+  REQUIRE(grade(document.lot, bank));
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) {
+    if (object.kind == ObjectKind::Wall) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  }
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  CHECK(dugOut(dig, {0.0f, 0.0f}));
+  CHECK_FALSE(dugOut(dig, {x + 0.5f, 0.0f}));
+
+  // Without the dig map the buried ground 2 m up would hide the stool; with it the click finds the stool.
+  CHECK(pick(document, downAt(0.0f, 0.0f), 0, kNoObject, &model).kind == PickKind::Ground);
+  const PickHit hit = pick(document, downAt(0.0f, 0.0f), 0, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(hit.kind == PickKind::Object);
+  CHECK(hit.id == stool.id);
+  // Grading picks the ground itself, dug out or not, and outside the room the bank is picked as usual.
+  const PickHit grading = pick(document, downAt(0.0f, 0.0f), PickGroundOnly, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(grading.kind == PickKind::Ground);
+  CHECK(grading.point.y == doctest::Approx(2.0f).epsilon(0.001));
+  const PickHit outside = pick(document, downAt(x + 1.0f, 0.0f), 0, kNoObject, &model, nullptr, nullptr, &dig);
+  CHECK(outside.kind == PickKind::Ground);
+  CHECK(outside.point.y == doctest::Approx(2.0f).epsilon(0.001));
+}
+
+TEST_CASE("each wall digs only its own footprint, so a thick wall elsewhere does not widen a room's cut") {
+  Document document;
+  ObjectId next = 1;
+  const float x = 4.0f;
+  const float z = 3.0f;
+  for (const auto& [a, b] : {std::pair{glm::vec2(-x, -z), glm::vec2(x, -z)}, std::pair{glm::vec2(x, -z), glm::vec2(x, z)},
+         std::pair{glm::vec2(x, z), glm::vec2(-x, z)}, std::pair{glm::vec2(-x, z), glm::vec2(-x, -z)}}) {
+    Object side = wall(a, b, 0.1f);
+    side.id = next++;
+    document.objects.push_back(side);
+  }
+  Object thick = wall({8.0f, -6.0f}, {12.0f, -6.0f}, 1.0f);
+  thick.id = next++;
+  document.objects.push_back(thick);
+  document.nextId = next;
+  const arch::Model model = arch::build(document);
+  std::vector<DigWall> walls;
+  for (const Object& object : document.objects) walls.push_back({object.a, object.b, object.thickness * 0.5f});
+  const DigMap dig = excavation(document.lot, model.rooms, walls);
+  CHECK(dugOut(dig, {0.0f, 0.0f}));
+  CHECK(dugOut(dig, {x + 0.04f, 0.0f}));
+  CHECK_FALSE(dugOut(dig, {x + 0.3f, 0.0f}));
+  CHECK(dugOut(dig, {10.0f, -6.4f}));
+  CHECK_FALSE(dugOut(dig, {10.0f, -7.0f}));
+}

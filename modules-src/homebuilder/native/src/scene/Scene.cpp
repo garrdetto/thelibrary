@@ -96,7 +96,7 @@ void Scene::syncLot(const doc::Document& document) {
   heightMap_ = doc::groundHeightMap(document.lot);
   groundRange_ = doc::groundRange(document.lot);
   groundVersion_++;
-  dugReach_ = -1.0f;
+  digBuilt_ = false;
   updateDig(document);
 }
 
@@ -105,15 +105,17 @@ void Scene::updateDig(const doc::Document& document) {
   for (const arch::Room& room : arch_.rooms) {
     if (room.level == 0) rooms.push_back(room.polygon);
   }
-  float thickest = 0.0f;
+  std::vector<doc::DigWall> walls;
   for (const doc::Object& object : document.objects) {
-    if (object.kind == doc::ObjectKind::Wall && object.level == 0) thickest = std::max(thickest, object.thickness);
+    if (object.kind == doc::ObjectKind::Wall && object.level == 0) walls.push_back({object.a, object.b, object.thickness * 0.5f});
   }
-  const float reach = thickest * 0.5f;
-  if (rooms == dugRooms_ && reach == dugReach_) return;
+  const glm::vec2 lot(document.lot.width, document.lot.depth);
+  if (rooms == dugRooms_ && walls == dugWalls_ && lot == dugLot_ && digBuilt_) return;
   dugRooms_ = std::move(rooms);
-  dugReach_ = reach;
-  digMap_ = doc::excavation(document.lot, arch_.rooms, reach);
+  dugWalls_ = walls;
+  dugLot_ = lot;
+  digBuilt_ = true;
+  digMap_ = doc::excavation(document.lot, arch_.rooms, walls);
   digVersion_++;
 }
 

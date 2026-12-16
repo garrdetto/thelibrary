@@ -83,6 +83,16 @@ void sanitizeLawn(Lawn& lawn) {
   if (lawn.angle <= -90.0f) lawn.angle = 90.0f;
 }
 
+static float cellHeight(float h00, float h10, float h01, float h11, float fx, float fz) {
+  // The same two triangles the ground mesh draws: split along the diagonal that bends least.
+  if (std::abs(h00 - h11) <= std::abs(h10 - h01)) {
+    if (fx >= fz) return h00 + fx * (h10 - h00) + fz * (h11 - h10);
+    return h00 + fz * (h01 - h00) + fx * (h11 - h01);
+  }
+  if (fx + fz <= 1.0f) return h00 + fx * (h10 - h00) + fz * (h01 - h00);
+  return h11 + (1.0f - fx) * (h01 - h11) + (1.0f - fz) * (h10 - h11);
+}
+
 float groundHeight(const Lot& lot, glm::vec2 point) {
   const Terrain& terrain = lot.terrain;
   if (terrain.flat() || !finite2(point)) return 0.0f;
@@ -96,9 +106,8 @@ float groundHeight(const Lot& lot, glm::vec2 point) {
   const uint32_t r0 = std::min(static_cast<uint32_t>(local.y), grid.rows - 2);
   const float fx = local.x - static_cast<float>(c0);
   const float fz = local.y - static_cast<float>(r0);
-  const float top = sampleAt(terrain, c0, r0) * (1.0f - fx) + sampleAt(terrain, c0 + 1, r0) * fx;
-  const float bottom = sampleAt(terrain, c0, r0 + 1) * (1.0f - fx) + sampleAt(terrain, c0 + 1, r0 + 1) * fx;
-  const float height = top * (1.0f - fz) + bottom * fz;
+  const float height = cellHeight(sampleAt(terrain, c0, r0), sampleAt(terrain, c0 + 1, r0), sampleAt(terrain, c0, r0 + 1),
+    sampleAt(terrain, c0 + 1, r0 + 1), fx, fz);
   const float outside = glm::length(point - inside);
   if (outside <= 0.0f) return height;
   const float t = std::clamp(outside / kTerrainMargin, 0.0f, 1.0f);
@@ -304,7 +313,7 @@ HeightMap groundHeightMap(const Lot& lot) {
   return map;
 }
 
-DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, float halfThickness) {
+DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const std::vector<DigWall>& walls) {
   DigMap map;
   bool any = false;
   for (const arch::Room& room : rooms) any = any || (room.level == 0 && room.polygon.size() >= 3);
@@ -315,17 +324,8 @@ DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, float ha
   map.height = std::clamp(static_cast<uint32_t>(std::ceil(map.size.y / kDigTexel)), 1u, kMaxDigTexels);
   map.texels.assign(static_cast<size_t>(map.width) * map.height, 0);
   const glm::vec2 texel = map.size / glm::vec2(static_cast<float>(map.width), static_cast<float>(map.height));
-  const float reach = std::max(halfThickness, 0.0f) + 0.02f;
-  for (const arch::Room& room : rooms) {
-    if (room.level != 0 || room.polygon.size() < 3) continue;
-    glm::vec2 lo = room.polygon.front();
-    glm::vec2 hi = lo;
-    for (const glm::vec2& p : room.polygon) {
-      lo = glm::min(lo, p);
-      hi = glm::max(hi, p);
-    }
-    lo -= glm::vec2(reach);
-    hi += glm::vec2(reach);
+  constexpr float kSeam = 0.02f;
+  const auto fill = [&](glm::vec2 lo, glm::vec2 hi, const auto& covered) {
     const int x0 = std::max(0, static_cast<int>(std::floor((lo.x - map.min.x) / texel.x)));
     const int x1 = std::min(static_cast<int>(map.width) - 1, static_cast<int>(std::ceil((hi.x - map.min.x) / texel.x)));
     const int y0 = std::max(0, static_cast<int>(std::floor((lo.y - map.min.y) / texel.y)));
@@ -334,23 +334,52 @@ DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, float ha
       for (int x = x0; x <= x1; ++x) {
         uint8_t& out = map.texels[static_cast<size_t>(y) * map.width + static_cast<size_t>(x)];
         if (out) continue;
-        const glm::vec2 p = map.min + (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + 0.5f) * texel;
-        bool inside = false;
-        float nearest = 1e9f;
-        const size_t n = room.polygon.size();
-        for (size_t i = 0, j = n - 1; i < n; j = i++) {
-          const glm::vec2 a = room.polygon[i];
-          const glm::vec2 b = room.polygon[j];
-          if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-          const glm::vec2 ab = b - a;
-          const float t = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-8f), 0.0f, 1.0f);
-          nearest = std::min(nearest, glm::length(p - (a + ab * t)));
-        }
-        if (inside || nearest <= reach) out = 255;
+        if (covered(map.min + (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + 0.5f) * texel)) out = 255;
       }
     }
+  };
+  const auto segmentDistance = [](glm::vec2 p, glm::vec2 a, glm::vec2 b) {
+    const glm::vec2 ab = b - a;
+    const float t = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-8f), 0.0f, 1.0f);
+    return glm::length(p - (a + ab * t));
+  };
+  for (const arch::Room& room : rooms) {
+    if (room.level != 0 || room.polygon.size() < 3) continue;
+    glm::vec2 lo = room.polygon.front();
+    glm::vec2 hi = lo;
+    for (const glm::vec2& p : room.polygon) {
+      lo = glm::min(lo, p);
+      hi = glm::max(hi, p);
+    }
+    fill(lo - glm::vec2(kSeam), hi + glm::vec2(kSeam), [&](glm::vec2 p) {
+      bool inside = false;
+      float nearest = 1e9f;
+      const size_t n = room.polygon.size();
+      for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        const glm::vec2 a = room.polygon[i];
+        const glm::vec2 b = room.polygon[j];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        nearest = std::min(nearest, segmentDistance(p, a, b));
+      }
+      return inside || nearest <= kSeam;
+    });
+  }
+  // Each wall only digs its own footprint, so one thick wall never widens the cut around other rooms.
+  for (const DigWall& wall : walls) {
+    const float reach = std::max(wall.half, 0.0f) + kSeam;
+    fill(glm::min(wall.a, wall.b) - glm::vec2(reach), glm::max(wall.a, wall.b) + glm::vec2(reach),
+      [&](glm::vec2 p) { return segmentDistance(p, wall.a, wall.b) <= reach; });
   }
   return map;
+}
+
+bool dugOut(const DigMap& map, glm::vec2 point) {
+  if (map.texels.size() != static_cast<size_t>(map.width) * map.height || map.size.x <= 0.0f || map.size.y <= 0.0f) return false;
+  const glm::vec2 uv = (point - map.min) / map.size;
+  if (!(uv.x >= 0.0f && uv.y >= 0.0f && uv.x < 1.0f && uv.y < 1.0f)) return false;
+  const uint32_t x = std::min(static_cast<uint32_t>(uv.x * static_cast<float>(map.width)), map.width - 1);
+  const uint32_t y = std::min(static_cast<uint32_t>(uv.y * static_cast<float>(map.height)), map.height - 1);
+  return map.texels[static_cast<size_t>(y) * map.width + x] != 0;
 }
 
 std::string_view lawnPatternKey(LawnPattern pattern) {

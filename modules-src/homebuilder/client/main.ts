@@ -224,7 +224,8 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
 
   const scheduleRecovery = () => {
     window.clearTimeout(recoveryTimer)
-    recoveryTimer = window.setTimeout(writeDraft, RECOVERY_DELAY_MS)
+    // The draft waits for an edit in progress to end rather than cutting it short.
+    recoveryTimer = window.setTimeout(() => (editor.editing ? scheduleRecovery() : writeDraft()), RECOVERY_DELAY_MS)
   }
 
   const resize = () => {

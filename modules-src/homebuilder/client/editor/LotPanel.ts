@@ -13,6 +13,8 @@ export type LotHooks = {
   /** Called as grading starts (so the editor can drop other tools) and stops. */
   grading: (on: boolean) => void
   opened: () => void
+  /** Ends any other edit in progress (a drag, a drawing, an item preview) before the panel starts one of its own. */
+  settleOthers: () => void
 }
 
 const modeNames: Record<number, string> = {
@@ -50,6 +52,8 @@ export class LotPanel {
   mode: number | null = null
   private stroke: Stroke | null = null
   private lawnOpen = false
+  /** The lawn as the document holds it; a control only changes its own setting, so the rest keep their exact values. */
+  private lawn: LawnSettings = defaultLawn
   private readonly modeButtons: HTMLButtonElement[]
   private readonly radius: HTMLInputElement
   private readonly strength: HTMLInputElement
@@ -88,12 +92,12 @@ export class LotPanel {
     }
     this.radius.addEventListener('input', () => this.sendOverlay())
     // Dragging a lawn slider previews the change live and keeps it as one undo step when let go.
-    for (const control of [this.lawnInputs.length, this.lawnInputs.stripe, this.lawnInputs.angle]) {
-      control.addEventListener('input', () => this.previewLawn())
-      control.addEventListener('change', () => this.commitLawn())
+    for (const field of ['length', 'stripe', 'angle'] as const) {
+      this.lawnInputs[field].addEventListener('input', () => this.previewLawn(field))
+      this.lawnInputs[field].addEventListener('change', () => this.commitLawn())
     }
     this.lawnInputs.pattern.addEventListener('change', () => {
-      this.previewLawn()
+      this.previewLawn('pattern')
       this.commitLawn()
       this.hooks.announce(`Lawn mown in ${this.lawnInputs.pattern.selectedOptions[0]?.textContent?.toLowerCase() ?? 'a new pattern'}.`)
     })
@@ -172,7 +176,8 @@ export class LotPanel {
     } catch {
       lawn = defaultLawn
     }
-    this.lawnInputs.pattern.value = LAWN_PATTERNS.includes(lawn.pattern) ? lawn.pattern : 'stripes'
+    this.lawn = { ...lawn, pattern: LAWN_PATTERNS.includes(lawn.pattern) ? lawn.pattern : 'stripes' }
+    this.lawnInputs.pattern.value = this.lawn.pattern
     this.lawnInputs.length.value = String(lawn.length)
     this.lawnInputs.stripe.value = String(lawn.stripe)
     this.lawnInputs.angle.value = String(lawn.angle)
@@ -291,31 +296,29 @@ export class LotPanel {
   }
 
   private sendOverlay(point: GroundPoint | null = null) {
-    const contours = this.contours.checked || this.mode !== null
+    const contours = this.contours.checked
     const engine = this.hooks.engine
     if (this.mode !== null && point) engine.setGroundOverlay(contours, point.x, point.z, this.brushRadius())
     else engine.setGroundOverlay(contours)
     engine.flush()
   }
 
-  private lawnValues(): LawnSettings {
-    const number = (element: HTMLInputElement, fallback: number) => (Number.isFinite(Number(element.value)) ? Number(element.value) : fallback)
-    return {
-      pattern: (LAWN_PATTERNS as readonly string[]).includes(this.lawnInputs.pattern.value) ? (this.lawnInputs.pattern.value as LawnPatternKey) : 'stripes',
-      length: number(this.lawnInputs.length, defaultLawn.length),
-      stripe: number(this.lawnInputs.stripe, defaultLawn.stripe),
-      angle: number(this.lawnInputs.angle, defaultLawn.angle),
-    }
-  }
-
-  private previewLawn() {
+  private previewLawn(field: keyof LawnSettings) {
     const engine = this.hooks.engine
     if (!this.lawnOpen) {
       this.cancelStroke()
+      this.hooks.settleOthers()
       engine.begin()
       this.lawnOpen = true
     }
-    engine.setLawn(this.lawnValues())
+    if (field === 'pattern') {
+      const value = this.lawnInputs.pattern.value
+      this.lawn = { ...this.lawn, pattern: (LAWN_PATTERNS as readonly string[]).includes(value) ? (value as LawnPatternKey) : 'stripes' }
+    } else {
+      const value = Number(this.lawnInputs[field].value)
+      if (Number.isFinite(value)) this.lawn = { ...this.lawn, [field]: value }
+    }
+    engine.setLawn(this.lawn)
     engine.flush()
   }
 

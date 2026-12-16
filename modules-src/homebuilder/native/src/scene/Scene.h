@@ -170,7 +170,9 @@ private:
   doc::DigMap digMap_;
   uint64_t digVersion_ = 1;
   std::vector<std::vector<glm::vec2>> dugRooms_;
-  float dugReach_ = -1.0f;
+  std::vector<doc::DigWall> dugWalls_;
+  glm::vec2 dugLot_{0.0f};
+  bool digBuilt_ = false;
   glm::vec4 groundOverlay_{0.0f};
   void updateDig(const doc::Document& document);
   uint32_t finishBase_ = 0;
