@@ -114,7 +114,7 @@ const styleBit = (label: string, bit: number): ChoiceField => ({
   },
 })
 
-const deckFields: Field[] = [
+const deckFields = (onWall: boolean): Field[] => [
   axis('Deck height (m)', 'position', 1, 0.05, 0.05, 6),
   axis('Width (m)', 'size', 0, 0.1, 0.6, 30),
   axis('Depth (m)', 'size', 2, 0.1, 0.6, 20),
@@ -132,7 +132,7 @@ const deckFields: Field[] = [
   styleBit('Railing at the front', 1 << DeckSide.Front),
   styleBit('Railing on the left', 1 << DeckSide.Left),
   styleBit('Railing on the right', 1 << DeckSide.Right),
-  styleBit('Railing at the back', 1 << DeckSide.Back),
+  ...(onWall ? [] : [styleBit('Railing at the back', 1 << DeckSide.Back)]),
   {
     type: 'choice',
     label: 'Stairs',
@@ -141,7 +141,7 @@ const deckFields: Field[] = [
       { value: DeckSide.Front + 1, label: 'Front' },
       { value: DeckSide.Left + 1, label: 'Left' },
       { value: DeckSide.Right + 1, label: 'Right' },
-      { value: DeckSide.Back + 1, label: 'Back' },
+      ...(onWall ? [] : [{ value: DeckSide.Back + 1, label: 'Back' }]),
     ],
     get: (record) => record.model,
     set: (record, value) => {
@@ -194,7 +194,7 @@ const fieldsByKind: Record<string, Field[]> = {
     },
     ...itemSize,
   ],
-  [ObjectKind.Deck]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), yaw, ...deckFields],
+  [ObjectKind.Deck]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), yaw, ...deckFields(false)],
   [DECK_ON_WALL]: [
     axis('From wall start (m)', 'position', 0, 0.05, 0),
     {
@@ -209,7 +209,7 @@ const fieldsByKind: Record<string, Field[]> = {
         record.position[2] = value < 0 ? -1 : 1
       },
     },
-    ...deckFields,
+    ...deckFields(true),
   ],
   [ObjectKind.Block]: [
     axis('X (m)', 'position', 0, 0.05),

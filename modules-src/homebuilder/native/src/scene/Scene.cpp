@@ -340,6 +340,7 @@ void Scene::updateVisibility() {
     }
   }
   partVisible_.resize(arch_.parts.size());
+  shownDecks_.clear();
   for (size_t i = 0; i < arch_.parts.size(); ++i) {
     const arch::Part& part = arch_.parts[i];
     bool show = false;
@@ -359,6 +360,7 @@ void Scene::updateVisibility() {
       show = part.variants & variant;
     }
     partVisible_[i] = show ? 1 : 0;
+    if (show && part.role == arch::Role::Deck) shownDecks_.insert(part.owner);
     if (i < archEntities_.size()) registry_.get<MeshRenderer>(archEntities_[i]).visible = show;
   }
 

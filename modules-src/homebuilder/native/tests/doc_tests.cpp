@@ -2148,3 +2148,130 @@ TEST_CASE("deck boards run at their angle and their UVs follow the grain along e
   }
   CHECK(checked > 10);
 }
+
+TEST_CASE("deck stairs settle on a riser count that fits where they land, even where the ground rises toward them") {
+  // Flat for a metre past the deck's front edge (z = 1.5), then up 0.4 m over the next half metre: guessing the landing from
+  // the riser count used to swing between four and six risers and leave the last guess buried.
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, 0.0f);
+  for (uint32_t row = 0; row < grid.rows; ++row) {
+    const float z = grid.origin.y + static_cast<float>(row) * grid.cell;
+    const float height = z <= 2.5f ? 0.0f : 0.4f;
+    for (uint32_t column = 0; column < grid.columns; ++column) lot.terrain.heights[row * grid.columns + column] = height;
+  }
+  Object deck = freeDeck({0.0f, 0.0f}, 0.0f, 4.0f, 3.0f, 1.0f);
+  deck.id = 1;
+  deck.model = 1;
+  deck.a = {0.0f, 1.2f};
+  sanitize(deck, lot);
+  const hb::deck::Frame frame = hb::deck::frame(deck, nullptr);
+  const hb::deck::Stairs run = hb::deck::stairs(deck, frame, lot);
+  REQUIRE(run.risers > 0);
+  CHECK(run.rise <= hb::deck::kMaxRise + 1e-5f);
+  const float reach = static_cast<float>(run.risers - 1) * run.run + run.run * 0.5f;
+  CHECK(run.foot == doctest::Approx(groundHeight(lot, {0.0f, 1.5f + reach})).epsilon(1e-4));
+  CHECK(run.rise * static_cast<float>(run.risers) == doctest::Approx(1.0f - run.foot).epsilon(1e-4));
+  for (int tread = 1; tread < run.risers; ++tread) {
+    const float at = 1.5f + static_cast<float>(tread - 1) * run.run + run.run * 0.5f;
+    CHECK(groundHeight(lot, {0.0f, at}) <= 1.0f - run.rise * static_cast<float>(tread) + 0.02f);
+  }
+  // Ground falling away steeper than a stair: the run goes on down to where the slope levels out, its foot on the ground.
+  Lot cliff;
+  cliff.terrain = lot.terrain;
+  for (uint32_t row = 0; row < grid.rows; ++row) {
+    const float z = grid.origin.y + static_cast<float>(row) * grid.cell;
+    for (uint32_t column = 0; column < grid.columns; ++column) cliff.terrain.heights[row * grid.columns + column] = z <= 1.5f ? 0.0f : std::max(-8.0f, -(z - 1.5f));
+  }
+  const hb::deck::Stairs down = hb::deck::stairs(deck, frame, cliff);
+  REQUIRE(down.risers > 0);
+  CHECK(down.rise <= hb::deck::kMaxRise + 1e-5f);
+  const float downReach = static_cast<float>(down.risers - 1) * down.run + down.run * 0.5f;
+  CHECK(down.foot == doctest::Approx(groundHeight(cliff, {0.0f, 1.5f + downReach})).epsilon(1e-4));
+}
+
+TEST_CASE("a deck on a wall at the lot's edge keeps its place when the wall goes, through undo, redo and reload") {
+  Editor editor;
+  const ObjectId wallId = editor.create(wall({-4.0f, 11.0f}, {4.0f, 11.0f}));
+  // Out toward +z, past the 24 m lot's edge at z = 12.
+  const ObjectId deckId = editor.create(deckOn(wallId, 4.0f, 1.0f, 4.0f, 4.0f, 0.8f));
+  REQUIRE(deckId != kNoObject);
+  const auto cornersOf = [&]() {
+    const Object* deck = editor.document().find(deckId);
+    const Object* host = deck->host != kNoObject ? editor.document().find(deck->host) : nullptr;
+    return hb::deck::corners(*deck, hb::deck::frame(*deck, host));
+  };
+  const auto standing = cornersOf();
+  CHECK(std::max({standing[0].y, standing[1].y, standing[2].y, standing[3].y}) == doctest::Approx(15.1f));
+  const auto same = [&](const std::array<glm::vec2, 4>& corners) {
+    // The corner order follows the deck's own frame, which detaching keeps.
+    for (int i = 0; i < 4; ++i) {
+      if (glm::distance(corners[i], standing[i]) > 2e-3f) return false;
+    }
+    return true;
+  };
+  REQUIRE(editor.remove(wallId) == EditStatus::Ok);
+  CHECK(same(cornersOf()));
+  const std::string json = toJson(editor.document());
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(toJson(loaded) == json);
+  REQUIRE(editor.undo());
+  CHECK(editor.document().find(deckId)->host == wallId);
+  CHECK(same(cornersOf()));
+  REQUIRE(editor.redo());
+  CHECK(same(cornersOf()));
+}
+
+TEST_CASE("a deck on a wall takes no stairs on its back, the wall's side") {
+  Lot lot;
+  Object deck = deckOn(1, 2.0f, 1.0f, 3.0f, 2.0f, 1.0f);
+  deck.id = 2;
+  deck.model = static_cast<uint32_t>(DeckSide::Back) + 1;
+  sanitize(deck, lot);
+  CHECK(deck.model == kNoStairs);
+  Object free = freeDeck({0.0f, 0.0f}, 0.0f, 3.0f, 2.0f, 1.0f);
+  free.model = static_cast<uint32_t>(DeckSide::Back) + 1;
+  sanitize(free, lot);
+  CHECK(free.model == static_cast<uint32_t>(DeckSide::Back) + 1);
+}
+
+TEST_CASE("a deck or item that names a host must name a valid one, or the record is dropped") {
+  for (const char* host : {"-1", "2.5", "\"3\"", "null", "0"}) {
+    const std::string json = std::string(R"({"schema":5,"units":"m","name":"x","lot":{"width":30,"depth":24},"nextId":4,"objects":[)") +
+      R"({"id":1,"kind":"wall","level":0,"a":[-4,0],"b":[4,0],"height":3,"thickness":0.2,"finish":"siding-grey","inside":"drywall-white"},)" +
+      R"({"id":2,"kind":"deck","level":0,"host":)" + host + R"(,"offset":3,"side":1,"elevation":0.6,"width":3,"depth":2,"boards":0,"railings":[],"lights":[],"finish":"deck-cedar","railing":"trim-white"},)" +
+      R"({"id":3,"kind":"item","model":"armchair-classic","level":0,"host":)" + host + R"(,"offset":2,"elevation":1,"side":1}]})";
+    Document loaded;
+    const LoadResult result = fromJson(json, loaded);
+    CAPTURE(host);
+    REQUIRE(result.ok);
+    CHECK(loaded.objects.size() == 1);
+    CHECK(loaded.objects[0].kind == ObjectKind::Wall);
+  }
+}
+
+TEST_CASE("decks past the document's geometry budget are drawn as plain slabs, so the largest documents stay in memory") {
+  Document document;
+  for (uint32_t i = 0; i < 400; ++i) {
+    Object deck = freeDeck({0.0f, 0.0f}, 0.0f, kMaxDeckWidth, kMaxDeckDepth, 2.0f);
+    deck.id = i + 1;
+    deck.style = 0b1111u | kDeckPostLights | kDeckStairLights;
+    deck.model = 1;
+    deck.a = {0.0f, kMaxStairWidth};
+    document.objects.push_back(deck);
+  }
+  document.nextId = 401;
+  const hb::arch::Model model = hb::arch::build(document);
+  size_t vertices = 0;
+  std::unordered_set<ObjectId> owners;
+  for (const hb::arch::Part& part : model.parts) {
+    vertices += part.mesh.vertices.size();
+    owners.insert(part.owner);
+  }
+  CHECK(vertices <= hb::deck::kMaxDeckVertices + 400 * 24);
+  // Every deck is still drawn.
+  CHECK(owners.size() == 400);
+}

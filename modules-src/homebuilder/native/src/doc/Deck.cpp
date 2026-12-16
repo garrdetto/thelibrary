@@ -570,24 +570,29 @@ Stairs stairs(const Object& deck, const Frame& f, const doc::Lot& lot) {
   const Edge e = edgeOf(deck, side);
   const Gap gap = stairGap(deck, side, e);
   const glm::vec2 middle = e.start + e.dir * ((gap.from + gap.to) * 0.5f);
-  // Find where the stairs land: each guess of their length moves the landing, and with it the ground's height there.
-  float foot = doc::groundHeight(lot, f.world(middle.x, middle.y));
-  for (int i = 0; i < 6; ++i) {
-    const float height = f.elevation - foot;
-    if (height < 0.05f) return out;
-    const int risers = static_cast<int>(std::ceil(height / kMaxRise - 1e-4f));
+  // Try each riser count from the fewest: the first whose landing lies low enough for risers of at most kMaxRise, with no
+  // tread buried in the slope on the way down, is the run a builder would choose. Ground too steep for any straight run
+  // within kMaxRisers gets no stairs.
+  for (int risers = 1; risers <= kMaxRisers; ++risers) {
     const float reach = static_cast<float>(risers - 1) * kTread + kTread * 0.5f;
     const glm::vec2 land = middle + e.out * reach;
-    const float next = doc::groundHeight(lot, f.world(land.x, land.y));
-    if (std::abs(next - foot) < 0.002f) break;
-    foot = next;
+    const float foot = doc::groundHeight(lot, f.world(land.x, land.y));
+    const float height = f.elevation - foot;
+    if (risers == 1 && height < 0.05f) return out;
+    if (height < 0.05f || height / static_cast<float>(risers) > kMaxRise + 1e-4f) continue;
+    const float rise = height / static_cast<float>(risers);
+    bool clear = true;
+    for (int tread = 1; tread < risers && clear; ++tread) {
+      const glm::vec2 at = middle + e.out * (static_cast<float>(tread - 1) * kTread + kTread * 0.5f);
+      clear = doc::groundHeight(lot, f.world(at.x, at.y)) <= f.elevation - rise * static_cast<float>(tread) + 0.02f;
+    }
+    if (!clear) continue;
+    out.risers = risers;
+    out.rise = rise;
+    out.run = kTread;
+    out.foot = foot;
+    return out;
   }
-  const float height = f.elevation - foot;
-  if (height < 0.05f) return out;
-  out.risers = std::max(1, static_cast<int>(std::ceil(height / kMaxRise - 1e-4f)));
-  out.rise = height / static_cast<float>(out.risers);
-  out.run = kTread;
-  out.foot = foot;
   return out;
 }
 
@@ -604,6 +609,20 @@ Geometry build(const Object& deck, const Object* wall, const doc::Lot& lot) {
     if (!mesh.empty()) out.meshes.emplace_back(finish, std::move(mesh));
   }
   out.lights = std::move(c.lights);
+  return out;
+}
+
+Geometry buildSimple(const Object& deck, const Object* wall) {
+  Geometry out;
+  const Frame f = frame(deck, wall);
+  const doc::Lot flat{};
+  Context c{deck, f, flat, {}, {}, deck.finish, deck.finish2};
+  const float hw = deck.size.x * 0.5f;
+  const float hd = deck.size.z * 0.5f;
+  c.box(c.boards, {-hw, f.elevation - kBoardThickness - kJoistDepth, -hd}, {hw, f.elevation, hd}, c.axisX());
+  for (auto& [finish, mesh] : c.meshes.byFinish) {
+    if (!mesh.empty()) out.meshes.emplace_back(finish, std::move(mesh));
+  }
   return out;
 }
 

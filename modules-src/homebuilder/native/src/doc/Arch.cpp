@@ -699,10 +699,25 @@ std::vector<Room> findRooms(const Document& document, uint32_t level) {
   return rooms;
 }
 
-void buildDeck(Model& model, const Object& deck, const Document& document) {
+void buildDeck(Model& model, const Object& deck, const Document& document, size_t& deckVertices) {
   const Object* wall = deck.host != doc::kNoObject ? document.find(deck.host) : nullptr;
   if (deck.host != doc::kNoObject && (!wall || wall->kind != ObjectKind::Wall)) return;
-  deck::Geometry geometry = deck::build(deck, wall, document.lot);
+  // Decks are built in document order until their detailed geometry reaches the budget; the rest are plain slabs, so no
+  // valid document can exhaust memory (5,000 of the largest decks would need gigabytes).
+  deck::Geometry geometry;
+  if (deckVertices < deck::kMaxDeckVertices) {
+    geometry = deck::build(deck, wall, document.lot);
+    size_t count = 0;
+    for (const auto& entry : geometry.meshes) count += entry.second.vertices.size();
+    if (deckVertices + count > deck::kMaxDeckVertices) {
+      deckVertices = deck::kMaxDeckVertices;
+      geometry = deck::buildSimple(deck, wall);
+    } else {
+      deckVertices += count;
+    }
+  } else {
+    geometry = deck::buildSimple(deck, wall);
+  }
   for (auto& [finish, mesh] : geometry.meshes) {
     Part part;
     part.owner = deck.id;
@@ -767,9 +782,10 @@ Model build(const Document& document) {
     }
   }
   for (const Room& room : model.rooms) buildFloors(model, room);
+  size_t deckVertices = 0;
   for (const Object& object : document.objects) {
     if (object.kind == ObjectKind::Roof) buildRoof(model, object);
-    if (object.kind == ObjectKind::Deck) buildDeck(model, object, document);
+    if (object.kind == ObjectKind::Deck) buildDeck(model, object, document, deckVertices);
   }
   return model;
 }

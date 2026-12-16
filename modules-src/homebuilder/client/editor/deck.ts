@@ -64,7 +64,11 @@ export function ledgerDeck(wall: ObjectRecord, start: number, side: 1 | -1, curs
   const end = Math.max(0, Math.min(length, projected.offset))
   const width = Math.max(DECK_LIMITS.minSide, Math.abs(end - start))
   const middle = Math.max(0, Math.min(length, (start + end) * 0.5))
-  const out = wallSide(wall, cursor) === side ? projected.distance - wall.thickness * 0.5 : 0
+  // Depth is measured square to the wall, so a cursor past the wall's end does not stretch the deck.
+  const dx = wall.b[0] - wall.a[0]
+  const dz = wall.b[1] - wall.a[1]
+  const across = ((cursor[1] - wall.a[1]) * dx - (cursor[0] - wall.a[0]) * dz) / Math.max(length, 1e-6)
+  const out = across * side - wall.thickness * 0.5
   const depth = Math.max(DECK_LIMITS.minSide, Math.min(DECK_LIMITS.maxDepth, out))
   return deckDefaults({
     ...deckRecord(),

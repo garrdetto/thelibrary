@@ -531,7 +531,11 @@ export class BuildEditor {
     if (onWall(original)) {
       const host = plan.walls.find((wall) => wall.id === original.host)
       if (!host) return
-      const offset = this.fitOnWall(host, original, projectOnWall(host, point).offset)
+      // Slide by how far the pointer moved along the wall, so the part grabbed stays under the pointer.
+      const along = [host.b[0] - host.a[0], host.b[1] - host.a[1]]
+      const length = Math.hypot(along[0], along[1]) || 1
+      const moved = ((point[0] - drag.start[0]) * along[0] + (point[1] - drag.start[1]) * along[1]) / length
+      const offset = this.fitOnWall(host, original, original.position[0] + moved)
       this.engine.update({ ...copyRecord(original), position: [offset, original.position[1], original.position[2]] })
       return
     }

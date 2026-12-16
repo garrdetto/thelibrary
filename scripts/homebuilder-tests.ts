@@ -442,6 +442,9 @@ test('decks: the file shape, plan records, engine limits and the ledger tool', (
   assert.deepEqual(deck.position, [3, ledgerHeight(0), 1])
   assert.equal(deck.size[0], 4)
   assert.equal(deck.size[2], 3)
+  // Past the wall's end the depth is still measured square to the wall, not to the wall's end.
+  const past: [number, number] = [host.b[0] + (host.b[0] - host.a[0]) * 0.5, 3.1]
+  assert.equal(ledgerDeck(host, 1, 1, past).size[2], 3)
   // Dragging back across the wall keeps the deck on its side, at its least depth.
   assert.equal(ledgerDeck(host, 1, 1, [5, -2]).size[2], DECK_LIMITS.minSide)
   // A ledger high on an upper floor gets railings, posts lit and stairs; a low free deck has no railing.

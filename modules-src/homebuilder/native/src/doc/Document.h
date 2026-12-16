@@ -56,6 +56,9 @@ constexpr float kMinDeckElevation = 0.05f;
 constexpr float kMaxDeckElevation = 6.0f;
 constexpr float kMinStairWidth = 0.6f;
 constexpr float kMaxStairWidth = 4.0f;
+// How far past the lot's edge a free deck's centre may stand: as far as a deck on the thickest wall at the lot's edge
+// reaches, so a deck whose wall is deleted keeps its place.
+constexpr float kDeckReach = 0.5f * kMaxThickness + 0.5f * kMaxDeckDepth;
 
 enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7 };
 constexpr uint32_t kLastKind = 7;

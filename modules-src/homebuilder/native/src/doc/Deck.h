@@ -28,6 +28,10 @@ constexpr float kBalusterSize = 0.038f;
 constexpr float kBalusterGap = 0.095f;
 constexpr float kMaxRise = 0.19f;
 constexpr float kTread = 0.27f;
+// The most risers a straight run may have (6 m up plus 8 m of graded fall is 74).
+constexpr int kMaxRisers = 80;
+// Detailed deck geometry for the whole document stops here; decks past it are drawn as plain slabs.
+constexpr size_t kMaxDeckVertices = 2000000;
 // Lamp lenses: a finish of their own that glows (see Scene), not one of the document's finishes.
 constexpr uint32_t kLampFinish = 0xFFFFFFF0u;
 // Decks lower than this need no railing; stairs with more risers than this get handrails.
@@ -80,5 +84,8 @@ struct Geometry {
 };
 
 Geometry build(const doc::Object& deck, const doc::Object* wall, const doc::Lot& lot);
+
+/** A plain slab in the deck's outline and decking finish: what a deck past the document's geometry budget is drawn as. */
+Geometry buildSimple(const doc::Object& deck, const doc::Object* wall);
 
 }

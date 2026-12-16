@@ -58,6 +58,15 @@ double numberOr(yyjson_val* value, double fallback) {
   return value && yyjson_is_num(value) ? yyjson_get_num(value) : fallback;
 }
 
+/** An object's host from JSON: absent is no host; present, it must be a whole id in range, or the record is invalid. */
+std::optional<ObjectId> hostOf(yyjson_val* value) {
+  if (!value) return kNoObject;
+  if (!yyjson_is_num(value)) return std::nullopt;
+  const double host = yyjson_get_num(value);
+  if (!(host >= 1 && host <= kMaxObjectId && host == std::floor(host))) return std::nullopt;
+  return static_cast<ObjectId>(host);
+}
+
 glm::vec3 vec3Or(yyjson_val* value, glm::vec3 fallback) {
   if (!value || !yyjson_is_arr(value) || yyjson_arr_size(value) != 3) return fallback;
   return {static_cast<float>(numberOr(yyjson_arr_get(value, 0), fallback.x)), static_cast<float>(numberOr(yyjson_arr_get(value, 1), fallback.y)),
@@ -305,6 +314,8 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       if (clean.pitch >= 180.0f) clean.pitch = 0.0f;
       clean.style = object.style & kDeckStyleMask;
       clean.model = object.model <= kDeckSideCount ? object.model : kNoStairs;
+      // The back of a deck on a wall is the wall: no stairs there.
+      if (object.host != kNoObject && clean.model == static_cast<uint32_t>(DeckSide::Back) + 1) clean.model = kNoStairs;
       if (clean.model != kNoStairs) {
         const auto side = static_cast<DeckSide>(clean.model - 1);
         const float sideLength = side == DeckSide::Front || side == DeckSide::Back ? clean.size.x : clean.size.z;
@@ -318,8 +329,8 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
         clean.position.x = clampMm(object.position.x, 0.0f, 2.0f * kMaxLot);
         clean.position.z = object.position.z < 0.0f ? -1.0f : 1.0f;
       } else {
-        clean.position.x = clampMm(object.position.x, -halfW, halfW);
-        clean.position.z = clampMm(object.position.z, -halfD, halfD);
+        clean.position.x = clampMm(object.position.x, -halfW - kDeckReach, halfW + kDeckReach);
+        clean.position.z = clampMm(object.position.z, -halfD - kDeckReach, halfD + kDeckReach);
         clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
         if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
       }
@@ -739,8 +750,13 @@ LoadResult fromJson(std::string_view json, Document& out) {
           }
           object.model = *index;
           object.size = vec3Or(yyjson_obj_get(item, "size"), model(*index).size);
-          const double host = numberOr(yyjson_obj_get(item, "host"), 0);
-          object.host = host >= 1 && host <= kMaxObjectId && host == std::floor(host) ? static_cast<ObjectId>(host) : kNoObject;
+          // A record that names a host must name a valid one: a bad host drops the record, never turns it into a free one.
+          const std::optional<ObjectId> host = hostOf(yyjson_obj_get(item, "host"));
+          if (!host) {
+            skipped++;
+            continue;
+          }
+          object.host = *host;
           if (object.host != kNoObject) {
             object.position = {number("offset", 0), number("elevation", 0), number("side", 1) < 0 ? -1.0f : 1.0f};
           } else {
@@ -751,8 +767,13 @@ LoadResult fromJson(std::string_view json, Document& out) {
           break;
         }
         case ObjectKind::Deck: {
-          const double host = numberOr(yyjson_obj_get(item, "host"), 0);
-          object.host = host >= 1 && host <= kMaxObjectId && host == std::floor(host) ? static_cast<ObjectId>(host) : kNoObject;
+          // A record that names a host must name a valid one: a bad host drops the record, never turns it into a free one.
+          const std::optional<ObjectId> host = hostOf(yyjson_obj_get(item, "host"));
+          if (!host) {
+            skipped++;
+            continue;
+          }
+          object.host = *host;
           if (object.host != kNoObject) {
             object.position = {number("offset", 0), 0.0f, number("side", 1) < 0 ? -1.0f : 1.0f};
           } else {
