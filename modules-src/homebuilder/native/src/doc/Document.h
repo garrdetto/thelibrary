@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <string_view>
 #include <vector>
 
@@ -133,7 +134,8 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report = nullptr
 bool fitToDocument(Object& object, const Document& document);
 ValidationReport validate(Document& document);
 /** The first id at or after document.nextId (wrapping within 1..kMaxObjectId) that no object uses. */
-ObjectId allocateId(const Document& document);
+/** The cursor if it is free, else the next id after it that is neither in use nor in `reserved` (wrapping past the top). */
+ObjectId allocateId(const Document& document, const std::unordered_set<ObjectId>* reserved = nullptr);
 
 struct LoadResult {
   bool ok = false;

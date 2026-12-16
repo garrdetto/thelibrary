@@ -1188,3 +1188,64 @@ TEST_CASE("a low wall that bounds two rooms in part sets both rooms' ceilings") 
   CHECK(arch::ceilingAt(built, 0, {1.0f, 2.0f}) == doctest::Approx(2.4f));
   CHECK(arch::ceilingAt(built, 0, {6.0f, 2.0f}) == doctest::Approx(2.4f));
 }
+
+TEST_CASE("ids of items waiting off a too-small wall are never given to new objects") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  Document wrapped = editor.document();
+  Object top = block({4, 0, 4}, {1, 1, 1});
+  top.id = kMaxObjectId;
+  wrapped.objects.push_back(top);
+  wrapped.nextId = picture;
+  editor.replace(wrapped);
+  REQUIRE(editor.document().find(picture) != nullptr);
+  const std::string before = toJson(editor.document());
+
+  const auto shrinkThenAdd = [&]() {
+    REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+    Object wallEdit = *editor.document().find(host);
+    wallEdit.b = {0.2f, 0.0f};
+    REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+    REQUIRE(editor.document().find(picture) == nullptr);
+    const ObjectId first = editor.create(block({6, 0, 6}, {1, 1, 1}));
+    const ObjectId second = editor.create(block({8, 0, 8}, {1, 1, 1}));
+    CHECK(first != picture);
+    CHECK(second != picture);
+    CHECK(editor.document().nextId != picture);
+    wallEdit.b = {3.0f, 0.0f};
+    REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+    REQUIRE(editor.document().find(picture) != nullptr);
+    CHECK(editor.document().find(picture)->kind == ObjectKind::Item);
+    CHECK(editor.document().find(first)->kind == ObjectKind::Block);
+    CHECK(editor.document().find(second)->kind == ObjectKind::Block);
+  };
+  shrinkThenAdd();
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+  shrinkThenAdd();
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  const std::string after = toJson(editor.document());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == after);
+
+  Document reloaded;
+  REQUIRE(fromJson(after, reloaded).ok);
+  CHECK(toJson(reloaded) == after);
+}
+
+TEST_CASE("a low angled partition ending on a thick wall still sets both rooms' ceilings") {
+  Editor editor;
+  editor.create(wall({0, 0}, {10, 0}, 0.6f, 3.0f));
+  editor.create(wall({10, 0}, {10, 6}, 0.6f, 3.0f));
+  editor.create(wall({10, 6}, {0, 6}, 0.6f, 3.0f));
+  editor.create(wall({0, 6}, {0, 0}, 0.6f, 3.0f));
+  editor.create(wall({4.0f, 0.25f}, {6.0f, 5.75f}, 0.1f, 2.2f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 2);
+  CHECK(arch::ceilingAt(built, 0, {1.0f, 3.0f}) == doctest::Approx(2.2f));
+  CHECK(arch::ceilingAt(built, 0, {9.0f, 3.0f}) == doctest::Approx(2.2f));
+}

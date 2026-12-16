@@ -362,13 +362,14 @@ ValidationReport validate(Document& document) {
   return report;
 }
 
-ObjectId allocateId(const Document& document) {
+ObjectId allocateId(const Document& document, const std::unordered_set<ObjectId>* reserved) {
   ObjectId candidate = document.nextId == kNoObject || document.nextId > kMaxObjectId ? 1 : document.nextId;
-  if (!document.find(candidate)) return candidate;
+  if (!document.find(candidate) && !(reserved && reserved->count(candidate))) return candidate;
   std::unordered_set<ObjectId> used;
-  used.reserve(document.objects.size());
+  used.reserve(document.objects.size() + (reserved ? reserved->size() : 0));
   for (const Object& object : document.objects) used.insert(object.id);
-  // At most objects.size() + 1 probes: there are fewer objects than ids.
+  if (reserved) used.insert(reserved->begin(), reserved->end());
+  // At most objects.size() + reserved + 1 probes: the object limit counts reserved ids, so there are fewer of both than ids.
   while (used.count(candidate)) candidate = candidate >= kMaxObjectId ? 1 : candidate + 1;
   return candidate;
 }
