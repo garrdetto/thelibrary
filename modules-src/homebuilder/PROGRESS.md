@@ -26,7 +26,7 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | --- | --- | --- |
 | Earlier milestones (M1 engine check, M2a PBR/IBL/cascades) | merged (#588, #589) | see `docs/agents/modules/homebuilder.md` |
 | 0. Integration | gate passed; Codex: no blocking findings at 02bff6d3, follow-up nits fixed | account smoke 38/38 `.homebuilder-qa/2026-12-15T06-53-59/report.json` (hardware Chrome, RTX 4060; includes the site hub iframe), static 24/24; 20 doctest cases / 150 assertions; 8 TS contract tests |
-| 1. Building editor | built; walls with mitred and T joins, hosted doors and windows, rooms from closed loops, four storeys, gable/hip/shed/flat roofs, Full / Cut away / Low / Hidden | 30 doctest cases / 7,300 assertions; 11 TS contract tests; static smoke 38/38 `.homebuilder-qa/2026-12-16T05-49-19` (hardware Chrome, RTX 4060, 0 validation errors, p50 8.0 ms at 1280×720 High with a two-storey house) |
+| 1. Building editor | built; walls with mitred and T joins, hosted doors and windows, rooms from closed loops, four storeys, gable/hip/shed/flat roofs, Full / Cut away / Low / Hidden; furniture and decor (35 CC0 models: floor, wall and ceiling items, stacking, wall items follow and go with their wall). Still open for the gate: stairs between storeys, wall split/join, plan dimensions | 35 doctest cases / 12,580 assertions; 14 TS contract tests; static smoke 55/55 `.homebuilder-qa/2026-12-16T16-08-44` (hardware Chrome, RTX 4060, 0 validation errors, p50 8.0 ms at 1280×720 High with a furnished two-storey house) |
 | 2. Lot and additions | not started | |
 | 3. Realism and navigation | not started | |
 | 4. Release | not started | |
@@ -47,6 +47,8 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 - 2026-12-16: Architecture geometry is rebuilt on the CPU from the whole document whenever a wall, opening or roof changes (milliseconds for a house); each part is a dynamic mesh slot the renderer re-uploads only when its bytes change. Wall views choose among three prebuilt heights per wall, so switching views or orbiting in cutaway costs nothing.
 - 2026-12-16: Wall sides take the inside finish when a room lies on that side, so walls need no stored orientation.
 - 2026-12-16: Drawing tools preview with an open engine transaction: one click is one undo step, Escape cancels, and saving or switching tools cancels a preview first.
+- 2026-12-16: Furniture is an `item` object kind (schema 3, protocol 4: the record's last u32 is the catalog model). Free items stand on a level (x, z, height above the floor, yaw); wall items are hosted like openings (offset, height, side ±1) and move, refit and delete with their wall. The catalog is data: `scripts/homebuilder/asset-sources.json` lists Poly Haven CC0 models, `scripts/homebuilder/models.mjs` bakes them into one mesh file each plus per-part AVIF textures at 1K/2K, and generates `native/src/doc/Catalog.inc` from the same manifest so the engine and page agree model for model (a TS test checks it). Documents store the model key, not its index, so the catalog can be reordered.
+- 2026-12-16: Model parts draw with their own UVs and a derivative tangent frame (no stored tangents), with no back-face culling (thin shells, leaves), alpha cut-out in the depth, shadow and colour passes, and the gloss rule applied to the texture roughness. Sizes are free within 0.5×–2× of the catalog size per axis. Pickable as the catalog box; hidden and unpickable on floors above the active one and, in cut-down views, when above the cut.
 
 ## Verified commands
 
@@ -67,6 +69,9 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 | 2026-12-15 | after second review round | doctest 19 / 141; TS 8/8; account smoke 35/35 (adds 409 for another account's page, 404 for a missing project, late Open ignored); static 22/22 |
 | 2026-12-16 | `pnpm homebuilder:test`; `pnpm homebuilder:wasm` then `--check`; `tsc -p modules-src/homebuilder/tsconfig.json`; `tsx --test scripts/homebuilder-tests.ts` | 30 cases / 7,300 assertions (wall/opening/roof JSON, schema 1 load, host checks, refit, cascade delete with exact undo, rooms with T-walls and dangling walls, mitred bounds, opening cut and pick, finite meshes, gable ridge, ear clipping, worst case per kind); wasm 410 KB current; TS 11/11 |
 | 2026-12-16 | `pnpm homebuilder:page --build-only`, then `node scripts/homebuilder-smoke.mjs` | 38/38 on :4178 |
+| 2026-12-16 | `wrangler d1 migrations apply thelibrary-db --remote` (owner asked) | 0057–0064 were pending but their tables existed from first-use fallbacks, so `apply` would stop at 0063; ran the idempotent statements and recorded the ledger rows; `migrations list --remote` now reports nothing to apply |
+| 2026-12-16 | furniture: `node scripts/homebuilder-assets.mjs --build --only=<35 models>` then `--check` | 301 files in step; 64 MB of models (2 tiers) |
+| 2026-12-16 | furniture: `pnpm homebuilder:test`; `pnpm homebuilder:wasm` then `--check`; `tsc`; `tsx --test scripts/homebuilder-tests.ts`; smoke | 35 cases / 12,580 assertions; wasm 488 KB current; TS 14/14; smoke 55/55 (place by pointer and keyboard, stack on a table, hang on a wall face, follow a shortened wall, cascade delete and exact undo, ceiling pendant, floor hiding, on-demand meshes at 2K, exact reload) |
 | 2026-12-15 | `pnpm test:2` (Windows) | homebuilder steps pass; the shard fails on two steps this branch does not touch: `arena-wasm --check` (hashes raw bytes; `core.autocrlf=true` rewrites line endings) and `quarry-data --check` ("manifest missing" though the file exists). CI on Linux is the gate for those |
 
 ## Review log
@@ -87,4 +92,4 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 
 ## Next runnable step
 
-The photoreal renderer pass is in its PR (textures and skies uploaded to KV). Possible follow-ups inside Phase 1: stairs between storeys, room names, wall split/merge, per-room floor finishes, a 2D plan overlay with dimensions. Then Phase 2 (lot and additions). Owner action still open from Phase 0: `wrangler d1 migrations apply thelibrary-db --remote` for 0064 (the first-use fallback covers the gap).
+Furniture and decor are in their PR (models uploaded to KV). To meet the Phase 1 gate: stairs between storeys, wall split/join, plan dimensions (2D plan overlay), then room names and per-room floor finishes. Then Phase 2 (lot and additions: grading, deck, driveway, pool, plants, exterior catalog; door clearance against furniture). The remote D1 migrations are applied.

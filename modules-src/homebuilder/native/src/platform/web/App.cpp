@@ -22,7 +22,7 @@ constexpr uint32_t kCaptureSamples = 16;
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
   object.id = record.id;
-  object.kind = record.kind >= 1 && record.kind <= 5 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
+  object.kind = record.kind >= 1 && record.kind <= 6 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
   object.finish = record.finish;
   object.position = {record.position[0], record.position[1], record.position[2]};
   object.yawDegrees = record.yawDegrees;
@@ -36,6 +36,7 @@ doc::Object fromRecord(const ObjectRecord& record) {
   object.thickness = record.thickness;
   object.pitch = record.pitch;
   object.overhang = record.overhang;
+  object.model = record.model;
   return object;
 }
 
@@ -60,6 +61,7 @@ ObjectRecord toRecord(const doc::Object& object) {
   record.thickness = object.thickness;
   record.pitch = object.pitch;
   record.overhang = object.overhang;
+  record.model = object.model;
   return record;
 }
 
@@ -304,7 +306,7 @@ uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
   flush();
   scene_.updateVisibility();
   const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
-  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible());
+  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible(), &scene_.hiddenItems());
   return writePick(hit);
 }
 
@@ -515,9 +517,19 @@ uint32_t App::uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t 
   return renderer_.textures().upload(device_.device(), index, kind, bitmap, width, height) ? 1 : 0;
 }
 
-uint32_t App::wantedTextures() const {
+uint32_t App::wantedTextures(uint32_t word) const {
   if (!rendererReady_) return 0;
-  return renderer_.wantedTextures(scene_);
+  return renderer_.wantedTextures(word);
+}
+
+uint32_t App::wantedModels(uint32_t word) const {
+  if (!rendererReady_) return 0;
+  return renderer_.wantedModels(scene_, word);
+}
+
+uint32_t App::uploadModel(uint32_t model, const uint8_t* bytes, uint32_t size) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  return renderer_.uploadModel(device_, model, bytes, size) ? 1 : 0;
 }
 
 void App::defineSky(const SkyDefinition& sky) {

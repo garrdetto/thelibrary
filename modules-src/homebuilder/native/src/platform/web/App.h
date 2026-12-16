@@ -46,7 +46,9 @@ public:
   /** Copies a decoded image (Module.hbBitmaps id) into set `index`: kind 0 albedo, 1 detail. */
   uint32_t uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t width, uint32_t height);
   /** Sets the scene uses that are not on the GPU yet, one bit per index. */
-  uint32_t wantedTextures() const;
+  uint32_t wantedTextures(uint32_t word) const;
+  uint32_t wantedModels(uint32_t word) const;
+  uint32_t uploadModel(uint32_t model, const uint8_t* bytes, uint32_t size);
   void defineSky(const SkyDefinition& sky);
   uint32_t uploadSky(int bitmap, uint32_t width, uint32_t height);
   void clearSky();

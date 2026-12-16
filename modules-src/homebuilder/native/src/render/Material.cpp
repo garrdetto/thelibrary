@@ -6,7 +6,7 @@ namespace hb {
 
 GpuMaterial applyGlossRule(const Material& material) {
   GpuMaterial out{};
-  out.baseColor = glm::vec4(glm::clamp(material.baseColor, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
+  out.baseColor = glm::vec4(glm::clamp(material.baseColor, glm::vec3(0.0f), glm::vec3(1.0f)), material.meshUv ? (material.cutout ? 2.0f : 1.0f) : 0.0f);
   const float roughness = std::clamp(material.roughness, 0.02f, 1.0f);
   switch (material.surface) {
     case SurfaceClass::Matte:

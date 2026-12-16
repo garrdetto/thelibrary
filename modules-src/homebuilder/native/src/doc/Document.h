@@ -12,7 +12,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 2;
+constexpr uint32_t kSchemaVersion = 3;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -47,8 +47,9 @@ constexpr float kMaxPitch = 60.0f;
 constexpr float kMaxOverhang = 1.5f;
 constexpr float kMinRoofSide = 0.5f;
 constexpr float kMaxRoofSide = 120.0f;
+constexpr float kMaxItemElevation = 20.0f;
 
-enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5 };
+enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6 };
 enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3 };
 constexpr uint32_t kRoofStyleCount = 4;
 
@@ -62,6 +63,9 @@ constexpr uint32_t kRoofStyleCount = 4;
  *   size.x width, size.y height, finish (door leaf, or window frame).
  * - Roof: position (footprint centre at eave height), yawDegrees, size.x length along the ridge, size.z span,
  *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends).
+ * - Item: model (catalog index, doc/Catalog.h), size (width, height, depth in metres), level, and either free (host 0: position
+ *   x and z on the lot, position.y above the level's floor, yawDegrees) or on a wall (host: position.x offset along it, position.y
+ *   above the floor of the wall's level, position.z ±1 for the side). See placeItem.
  */
 struct Object {
   ObjectId id = kNoObject;
@@ -80,9 +84,12 @@ struct Object {
   float thickness = 0.0f;
   float pitch = 0.0f;
   float overhang = 0.0f;
+  uint32_t model = 0;
 
   glm::vec3 centre() const { return position + glm::vec3(0.0f, size.y * 0.5f, 0.0f); }
   bool isOpening() const { return kind == ObjectKind::Door || kind == ObjectKind::Window; }
+  /** Openings and wall-mounted items: they live on a wall, move with it and go when it is deleted. */
+  bool isHosted() const { return isOpening() || (kind == ObjectKind::Item && host != kNoObject); }
   float length() const { return glm::length(b - a); }
   bool operator==(const Object& other) const;
 };
@@ -122,7 +129,7 @@ std::optional<uint32_t> finishFromKey(std::string_view key);
 
 float normalizeYaw(float degrees);
 void sanitize(Object& object, const Lot& lot, ValidationReport* report = nullptr);
-/** Rules that need the rest of the document: an opening's host must be a wall, and the opening must fit it. */
+/** Rules that need the rest of the document: a hosted object's host must be a wall, and the object must fit on it. */
 bool fitToDocument(Object& object, const Document& document);
 ValidationReport validate(Document& document);
 /** The first id at or after document.nextId (wrapping within 1..kMaxObjectId) that no object uses. */

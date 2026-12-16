@@ -254,9 +254,38 @@ export class Engine {
     return this.withBitmap(bitmap, (id) => this.wasm._hb_texture_upload(index, kind, id, bitmap.width, bitmap.height) === 1)
   }
 
-  /** Texture sets the scene needs and does not have yet, one bit per index. */
-  wantedTextures(): number {
-    return this.wasm._hb_texture_wanted() >>> 0
+  /** Texture sets the scene needs and does not have yet, by index. */
+  wantedTextures(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_texture_wanted(word))
+  }
+
+  /** Catalog models the document uses whose meshes the engine does not have yet, by index. */
+  wantedModels(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_model_wanted(word))
+  }
+
+  /** Hands the engine a model's mesh file (scripts/homebuilder/models.mjs). False when it does not match the engine's catalog. */
+  uploadModel(index: number, bytes: Uint8Array): boolean {
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    if (!pointer) return false
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_model_upload(index, pointer, bytes.length) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  private wantedBits(count: number, read: (word: number) => number): number[] {
+    const wanted: number[] = []
+    for (let word = 0; word * 32 < count; word++) {
+      const bits = read(word) >>> 0
+      if (!bits) continue
+      for (let bit = 0; bit < 32 && word * 32 + bit < count; bit++) {
+        if (bits & (1 << bit)) wanted.push(word * 32 + bit)
+      }
+    }
+    return wanted
   }
 
   /** sun direction, sun irradiance, ground radiance, log low, log high (three each), lowest elevation in degrees. */

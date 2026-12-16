@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 2 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 3 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -370,6 +370,148 @@ try {
   }, house)
   check('The house reloads exactly', reloaded.ok && reloaded.text === house, `${house.length} bytes`)
   writeFileSync(join(outDir, 'house.json'), house)
+
+  // Phase 1: furniture and decor from the catalog, on the house drawn above.
+  const items = async () => (await plan()).filter((object) => object.kind === 'item')
+  await canvas.focus()
+  await page.keyboard.press('PageDown')
+  await page.selectOption('#wall-view', 'Cutaway')
+  await canvas.focus()
+  await page.keyboard.press('f')
+  check('F opens the furniture catalog', await page.isVisible('#catalog'))
+  await page.fill('#catalog-search', 'chair')
+  const chairs = await page.locator('#catalog-list button').count()
+  check('Catalog search filters the list', chairs >= 3 && chairs < 10, `${chairs} chairs`)
+  await page.fill('#catalog-search', '')
+  await page.click('#catalog-list button[data-model="sofa-carved"]')
+  check('Choosing an item starts placing it', await waitFor((st) => st.tool === 'place', 2000, 'placing').catch(() => false))
+  await clickWorld(-2, 0, 1)
+  await page.waitForTimeout(150)
+  let placed = await items()
+  const sofa = placed.find((item) => item.model === 'sofa-carved')
+  s = await status()
+  check('A click on the floor places the sofa there and selects it', sofa && sofa.level === 0 && Math.hypot(sofa.position[0] + 2, sofa.position[2] - 1) < 0.15 && sofa.position[1] < 0.05 && s.selected === sofa.id && s.tool === 'select',
+    sofa ? `${sofa.position.join(', ')}` : 'none placed')
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(100)
+  const afterUndo = (await items()).length
+  await page.keyboard.press('Control+Shift+z')
+  await page.waitForTimeout(100)
+  check('Placing is one undo step', afterUndo === 0 && (await items()).length === 1)
+
+  await page.click('#catalog-list button[data-model="coffee-table"]')
+  await clickWorld(-2, 0, -1.2)
+  await page.waitForTimeout(150)
+  const table = (await items()).find((item) => item.model === 'coffee-table')
+  // Look down on the table: from the default camera the middle wall stands in front of it.
+  await page.evaluate((at) => window.__hb.engine.setCamera({ yaw: 0.5, pitch: 1.15, distance: 7, target: at }), [table.position[0], 0.4, table.position[2]])
+  await page.waitForTimeout(100)
+  await page.click('#catalog-list button[data-model="vase"]')
+  await clickWorld(table.position[0], table.size[1], table.position[2])
+  await page.waitForTimeout(150)
+  const vase = (await items()).find((item) => item.model === 'vase')
+  check('A vase placed on the coffee table stands on its top', vase && Math.abs(vase.position[1] - table.size[1]) < 0.03, vase ? `at ${vase.position[1]} m, table ${table.size[1]} m` : 'none placed')
+
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.7, pitch: 0.4, distance: 15, target: [0, 1.2, 0] }))
+  await page.waitForTimeout(100)
+  const walls = (await plan()).filter((object) => object.kind === 'wall' && object.level === 0)
+  let target = null
+  for (const wall of walls) {
+    const length = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1])
+    const dx = (wall.b[0] - wall.a[0]) / length
+    const dz = (wall.b[1] - wall.a[1]) / length
+    for (const side of [1, -1]) {
+      for (const along of [0.3, 0.5, 0.7]) {
+        const x = wall.a[0] + dx * length * along - dz * side * (wall.thickness / 2 + 0.002)
+        const z = wall.a[1] + dz * length * along + dx * side * (wall.thickness / 2 + 0.002)
+        const at = await screenOf(x, 1.5, z)
+        const ndc = [((at.x - box.x) / box.width) * 2 - 1, 1 - ((at.y - box.y) / box.height) * 2]
+        if (Math.abs(ndc[0]) > 0.9 || Math.abs(ndc[1]) > 0.9) continue
+        const hit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+        if (hit.id === wall.id && Math.abs(hit.point[1] - 1.5) < 0.05) {
+          target = { wall, x, z, side }
+          break
+        }
+      }
+      if (target) break
+    }
+    if (target) break
+  }
+  if (target) {
+    await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await clickWorld(target.x, 1.5, target.z)
+    await page.waitForTimeout(150)
+    const picture = (await items()).find((item) => item.model === 'picture-landscape')
+    check('A picture clicked onto a wall hangs on that wall, on the face clicked, centred at the cursor', picture && picture.host === target.wall.id && picture.side === target.side &&
+      Math.abs(picture.elevation + picture.size[1] / 2 - 1.5) < 0.05, picture ? `wall ${picture.host}, side ${picture.side}, ${picture.elevation} m up` : 'none placed')
+    const beforeMove = await page.evaluate(() => window.__hb.serialize())
+    await page.evaluate((id) => {
+      const editor = window.__hb.editor
+      const wall = editor.plan().walls.find((candidate) => candidate.id === id)
+      window.__hb.engine.update({ ...wall, a: [wall.a[0] * 0.5, wall.a[1]], b: [wall.b[0] * 0.5, wall.b[1]] })
+      window.__hb.engine.flush()
+    }, target.wall.id)
+    const shortened = (await items()).find((item) => item.model === 'picture-landscape')
+    const hostAfter = (await plan()).find((object) => object.id === target.wall.id)
+    const hostLength = Math.hypot(hostAfter.b[0] - hostAfter.a[0], hostAfter.b[1] - hostAfter.a[1])
+    check('Shortening the wall keeps the picture on it', shortened && shortened.host === target.wall.id && shortened.offset + shortened.size[0] / 2 <= hostLength + 1e-3, `offset ${shortened?.offset}, wall ${hostLength.toFixed(2)} m`)
+    await page.keyboard.press('Control+z')
+    await page.waitForTimeout(100)
+    check('Undo puts the wall and the picture back exactly', (await page.evaluate(() => window.__hb.serialize())) === beforeMove)
+    await page.evaluate((id) => {
+      window.__hb.editor.select(id)
+    }, target.wall.id)
+    await page.waitForTimeout(100)
+    await page.evaluate(() => window.__hb.editor.deleteSelection())
+    await page.waitForTimeout(100)
+    check('Deleting the wall takes what hangs on it', !(await items()).some((item) => item.model === 'picture-landscape'))
+    await page.keyboard.press('Control+z')
+    await page.waitForTimeout(100)
+    check('Undo brings the wall back with the picture', (await page.evaluate(() => window.__hb.serialize())) === beforeMove)
+  } else {
+    check('A picture clicked onto a wall hangs on that wall, on the face clicked, centred at the cursor', false, 'no wall face under the cursor from this camera')
+  }
+
+  await page.locator('#catalog-list button[data-model="pendant-globe"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  const pendant = (await items()).find((item) => item.model === 'pendant-globe')
+  check('Enter on a catalog item places it at once; a pendant hangs from the ceiling', pendant && Math.abs(pendant.position[1] + pendant.size[1] - 3) < 0.01, pendant ? `${pendant.position.join(', ')}` : 'none placed')
+
+  await canvas.focus()
+  await page.keyboard.press('PageUp')
+  await page.click('#catalog-list button[data-model="plant-large"]')
+  await clickWorld(-1, 3, 0)
+  await page.waitForTimeout(150)
+  const plant = (await items()).find((item) => item.model === 'plant-large')
+  check('Items placed on floor 1 stand on floor 1', plant && plant.level === 1, plant ? `level ${plant.level}` : 'none placed')
+  await canvas.focus()
+  await page.keyboard.press('PageDown')
+  await page.waitForTimeout(100)
+  const plantAt = await screenOf(plant.position[0], 3 + plant.size[1] / 2, plant.position[2])
+  const plantNdc = [((plantAt.x - box.x) / box.width) * 2 - 1, 1 - ((plantAt.y - box.y) / box.height) * 2]
+  const plantHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), plantNdc)
+  check('Items on the floor above are hidden and unpickable from the ground floor', plantHit.id !== plant.id, `picked ${plantHit.id}`)
+
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.__hb.editor.select(0))
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.7, pitch: 0.55, distance: 9, target: [-1.5, 0.6, 0] }))
+  const furnishing = await page.waitForFunction(() => {
+    const report = window.__hb.assets.report()
+    return report.loading === 0 && report.models.length >= 5 ? report : null
+  }, null, { timeout: 60000, polling: 250 }).then((handle) => handle.jsonValue()).catch(() => null)
+  check('Furniture meshes and their textures load on demand, at the High tier', !!furnishing && furnishing.failed.length === 0 &&
+    ['sofa-carved', 'coffee-table', 'vase', 'pendant-globe'].every((key) => furnishing.models.includes(key)) &&
+    furnishing.sets.some((set) => set === 'sofa-carved/0@2048'), furnishing ? `${furnishing.models.join(', ')}` : 'timed out')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(outDir, '12-furnished.png') })
+  const furnished = await page.evaluate(() => window.__hb.serialize())
+  const furnishedReload = await page.evaluate((text) => {
+    const result = window.__hb.engine.load(text)
+    return { ok: result.ok, text: window.__hb.serialize() }
+  }, furnished)
+  check('The furnished house reloads exactly', furnishedReload.ok && furnishedReload.text === furnished, `${(await items()).length} items`)
+  writeFileSync(join(outDir, 'furnished.json'), furnished)
 
   const perf = await page.evaluate(async () => {
     const times = []

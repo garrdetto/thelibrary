@@ -86,7 +86,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_texture_upload(uint32_t index, uint32_t kind, i
   return app().uploadTexture(index, kind, bitmap, width, height);
 }
 
-EMSCRIPTEN_KEEPALIVE uint32_t hb_texture_wanted() { return app().wantedTextures(); }
+/** One 32-bit word of the wanted texture sets (bit b of word w is set index 32 w + b). */
+EMSCRIPTEN_KEEPALIVE uint32_t hb_texture_wanted(uint32_t word) { return app().wantedTextures(word); }
+
+/** One 32-bit word of the catalog models whose meshes the document needs (bit b of word w is model 32 w + b). */
+EMSCRIPTEN_KEEPALIVE uint32_t hb_model_wanted(uint32_t word) { return app().wantedModels(word); }
+
+/** Takes a model's mesh file from a buffer the page allocated with hb_alloc (the page frees it). */
+EMSCRIPTEN_KEEPALIVE uint32_t hb_model_upload(uint32_t model, const uint8_t* bytes, uint32_t size) { return app().uploadModel(model, bytes, size); }
 
 /** values: sun direction (3), sun irradiance (3), ground radiance (3), log low (3), log high (3), lowest elevation in degrees. */
 EMSCRIPTEN_KEEPALIVE void hb_sky_define(const float* values) {

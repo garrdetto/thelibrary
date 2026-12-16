@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "Shaders.inc"
+#include "doc/Catalog.h"
 #include "gpu/Device.h"
 #include "gpu/Gpu.h"
 #include "render/Material.h"
@@ -100,6 +101,8 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   meshes_[static_cast<size_t>(BuiltinMesh::Sphere)] = uploadMesh(gpu, makeSphere(1.0f, 96, 48), "sphere");
   meshes_[static_cast<size_t>(BuiltinMesh::Ground)] = uploadMesh(gpu, makePlane(80.0f, 80.0f, 2.0f), "ground");
   meshes_[static_cast<size_t>(BuiltinMesh::Box)] = uploadMesh(gpu, makeBox(glm::vec3(1.0f), 1.0f), "box");
+  modelMeshes_.assign(doc::modelPartCount(), GpuMesh{});
+  modelLoaded_.assign(doc::modelCount(), 0);
 
   if (!ibl_.create(gpu)) return false;
   if (!textures_.create(gpu)) return false;
@@ -118,7 +121,8 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   createPipelines(device);
   createShadowMap(gpu);
   packMaterials(gpu, scene);
-  return pbrPipeline_ && prepassPipeline_ && skyPipeline_ && shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
+  return pbrPipeline_ && prepassPipeline_ && prepassModelPipeline_ && pbrModelPipeline_ && shadowModelPipeline_ && skyPipeline_ &&
+    shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
     tonemapPipeline_ && grassPipeline_;
 }
 
@@ -192,7 +196,7 @@ void Renderer::createPipelines(const Device& device) {
 
   const wgpu::ShaderModule pbr = gpu::createShader(gpu, "pbr", {shaders::k_common, shaders::k_sky_model, shaders::k_lighting, shaders::k_pbr});
   auto meshPipeline = [&](const char* label, const char* entry, wgpu::TextureFormat format, const wgpu::PipelineLayout& layout, bool writeDepth,
-                        wgpu::CompareFunction compare) {
+                        wgpu::CompareFunction compare, wgpu::CullMode cull = wgpu::CullMode::Back) {
     wgpu::ColorTargetState color{};
     color.format = format;
     wgpu::FragmentState fragmentState{};
@@ -214,7 +218,7 @@ void Renderer::createPipelines(const Device& device) {
     descriptor.fragment = &fragmentState;
     descriptor.depthStencil = &depth;
     descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
-    descriptor.primitive.cullMode = wgpu::CullMode::Back;
+    descriptor.primitive.cullMode = cull;
     descriptor.primitive.frontFace = wgpu::FrontFace::CCW;
     return gpu.CreateRenderPipeline(&descriptor);
   };
@@ -222,6 +226,15 @@ void Renderer::createPipelines(const Device& device) {
     wgpu::CompareFunction::Less);
   pbrPipeline_ = meshPipeline("pbr", "fs_main", kHdrFormat,
     gpu::createPipelineLayout(gpu, "pbr", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::LessEqual);
+  // Model parts are thin and two-sided (leaves, picture frames, upholstery shells), so they draw without culling.
+  emptyLayout_ = gpu::createBindGroupLayout(gpu, "empty", {});
+  emptyGroup_ = gpu::createBindGroup(gpu, "empty", emptyLayout_, {});
+  prepassModelPipeline_ = meshPipeline("prepass model", "fs_prepass_model", kNormalFormat,
+    gpu::createPipelineLayout(gpu, "prepass model", {sceneLayout_, emptyLayout_, textures_.layout()}), true, wgpu::CompareFunction::Less,
+    wgpu::CullMode::None);
+  pbrModelPipeline_ = meshPipeline("pbr model", "fs_model", kHdrFormat,
+    gpu::createPipelineLayout(gpu, "pbr model", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::LessEqual,
+    wgpu::CullMode::None);
 
   {
     const wgpu::ShaderModule module = gpu::createShader(gpu, "grass",
@@ -274,6 +287,22 @@ void Renderer::createPipelines(const Device& device) {
     descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
     descriptor.primitive.cullMode = wgpu::CullMode::None;
     shadowPipeline_ = gpu.CreateRenderPipeline(&descriptor);
+
+    const wgpu::VertexAttribute modelAttributes[] = {attributes[0], attributes[2]};
+    wgpu::VertexBufferLayout modelLayout = positionLayout;
+    modelLayout.attributeCount = 2;
+    modelLayout.attributes = modelAttributes;
+    wgpu::FragmentState cutout{};
+    cutout.module = module;
+    cutout.entryPoint = "fs_shadow_model";
+    cutout.targetCount = 0;
+    wgpu::RenderPipelineDescriptor model = descriptor;
+    model.label = "shadow model";
+    model.layout = gpu::createPipelineLayout(gpu, "shadow model", {shadowLayout_, textures_.layout()});
+    model.vertex.entryPoint = "vs_shadow_model";
+    model.vertex.buffers = &modelLayout;
+    model.fragment = &cutout;
+    shadowModelPipeline_ = gpu.CreateRenderPipeline(&model);
 
     wgpu::ColorTargetState color{};
     color.format = kMaskFormat;
@@ -380,12 +409,79 @@ void Renderer::packMaterials(const wgpu::Device& device, const Scene& scene) {
   groupsDirty_ = true;
 }
 
-uint32_t Renderer::wantedTextures(const Scene& scene) const {
+uint32_t Renderer::wantedTextures(uint32_t word) const {
+  if (word >= usedSets_.size()) return 0;
   uint32_t mask = 0;
-  for (uint32_t set = 0; set < 32; ++set) {
-    if ((usedSets_ & (1u << set)) && !textures_.loaded(static_cast<int>(set))) mask |= 1u << set;
+  for (uint32_t bit = 0; bit < 32; ++bit) {
+    const uint32_t set = word * 32 + bit;
+    if ((usedSets_[word] & (1u << bit)) && !textures_.loaded(static_cast<int>(set))) mask |= 1u << bit;
   }
   return mask;
+}
+
+uint32_t Renderer::wantedModels(const Scene& scene, uint32_t word) const {
+  const std::vector<uint32_t>& use = scene.modelUse();
+  uint32_t mask = 0;
+  for (uint32_t bit = 0; bit < 32; ++bit) {
+    const uint32_t model = word * 32 + bit;
+    if (model < use.size() && use[model] > 0 && !modelLoaded(model)) mask |= 1u << bit;
+  }
+  return mask;
+}
+
+bool Renderer::uploadModel(const Device& device, uint32_t model, const uint8_t* bytes, size_t size) {
+  if (model >= doc::modelCount() || !bytes) return false;
+  const doc::ModelInfo& info = doc::model(model);
+  const auto readU32 = [&](size_t offset) {
+    uint32_t value = 0;
+    std::memcpy(&value, bytes + offset, 4);
+    return value;
+  };
+  constexpr uint32_t kMagic = 0x314D4248;
+  if (size < 32 || readU32(0) != kMagic || readU32(4) != info.partCount) return false;
+  const size_t header = 32 + static_cast<size_t>(info.partCount) * 8;
+  if (size < header) return false;
+  std::vector<std::pair<uint32_t, uint32_t>> counts;
+  size_t total = header;
+  for (uint32_t p = 0; p < info.partCount; ++p) {
+    const uint32_t vertices = readU32(32 + p * 8);
+    const uint32_t indices = readU32(36 + p * 8);
+    if (indices % 3 != 0) return false;
+    counts.emplace_back(vertices, indices);
+    total += static_cast<size_t>(vertices) * sizeof(Vertex) + static_cast<size_t>(indices) * 4;
+  }
+  if (total != size) return false;
+  size_t offset = header;
+  std::vector<GpuMesh> uploaded;
+  for (uint32_t p = 0; p < info.partCount; ++p) {
+    MeshData data;
+    data.vertices.resize(counts[p].first);
+    data.indices.resize(counts[p].second);
+    std::memcpy(data.vertices.data(), bytes + offset, data.vertices.size() * sizeof(Vertex));
+    offset += data.vertices.size() * sizeof(Vertex);
+    std::memcpy(data.indices.data(), bytes + offset, data.indices.size() * 4);
+    offset += data.indices.size() * 4;
+    for (const uint32_t index : data.indices) {
+      if (index >= data.vertices.size()) return false;
+    }
+    uploaded.push_back(data.empty() ? GpuMesh{} : uploadMesh(device.device(), data, "model"));
+  }
+  for (uint32_t p = 0; p < info.partCount; ++p) {
+    GpuMesh& slot = modelMeshes_[info.firstPart + p];
+    if (slot.vertices) slot.vertices.Destroy();
+    if (slot.indices) slot.indices.Destroy();
+    slot = uploaded[p];
+  }
+  modelLoaded_[model] = 1;
+  return true;
+}
+
+const GpuMesh* Renderer::meshFor(uint32_t id) const {
+  if (id >= kModelMeshBase) {
+    const uint32_t part = id - kModelMeshBase;
+    return part < modelMeshes_.size() && modelMeshes_[part].indexCount > 0 ? &modelMeshes_[part] : nullptr;
+  }
+  return id < meshes_.size() && meshes_[id].indexCount > 0 ? &meshes_[id] : nullptr;
 }
 
 void Renderer::defineSky(const SkyDefinition& sky) {
@@ -469,20 +565,27 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     uint32_t mesh;
     int set;
     bool casts;
+    bool model;
     InstanceData data;
   };
   std::vector<Item> items;
-  usedSets_ = 0;
+  usedSets_.fill(0);
+  const std::vector<Material>& sceneMaterials = scene.materials();
   auto view = const_cast<Scene&>(scene).registry().view<const Transform, const MeshRenderer>();
   for (auto [entity, transform, renderer] : view.each()) {
-    if (!renderer.visible || renderer.mesh >= meshes_.size() || meshes_[renderer.mesh].indexCount == 0) continue;
+    if (!renderer.visible || !meshFor(renderer.mesh)) continue;
     const uint32_t material = std::min(renderer.material, materialCount_ - 1);
     const int wanted = materialSets_[material];
-    if (wanted >= 0 && wanted < 32) usedSets_ |= 1u << wanted;
+    if (wanted >= 0 && static_cast<uint32_t>(wanted) < TextureSets::kMaxSets) usedSets_[wanted / 32] |= 1u << (wanted % 32);
     const int set = textures_.loaded(wanted) ? wanted : -1;
-    items.push_back({renderer.mesh, set, renderer.castsShadow, {transform.matrix(), glm::uvec4(material, renderer.flags, 0, 0)}});
+    const bool model = renderer.mesh >= kModelMeshBase;
+    const bool cutout = model && material < sceneMaterials.size() && sceneMaterials[material].cutout && set >= 0;
+    items.push_back({renderer.mesh, set, renderer.castsShadow, model, {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
   }
-  std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.set != b.set ? a.set < b.set : a.mesh < b.mesh; });
+  std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    if (a.model != b.model) return !a.model;
+    return a.set != b.set ? a.set < b.set : a.mesh < b.mesh;
+  });
 
   std::vector<InstanceData> all;
   std::vector<InstanceData> casters;
@@ -490,12 +593,16 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   shadowRanges_.clear();
   for (const Item& item : items) {
     if (drawRanges_.empty() || drawRanges_.back().mesh != item.mesh || drawRanges_.back().set != item.set) {
-      drawRanges_.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0});
+      drawRanges_.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
     }
     drawRanges_.back().count++;
     all.push_back(item.data);
     if (item.casts) {
-      if (shadowRanges_.empty() || shadowRanges_.back().mesh != item.mesh) shadowRanges_.push_back({item.mesh, -1, static_cast<uint32_t>(casters.size()), 0});
+      // Model parts keep their texture set in the shadow pass, for the cut-out test.
+      const int shadowSet = item.model ? item.set : -1;
+      if (shadowRanges_.empty() || shadowRanges_.back().mesh != item.mesh || shadowRanges_.back().set != shadowSet) {
+        shadowRanges_.push_back({item.mesh, shadowSet, static_cast<uint32_t>(casters.size()), 0, item.model});
+      }
       shadowRanges_.back().count++;
       casters.push_back(item.data);
     }
@@ -758,20 +865,30 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
 
   wgpu::CommandEncoder encoder = gpu.CreateCommandEncoder();
 
-  auto drawMeshes = [&](wgpu::RenderPassEncoder& pass, const std::vector<DrawRange>& ranges, bool skipGround, bool bindSets, bool count) {
+  auto drawMeshes = [&](wgpu::RenderPassEncoder& pass, const std::vector<DrawRange>& ranges, const PassPipelines& pipelines) {
     int boundSet = -2;
+    int boundGroup = -1;
+    int mode = -1;
     for (const DrawRange& range : ranges) {
-      if (skipGround && range.mesh == static_cast<uint32_t>(BuiltinMesh::Ground)) continue;
-      if (bindSets && range.set != boundSet) {
-        pass.SetBindGroup(2, textures_.group(range.set));
-        boundSet = range.set;
+      if (pipelines.skipGround && range.mesh == static_cast<uint32_t>(BuiltinMesh::Ground)) continue;
+      const GpuMesh* mesh = meshFor(range.mesh);
+      if (!mesh) continue;
+      if (mode != (range.model ? 1 : 0)) {
+        mode = range.model ? 1 : 0;
+        pass.SetPipeline(range.model ? pipelines.model : pipelines.normal);
+        boundSet = -2;
       }
-      const GpuMesh& mesh = meshes_[range.mesh];
-      pass.SetVertexBuffer(0, mesh.vertices);
-      pass.SetIndexBuffer(mesh.indices, wgpu::IndexFormat::Uint32);
-      pass.DrawIndexed(mesh.indexCount, range.count, 0, 0, range.first);
+      const int group = range.model ? pipelines.modelSetGroup : pipelines.normalSetGroup;
+      if (group >= 0 && (range.set != boundSet || group != boundGroup)) {
+        pass.SetBindGroup(static_cast<uint32_t>(group), textures_.group(range.set));
+        boundSet = range.set;
+        boundGroup = group;
+      }
+      pass.SetVertexBuffer(0, mesh->vertices);
+      pass.SetIndexBuffer(mesh->indices, wgpu::IndexFormat::Uint32);
+      pass.DrawIndexed(mesh->indexCount, range.count, 0, 0, range.first);
       stats.draws++;
-      if (count) stats.triangles += mesh.indexCount / 3 * range.count;
+      if (pipelines.count) stats.triangles += mesh->indexCount / 3 * range.count;
     }
   };
 
@@ -784,10 +901,10 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     wgpu::RenderPassDescriptor descriptor{};
     descriptor.depthStencilAttachment = &depth;
     wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-    pass.SetPipeline(shadowPipeline_);
     const uint32_t offset = static_cast<uint32_t>(cascade * kCascadeStride);
+    pass.SetPipeline(shadowPipeline_);
     pass.SetBindGroup(0, shadowGroup_, 1, &offset);
-    drawMeshes(pass, shadowRanges_, false, false, false);
+    drawMeshes(pass, shadowRanges_, {shadowPipeline_, shadowModelPipeline_, -1, 1, false, false});
     pass.End();
   }
 
@@ -809,7 +926,8 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
     pass.SetPipeline(prepassPipeline_);
     pass.SetBindGroup(0, sceneGroup_);
-    drawMeshes(pass, drawRanges_, false, false, false);
+    pass.SetBindGroup(1, emptyGroup_);
+    drawMeshes(pass, drawRanges_, {prepassPipeline_, prepassModelPipeline_, -1, 2, false, false});
     pass.End();
   }
 
@@ -818,7 +936,7 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetPipeline(maskPipeline_);
     const uint32_t offset = static_cast<uint32_t>(kMaskSlot * kCascadeStride);
     pass.SetBindGroup(0, maskGroup_, 1, &offset);
-    drawMeshes(pass, drawRanges_, true, false, false);
+    drawMeshes(pass, drawRanges_, {maskPipeline_, maskPipeline_, -1, -1, true, false});
     pass.End();
   }
 
@@ -852,7 +970,7 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetPipeline(pbrPipeline_);
     pass.SetBindGroup(0, sceneGroup_);
     pass.SetBindGroup(1, targets.lightingGroup);
-    drawMeshes(pass, drawRanges_, false, true, true);
+    drawMeshes(pass, drawRanges_, {pbrPipeline_, pbrModelPipeline_, 2, 2, false, true});
     if (grass && grassTileCount_ > 0) {
       pass.SetPipeline(grassPipeline_);
       pass.SetBindGroup(0, sceneGroup_);

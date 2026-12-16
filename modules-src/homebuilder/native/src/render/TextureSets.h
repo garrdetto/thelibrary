@@ -19,7 +19,7 @@ namespace hb {
  */
 class TextureSets {
 public:
-  static constexpr uint32_t kMaxSets = 32;
+  static constexpr uint32_t kMaxSets = 256;
   enum Kind : uint32_t { Albedo = 0, Detail = 1 };
 
   bool create(const wgpu::Device& device);

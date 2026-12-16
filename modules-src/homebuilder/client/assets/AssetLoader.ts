@@ -3,6 +3,23 @@ import type { Engine, Quality } from '../wasm/Engine'
 
 type SetEntry = (typeof manifest.sets)[number]
 type SkyEntry = (typeof manifest.skies)[number]
+type ModelEntry = (typeof manifest.models)[number]
+type Files = { albedo: string; detail: string }
+
+/** A texture set the engine knows by index: the finishes first, then every part of every catalog model, in manifest order. */
+type TextureSlot = { key: string; label: string; files: (tier: string) => Files; model: boolean }
+
+const slots: TextureSlot[] = [
+  ...manifest.sets.map((set) => ({ key: set.key, label: set.label, files: (tier: string) => set.tiers[tier as keyof SetEntry['tiers']], model: false })),
+  ...manifest.models.flatMap((model) =>
+    model.parts.map((part, index) => ({
+      key: `${model.key}/${index}`,
+      label: `${model.label} (${part.name})`,
+      files: (tier: string) => part.tiers[tier as keyof ModelEntry['parts'][number]['tiers']],
+      model: true,
+    })),
+  ),
+]
 export type SkyKey = SkyEntry['key'] | 'simple'
 
 const ASSET_BASE = '/modules/homebuilder/assets/'
@@ -23,6 +40,10 @@ const versions = manifest.versions as Record<string, string>
 
 function textureTier(quality: Quality): string {
   return quality === 'low' ? '1024' : quality === 'high' ? '2048' : '4096'
+}
+
+function modelTier(quality: Quality): string {
+  return quality === 'low' ? '1024' : '2048'
 }
 
 function skyTier(quality: Quality): string {
@@ -48,6 +69,9 @@ export class AssetLoader {
   private readonly uploaded = new Map<number, string>()
   private readonly loading = new Set<number>()
   private readonly failed = new Set<number>()
+  private readonly models = new Set<number>()
+  private readonly modelsLoading = new Set<number>()
+  private readonly modelsFailed = new Set<number>()
   private quality: Quality
   private sky: SkyKey = DEFAULT_SKY
   private skyRequest = 0
@@ -68,8 +92,14 @@ export class AssetLoader {
     this.uploaded.clear()
     this.loading.clear()
     this.failed.clear()
+    this.models.clear()
+    this.modelsLoading.clear()
+    this.modelsFailed.clear()
     manifest.sets.forEach((set, index) => {
       this.engine.defineTexture(index, set.key, set.metres, set.tint === 'paint', set.height, set.average)
+    })
+    slots.forEach((slot, index) => {
+      if (slot.model) this.engine.defineTexture(index, slot.key, 1, false, 0, [0.5, 0.5, 0.5])
     })
     void this.applySky()
     window.clearInterval(this.timer)
@@ -101,23 +131,45 @@ export class AssetLoader {
   }
 
   pending(): number {
-    return this.loading.size
+    return this.loading.size + this.modelsLoading.size
   }
 
   /** What is on the GPU now, for tests: texture set keys with their tier, and failures. */
   report() {
     return {
-      sets: [...this.uploaded].map(([index, tier]) => `${manifest.sets[index]?.key}@${tier}`).sort(),
-      failed: [...this.failed].map((index) => manifest.sets[index]?.key).sort(),
-      loading: this.loading.size,
+      sets: [...this.uploaded].map(([index, tier]) => `${slots[index]?.key}@${tier}`).sort(),
+      failed: [...[...this.failed].map((index) => slots[index]?.key), ...[...this.modelsFailed].map((index) => manifest.models[index]?.key)].sort(),
+      models: [...this.models].map((index) => manifest.models[index]?.key).sort(),
+      loading: this.loading.size + this.modelsLoading.size,
     }
   }
 
   private poll() {
     if (this.stopped) return
-    const wanted = this.engine.wantedTextures()
-    for (let index = 0; index < manifest.sets.length && index < 32; index++) {
-      if (wanted & (1 << index) && !this.loading.has(index) && !this.failed.has(index)) void this.loadSet(index)
+    for (const index of this.engine.wantedTextures(slots.length)) {
+      if (!this.loading.has(index) && !this.failed.has(index)) void this.loadSet(index)
+    }
+    for (const index of this.engine.wantedModels(manifest.models.length)) {
+      if (!this.modelsLoading.has(index) && !this.modelsFailed.has(index)) void this.loadModel(index)
+    }
+  }
+
+  private async loadModel(index: number) {
+    const model = manifest.models[index]
+    if (!model) return
+    this.modelsLoading.add(index)
+    this.onProgress(this.pending())
+    try {
+      const bytes = new Uint8Array(await (await this.fetchFile(model.mesh)).arrayBuffer())
+      if (this.stopped) return
+      if (!this.engine.uploadModel(index, bytes)) throw new Error('The engine did not take the mesh.')
+      this.models.add(index)
+    } catch (error) {
+      this.modelsFailed.add(index)
+      console.warn(`[homebuilder] could not load the ${model.label}`, error)
+    } finally {
+      this.modelsLoading.delete(index)
+      this.onProgress(this.pending())
     }
   }
 
@@ -135,17 +187,18 @@ export class AssetLoader {
   }
 
   private async loadSet(index: number) {
-    const set: SetEntry | undefined = manifest.sets[index]
+    const set = slots[index]
     if (!set) return
-    const tier = textureTier(this.quality)
+    const tierOf = (quality: Quality) => (set.model ? modelTier(quality) : textureTier(quality))
+    const tier = tierOf(this.quality)
     if (this.uploaded.get(index) === tier) return
-    const files = set.tiers[tier as keyof SetEntry['tiers']]
+    const files = set.files(tier)
     this.loading.add(index)
-    this.onProgress(this.loading.size)
+    this.onProgress(this.pending())
     try {
       const [albedo, detail] = await Promise.all([this.fetchFile(files.albedo).then(decode), this.fetchFile(files.detail).then(decode)])
       try {
-        if (this.stopped || textureTier(this.quality) !== tier) return
+        if (this.stopped || tierOf(this.quality) !== tier) return
         const ok = this.engine.uploadTexture(index, 0, albedo) && this.engine.uploadTexture(index, 1, detail)
         if (ok) this.uploaded.set(index, tier)
       } finally {
@@ -157,7 +210,7 @@ export class AssetLoader {
       console.warn(`[homebuilder] could not load the ${set.label} textures`, error)
     } finally {
       this.loading.delete(index)
-      this.onProgress(this.loading.size)
+      this.onProgress(this.pending())
     }
   }
 

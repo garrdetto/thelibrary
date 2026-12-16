@@ -110,7 +110,7 @@ EditStatus Editor::update(const Object& requested) {
   const Object before = *current;
   record(next.id, before, next);
   put(next.id, next);
-  if (next.kind == ObjectKind::Wall) refitOpenings(next.id);
+  if (next.kind == ObjectKind::Wall) refitHosted(next.id);
   autoCommit(started);
   return EditStatus::Ok;
 }
@@ -123,7 +123,7 @@ EditStatus Editor::remove(ObjectId id) {
   if (current->kind == ObjectKind::Wall) {
     std::vector<ObjectId> hosted;
     for (const Object& object : document_.objects) {
-      if (object.isOpening() && object.host == id) hosted.push_back(object.id);
+      if (object.isHosted() && object.host == id) hosted.push_back(object.id);
     }
     for (const ObjectId opening : hosted) {
       record(opening, *document_.find(opening), std::nullopt);
@@ -137,10 +137,10 @@ EditStatus Editor::remove(ObjectId id) {
   return EditStatus::Ok;
 }
 
-void Editor::refitOpenings(ObjectId wall) {
+void Editor::refitHosted(ObjectId wall) {
   std::vector<ObjectId> hosted;
   for (const Object& object : document_.objects) {
-    if (object.isOpening() && object.host == wall) hosted.push_back(object.id);
+    if (object.isHosted() && object.host == wall) hosted.push_back(object.id);
   }
   for (const ObjectId id : hosted) {
     const Object before = *document_.find(id);

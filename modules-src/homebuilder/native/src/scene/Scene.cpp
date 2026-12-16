@@ -5,6 +5,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "doc/Catalog.h"
 #include "doc/Finishes.h"
 
 namespace hb {
@@ -56,6 +57,15 @@ Scene::Scene() {
   finishBase_ = static_cast<uint32_t>(materials_.size());
   for (uint32_t i = 0; i < count; ++i) addMaterial(finishes[i].material);
   lawnMaterial_ = addMaterial({{0.2f, 0.27f, 0.11f}, 1.0f, 0.0f, SurfaceClass::Matte, "lawn"});
+  modelMaterialBase_ = static_cast<uint32_t>(materials_.size());
+  for (uint32_t i = 0; i < doc::modelPartCount(); ++i) {
+    const doc::ModelPart& part = doc::modelPart(i);
+    Material material{glm::vec3(1.0f), 1.0f, part.metallic, part.surface, part.set};
+    material.meshUv = true;
+    material.cutout = part.cutout;
+    addMaterial(material);
+  }
+  modelUse_.assign(doc::modelCount(), 0);
 
   Transform ground;
   ground.scale = glm::vec3(100.0f, 1.0f, 100.0f);
@@ -90,12 +100,73 @@ void Scene::applyObject(entt::entity entity, const doc::Object& object) {
   renderer.flags = object.id == selected_ ? RenderHighlight : 0;
 }
 
+void Scene::removeItem(doc::ObjectId id) {
+  auto it = items_.find(id);
+  if (it == items_.end()) return;
+  for (const entt::entity entity : it->second.parts) registry_.destroy(entity);
+  if (it->second.model < modelUse_.size() && modelUse_[it->second.model] > 0) modelUse_[it->second.model]--;
+  items_.erase(it);
+}
+
+void Scene::applyItem(ItemState& state, const doc::Object& object, const doc::Document& document) {
+  const doc::ModelInfo& model = doc::model(object.model);
+  if (state.parts.size() != model.partCount || state.model != object.model) {
+    for (const entt::entity entity : state.parts) registry_.destroy(entity);
+    state.parts.clear();
+    if (state.model < modelUse_.size() && modelUse_[state.model] > 0 && state.placed) modelUse_[state.model]--;
+    for (uint32_t p = 0; p < model.partCount; ++p) {
+      const entt::entity entity = registry_.create();
+      registry_.emplace<Transform>(entity);
+      registry_.emplace<MeshRenderer>(entity);
+      registry_.emplace<DocObject>(entity, object.id);
+      state.parts.push_back(entity);
+    }
+    state.model = object.model;
+    modelUse_[state.model]++;
+    state.placed = true;
+  }
+  const doc::ItemPlacement placement = doc::placeItem(document, object);
+  state.level = object.level;
+  state.host = object.host;
+  state.elevation = object.position.y;
+  state.height = object.size.y;
+  state.valid = placement.valid;
+  Transform transform;
+  transform.position = placement.base;
+  transform.rotation = glm::angleAxis(placement.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+  transform.scale = object.size / glm::max(model.size, glm::vec3(1e-3f));
+  for (uint32_t p = 0; p < state.parts.size(); ++p) {
+    registry_.get<Transform>(state.parts[p]) = transform;
+    MeshRenderer& renderer = registry_.get<MeshRenderer>(state.parts[p]);
+    const uint32_t part = model.firstPart + p;
+    renderer.mesh = kModelMeshBase + part;
+    renderer.material = modelMaterialBase_ + part;
+    renderer.castsShadow = true;
+    renderer.visible = placement.valid;
+  }
+  setItemFlags(object.id);
+}
+
+void Scene::setItemFlags(doc::ObjectId id) {
+  auto it = items_.find(id);
+  if (it == items_.end()) return;
+  for (const entt::entity entity : it->second.parts) {
+    MeshRenderer& renderer = registry_.get<MeshRenderer>(entity);
+    renderer.flags = id == selected_ ? RenderHighlight : 0;
+  }
+}
+
 void Scene::syncDocument(const doc::Document& document, const std::unordered_set<doc::ObjectId>& dirty, bool all) {
   if (all) {
     for (auto& [id, entity] : objects_) registry_.destroy(entity);
     objects_.clear();
+    while (!items_.empty()) removeItem(items_.begin()->first);
     lotRect_ = glm::vec4(-document.lot.width * 0.5f, -document.lot.depth * 0.5f, document.lot.width * 0.5f, document.lot.depth * 0.5f);
     for (const doc::Object& object : document.objects) {
+      if (object.kind == doc::ObjectKind::Item) {
+        applyItem(items_[object.id], object, document);
+        continue;
+      }
       if (object.kind != doc::ObjectKind::Block) continue;
       const entt::entity entity = add(BuiltinMesh::Box, 0, Transform{});
       registry_.emplace<DocObject>(entity, object.id);
@@ -108,6 +179,11 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
   bool archDirty = false;
   for (const doc::ObjectId id : dirty) {
     const doc::Object* object = document.find(id);
+    if (object && object->kind == doc::ObjectKind::Item) {
+      applyItem(items_[id], *object, document);
+      continue;
+    }
+    if (!object) removeItem(id);
     if (archIds_.count(id) || (object && object->kind != doc::ObjectKind::Block)) archDirty = true;
     if (object && object->kind != doc::ObjectKind::Block) object = nullptr;
     auto it = objects_.find(id);
@@ -125,14 +201,23 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
     }
     applyObject(it->second, *object);
   }
-  if (archDirty) rebuildArch(document);
+  if (archDirty) {
+    // Wall items follow their wall, so a wall edit moves them even though their own records did not change.
+    for (auto& [id, state] : items_) {
+      if (state.host == doc::kNoObject) continue;
+      if (const doc::Object* object = document.find(id)) applyItem(state, *object, document);
+    }
+    rebuildArch(document);
+  } else {
+    updateVisibility();
+  }
 }
 
 void Scene::rebuildArch(const doc::Document& document) {
   arch::Model next = arch::build(document);
   archIds_.clear();
   for (const doc::Object& object : document.objects) {
-    if (object.kind != doc::ObjectKind::Block) archIds_.insert(object.id);
+    if (object.kind != doc::ObjectKind::Block && object.kind != doc::ObjectKind::Item) archIds_.insert(object.id);
   }
   std::vector<uint64_t> versions(next.parts.size());
   for (size_t i = 0; i < next.parts.size(); ++i) {
@@ -222,6 +307,31 @@ void Scene::updateVisibility() {
     partVisible_[i] = show ? 1 : 0;
     if (i < archEntities_.size()) registry_.get<MeshRenderer>(archEntities_[i]).visible = show;
   }
+
+  // Items follow the view like the walls: nothing above the active floor, nothing on a wall the view cuts down past the cut, and in
+  // the low and plan views nothing that hangs above the cut.
+  hiddenItems_.clear();
+  for (auto& [id, state] : items_) {
+    bool hidden = false;
+    if (view_ != WallView::Full) {
+      if (state.level > level_) {
+        hidden = true;
+      } else if (state.level == level_) {
+        const float top = state.elevation + state.height;
+        const bool lowView = view_ == WallView::Low || view_ == WallView::Hidden;
+        if (state.host != doc::kNoObject) {
+          hidden = view_ == WallView::Hidden || ((lowView || cut.count(state.host)) && top > arch::kLowCut);
+        } else {
+          hidden = lowView && state.elevation > arch::kLowCut;
+        }
+      }
+    }
+    if (hidden) hiddenItems_.insert(id);
+    for (const entt::entity entity : state.parts) {
+      MeshRenderer& renderer = registry_.get<MeshRenderer>(entity);
+      renderer.visible = !hidden && state.valid;
+    }
+  }
 }
 
 void Scene::setSelected(doc::ObjectId id) {
@@ -229,7 +339,10 @@ void Scene::setSelected(doc::ObjectId id) {
   const bool changed = selected_ != id;
   selected_ = id;
   if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags |= RenderHighlight;
-  if (changed) applyArchHighlight();
+  if (changed) {
+    for (auto& [itemId, state] : items_) setItemFlags(itemId);
+    applyArchHighlight();
+  }
 }
 
 uint32_t Scene::addMaterial(const Material& material) {

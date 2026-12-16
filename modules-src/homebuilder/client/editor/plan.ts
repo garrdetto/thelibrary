@@ -1,5 +1,6 @@
 import { ObjectKind, emptyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
+import { catalogIndex, catalogModel } from './catalog'
 import { finishes } from './finishes'
 
 export type Point = [number, number]
@@ -17,6 +18,7 @@ export type Plan = {
   walls: ObjectRecord[]
   openings: ObjectRecord[]
   blocks: ObjectRecord[]
+  items: ObjectRecord[]
 }
 
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle'
@@ -90,6 +92,16 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         finish2: finishIndex(raw.gable, 'siding-grey'),
       }
     }
+    case 'item': {
+      const model = catalogIndex(raw.model)
+      if (model === null) return null
+      const record = emptyRecord(ObjectKind.Item)
+      const size = Array.isArray(raw.size) ? triple(raw.size) : [...catalogModel(model).size]
+      if (raw.host !== undefined) {
+        return { ...record, id, model, size: size as [number, number, number], host: num(raw.host), position: [num(raw.offset), num(raw.elevation), num(raw.side, 1) < 0 ? -1 : 1] }
+      }
+      return { ...record, id, model, size: size as [number, number, number], level: num(raw.level), position: triple(raw.position), yaw: num(raw.yaw) }
+    }
     default:
       return null
   }
@@ -111,6 +123,7 @@ export function parsePlan(json: string): Plan | null {
     walls: records.filter((record) => record.kind === ObjectKind.Wall),
     openings: records.filter((record) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window),
     blocks: records.filter((record) => record.kind === ObjectKind.Block),
+    items: records.filter((record) => record.kind === ObjectKind.Item),
   }
 }
 

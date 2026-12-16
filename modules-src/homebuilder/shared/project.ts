@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 2
+export const PROJECT_SCHEMA_VERSION = 3
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -42,6 +42,20 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     overhang: finite,
     finish,
     gable: finish,
+  }),
+  // Furniture and decor from the catalog (shared/assets.json models): free (level, position, yaw) or on a wall (host, offset, elevation, side).
+  z.object({
+    id: objectId,
+    kind: z.literal('item'),
+    model: z.string().min(1).max(40),
+    size: vec3,
+    level: level.optional(),
+    position: vec3.optional(),
+    yaw: finite.optional(),
+    host: objectId.optional(),
+    offset: finite.optional(),
+    elevation: finite.optional(),
+    side: z.union([z.literal(1), z.literal(-1)]).optional(),
   }),
 ])
 
