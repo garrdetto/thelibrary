@@ -12,7 +12,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 1;
+constexpr uint32_t kSchemaVersion = 2;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -29,8 +29,40 @@ constexpr size_t kMaxObjects = 5000;
 constexpr size_t kMaxDocumentBytes = 1900000;
 constexpr size_t kMaxNameBytes = 80;
 
-enum class ObjectKind : uint32_t { Block = 1 };
+// Levels are storeys: level n stands on the floor at n × kStoreyHeight. Walls default to a full storey, so an
+// upper floor's slab (kSlabThickness) sits inside the top of the walls below it.
+constexpr uint32_t kMaxLevel = 3;
+constexpr float kStoreyHeight = 3.0f;
+constexpr float kSlabThickness = 0.3f;
+constexpr float kMinWallLength = 0.1f;
+constexpr float kMinThickness = 0.05f;
+constexpr float kMaxThickness = 1.0f;
+constexpr float kMinWallHeight = 0.3f;
+constexpr float kMaxWallHeight = 8.0f;
+constexpr float kMinOpening = 0.2f;
+constexpr float kMaxOpeningWidth = 6.0f;
+constexpr float kMaxOpeningHeight = 4.0f;
+constexpr float kMaxSill = 4.0f;
+constexpr float kMaxPitch = 60.0f;
+constexpr float kMaxOverhang = 1.5f;
+constexpr float kMinRoofSide = 0.5f;
+constexpr float kMaxRoofSide = 120.0f;
 
+enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5 };
+enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3 };
+constexpr uint32_t kRoofStyleCount = 4;
+
+/**
+ * One record for every kind; each kind uses only some fields and sanitize() resets the rest, so equal objects
+ * compare equal and a document reloads exactly.
+ *
+ * - Block: position (footprint centre at its base), yawDegrees, size, finish.
+ * - Wall: centreline a → b on `level`, size.y height, thickness, finish (exterior faces), finish2 (interior faces).
+ * - Door, Window: host wall, position.x offset of the opening's centre from the wall's start, position.y sill,
+ *   size.x width, size.y height, finish (door leaf, or window frame).
+ * - Roof: position (footprint centre at eave height), yawDegrees, size.x length along the ridge, size.z span,
+ *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends).
+ */
 struct Object {
   ObjectId id = kNoObject;
   ObjectKind kind = ObjectKind::Block;
@@ -39,10 +71,25 @@ struct Object {
   float yawDegrees = 0.0f;
   glm::vec3 size{1.0f};
   uint32_t finish = 0;
+  uint32_t finish2 = 0;
+  uint32_t level = 0;
+  ObjectId host = kNoObject;
+  uint32_t style = 0;
+  glm::vec2 a{0.0f};
+  glm::vec2 b{0.0f};
+  float thickness = 0.0f;
+  float pitch = 0.0f;
+  float overhang = 0.0f;
 
   glm::vec3 centre() const { return position + glm::vec3(0.0f, size.y * 0.5f, 0.0f); }
+  bool isOpening() const { return kind == ObjectKind::Door || kind == ObjectKind::Window; }
+  float length() const { return glm::length(b - a); }
   bool operator==(const Object& other) const;
 };
+
+float levelElevation(uint32_t level);
+std::string_view kindKey(ObjectKind kind);
+std::string_view roofStyleKey(uint32_t style);
 
 struct Lot {
   float width = 30.0f;
@@ -69,11 +116,14 @@ struct ValidationReport {
 };
 
 uint32_t finishCount();
+uint32_t defaultFinish(std::string_view key);
 std::string_view finishKey(uint32_t finish);
 std::optional<uint32_t> finishFromKey(std::string_view key);
 
 float normalizeYaw(float degrees);
 void sanitize(Object& object, const Lot& lot, ValidationReport* report = nullptr);
+/** Rules that need the rest of the document: an opening's host must be a wall, and the opening must fit it. */
+bool fitToDocument(Object& object, const Document& document);
 ValidationReport validate(Document& document);
 /** The first id at or after document.nextId (wrapping within 1..kMaxObjectId) that no object uses. */
 ObjectId allocateId(const Document& document);

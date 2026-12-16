@@ -4,11 +4,14 @@
 
 #include <glm/glm.hpp>
 
+#include <vector>
+
+#include "doc/Arch.h"
 #include "doc/Document.h"
 
 namespace hb::doc {
 
-enum class PickKind : uint32_t { None = 0, Ground = 1, Object = 2 };
+enum class PickKind : uint32_t { None = 0, Ground = 1, Object = 2, Floor = 3 };
 
 enum PickFlags : uint32_t {
   PickGroundOnly = 1u << 0,
@@ -30,6 +33,14 @@ struct PickHit {
 
 Ray rayFromNdc(const glm::mat4& invViewProj, float ndcX, float ndcY);
 bool intersectObject(const Ray& ray, const Object& object, float& distance, glm::vec3& normal);
-PickHit pick(const Document& document, const Ray& ray, uint32_t flags = 0, ObjectId exclude = kNoObject);
+bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float& distance);
+/**
+ * Nearest block, architecture part or lot ground under the ray. Parts are tested triangle by triangle, and only
+ * those `visible` marks (one byte per part in `model`), so picking follows the wall view.
+ */
+PickHit pick(const Document& document, const Ray& ray, uint32_t flags = 0, ObjectId exclude = kNoObject, const arch::Model* model = nullptr,
+  const std::vector<uint8_t>* visible = nullptr);
+/** Where the ray meets the horizontal plane at `height` (kind Ground), or kind None. */
+PickHit pickPlane(const Ray& ray, float height);
 
 }

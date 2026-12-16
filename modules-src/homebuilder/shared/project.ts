@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 1
+export const PROJECT_SCHEMA_VERSION = 2
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -18,15 +18,34 @@ export const utf8Bytes = (text: string) => encoder.encode(text).length
 const name = z.string().refine((text) => utf8Bytes(text) <= MAX_NAME_BYTES && !/[\u0000-\u001f\u007f]/.test(text), 'Names are at most 80 bytes of plain text.')
 const vec3 = z.tuple([finite, finite, finite])
 
-export const projectObjectSchema = z.object({
-  id: z.number().int().min(1).max(4_294_967_294),
-  kind: z.literal('block'),
-  name: name.optional(),
-  position: vec3,
-  yaw: finite,
-  size: vec3,
-  finish: z.string().min(1).max(40),
-})
+const vec2 = z.tuple([finite, finite])
+const objectId = z.number().int().min(1).max(4_294_967_294)
+const finish = z.string().min(1).max(40)
+// Storeys 0–3 (native kMaxLevel).
+const level = z.number().int().min(0).max(3)
+
+// One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).
+export const projectObjectSchema = z.discriminatedUnion('kind', [
+  z.object({ id: objectId, kind: z.literal('block'), name: name.optional(), position: vec3, yaw: finite, size: vec3, finish }),
+  z.object({ id: objectId, kind: z.literal('wall'), level, a: vec2, b: vec2, height: finite, thickness: finite, finish, inside: finish }),
+  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish }),
+  z.object({
+    id: objectId,
+    kind: z.literal('roof'),
+    level,
+    position: vec3,
+    yaw: finite,
+    length: finite,
+    span: finite,
+    style: z.enum(['gable', 'hip', 'shed', 'flat']),
+    pitch: finite,
+    overhang: finite,
+    finish,
+    gable: finish,
+  }),
+])
+
+export type ProjectObject = z.infer<typeof projectObjectSchema>
 
 export const projectDocumentSchema = z.object({
   schema: z.number().int().min(1).max(PROJECT_SCHEMA_VERSION),

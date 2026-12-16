@@ -2,11 +2,13 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <webgpu/webgpu_cpp.h>
 
 #include "core/Ring.h"
 #include "doc/Editor.h"
+#include "doc/Pick.h"
 #include "gpu/Device.h"
 #include "render/Renderer.h"
 #include "scene/Scene.h"
@@ -24,6 +26,12 @@ public:
   void flush();
 
   uint32_t pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude);
+  uint32_t pickPlane(float ndcX, float ndcY, float height);
+  /** Writes the camera's view-projection matrix (16 floats, column-major) to the query block. */
+  uint32_t viewProj();
+  /** Rooms as four floats each (level, area, label x, label z); returns the count. */
+  uint32_t rooms();
+  const float* roomData() const { return roomData_.data(); }
   uint32_t serialize();
   const char* documentText() const { return documentText_.c_str(); }
   uint32_t load(const char* text, uint32_t length);
@@ -49,6 +57,8 @@ private:
   void runCapture();
   void finishCapture(bool ok, std::string_view message);
   void reportRejected(doc::EditStatus status, std::string_view message);
+  glm::mat4 viewProjection() const;
+  uint32_t writePick(const doc::PickHit& hit);
 
   RecordBuffer commands_;
   RecordBuffer events_;
@@ -67,6 +77,7 @@ private:
   doc::ObjectId sentSelected_ = ~0u;
   std::string documentText_;
   std::string message_;
+  std::vector<float> roomData_;
 
   uint32_t captureWidth_ = 0;
   uint32_t captureHeight_ = 0;

@@ -6,20 +6,9 @@
 #include <glm/glm.hpp>
 #include <webgpu/webgpu_cpp.h>
 
+#include "render/MeshData.h"
+
 namespace hb {
-
-struct Vertex {
-  glm::vec3 position;
-  glm::vec3 normal;
-  glm::vec2 uv;
-};
-
-static_assert(sizeof(Vertex) == 32);
-
-struct MeshData {
-  std::vector<Vertex> vertices;
-  std::vector<uint32_t> indices;
-};
 
 struct GpuMesh {
   wgpu::Buffer vertices;

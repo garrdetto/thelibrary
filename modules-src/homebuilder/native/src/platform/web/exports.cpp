@@ -46,6 +46,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_restart() { return app().restart(); }
 
 EMSCRIPTEN_KEEPALIVE uint32_t hb_pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) { return app().pick(ndcX, ndcY, flags, exclude); }
 
+EMSCRIPTEN_KEEPALIVE uint32_t hb_pick_plane(float ndcX, float ndcY, float height) { return app().pickPlane(ndcX, ndcY, height); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_view_proj() { return app().viewProj(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_rooms() { return app().rooms(); }
+
+EMSCRIPTEN_KEEPALIVE const float* hb_room_data() { return app().roomData(); }
+
 EMSCRIPTEN_KEEPALIVE uint32_t hb_doc_serialize() { return app().serialize(); }
 
 EMSCRIPTEN_KEEPALIVE const char* hb_doc_text() { return app().documentText(); }

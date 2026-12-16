@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "doc/Arch.h"
 #include "doc/Document.h"
 #include "render/Material.h"
 
@@ -69,6 +70,13 @@ struct Sun {
 
 enum class BuiltinMesh : uint32_t { Sphere = 0, Ground = 1, Box = 2, Count = 3 };
 
+/** How walls on the active level show: all up, cut down on the camera's side, cut down, or only a footprint. */
+enum class WallView : uint32_t { Full = 0, Cutaway = 1, Low = 2, Hidden = 3 };
+
+struct ArchPartRef {
+  uint32_t index = 0;
+};
+
 class Scene {
 public:
   Scene();
@@ -81,6 +89,16 @@ public:
   const std::vector<Material>& materials() const { return materials_; }
 
   void syncDocument(const doc::Document& document, const std::unordered_set<doc::ObjectId>& dirty, bool all);
+  void setView(WallView view, uint32_t level);
+  WallView wallView() const { return view_; }
+  uint32_t activeLevel() const { return level_; }
+  /** Chooses each architecture part's visibility for the current view and camera. Call before drawing or picking. */
+  void updateVisibility();
+  const arch::Model& arch() const { return arch_; }
+  const std::vector<uint8_t>& partVisible() const { return partVisible_; }
+  /** Generated meshes, one per architecture part; a version changes whenever that part's mesh does. */
+  const std::vector<uint64_t>& dynamicVersions() const { return dynamicVersions_; }
+  const MeshData& dynamicMesh(size_t index) const { return arch_.parts[index].mesh; }
   void setSelected(doc::ObjectId id);
   doc::ObjectId selected() const { return selected_; }
   void showLab(bool on);
@@ -91,6 +109,8 @@ private:
   entt::entity add(BuiltinMesh mesh, uint32_t material, const Transform& transform, bool castsShadow = true);
   void buildMaterialTestScene();
   void applyObject(entt::entity entity, const doc::Object& object);
+  void rebuildArch(const doc::Document& document);
+  void applyArchHighlight();
 
   entt::registry registry_;
   OrbitCamera camera_;
@@ -104,6 +124,15 @@ private:
   uint32_t surroundMaterial_ = 0;
   uint32_t finishBase_ = 0;
   bool labVisible_ = false;
+
+  arch::Model arch_;
+  std::vector<entt::entity> archEntities_;
+  std::vector<uint64_t> dynamicVersions_;
+  uint64_t dynamicCounter_ = 0;
+  std::vector<uint8_t> partVisible_;
+  std::unordered_set<doc::ObjectId> archIds_;
+  WallView view_ = WallView::Cutaway;
+  uint32_t level_ = 0;
 };
 
 }

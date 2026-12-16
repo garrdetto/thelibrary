@@ -1,79 +1,131 @@
-import type { Engine } from '../wasm/Engine'
-import { PickFlags, PickKind } from '../wasm/Protocol'
+import type { Engine, RoomLabel } from '../wasm/Engine'
+import { ObjectKind, PickFlags, PickKind, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
-import { finishes } from './finishes'
+import { DrawTools } from './DrawTools'
+import type { ToolName } from './DrawTools'
+import { Inspector, kindName } from './Inspector'
+import {
+  GRID,
+  MAX_LEVEL,
+  distance,
+  endsAt,
+  fitOpeningOffset,
+  levelElevation,
+  parsePlan,
+  projectOnWall,
+  projectToScreen,
+  roofOverWalls,
+  round,
+  snapPoint,
+  snapTo,
+  wallLength,
+} from './plan'
+import type { Plan, Point, WallEnd } from './plan'
 
-const SNAP = 0.05
 const DRAG_THRESHOLD = 4
 const NUDGE = 0.05
 const NUDGE_FAR = 0.5
 const ROTATE_STEP = 15
+const NODE_REACH = 0.4
 
 export type EditorHooks = {
   announce: (text: string) => void
   leaveView: () => void
 }
 
+export type ViewName = keyof typeof WallView
+
+type Move = { record: ObjectRecord; ends: ('a' | 'b')[] }
+
 type Drag = {
   pointerId: number
   startX: number
   startY: number
-  offset: [number, number]
-  original: ObjectRecord
   active: boolean
+  original: ObjectRecord
+  /** Height of the plane the drag is measured on. */
+  plane: number
+  start: Point
+  /** Walls that move with a wall or corner drag, each with the ends that move. */
+  moves: Move[]
+  node: 'a' | 'b' | null
 }
 
-const snap = (value: number, step: number) => Math.round(value / step) * step
-const round = (value: number) => Math.round(value * 1000) / 1000
+const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [] }
+const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
 
 export class BuildEditor {
   doc: DocState = { revision: 0, objectCount: 0, canUndo: false, canRedo: false, inTransaction: false, selected: 0 }
   selection: ObjectRecord | null = null
   lastPick: PickHit | null = null
+  level = 0
+  view: ViewName = 'Cutaway'
+  rooms: RoomLabel[] = []
+  readonly tools: DrawTools
   private drag: Drag | null = null
+  private clickCandidate: { x: number; y: number } | null = null
   private pendingSelect = new Map<number, string>()
-  private readonly fields: Record<'x' | 'z' | 'y' | 'yaw' | 'w' | 'd' | 'h', HTMLInputElement>
-  private readonly finish: HTMLSelectElement
-  private readonly inspector: HTMLElement
-  private readonly buttons: Record<'undo' | 'redo' | 'delete' | 'duplicate', HTMLButtonElement>
+  private created = new Map<number, number>()
+  private planCache: Plan | null = null
+  private planRevision = -1
+  private roomsRevision = -1
+  private readonly inspector: Inspector
+  private readonly inspectorPanel: HTMLElement
+  private readonly toolStatus: HTMLElement
+  private readonly roomLayer: HTMLElement
+  private readonly buttons: Record<'undo' | 'redo' | 'delete' | 'duplicate' | 'rotate', HTMLButtonElement>
+  private readonly toolButtons: Record<ToolName, HTMLButtonElement>
+  private readonly levelSelect: HTMLSelectElement
+  private readonly viewSelect: HTMLSelectElement
 
   constructor(private readonly engine: Engine, private readonly canvas: HTMLCanvasElement, private readonly hooks: EditorHooks) {
-    const input = (id: string) => document.getElementById(id) as HTMLInputElement
-    this.fields = { x: input('f-x'), z: input('f-z'), y: input('f-y'), yaw: input('f-yaw'), w: input('f-w'), d: input('f-d'), h: input('f-h') }
-    this.finish = document.getElementById('f-finish') as HTMLSelectElement
-    this.inspector = document.getElementById('inspector') as HTMLElement
     const button = (id: string) => document.getElementById(id) as HTMLButtonElement
-    this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate') }
+    this.inspectorPanel = document.getElementById('inspector') as HTMLElement
+    this.inspector = new Inspector(document.getElementById('inspector-fields') as HTMLElement, document.getElementById('inspector-title') as HTMLElement, (record) => {
+      this.engine.update(record)
+      this.engine.flush()
+    })
+    this.toolStatus = document.getElementById('tool-status') as HTMLElement
+    this.roomLayer = document.getElementById('room-labels') as HTMLElement
+    this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window') }
+    this.levelSelect = document.getElementById('level') as HTMLSelectElement
+    this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
-    for (const [index, finish] of finishes.entries()) this.finish.append(new Option(finish.label, String(index)))
+    this.tools = new DrawTools({
+      engine,
+      plan: () => this.plan(),
+      level: () => this.level,
+      createNow: (record) => this.createNow(record),
+      announce: (text) => this.hooks.announce(text),
+      status: (text) => this.setToolStatus(text),
+      select: (id) => this.select(id),
+    })
 
     canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true })
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerup', this.onPointerUp)
     canvas.addEventListener('pointercancel', this.onPointerCancel)
+    canvas.addEventListener('dblclick', () => this.tools.finish())
     canvas.addEventListener('keydown', this.onCanvasKey, { capture: true })
     window.addEventListener('keydown', this.onGlobalKey)
-
-    for (const field of Object.values(this.fields)) {
-      field.addEventListener('change', () => this.applyFields())
-      field.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          // Put the committed value back before blurring, so the blur fires no change with the typed value.
-          this.fillFieldsForce(field)
-          field.blur()
-        }
-      })
-    }
-    this.finish.addEventListener('change', () => this.applyFields())
 
     button('btn-undo').addEventListener('click', () => this.undo())
     button('btn-redo').addEventListener('click', () => this.redo())
     button('btn-add').addEventListener('click', () => this.addBlock())
+    button('btn-roof').addEventListener('click', () => this.addRoof())
     button('btn-duplicate').addEventListener('click', () => this.duplicate())
     button('btn-delete').addEventListener('click', () => this.deleteSelection())
     button('btn-rotate').addEventListener('click', () => this.rotate(ROTATE_STEP))
     button('btn-deselect').addEventListener('click', () => this.select(0))
+    for (const [name, element] of Object.entries(this.toolButtons)) element.addEventListener('click', () => this.setTool(name as ToolName))
+
+    for (let level = 0; level <= MAX_LEVEL; level++) this.levelSelect.append(new Option(level === 0 ? 'Ground floor' : `Floor ${level}`, String(level)))
+    this.levelSelect.addEventListener('change', () => this.setLevel(Number(this.levelSelect.value)))
+    this.viewSelect.value = this.view
+    this.viewSelect.addEventListener('change', () => this.setView(this.viewSelect.value as ViewName))
+    this.sendView()
+    this.setTool('select')
   }
 
   onDocChanged(state: DocState) {
@@ -83,21 +135,102 @@ export class BuildEditor {
     this.buttons.redo.disabled = !state.canRedo
     this.buttons.delete.disabled = state.selected === 0
     this.buttons.duplicate.disabled = state.selected === 0
-    this.inspector.hidden = state.selected === 0
+    this.inspectorPanel.hidden = state.selected === 0
   }
 
   onObject(object: ObjectRecord) {
     if (object.id !== this.doc.selected) return
     this.selection = object
-    this.fillFields()
+    this.buttons.rotate.disabled = !(object.kind === ObjectKind.Block || object.kind === ObjectKind.Roof)
+    this.inspector.show(object)
   }
 
   onCreated(tag: number, id: number) {
+    this.created.set(tag, id)
     const label = this.pendingSelect.get(tag)
     if (label === undefined) return
     this.pendingSelect.delete(tag)
+    this.created.delete(tag)
     this.select(id)
     this.hooks.announce(label)
+  }
+
+  /** The document as plain records, reparsed when the revision moves on. */
+  plan(): Plan {
+    if (this.planCache && this.planRevision === this.doc.revision) return this.planCache
+    this.planCache = parsePlan(this.engine.serialize()) ?? emptyPlan
+    this.planRevision = this.doc.revision
+    return this.planCache
+  }
+
+  private createNow(record: ObjectRecord): number {
+    const tag = this.engine.create(record)
+    this.engine.flush()
+    const id = this.created.get(tag) ?? 0
+    this.created.delete(tag)
+    return id
+  }
+
+  /** Ends any drag or drawing preview, so the document holds only what the user placed. */
+  settle() {
+    this.cancelDrag()
+    this.tools.cancel()
+  }
+
+  setTool(tool: ToolName) {
+    this.cancelDrag()
+    this.tools.setTool(tool)
+    for (const [name, element] of Object.entries(this.toolButtons)) element.setAttribute('aria-pressed', String(name === tool))
+    this.canvas.style.cursor = tool === 'select' ? '' : 'crosshair'
+    if (tool !== 'select' && this.doc.selected !== 0) this.select(0)
+  }
+
+  setLevel(level: number) {
+    this.settle()
+    this.level = Math.max(0, Math.min(MAX_LEVEL, level))
+    this.levelSelect.value = String(this.level)
+    this.sendView()
+    this.hooks.announce(this.level === 0 ? 'Ground floor.' : `Floor ${this.level}.`)
+  }
+
+  setView(view: ViewName) {
+    this.view = view
+    this.viewSelect.value = view
+    this.sendView()
+  }
+
+  private sendView() {
+    this.engine.setView(WallView[this.view], this.level)
+    this.engine.flush()
+  }
+
+  private setToolStatus(text: string) {
+    this.toolStatus.textContent = text
+    this.toolStatus.hidden = text === ''
+  }
+
+  /** Places the room-area labels over the view; call once a frame. */
+  updateOverlay() {
+    if (this.roomsRevision !== this.doc.revision) {
+      this.rooms = this.engine.rooms()
+      this.roomsRevision = this.doc.revision
+    }
+    // With the walls and roofs up the labels would float over them, so they show only in the cut-down views.
+    const visible = this.view === 'Full' ? [] : this.rooms.filter((room) => room.level === this.level)
+    while (this.roomLayer.children.length > visible.length) this.roomLayer.lastElementChild!.remove()
+    while (this.roomLayer.children.length < visible.length) this.roomLayer.append(document.createElement('span'))
+    if (!visible.length) return
+    const matrix = this.engine.viewProjection()
+    const width = this.canvas.clientWidth
+    const height = this.canvas.clientHeight
+    visible.forEach((room, index) => {
+      const label = this.roomLayer.children[index] as HTMLElement
+      const text = `${room.area.toFixed(1)} m²`
+      if (label.textContent !== text) label.textContent = text
+      const at = projectToScreen(matrix, room.x, levelElevation(room.level) + 0.05, room.z, width, height)
+      label.hidden = !at
+      if (at) label.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -50%)`
+    })
   }
 
   cancelDrag(): boolean {
@@ -128,6 +261,12 @@ export class BuildEditor {
     return this.lastPick
   }
 
+  private planeAt(event: { clientX: number; clientY: number }, height: number): Point | null {
+    const [x, y] = this.ndc(event)
+    const hit = this.engine.pickPlane(x, y, height)
+    return hit.kind === PickKind.None ? null : [hit.point[0], hit.point[2]]
+  }
+
   select(id: number) {
     this.engine.select(id)
     this.engine.flush()
@@ -135,9 +274,12 @@ export class BuildEditor {
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || this.drag) return
+    if (this.tools.active) {
+      this.clickCandidate = { x: event.clientX, y: event.clientY }
+      return
+    }
     const hit = this.pickAt(event)
     if (hit.kind !== PickKind.Object) {
-      this.drag = null
       this.clickCandidate = { x: event.clientX, y: event.clientY }
       return
     }
@@ -148,38 +290,109 @@ export class BuildEditor {
     if (hit.id !== this.doc.selected) this.select(hit.id)
     const object = this.selection && this.selection.id === hit.id ? this.selection : null
     if (!object) return
-    const ground = this.pickAt(event, PickFlags.GroundOnly)
-    // Above the horizon there is no ground under the cursor to measure the drag from: select, but do not drag.
-    if (ground.kind === PickKind.None) return
-    this.drag = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      offset: [ground.point[0] - object.position[0], ground.point[2] - object.position[2]],
-      original: { ...object, position: [...object.position], size: [...object.size] },
-      active: false,
-    }
+    this.drag = this.startDrag(event, object, hit)
   }
 
-  private clickCandidate: { x: number; y: number } | null = null
+  private startDrag(event: PointerEvent, object: ObjectRecord, hit: PickHit): Drag | null {
+    const plan = this.plan()
+    let plane = object.position[1]
+    let moves: Move[] = []
+    let node: 'a' | 'b' | null = null
+    if (object.kind === ObjectKind.Wall) {
+      plane = levelElevation(object.level)
+      const length = wallLength(object)
+      const along = projectOnWall(object, [hit.point[0], hit.point[2]]).offset
+      const reach = Math.min(NODE_REACH, length / 3)
+      node = along <= reach ? 'a' : along >= length - reach ? 'b' : null
+      const ends: WallEnd[] = node ? endsAt(plan, object.level, object[node]) : [...endsAt(plan, object.level, object.a), ...endsAt(plan, object.level, object.b)]
+      moves = this.collectMoves(plan, ends)
+      if (!moves.some((move) => move.record.id === object.id)) moves.push({ record: copyRecord(object), ends: node ? [node] : ['a', 'b'] })
+    } else if (isOpening(object)) {
+      const host = plan.walls.find((wall) => wall.id === object.host)
+      if (!host) return null
+      plane = levelElevation(host.level)
+    }
+    const start = this.planeAt(event, plane)
+    // Above the horizon there is no plane under the cursor to measure the drag from: select, but do not drag.
+    if (!start) return null
+    return { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, active: false, original: copyRecord(object), plane, start, moves, node }
+  }
+
+  private collectMoves(plan: Plan, ends: WallEnd[]): Move[] {
+    const byId = new Map<number, Move>()
+    for (const end of ends) {
+      const record = plan.walls.find((wall) => wall.id === end.id)
+      if (!record) continue
+      const move = byId.get(end.id) ?? { record: copyRecord(record), ends: [] }
+      if (!move.ends.includes(end.end)) move.ends.push(end.end)
+      byId.set(end.id, move)
+    }
+    return [...byId.values()]
+  }
 
   private onPointerMove = (event: PointerEvent) => {
     const drag = this.drag
-    if (!drag || event.pointerId !== drag.pointerId) return
+    if (!drag) {
+      if (this.tools.active && event.buttons === 0) this.tools.hover(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
+      return
+    }
+    if (event.pointerId !== drag.pointerId) return
     if (!drag.active) {
       if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) return
       drag.active = true
       this.engine.begin()
     }
-    const ground = this.pickAt(event, PickFlags.GroundOnly | PickFlags.ExcludeObject, drag.original.id)
-    if (ground.kind === PickKind.None) return
-    let x = ground.point[0] - drag.offset[0]
-    let z = ground.point[2] - drag.offset[1]
-    if (!event.altKey) {
-      x = snap(x, SNAP)
-      z = snap(z, SNAP)
+    const point = this.planeAt(event, drag.plane)
+    if (!point) return
+    this.applyDrag(drag, point, event.altKey)
+  }
+
+  private toolPick(event: PointerEvent): PickHit | null {
+    return this.tools.tool === 'door' || this.tools.tool === 'window' ? this.pickAt(event) : null
+  }
+
+  private applyDrag(drag: Drag, point: Point, free: boolean) {
+    const original = drag.original
+    const plan = this.plan()
+    if (original.kind === ObjectKind.Wall) {
+      let delta: Point
+      if (drag.node) {
+        const corner = original[drag.node]
+        const target = snapPoint(plan, original.level, [corner[0] + point[0] - drag.start[0], corner[1] + point[1] - drag.start[1]], {
+          free,
+          exclude: drag.moves.map((move) => move.record.id),
+        }).point
+        delta = [target[0] - corner[0], target[1] - corner[1]]
+      } else {
+        delta = [point[0] - drag.start[0], point[1] - drag.start[1]]
+        if (!free) delta = [snapTo(delta[0], GRID), snapTo(delta[1], GRID)]
+      }
+      this.moveWalls(drag.moves, delta)
+      return
     }
-    this.engine.update({ ...drag.original, position: [round(x), drag.original.position[1], round(z)] })
+    if (isOpening(original)) {
+      const host = plan.walls.find((wall) => wall.id === original.host)
+      if (!host) return
+      const offset = fitOpeningOffset(host, projectOnWall(host, point).offset, original.size[0])
+      this.engine.update({ ...copyRecord(original), position: [offset, original.position[1], 0] })
+      return
+    }
+    let x = original.position[0] + point[0] - drag.start[0]
+    let z = original.position[2] + point[1] - drag.start[1]
+    if (!free) {
+      x = snapTo(x, GRID)
+      z = snapTo(z, GRID)
+    }
+    this.engine.update({ ...copyRecord(original), position: [round(x), original.position[1], round(z)] })
+  }
+
+  private moveWalls(moves: Move[], delta: Point) {
+    for (const move of moves) {
+      const next = copyRecord(move.record)
+      for (const end of move.ends) next[end] = [round(move.record[end][0] + delta[0]), round(move.record[end][1] + delta[1])]
+      if (distance(next.a, next.b) < 0.1) continue
+      this.engine.update(next)
+    }
   }
 
   private onPointerUp = (event: PointerEvent) => {
@@ -190,15 +403,19 @@ export class BuildEditor {
       if (drag.active) {
         this.engine.commit()
         this.engine.flush()
-        this.hooks.announce('Moved.')
+        this.hooks.announce(drag.node ? 'Corner moved.' : 'Moved.')
       }
       return
     }
     const click = this.clickCandidate
     this.clickCandidate = null
-    if (click && event.button === 0 && Math.hypot(event.clientX - click.x, event.clientY - click.y) < DRAG_THRESHOLD && this.doc.selected !== 0) {
-      this.select(0)
+    if (!click || event.button !== 0 || Math.hypot(event.clientX - click.x, event.clientY - click.y) >= DRAG_THRESHOLD) return
+    if (this.tools.active) {
+      this.canvas.focus({ preventScroll: true })
+      this.tools.click(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
+      return
     }
+    if (this.doc.selected !== 0) this.select(0)
   }
 
   private onPointerCancel = (event: PointerEvent) => {
@@ -211,6 +428,15 @@ export class BuildEditor {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (this.cancelDrag()) return
+      if (this.tools.cancel()) {
+        this.hooks.announce('Drawing stopped.')
+        return
+      }
+      if (this.tools.active) {
+        this.setTool('select')
+        this.hooks.announce('Select tool.')
+        return
+      }
       if (this.doc.selected !== 0) {
         this.select(0)
         this.hooks.announce('Selection cleared.')
@@ -219,94 +445,134 @@ export class BuildEditor {
       this.hooks.leaveView()
       return
     }
-    if (!selection || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === 'Enter' && this.tools.finish()) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      return
+    }
+    if (!selection || this.tools.active || event.ctrlKey || event.metaKey || event.altKey) return
     const step = event.shiftKey ? NUDGE_FAR : NUDGE
-    const move: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+    const move: Record<string, Point> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
     const delta = move[event.key]
     if (!delta) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    this.engine.update({ ...selection, position: [round(selection.position[0] + delta[0]), selection.position[1], round(selection.position[2] + delta[1])] })
+    this.nudge(selection, delta)
+  }
+
+  private nudge(selection: ObjectRecord, delta: Point) {
+    if (selection.kind === ObjectKind.Wall) {
+      const plan = this.plan()
+      const moves = this.collectMoves(plan, [...endsAt(plan, selection.level, selection.a), ...endsAt(plan, selection.level, selection.b)])
+      this.engine.begin()
+      this.moveWalls(moves, delta)
+      this.engine.commit()
+    } else if (isOpening(selection)) {
+      const host = this.plan().walls.find((wall) => wall.id === selection.host)
+      if (!host) return
+      const along = delta[0] !== 0 ? delta[0] : -delta[1]
+      this.engine.update({ ...copyRecord(selection), position: [fitOpeningOffset(host, selection.position[0] + along, selection.size[0]), selection.position[1], 0] })
+    } else {
+      this.engine.update({ ...copyRecord(selection), position: [round(selection.position[0] + delta[0]), selection.position[1], round(selection.position[2] + delta[1])] })
+    }
     this.engine.flush()
   }
 
   private onGlobalKey = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
+    if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    if (mod && key === 'z' && !typing) {
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window' }
+    if (mod && key === 'z') {
       event.preventDefault()
       if (event.shiftKey) this.redo()
       else this.undo()
-    } else if (mod && key === 'y' && !typing) {
+    } else if (mod && key === 'y') {
       event.preventDefault()
       this.redo()
-    } else if (mod && key === 'd' && !typing) {
+    } else if (mod && key === 'd') {
       event.preventDefault()
       this.duplicate()
-    } else if (!mod && !typing && (event.key === 'Delete' || event.key === 'Backspace') && this.doc.selected !== 0) {
+    } else if (mod || event.altKey) {
+      return
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.doc.selected !== 0) {
       event.preventDefault()
       this.deleteSelection()
-    } else if (!mod && !typing && key === 'b') {
+    } else if (key === 'b') {
       event.preventDefault()
       this.addBlock()
-    } else if (!mod && !typing && key === 'r' && this.selection) {
+    } else if (key === 'r' && this.selection) {
       event.preventDefault()
       this.rotate(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
+    } else if (key in tools) {
+      event.preventDefault()
+      this.setTool(tools[key])
+      this.hooks.announce(`${this.toolButtons[tools[key]].textContent} tool.`)
+    } else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault()
+      this.setLevel(this.level + (event.key === 'PageUp' ? 1 : -1))
     }
   }
 
   undo() {
-    if (this.drag) return
+    if (this.drag || this.tools.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
     this.hooks.announce('Undone.')
   }
 
   redo() {
-    if (this.drag) return
+    if (this.drag || this.tools.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
     this.hooks.announce('Redone.')
   }
 
   addBlock() {
+    this.settle()
     const centre = this.engine.pick(0, 0, PickFlags.GroundOnly)
-    const start: [number, number] = centre.kind === PickKind.None ? [0, 0] : [snap(centre.point[0], SNAP), snap(centre.point[2], SNAP)]
+    const start: Point = centre.kind === PickKind.None ? [0, 0] : [snapTo(centre.point[0], GRID), snapTo(centre.point[2], GRID)]
     const [x, z] = this.freeSpot(start, 2, 2)
-    const tag = this.engine.create({ id: 0, kind: 1, finish: 0, position: [round(x), 0, round(z)], yaw: 0, size: [2, 1, 2] })
+    const tag = this.engine.create({ ...emptyRecord(ObjectKind.Block), position: [round(x), 0, round(z)], size: [2, 1, 2] })
     this.pendingSelect.set(tag, 'Block added.')
     this.engine.flush()
   }
 
-  /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every object's bounding circle. */
-  freeSpot(start: [number, number], width: number, depth: number): [number, number] {
-    let objects: { position: number[]; size: number[] }[] = []
-    let lot = { width: 30, depth: 24 }
-    try {
-      const parsed = JSON.parse(this.engine.serialize()) as { objects?: typeof objects; lot?: typeof lot }
-      objects = parsed.objects ?? []
-      if (parsed.lot) lot = parsed.lot
-    } catch {
-      return start
+  addRoof() {
+    this.settle()
+    const roof = roofOverWalls(this.plan(), this.level)
+    if (!roof) {
+      this.hooks.announce('Draw walls on this floor first: the roof covers them.')
+      return
     }
+    const tag = this.engine.create(roof)
+    this.pendingSelect.set(tag, 'Roof added.')
+    this.engine.flush()
+    // Roofs show only with the walls up.
+    if (this.view !== 'Full') this.setView('Full')
+  }
+
+  /** Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle. */
+  freeSpot(start: Point, width: number, depth: number): Point {
+    const plan = this.plan()
     // Only consider spots where the whole footprint is on the lot (the engine would clamp anything else back).
-    const limitX = Math.max(0, lot.width / 2 - width / 2)
-    const limitZ = Math.max(0, lot.depth / 2 - depth / 2)
+    const limitX = Math.max(0, plan.lot.width / 2 - width / 2)
+    const limitZ = Math.max(0, plan.lot.depth / 2 - depth / 2)
     const legal = (x: number, z: number) => Math.abs(x) <= limitX && Math.abs(z) <= limitZ
     start = [Math.max(-limitX, Math.min(limitX, start[0])), Math.max(-limitZ, Math.min(limitZ, start[1]))]
     const radius = Math.hypot(width, depth) / 2
     const free = (x: number, z: number) =>
-      objects.every((o) => Math.hypot(o.position[0] - x, o.position[2] - z) >= radius + Math.hypot(o.size[0], o.size[2]) / 2)
+      plan.blocks.every((block) => Math.hypot(block.position[0] - x, block.position[2] - z) >= radius + Math.hypot(block.size[0], block.size[2]) / 2)
     if (free(start[0], start[1])) return start
     for (let ring = 1; ring <= 40; ring++) {
       const r = ring * 0.5
       const steps = 8 * ring
       for (let i = 0; i < steps; i++) {
         const a = (i / steps) * Math.PI * 2
-        const x = snap(start[0] + Math.cos(a) * r, SNAP)
-        const z = snap(start[1] + Math.sin(a) * r, SNAP)
+        const x = snapTo(start[0] + Math.cos(a) * r, GRID)
+        const z = snapTo(start[1] + Math.sin(a) * r, GRID)
         if (legal(x, z) && free(x, z)) return [x, z]
       }
     }
@@ -316,74 +582,43 @@ export class BuildEditor {
   duplicate() {
     const selection = this.selection
     if (!selection) return
-    const tag = this.engine.create({ ...selection, id: 0, position: [round(selection.position[0] + 1), selection.position[1], round(selection.position[2] + 1)] })
-    this.pendingSelect.set(tag, 'Duplicated.')
+    this.settle()
+    const copy = copyRecord(selection)
+    copy.id = 0
+    if (selection.kind === ObjectKind.Wall) {
+      copy.a = [round(selection.a[0] + 1), round(selection.a[1] + 1)]
+      copy.b = [round(selection.b[0] + 1), round(selection.b[1] + 1)]
+    } else if (isOpening(selection)) {
+      const host = this.plan().walls.find((wall) => wall.id === selection.host)
+      if (!host) return
+      copy.position[0] = fitOpeningOffset(host, selection.position[0] + selection.size[0] + 0.3, selection.size[0])
+    } else {
+      copy.position = [round(selection.position[0] + 1), selection.position[1], round(selection.position[2] + 1)]
+    }
+    const tag = this.engine.create(copy)
+    this.pendingSelect.set(tag, `${kindName(selection.kind)} duplicated.`)
     this.engine.flush()
   }
 
   deleteSelection() {
+    const selection = this.selection
     const id = this.doc.selected
     if (!id) return
+    this.settle()
+    const hosted = selection?.kind === ObjectKind.Wall ? this.plan().openings.filter((opening) => opening.host === id).length : 0
     this.engine.remove(id)
     this.engine.flush()
-    this.hooks.announce('Deleted.')
+    this.hooks.announce(hosted ? `Deleted, with ${hosted} ${hosted === 1 ? 'opening' : 'openings'} in it.` : 'Deleted.')
   }
 
   rotate(degrees: number) {
     const selection = this.selection
     if (!selection) return
-    this.engine.update({ ...selection, yaw: (((selection.yaw + degrees) % 360) + 360) % 360 })
+    if (selection.kind !== ObjectKind.Block && selection.kind !== ObjectKind.Roof) {
+      this.hooks.announce('Turn walls by dragging their ends.')
+      return
+    }
+    this.engine.update({ ...copyRecord(selection), yaw: (((selection.yaw + degrees) % 360) + 360) % 360 })
     this.engine.flush()
-  }
-
-  private fillFields() {
-    const object = this.selection
-    if (!object) return
-    const set = (field: HTMLInputElement, value: number) => {
-      if (document.activeElement !== field) field.value = String(round(value))
-    }
-    set(this.fields.x, object.position[0])
-    set(this.fields.y, object.position[1])
-    set(this.fields.z, object.position[2])
-    set(this.fields.yaw, object.yaw)
-    set(this.fields.w, object.size[0])
-    set(this.fields.h, object.size[1])
-    set(this.fields.d, object.size[2])
-    this.finish.value = String(object.finish)
-    ;(document.getElementById('inspector-title') as HTMLElement).textContent = `Block #${object.id}`
-  }
-
-  private applyFields() {
-    const object = this.selection
-    if (!object) return
-    const read = (field: HTMLInputElement, fallback: number) => {
-      const value = Number(field.value)
-      return field.value.trim() !== '' && Number.isFinite(value) ? value : fallback
-    }
-    this.engine.update({
-      ...object,
-      position: [read(this.fields.x, object.position[0]), read(this.fields.y, object.position[1]), read(this.fields.z, object.position[2])],
-      yaw: read(this.fields.yaw, object.yaw),
-      size: [read(this.fields.w, object.size[0]), read(this.fields.h, object.size[1]), read(this.fields.d, object.size[2])],
-      finish: Number(this.finish.value) || 0,
-    })
-    this.engine.flush()
-    for (const field of Object.values(this.fields)) {
-      if (document.activeElement !== field) continue
-      const value = field.value
-      requestAnimationFrame(() => {
-        if (field.value === value) this.fillFieldsForce(field)
-      })
-    }
-  }
-
-  private fillFieldsForce(field: HTMLInputElement) {
-    const object = this.selection
-    if (!object) return
-    const map: Record<string, number> = {
-      'f-x': object.position[0], 'f-y': object.position[1], 'f-z': object.position[2], 'f-yaw': object.yaw,
-      'f-w': object.size[0], 'f-h': object.size[1], 'f-d': object.size[2],
-    }
-    if (field.id in map) field.value = String(round(map[field.id]))
   }
 }

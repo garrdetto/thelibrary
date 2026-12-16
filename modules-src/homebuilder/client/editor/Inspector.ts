@@ -1,0 +1,268 @@
+import { ObjectKind, copyRecord } from '../wasm/Protocol'
+import type { ObjectRecord } from '../wasm/Protocol'
+import { finishes } from './finishes'
+import { round, wallLength } from './plan'
+
+type NumberField = {
+  type: 'number'
+  label: string
+  step: number
+  min?: number
+  max?: number
+  get: (record: ObjectRecord) => number
+  set: (record: ObjectRecord, value: number) => void
+}
+
+type ChoiceField = {
+  type: 'choice'
+  label: string
+  options: readonly { value: number; label: string }[]
+  get: (record: ObjectRecord) => number
+  set: (record: ObjectRecord, value: number) => void
+}
+
+type Field = NumberField | ChoiceField
+
+const finishOptions = finishes.map((finish, index) => ({ value: index, label: finish.label }))
+const roofStyleOptions = [
+  { value: 0, label: 'Gable' },
+  { value: 1, label: 'Hip' },
+  { value: 2, label: 'Shed' },
+  { value: 3, label: 'Flat' },
+] as const
+
+const kindNames: Record<number, string> = {
+  [ObjectKind.Block]: 'Block',
+  [ObjectKind.Wall]: 'Wall',
+  [ObjectKind.Door]: 'Door',
+  [ObjectKind.Window]: 'Window',
+  [ObjectKind.Roof]: 'Roof',
+}
+
+export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
+
+const finish = (label: string, which: 'finish' | 'finish2'): ChoiceField => ({
+  type: 'choice',
+  label,
+  options: finishOptions,
+  get: (record) => record[which],
+  set: (record, value) => {
+    record[which] = value
+  },
+})
+
+const axis = (label: string, part: 'position' | 'size', index: number, step: number, min?: number, max?: number): NumberField => ({
+  type: 'number',
+  label,
+  step,
+  min,
+  max,
+  get: (record) => record[part][index],
+  set: (record, value) => {
+    record[part][index] = value
+  },
+})
+
+const yaw: NumberField = {
+  type: 'number',
+  label: 'Rotation (°)',
+  step: 5,
+  get: (record) => record.yaw,
+  set: (record, value) => {
+    record.yaw = value
+  },
+}
+
+/** Changing a wall's length keeps its start and direction and moves its end. */
+const wallLengthField: NumberField = {
+  type: 'number',
+  label: 'Length (m)',
+  step: 0.05,
+  min: 0.1,
+  get: (record) => wallLength(record),
+  set: (record, value) => {
+    const length = wallLength(record)
+    const dx = length > 1e-6 ? (record.b[0] - record.a[0]) / length : 1
+    const dz = length > 1e-6 ? (record.b[1] - record.a[1]) / length : 0
+    record.b = [round(record.a[0] + dx * value), round(record.a[1] + dz * value)]
+  },
+}
+
+const fieldsByKind: Record<number, Field[]> = {
+  [ObjectKind.Block]: [
+    axis('X (m)', 'position', 0, 0.05),
+    axis('Z (m)', 'position', 2, 0.05),
+    axis('Elevation (m)', 'position', 1, 0.05),
+    yaw,
+    axis('Width (m)', 'size', 0, 0.05, 0.05, 100),
+    axis('Depth (m)', 'size', 2, 0.05, 0.05, 100),
+    axis('Height (m)', 'size', 1, 0.05, 0.05, 100),
+    finish('Finish', 'finish'),
+  ],
+  [ObjectKind.Wall]: [
+    wallLengthField,
+    axis('Height (m)', 'size', 1, 0.05, 0.3, 8),
+    {
+      type: 'number',
+      label: 'Thickness (m)',
+      step: 0.01,
+      min: 0.05,
+      max: 1,
+      get: (record) => record.thickness,
+      set: (record, value) => {
+        record.thickness = value
+      },
+    },
+    finish('Outside', 'finish'),
+    finish('Inside', 'finish2'),
+  ],
+  [ObjectKind.Door]: [
+    axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
+    axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
+    axis('From wall start (m)', 'position', 0, 0.05, 0),
+    finish('Door', 'finish'),
+  ],
+  [ObjectKind.Window]: [
+    axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
+    axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
+    axis('Sill (m)', 'position', 1, 0.05, 0, 4),
+    axis('From wall start (m)', 'position', 0, 0.05, 0),
+    finish('Frame', 'finish'),
+  ],
+  [ObjectKind.Roof]: [
+    {
+      type: 'choice',
+      label: 'Style',
+      options: roofStyleOptions,
+      get: (record) => record.style,
+      set: (record, value) => {
+        record.style = value
+      },
+    },
+    {
+      type: 'number',
+      label: 'Pitch (°)',
+      step: 1,
+      min: 0,
+      max: 60,
+      get: (record) => record.pitch,
+      set: (record, value) => {
+        record.pitch = value
+      },
+    },
+    {
+      type: 'number',
+      label: 'Overhang (m)',
+      step: 0.05,
+      min: 0,
+      max: 1.5,
+      get: (record) => record.overhang,
+      set: (record, value) => {
+        record.overhang = value
+      },
+    },
+    axis('Length (m)', 'size', 0, 0.05, 0.5, 120),
+    axis('Span (m)', 'size', 2, 0.05, 0.5, 120),
+    axis('X (m)', 'position', 0, 0.05),
+    axis('Z (m)', 'position', 2, 0.05),
+    axis('Eave height (m)', 'position', 1, 0.05),
+    yaw,
+    finish('Roofing', 'finish'),
+    finish('Gable ends', 'finish2'),
+  ],
+}
+
+/** The selection panel: one field per property of the selected kind, applied to the engine on change. */
+export class Inspector {
+  private kind = 0
+  private controls: { field: Field; element: HTMLInputElement | HTMLSelectElement }[] = []
+  private record: ObjectRecord | null = null
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly title: HTMLElement,
+    private readonly apply: (record: ObjectRecord) => void,
+  ) {}
+
+  show(record: ObjectRecord) {
+    this.record = record
+    if (record.kind !== this.kind) this.build(record.kind)
+    this.title.textContent = `${kindName(record.kind)} #${record.id}`
+    for (const { field, element } of this.controls) {
+      if (document.activeElement === element) continue
+      element.value = String(field.type === 'number' ? round(field.get(record)) : field.get(record))
+    }
+  }
+
+  private build(kind: number) {
+    this.kind = kind
+    this.controls = []
+    this.container.replaceChildren()
+    const fields = fieldsByKind[kind] ?? []
+    let row: HTMLDivElement | null = null
+    for (const field of fields) {
+      const label = document.createElement('label')
+      label.className = 'field'
+      const caption = document.createElement('span')
+      caption.textContent = field.label
+      label.append(caption)
+      let element: HTMLInputElement | HTMLSelectElement
+      if (field.type === 'number') {
+        const input = document.createElement('input')
+        input.type = 'number'
+        input.step = String(field.step)
+        if (field.min !== undefined) input.min = String(field.min)
+        if (field.max !== undefined) input.max = String(field.max)
+        input.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          // Put the committed value back before blurring, so the blur fires no change with the typed value.
+          if (this.record) input.value = String(round(field.get(this.record)))
+          input.blur()
+        })
+        element = input
+      } else {
+        const select = document.createElement('select')
+        for (const option of field.options) select.append(new Option(option.label, String(option.value)))
+        element = select
+      }
+      element.dataset.label = field.label
+      element.addEventListener('change', () => this.commit(field, element))
+      label.append(element)
+      this.controls.push({ field, element })
+      if (field.type === 'choice') {
+        this.container.append(label)
+        row = null
+        continue
+      }
+      if (!row) {
+        row = document.createElement('div')
+        row.className = 'row'
+        this.container.append(row)
+        row.append(label)
+      } else {
+        row.append(label)
+        row = null
+      }
+    }
+  }
+
+  private commit(field: Field, element: HTMLInputElement | HTMLSelectElement) {
+    const record = this.record
+    if (!record) return
+    const value = Number(element.value)
+    if (element.value.trim() === '' || !Number.isFinite(value)) {
+      element.value = String(field.get(record))
+      return
+    }
+    const next = copyRecord(record)
+    field.set(next, value)
+    this.apply(next)
+    // The engine may clamp the value; show what it kept once the update has round-tripped.
+    requestAnimationFrame(() => {
+      if (this.record && element.value === String(value) && document.activeElement !== element) {
+        element.value = String(field.type === 'number' ? round(field.get(this.record)) : field.get(this.record))
+      }
+    })
+  }
+}
