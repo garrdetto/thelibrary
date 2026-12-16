@@ -1034,8 +1034,68 @@ TEST_CASE("ceilings are the underside of the floor above, else the room's lowest
   square(0, 3.0f, 8.0f);
   square(1, 2.6f, 4.0f);
   const arch::Model built = arch::build(editor.document());
-  CHECK(arch::ceilingAt(built, editor.document(), 0, {2.0f, 2.0f}) == doctest::Approx(kStoreyHeight - kSlabThickness));
-  CHECK(arch::ceilingAt(built, editor.document(), 0, {6.0f, 6.0f}) == doctest::Approx(3.0f));
-  CHECK(arch::ceilingAt(built, editor.document(), 1, {2.0f, 2.0f}) == doctest::Approx(2.6f));
-  CHECK(arch::ceilingAt(built, editor.document(), 0, {20.0f, 20.0f}) < 0.0f);
+  CHECK(arch::ceilingAt(built, 0, {2.0f, 2.0f}) == doctest::Approx(kStoreyHeight - kSlabThickness));
+  CHECK(arch::ceilingAt(built, 0, {6.0f, 6.0f}) == doctest::Approx(3.0f));
+  CHECK(arch::ceilingAt(built, 1, {2.0f, 2.0f}) == doctest::Approx(2.6f));
+  CHECK(arch::ceilingAt(built, 0, {20.0f, 20.0f}) < 0.0f);
+}
+
+TEST_CASE("dragging a wall in and back out leaves what hangs on it exactly as it was") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 2.4f, 1.2f));
+  const ObjectId later = editor.create(block({5, 0, 5}, {1, 1, 1}));
+  REQUIRE(picture != kNoObject);
+  REQUIRE(later != kNoObject);
+  const std::string before = toJson(editor.document());
+  const size_t history = editor.undoDepth();
+
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  Object dragged = *editor.document().find(host);
+  for (const float end : {2.0f, 1.0f, 0.2f, 1.5f, 3.0f}) {
+    dragged.b = {end, 0.0f};
+    REQUIRE(editor.update(dragged) == EditStatus::Ok);
+    if (end == 0.2f) CHECK(editor.document().find(picture) == nullptr);
+  }
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.undoDepth() == history);
+
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  dragged.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(dragged) == EditStatus::Ok);
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(toJson(editor.document()) == before);
+}
+
+TEST_CASE("a wall item removed by a shorter wall comes back in its place on undo, and goes again on redo") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId first = editor.create(wallItem("picture-landscape", host, 0.8f, 1.2f));
+  const ObjectId second = editor.create(wallItem("mirror", host, 2.2f, 1.2f));
+  const ObjectId later = editor.create(block({5, 0, 5}, {1, 1, 1}));
+  REQUIRE((first && second && later));
+  const std::string before = toJson(editor.document());
+  Object tiny = *editor.document().find(host);
+  tiny.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(tiny) == EditStatus::Ok);
+  CHECK(editor.document().find(first) == nullptr);
+  CHECK(editor.document().find(second) == nullptr);
+  const std::string after = toJson(editor.document());
+  CHECK(editor.undo());
+  CHECK(toJson(editor.document()) == before);
+  CHECK(editor.redo());
+  CHECK(toJson(editor.document()) == after);
+}
+
+TEST_CASE("a room's ceiling with no floor above is its lowest wall, even one merged into a longer outline edge") {
+  Editor editor;
+  editor.create(wall({0, 0}, {1, 0}, 0.2f, 2.4f));
+  editor.create(wall({1, 0}, {6, 0}, 0.2f, 3.0f));
+  editor.create(wall({6, 0}, {6, 4}, 0.2f, 3.0f));
+  editor.create(wall({6, 4}, {0, 4}, 0.2f, 3.0f));
+  editor.create(wall({0, 4}, {0, 0}, 0.2f, 3.0f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 1);
+  CHECK(arch::ceilingAt(built, 0, {3.0f, 2.0f}) == doctest::Approx(2.4f));
 }

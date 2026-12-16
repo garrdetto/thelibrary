@@ -436,8 +436,7 @@ try {
 
   await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.7, pitch: 0.4, distance: 15, target: [0, 1.2, 0] }))
   await page.waitForTimeout(100)
-  const walls = (await plan()).filter((object) => object.kind === 'wall' && object.level === 0)
-  let target = null
+  const findFace = async (walls, height = 1.5) => {
   for (const wall of walls) {
     const length = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1])
     const dx = (wall.b[0] - wall.a[0]) / length
@@ -446,19 +445,19 @@ try {
       for (const along of [0.3, 0.5, 0.7]) {
         const x = wall.a[0] + dx * length * along - dz * side * (wall.thickness / 2 + 0.002)
         const z = wall.a[1] + dz * length * along + dx * side * (wall.thickness / 2 + 0.002)
-        const at = await screenOf(x, 1.5, z)
+        const at = await screenOf(x, height, z)
         const ndc = [((at.x - box.x) / box.width) * 2 - 1, 1 - ((at.y - box.y) / box.height) * 2]
         if (Math.abs(ndc[0]) > 0.9 || Math.abs(ndc[1]) > 0.9) continue
         const hit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
-        if (hit.id === wall.id && Math.abs(hit.point[1] - 1.5) < 0.05) {
-          target = { wall, x, z, side }
-          break
+        if (hit.id === wall.id && Math.abs(hit.point[1] - height) < 0.05) {
+          return { wall, x, z, side }
         }
       }
-      if (target) break
     }
-    if (target) break
   }
+  return null
+  }
+  const target = await findFace((await plan()).filter((object) => object.kind === 'wall' && object.level === 0))
   if (target) {
     const beforeStray = await page.evaluate(() => window.__hb.serialize())
     await page.click('#catalog-list button[data-model="picture-landscape"]')
@@ -470,6 +469,41 @@ try {
     s = await status()
     check('Clicking off any wall places no picture, not even where the preview last was', hovering && s.tool === 'place' && (await page.evaluate(() => window.__hb.serialize())) === beforeStray,
       `preview ${hovering}, tool ${s.tool}`)
+    // A 20 cm wall stub beside the house: too narrow for the picture, so pointing at it must not keep the last preview.
+    const stubId = await page.evaluate(([wallId, x, z, side]) => {
+      const wall = window.__hb.editor.plan().walls.find((candidate) => candidate.id === wallId)
+      const length = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1])
+      const d = [(wall.b[0] - wall.a[0]) / length, (wall.b[1] - wall.a[1]) / length]
+      const n = [-d[1] * side, d[0] * side]
+      const a = [x + n[0] * 1.2 + d[0] * 1.0, z + n[1] * 1.2 + d[1] * 1.0]
+      const id = window.__hb.engine.create({ ...wall, id: 0, a, b: [a[0] + d[0] * 0.2, a[1] + d[1] * 0.2] })
+      window.__hb.engine.flush()
+      return id
+    }, [target.wall.id, target.x, target.z, target.side])
+    const stub = (await plan()).find((object) => object.kind === 'wall' && Math.hypot(object.b[0] - object.a[0], object.b[1] - object.a[1]) < 0.25)
+    // The near side is cut down to 1 m in this view, so point at the stub lower down.
+    const stubFace = stub ? await findFace([stub], 0.6) : null
+    if (stubFace) {
+      await moveToWorld(target.x, 1.5, target.z)
+      await clickWorld(stubFace.x, 0.6, stubFace.z)
+      await page.waitForTimeout(150)
+      s = await status()
+      check('A wall too narrow for the picture places nothing, not even where the preview last was',
+        s.tool === 'place' && !(await items()).some((item) => item.model === 'picture-landscape'), `tool ${s.tool}`)
+    } else {
+      check('A wall too narrow for the picture places nothing, not even where the preview last was', false, `stub ${stubId} not in view`)
+    }
+    await page.keyboard.press('Escape')
+    if (stub) await page.evaluate((id) => { window.__hb.engine.remove(id); window.__hb.engine.flush() }, stub.id)
+    const historyBefore = await page.evaluate(() => window.__hb.serialize())
+    await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await moveToWorld(target.x, 1.5, target.z)
+    const undoEnabled = !(await page.isDisabled('#btn-undo'))
+    await page.click('#btn-undo')
+    await page.waitForTimeout(100)
+    s = await status()
+    check('The Undo button stays usable while placing and stops it', undoEnabled && s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === historyBefore, `enabled ${undoEnabled}, tool ${s.tool}`)
+    await page.click('#catalog-list button[data-model="picture-landscape"]')
     await clickWorld(target.x, 1.5, target.z)
     await page.waitForTimeout(150)
     const picture = (await items()).find((item) => item.model === 'picture-landscape')

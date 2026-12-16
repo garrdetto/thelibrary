@@ -36,6 +36,7 @@ void Editor::record(ObjectId id, const std::optional<Object>& before, const std:
 }
 
 void Editor::startTransaction(std::string label) {
+  refitted_.clear();
   transaction_ = Edit{};
   transaction_->label = std::move(label);
   transaction_->nextIdBefore = document_.nextId;
@@ -107,6 +108,7 @@ EditStatus Editor::update(const Object& requested) {
   if (!fitToDocument(next, document_)) return EditStatus::Rejected;
   if (next == *current) return EditStatus::Ok;
   const bool started = autoBegin("Edit");
+  refitted_.erase(next.id);
   const Object before = *current;
   record(next.id, before, next);
   put(next.id, next);
@@ -142,19 +144,37 @@ void Editor::refitHosted(ObjectId wall) {
   for (const Object& object : document_.objects) {
     if (object.isHosted() && object.host == wall) hosted.push_back(object.id);
   }
+  // Items this transaction already took off the wall come back if it grows again.
+  for (const Change& change : transaction_->changes) {
+    if (refitted_.count(change.id) && !document_.find(change.id) && change.before && change.before->isHosted() && change.before->host == wall) {
+      hosted.push_back(change.id);
+    }
+  }
   for (const ObjectId id : hosted) {
-    const Object before = *document_.find(id);
-    Object fitted = before;
+    const Object* found = document_.find(id);
+    const std::optional<Object> current = found ? std::optional<Object>(*found) : std::nullopt;
+    std::optional<Object> base = current;
+    if (refitted_.count(id)) {
+      for (const Change& change : transaction_->changes) {
+        if (change.id == id) base = change.before;
+      }
+    }
+    if (!base) continue;
+    Object fitted = *base;
     if (!fitToDocument(fitted, document_)) {
-      // The wall became too small for it: it goes in the same step, and undo brings it back.
-      record(id, before, std::nullopt);
-      put(id, std::nullopt);
+      // The wall became too small for it: it goes in the same step, and undo (or growing the wall again) brings it back.
+      if (!current) continue;
       markStructural();
+      record(id, current, std::nullopt);
+      put(id, std::nullopt);
+      refitted_.insert(id);
       continue;
     }
-    if (fitted == before) continue;
-    record(id, before, fitted);
+    if (current && fitted == *current) continue;
+    record(id, current, fitted);
     put(id, fitted);
+    if (!current) restoreOrder(transaction_->orderBefore);
+    refitted_.insert(id);
   }
 }
 

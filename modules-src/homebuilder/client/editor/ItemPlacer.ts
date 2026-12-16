@@ -19,7 +19,7 @@ export type PlacerHost = {
   select: (id: number) => void
   announce: (text: string) => void
   status: (text: string) => void
-  freeSpot: (start: Point, width: number, depth: number, span?: { level: number; bottom: number; top: number }) => Point
+  freeSpot: (start: Point, width: number, depth: number, span?: { level: number; range: (point: Point) => [number, number] }) => Point | null
 }
 
 /** What the pointer is over: the nearest object or floor (the preview left out), and the cursor on any level plane. */
@@ -97,17 +97,16 @@ export class ItemPlacer {
   hover(input: PlacerInput) {
     if (!this.model) return
     const record = this.recordAt(input)
-    if (record) this.show(record)
-    else this.hide()
+    if (!record || !this.show(record)) this.hide()
   }
 
   click(input: PlacerInput) {
     const model = this.model
     if (!model) return
     const record = this.recordAt(input)
-    if (record) this.show(record)
-    else this.hide()
-    if (!record || !this.preview) {
+    const shown = record !== null && this.show(record)
+    if (!shown) this.hide()
+    if (!shown || !this.preview) {
       this.host.announce(model.mount === 'wall' ? 'Wall items go on a wall. Click on a wall.' : 'Click on the floor of this level.')
       return
     }
@@ -137,8 +136,22 @@ export class ItemPlacer {
       const height = levelElevation(level) + (model.key === 'wall-sconce' ? SCONCE_CENTRE : WALL_CENTRE)
       record = onWall(near.wall, model, [...model.size], [near.point[0], height, near.point[1]], [centre[0] - near.point[0], centre[1] - near.point[1]])
     } else {
-      const y = model.mount === 'ceiling' ? Math.max(0, ceilingHeight(plan, level, this.host.engine.ceiling(level, centre[0], centre[1])) - model.size[1]) : 0
-      const [x, z] = this.host.freeSpot(centre, model.size[0], model.size[2], { level, bottom: y, top: y + model.size[1] })
+      // Ceiling items hang from the ceiling over each spot tried, so the height is worked out per spot.
+      const heightAt = (point: Point) =>
+        model.mount === 'ceiling' ? Math.max(0, ceilingHeight(plan, level, this.host.engine.ceiling(level, point[0], point[1])) - model.size[1]) : 0
+      const spot = this.host.freeSpot(centre, model.size[0], model.size[2], {
+        level,
+        range: (point) => {
+          const y = heightAt(point)
+          return [y, y + model.size[1]]
+        },
+      })
+      if (!spot) {
+        this.host.announce(`There is no free spot for the ${model.label.toLowerCase()} near the middle of the view. Make room, or place it with the pointer.`)
+        return
+      }
+      const [x, z] = spot
+      const y = heightAt(spot)
       record = { ...emptyRecord(ObjectKind.Item), model: model.index, size: [...model.size], level, position: [round(x), round(y), round(z)] }
     }
     const id = this.host.createNow(record)
@@ -188,22 +201,28 @@ export class ItemPlacer {
     this.host.engine.flush()
   }
 
-  private show(record: ObjectRecord) {
+  /** Moves the preview to `record` (starting it if needed). False when the engine refuses it there (say, a wall too small for it). */
+  private show(record: ObjectRecord): boolean {
     const engine = this.host.engine
     if (this.preview) {
       const next = { ...copyRecord(record), id: this.preview.id }
-      engine.update(next)
-      engine.flush()
+      const refused = engine.rejections
+      engine.quietly(() => {
+        engine.update(next)
+        engine.flush()
+      })
+      if (engine.rejections !== refused) return false
       this.preview = next
-      return
+      return true
     }
     engine.begin()
-    const id = this.host.createNow(record)
+    const id = engine.quietly(() => this.host.createNow(record))
     if (!id) {
       engine.cancel()
       engine.flush()
-      return
+      return false
     }
     this.preview = { ...copyRecord(record), id }
+    return true
   }
 }

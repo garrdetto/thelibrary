@@ -711,6 +711,24 @@ Model build(const Document& document) {
       model.walls.push_back({w.object->id, level, w.a, w.b});
     }
   }
+  // A wall bounds a room when its middle lies on the room's outline (outline edges may merge collinear walls of other heights).
+  for (Room& room : model.rooms) {
+    for (const Object& object : document.objects) {
+      if (object.kind != ObjectKind::Wall || object.level != room.level) continue;
+      const glm::vec2 mid = (object.a + object.b) * 0.5f;
+      for (size_t i = 0; i < room.polygon.size(); ++i) {
+        const glm::vec2 p = room.polygon[i];
+        const glm::vec2 d = room.polygon[(i + 1) % room.polygon.size()] - p;
+        const float length2 = glm::dot(d, d);
+        if (length2 < 1e-8f) continue;
+        const float t = std::clamp(glm::dot(mid - p, d) / length2, 0.0f, 1.0f);
+        if (glm::length(p + d * t - mid) < object.thickness * 0.5f + 0.02f) {
+          room.lowestWall = room.lowestWall < 0.0f ? object.size.y : std::min(room.lowestWall, object.size.y);
+          break;
+        }
+      }
+    }
+  }
   for (const Room& room : model.rooms) buildFloors(model, room);
   for (const Object& object : document.objects) {
     if (object.kind == ObjectKind::Roof) buildRoof(model, object);
@@ -718,32 +736,12 @@ Model build(const Document& document) {
   return model;
 }
 
-float ceilingAt(const Model& model, const Document& document, uint32_t level, glm::vec2 point) {
+float ceilingAt(const Model& model, uint32_t level, glm::vec2 point) {
   for (const Room& room : model.rooms) {
     if (room.level == level + 1 && geom::contains(room.polygon, point)) return doc::kStoreyHeight - doc::kSlabThickness;
   }
   for (const Room& room : model.rooms) {
-    if (room.level != level || !geom::contains(room.polygon, point)) continue;
-    float lowest = -1.0f;
-    for (const WallSummary& wall : model.walls) {
-      if (wall.level != level) continue;
-      const Object* object = document.find(wall.id);
-      if (!object) continue;
-      // A wall bounds the room when its centreline runs along the room's outline.
-      bool bounds = false;
-      for (size_t i = 0; i < room.polygon.size() && !bounds; ++i) {
-        const glm::vec2 p = room.polygon[i];
-        const glm::vec2 q = room.polygon[(i + 1) % room.polygon.size()];
-        const glm::vec2 mid = (p + q) * 0.5f;
-        const glm::vec2 d = object->b - object->a;
-        const float length2 = glm::dot(d, d);
-        if (length2 < 1e-8f) continue;
-        const float t = std::clamp(glm::dot(mid - object->a, d) / length2, 0.0f, 1.0f);
-        bounds = glm::length(object->a + d * t - mid) < object->thickness * 0.5f + 0.02f;
-      }
-      if (bounds) lowest = lowest < 0.0f ? object->size.y : std::min(lowest, object->size.y);
-    }
-    if (lowest > 0.0f) return lowest;
+    if (room.level == level && room.lowestWall > 0.0f && geom::contains(room.polygon, point)) return room.lowestWall;
   }
   return -1.0f;
 }

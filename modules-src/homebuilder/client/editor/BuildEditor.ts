@@ -150,11 +150,16 @@ export class BuildEditor {
   onDocChanged(state: DocState) {
     this.doc = state
     if (state.selected === 0) this.selection = null
-    this.buttons.undo.disabled = !state.canUndo
-    this.buttons.redo.disabled = !state.canRedo
+    this.refreshHistory()
     this.buttons.delete.disabled = state.selected === 0
     this.buttons.duplicate.disabled = state.selected === 0
     this.inspectorPanel.hidden = state.selected === 0
+  }
+
+  /** Undo and Redo also stop item placement, so they stay available while placing (its preview holds an open edit). */
+  private refreshHistory() {
+    this.buttons.undo.disabled = !this.doc.canUndo && !this.placer.active
+    this.buttons.redo.disabled = !this.doc.canRedo && !this.placer.active
   }
 
   onObject(object: ObjectRecord) {
@@ -195,7 +200,7 @@ export class BuildEditor {
   settle() {
     this.cancelDrag()
     this.tools.cancel()
-    this.placer.cancel()
+    if (this.placer.cancel()) this.refreshHistory()
   }
 
   /** Starts placing a catalog item, or (from the keyboard) places it near the middle of the view at once. */
@@ -209,6 +214,7 @@ export class BuildEditor {
       return
     }
     this.placer.start(index)
+    this.refreshHistory()
     this.canvas.style.cursor = 'crosshair'
     if (window.matchMedia('(max-width: 760px)').matches) this.catalog.show(false)
   }
@@ -223,7 +229,10 @@ export class BuildEditor {
 
   setTool(tool: ToolName) {
     this.cancelDrag()
-    if (this.placer.cancel()) this.canvas.style.cursor = ''
+    if (this.placer.cancel()) {
+      this.canvas.style.cursor = ''
+      this.refreshHistory()
+    }
     this.tools.setTool(tool)
     for (const [name, element] of Object.entries(this.toolButtons)) element.setAttribute('aria-pressed', String(name === tool))
     this.canvas.style.cursor = tool === 'select' ? '' : 'crosshair'
@@ -468,6 +477,7 @@ export class BuildEditor {
     if (this.placer.active) {
       this.canvas.focus({ preventScroll: true })
       this.placer.click(this.placerInput(event))
+      this.refreshHistory()
       if (!this.placer.active) this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
       return
     }
@@ -490,6 +500,7 @@ export class BuildEditor {
       event.stopImmediatePropagation()
       if (this.cancelDrag()) return
       if (this.placer.cancel()) {
+        this.refreshHistory()
         this.canvas.style.cursor = ''
         this.hooks.announce('Placement stopped.')
         return
@@ -599,6 +610,7 @@ export class BuildEditor {
   /** Stops item placement for Undo or Redo: the preview was never kept, so dropping it is the whole step. */
   private stopPlacing(): boolean {
     if (!this.placer.cancel()) return false
+    this.refreshHistory()
     this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
     this.hooks.announce('Placement stopped.')
     return true
@@ -624,7 +636,7 @@ export class BuildEditor {
     this.settle()
     const centre = this.engine.pick(0, 0, PickFlags.GroundOnly)
     const start: Point = centre.kind === PickKind.None ? [0, 0] : [snapTo(centre.point[0], GRID), snapTo(centre.point[2], GRID)]
-    const [x, z] = this.freeSpot(start, 2, 2)
+    const [x, z] = this.freeSpot(start, 2, 2) ?? start
     const tag = this.engine.create({ ...emptyRecord(ObjectKind.Block), position: [round(x), 0, round(z)], size: [2, 1, 2] })
     this.pendingSelect.set(tag, 'Block added.')
     this.engine.flush()
@@ -648,7 +660,7 @@ export class BuildEditor {
    * Nearest spot to `start`, on a 0.5 m ring search, whose footprint misses every block's bounding circle and, given a `span`
    * (level and height range above its floor), every free item on that level whose height range overlaps it.
    */
-  freeSpot(start: Point, width: number, depth: number, span?: { level: number; bottom: number; top: number }): Point {
+  freeSpot(start: Point, width: number, depth: number, span?: { level: number; range: (point: Point) => [number, number] }): Point | null {
     const plan = this.plan()
     // Only consider spots where the whole footprint is on the lot (the engine would clamp anything else back).
     const limitX = Math.max(0, plan.lot.width / 2 - width / 2)
@@ -656,14 +668,14 @@ export class BuildEditor {
     const legal = (x: number, z: number) => Math.abs(x) <= limitX && Math.abs(z) <= limitZ
     start = [Math.max(-limitX, Math.min(limitX, start[0])), Math.max(-limitZ, Math.min(limitZ, start[1]))]
     const radius = Math.hypot(width, depth) / 2
-    const obstacles = [
-      ...plan.blocks,
-      ...(span
-        ? plan.items.filter((item) => item.host === 0 && item.level === span.level && item.position[1] < span.top && item.position[1] + item.size[1] > span.bottom)
-        : []),
-    ]
-    const free = (x: number, z: number) =>
-      obstacles.every((other) => Math.hypot(other.position[0] - x, other.position[2] - z) >= radius + Math.hypot(other.size[0], other.size[2]) / 2)
+    const items = span ? plan.items.filter((item) => item.host === 0 && item.level === span.level) : []
+    const clear = (other: ObjectRecord, x: number, z: number) => Math.hypot(other.position[0] - x, other.position[2] - z) >= radius + Math.hypot(other.size[0], other.size[2]) / 2
+    const free = (x: number, z: number) => {
+      if (!plan.blocks.every((block) => clear(block, x, z))) return false
+      if (!span) return true
+      const [bottom, top] = span.range([x, z])
+      return items.every((item) => item.position[1] >= top || item.position[1] + item.size[1] <= bottom || clear(item, x, z))
+    }
     if (free(start[0], start[1])) return start
     for (let ring = 1; ring <= 40; ring++) {
       const r = ring * 0.5
@@ -675,7 +687,7 @@ export class BuildEditor {
         if (legal(x, z) && free(x, z)) return [x, z]
       }
     }
-    return start
+    return span ? null : start
   }
 
   duplicate() {

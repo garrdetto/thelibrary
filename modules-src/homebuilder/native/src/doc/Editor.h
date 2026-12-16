@@ -76,6 +76,9 @@ private:
   std::optional<Edit> transaction_;
   std::vector<Edit> undo_;
   std::vector<Edit> redo_;
+  // Hosted objects the open transaction changed only by refitting them to their wall: each refit starts again from their
+  // state when the transaction began, so a wall dragged in and back out leaves them as they were.
+  std::unordered_set<ObjectId> refitted_;
   std::unordered_set<ObjectId> dirty_;
   bool dirtyAll_ = true;
   uint64_t revision_ = 0;

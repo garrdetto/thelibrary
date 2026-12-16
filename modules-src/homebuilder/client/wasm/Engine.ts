@@ -20,6 +20,9 @@ export class Engine {
   private handler: (event: EngineEvent) => void = () => {}
   private queue: EngineEvent[] = []
   private dispatching = false
+  private quiet = 0
+  /** How many edits the engine has refused so far; a caller compares it before and after its own edit. */
+  rejections = 0
 
   private constructor(
     private readonly wasm: HomeBuilderWasm,
@@ -70,9 +73,25 @@ export class Engine {
     if (this.dispatching) return
     this.dispatching = true
     try {
-      for (let event = this.queue.shift(); event; event = this.queue.shift()) this.handler(event)
+      for (let event = this.queue.shift(); event; event = this.queue.shift()) {
+        if (event.type === 'rejected') {
+          this.rejections++
+          if (this.quiet > 0) continue
+        }
+        this.handler(event)
+      }
     } finally {
       this.dispatching = false
+    }
+  }
+
+  /** Runs `work` (which should flush) with refused edits counted but not reported, for previews that try places out. */
+  quietly<T>(work: () => T): T {
+    this.quiet++
+    try {
+      return work()
+    } finally {
+      this.quiet--
     }
   }
 

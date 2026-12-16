@@ -47,6 +47,8 @@ struct Room {
   std::vector<glm::vec2> polygon;
   float area = 0.0f;
   glm::vec2 label{0.0f};
+  // The lowest wall along the room's outline (negative when none was found): how high its ceiling is with no floor above.
+  float lowestWall = -1.0f;
 };
 
 struct WallSummary {
@@ -69,6 +71,6 @@ std::vector<Room> findRooms(const doc::Document& document, uint32_t level);
  * How far above the floor of `level` the ceiling is at `point`: the underside of the floor slab of the room above, or, with no
  * room above, the lowest wall of the room on `level` that holds the point. Negative where neither exists (open lot).
  */
-float ceilingAt(const Model& model, const doc::Document& document, uint32_t level, glm::vec2 point);
+float ceilingAt(const Model& model, uint32_t level, glm::vec2 point);
 
 }
