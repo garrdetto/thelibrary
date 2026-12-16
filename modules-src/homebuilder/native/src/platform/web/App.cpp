@@ -140,6 +140,15 @@ void App::resize(uint32_t width, uint32_t height) {
   if (device_.state() == DeviceState::Ready) device_.configure(width, height);
 }
 
+namespace {
+
+const char* refusal(uint32_t kind) {
+  return kind == static_cast<uint32_t>(doc::ObjectKind::Item) ? "That does not fit there: wall pieces need a wall long and tall enough for them."
+                                                               : "Doors and windows go in a wall.";
+}
+
+}
+
 void App::reportRejected(doc::EditStatus status, std::string_view message) {
   EditRejectedEvent event{static_cast<uint32_t>(status)};
   events_.pushWithText(static_cast<uint16_t>(EventType::EditRejected), &event, sizeof(event), message);
@@ -180,7 +189,7 @@ void App::applyCommands() {
         doc::EditStatus status = doc::EditStatus::Ok;
         const doc::ObjectId id = editor_.create(fromRecord(command.object), &status);
         if (status != doc::EditStatus::Ok) {
-          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : "Doors and windows go in a wall.");
+          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : refusal(command.object.kind));
           return;
         }
         CreatedEvent created{command.tag, id};
@@ -193,7 +202,7 @@ void App::applyCommands() {
         doc::Object object = fromRecord(command);
         if (const doc::Object* current = editor_.document().find(object.id)) object.name = current->name;
         const doc::EditStatus status = editor_.update(object);
-        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? "Doors and windows go in a wall." : "That object no longer exists.");
+        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? refusal(command.kind) : "That object no longer exists.");
         break;
       }
       case CommandType::DeleteObject: {

@@ -636,7 +636,12 @@ export class BuildEditor {
     this.settle()
     const centre = this.engine.pick(0, 0, PickFlags.GroundOnly)
     const start: Point = centre.kind === PickKind.None ? [0, 0] : [snapTo(centre.point[0], GRID), snapTo(centre.point[2], GRID)]
-    const [x, z] = this.freeSpot(start, 2, 2) ?? start
+    const spot = this.freeSpot(start, 2, 2)
+    if (!spot) {
+      this.hooks.announce('There is no free spot for a block near the middle of the view.')
+      return
+    }
+    const [x, z] = spot
     const tag = this.engine.create({ ...emptyRecord(ObjectKind.Block), position: [round(x), 0, round(z)], size: [2, 1, 2] })
     this.pendingSelect.set(tag, 'Block added.')
     this.engine.flush()
@@ -687,7 +692,7 @@ export class BuildEditor {
         if (legal(x, z) && free(x, z)) return [x, z]
       }
     }
-    return span ? null : start
+    return null
   }
 
   duplicate() {

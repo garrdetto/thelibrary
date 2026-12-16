@@ -711,18 +711,23 @@ Model build(const Document& document) {
       model.walls.push_back({w.object->id, level, w.a, w.b});
     }
   }
-  // A wall bounds a room when its middle lies on the room's outline (outline edges may merge collinear walls of other heights).
+  // A wall bounds a room when it runs along a stretch of the room's outline: both ends on the line of an outline edge and a
+  // length of it shared with that edge (outline edges merge collinear walls; one wall may bound several rooms in part).
   for (Room& room : model.rooms) {
     for (const Object& object : document.objects) {
       if (object.kind != ObjectKind::Wall || object.level != room.level) continue;
-      const glm::vec2 mid = (object.a + object.b) * 0.5f;
+      const float tolerance = object.thickness * 0.5f + 0.02f;
       for (size_t i = 0; i < room.polygon.size(); ++i) {
         const glm::vec2 p = room.polygon[i];
         const glm::vec2 d = room.polygon[(i + 1) % room.polygon.size()] - p;
-        const float length2 = glm::dot(d, d);
-        if (length2 < 1e-8f) continue;
-        const float t = std::clamp(glm::dot(mid - p, d) / length2, 0.0f, 1.0f);
-        if (glm::length(p + d * t - mid) < object.thickness * 0.5f + 0.02f) {
+        const float length = glm::length(d);
+        if (length < 1e-4f) continue;
+        const glm::vec2 e = d / length;
+        const glm::vec2 n(-e.y, e.x);
+        if (std::abs(glm::dot(object.a - p, n)) > tolerance || std::abs(glm::dot(object.b - p, n)) > tolerance) continue;
+        const float ta = glm::dot(object.a - p, e);
+        const float tb = glm::dot(object.b - p, e);
+        if (std::min(std::max(ta, tb), length) - std::max(std::min(ta, tb), 0.0f) > 0.01f) {
           room.lowestWall = room.lowestWall < 0.0f ? object.size.y : std::min(room.lowestWall, object.size.y);
           break;
         }

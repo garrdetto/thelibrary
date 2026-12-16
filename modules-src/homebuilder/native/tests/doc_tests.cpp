@@ -1099,3 +1099,92 @@ TEST_CASE("a room's ceiling with no floor above is its lowest wall, even one mer
   REQUIRE(built.rooms.size() == 1);
   CHECK(arch::ceilingAt(built, 0, {3.0f, 2.0f}) == doctest::Approx(2.4f));
 }
+
+TEST_CASE("refits inside one edit start from each item's last deliberate state") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {4, 0}));
+  const ObjectId other = editor.create(wall({0, 3}, {4, 3}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.0f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  REQUIRE(editor.begin("Drag") == EditStatus::Ok);
+  Object moved = *editor.document().find(picture);
+  moved.position.x = 3.4f;
+  REQUIRE(editor.update(moved) == EditStatus::Ok);
+  const Object deliberate = *editor.document().find(picture);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {2.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture)->position.x < 2.0f);
+  wallEdit.b = {4.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(*editor.document().find(picture) == deliberate);
+
+  Object rehung = *editor.document().find(picture);
+  rehung.host = other;
+  REQUIRE(editor.update(rehung) == EditStatus::Ok);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture)->host == other);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("an item made in the same edit comes back when its wall grows again; one deleted on purpose does not") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  const ObjectId fresh = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(fresh != kNoObject);
+  const Object made = *editor.document().find(fresh);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(fresh) == nullptr);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(fresh) != nullptr);
+  CHECK(*editor.document().find(fresh) == made);
+
+  wallEdit.b = {1.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.remove(fresh) == EditStatus::Ok);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(fresh) == nullptr);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("an item waiting to come back keeps its place in the object limit") {
+  Editor editor;
+  const ObjectId host = editor.create(wall({0, 0}, {3, 0}));
+  const ObjectId picture = editor.create(wallItem("picture-landscape", host, 1.5f, 1.2f));
+  REQUIRE(picture != kNoObject);
+  while (editor.document().objects.size() < kMaxObjects) {
+    REQUIRE(editor.create(block({0, 0, 0}, {1, 1, 1})) != kNoObject);
+  }
+  REQUIRE(editor.begin("Edit") == EditStatus::Ok);
+  Object wallEdit = *editor.document().find(host);
+  wallEdit.b = {0.2f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  REQUIRE(editor.document().find(picture) == nullptr);
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(block({1, 0, 1}, {1, 1, 1}), &status) == kNoObject);
+  CHECK(status == EditStatus::Full);
+  wallEdit.b = {3.0f, 0.0f};
+  REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
+  CHECK(editor.document().find(picture) != nullptr);
+  CHECK(editor.document().objects.size() == kMaxObjects);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("a low wall that bounds two rooms in part sets both rooms' ceilings") {
+  Editor editor;
+  editor.create(wall({0, 0}, {10, 0}, 0.2f, 2.4f));
+  editor.create(wall({10, 0}, {10, 4}, 0.2f, 3.0f));
+  editor.create(wall({10, 4}, {0, 4}, 0.2f, 3.0f));
+  editor.create(wall({0, 4}, {0, 0}, 0.2f, 3.0f));
+  editor.create(wall({2, 0}, {2, 4}, 0.2f, 3.0f));
+  const arch::Model built = arch::build(editor.document());
+  REQUIRE(built.rooms.size() == 2);
+  CHECK(arch::ceilingAt(built, 0, {1.0f, 2.0f}) == doctest::Approx(2.4f));
+  CHECK(arch::ceilingAt(built, 0, {6.0f, 2.0f}) == doctest::Approx(2.4f));
+}

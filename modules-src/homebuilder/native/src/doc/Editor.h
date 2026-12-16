@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -76,9 +77,15 @@ private:
   std::optional<Edit> transaction_;
   std::vector<Edit> undo_;
   std::vector<Edit> redo_;
-  // Hosted objects the open transaction changed only by refitting them to their wall: each refit starts again from their
-  // state when the transaction began, so a wall dragged in and back out leaves them as they were.
-  std::unordered_set<ObjectId> refitted_;
+  void forgetRefit(ObjectId id);
+  void endTransaction();
+
+  // Within an open transaction, the state each hosted object was last given on purpose (by create or update, or as it was
+  // when the transaction began): refits always start again from it, so a wall dragged in and back out leaves its openings
+  // and wall items as they were. Objects a refit took off a too-small wall wait in refitRemoved_ to come back, and keep their
+  // place in the object limit meanwhile.
+  std::unordered_map<ObjectId, Object> refitBase_;
+  std::unordered_set<ObjectId> refitRemoved_;
   std::unordered_set<ObjectId> dirty_;
   bool dirtyAll_ = true;
   uint64_t revision_ = 0;

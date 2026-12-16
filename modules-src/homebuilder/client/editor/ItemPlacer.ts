@@ -91,21 +91,26 @@ export class ItemPlacer {
   turn(degrees: number) {
     if (!this.model || this.model.mount === 'wall') return
     this.yaw = (((this.yaw + degrees) % 360) + 360) % 360
-    if (this.preview) this.show({ ...copyRecord(this.preview), yaw: this.yaw })
+    if (this.preview && !this.show({ ...copyRecord(this.preview), yaw: this.yaw }, true)) this.hide()
   }
 
   hover(input: PlacerInput) {
     if (!this.model) return
     const record = this.recordAt(input)
-    if (!record || !this.show(record)) this.hide()
+    if (!record || !this.show(record, true)) this.hide()
   }
 
   click(input: PlacerInput) {
     const model = this.model
     if (!model) return
     const record = this.recordAt(input)
-    const shown = record !== null && this.show(record)
+    const refused = this.host.engine.rejections
+    const shown = record !== null && this.show(record, false)
     if (!shown) this.hide()
+    if (!shown && this.host.engine.rejections !== refused) {
+      this.host.announce(`The ${model.label.toLowerCase()} could not be placed there.`)
+      return
+    }
     if (!shown || !this.preview) {
       this.host.announce(model.mount === 'wall' ? 'Wall items go on a wall. Click on a wall.' : 'Click on the floor of this level.')
       return
@@ -202,12 +207,13 @@ export class ItemPlacer {
   }
 
   /** Moves the preview to `record` (starting it if needed). False when the engine refuses it there (say, a wall too small for it). */
-  private show(record: ObjectRecord): boolean {
+  private show(record: ObjectRecord, quiet: boolean): boolean {
     const engine = this.host.engine
+    const attempt = <T>(work: () => T): T => (quiet ? engine.quietly(work) : work())
     if (this.preview) {
       const next = { ...copyRecord(record), id: this.preview.id }
       const refused = engine.rejections
-      engine.quietly(() => {
+      attempt(() => {
         engine.update(next)
         engine.flush()
       })
@@ -216,7 +222,7 @@ export class ItemPlacer {
       return true
     }
     engine.begin()
-    const id = engine.quietly(() => this.host.createNow(record))
+    const id = attempt(() => this.host.createNow(record))
     if (!id) {
       engine.cancel()
       engine.flush()
