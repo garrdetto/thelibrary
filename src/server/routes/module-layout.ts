@@ -12,6 +12,7 @@ const id = z.enum(moduleIds)
 const layoutInput = z.object({
   order: z.array(id).max(64),
   hidden: z.array(id).max(64),
+  released: z.array(id).max(64).optional(),
   featured: id.nullable(),
   categories: z.array(z.object({ id: z.string().regex(categoryIdPattern), name: z.string().trim().min(1).max(CATEGORY_NAME_MAX) })).max(CATEGORY_LIMIT).optional(),
   assignments: z.record(z.string().max(32), z.array(z.string().max(32)).max(CATEGORY_LIMIT)).optional(),
@@ -22,7 +23,7 @@ async function ensureTable(env: Env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS library_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL)').run()
 }
 
-async function readLayout(env: Env): Promise<ModuleLayout> {
+export async function readLayout(env: Env): Promise<ModuleLayout> {
   const row = await env.DB.prepare('SELECT value, updated_at FROM library_settings WHERE key = ?').bind(LAYOUT_KEY).first<{ value: string; updated_at: number }>()
     .catch(error => { if (String(error).includes('no such table')) return null; throw error })
   if (!row) return normalizeModuleLayout(null)

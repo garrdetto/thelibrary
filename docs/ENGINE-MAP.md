@@ -560,7 +560,7 @@ Committed prebuilt in `public/modules/quarry/` (`index.html`, `loading.js`, `ico
 
 ### homebuilder — Home Builder (`modules-src/homebuilder/`, C++20 → WebAssembly with Emscripten 7.0.1, WebGPU through `emdawnwebgpu`, not on `engine/`; plan in `ARCHITECTURE_PLAN.md`, rules in `docs/agents/modules/homebuilder.md`)
 
-Built by `vite.modules.ts` like the other modules; the wasm is committed in `modules-src/homebuilder/wasm/` and checked by `node scripts/homebuilder-wasm.mjs --check`. Private (`privateModuleIds`); catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/homebuilder.webp`.
+Built by `vite.modules.ts` like the other modules; the wasm is committed in `modules-src/homebuilder/wasm/` and checked by `node scripts/homebuilder-wasm.mjs --check`. Private by default (`privateModuleIds`): admins and people granted `module:homebuilder` can open it until the administrator publishes it from Module order, which adds it to the layout's `released` list and lets every signed-in account save projects; catalog entry in `src/lib/modules.ts`, thumbnail `public/images/modules/homebuilder.webp`.
 
 - `index.html`, `index.ts`, `client/main.ts` — page (toolbar, inspector, project dialog, recovery banner, device-reset card), WebGPU check, quality sizing, frame loop, saving, capture, `window.__hb`.
 - `client/wasm/Engine.ts`, `client/wasm/Protocol.ts` — loader and C API wrapper (queued, non-reentrant event dispatch); command encoders and event decoder.

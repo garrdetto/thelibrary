@@ -6,6 +6,7 @@ export type ModuleCategory = { id: string; name: string }
 export type ModuleLayout = {
   order: ModuleId[]
   hidden: ModuleId[]
+  released: ModuleId[]
   featured: ModuleId | null
   categories: ModuleCategory[]
   assignments: Partial<Record<ModuleId, string[]>>
@@ -26,6 +27,10 @@ const learningModules = allLearningModules.filter(item => isModuleAvailable(item
 export const moduleIds = learningModules.map(item => item.id) as [ModuleId, ...ModuleId[]]
 
 export const privateModuleIds: readonly ModuleId[] = ['railsetup', 'homebuilder']
+
+export function isPrivateModule(id: string) {
+  return (privateModuleIds as readonly string[]).includes(id)
+}
 
 export const standaloneModulePages: Partial<Record<ModuleId, string>> = { railsetup: '/railsetup' }
 
@@ -80,7 +85,9 @@ export function normalizeModuleLayout(input: Partial<ModuleLayout> | null | unde
   const order: ModuleId[] = []
   for (const id of input?.order ?? []) if (known.has(id) && !seen.has(id)) { seen.add(id); order.push(id) }
   for (const id of moduleIds) if (!seen.has(id)) order.push(id)
-  const hidden = [...new Set([...(input?.hidden ?? []), ...privateModuleIds].filter(id => known.has(id)))]
+  const listed = new Set<string>(input?.hidden ?? [])
+  const released = [...new Set((Array.isArray(input?.released) ? input.released : []).filter(id => known.has(id) && isPrivateModule(id) && !listed.has(id)))]
+  const hidden = [...new Set([...(input?.hidden ?? []), ...privateModuleIds.filter(id => !released.includes(id))].filter(id => known.has(id)))]
   const featured = input?.featured && known.has(input.featured) && !hidden.includes(input.featured) ? input.featured : null
   const categories = cleanCategories(input?.categories) ?? defaultCategories.map(item => ({ ...item }))
   const categoryIds = new Set(categories.map(item => item.id))
@@ -91,7 +98,7 @@ export function normalizeModuleLayout(input: Partial<ModuleLayout> | null | unde
     assignments[id] = [...new Set(chosen.filter(category => typeof category === 'string' && categoryIds.has(category)))]
   }
   const top = [...new Set((Array.isArray(input?.top) ? input.top : []).filter(id => known.has(id)))].slice(0, TOP_COUNT)
-  return { order, hidden, featured, categories, assignments, top, updatedAt: input?.updatedAt ?? null }
+  return { order, hidden, released, featured, categories, assignments, top, updatedAt: input?.updatedAt ?? null }
 }
 
 export const defaultModuleLayout: ModuleLayout = normalizeModuleLayout(null)
@@ -112,10 +119,10 @@ export function arrangeModules(layout: ModuleLayout): { visible: LearningModule[
 }
 
 export function layoutPayload(layout: ModuleLayout) {
-  return { order: layout.order, hidden: layout.hidden, featured: layout.featured, categories: layout.categories, assignments: layout.assignments, top: layout.top }
+  return { order: layout.order, hidden: layout.hidden, released: layout.released, featured: layout.featured, categories: layout.categories, assignments: layout.assignments, top: layout.top }
 }
 
 export function sameLayout(a: ModuleLayout, b: ModuleLayout) {
-  const sorted = (layout: ModuleLayout) => JSON.stringify({ ...layoutPayload(layout), hidden: [...layout.hidden].sort(), assignments: moduleIds.map(id => [...(layout.assignments[id] ?? [])].sort()) })
+  const sorted = (layout: ModuleLayout) => JSON.stringify({ ...layoutPayload(layout), hidden: [...layout.hidden].sort(), released: [...layout.released].sort(), assignments: moduleIds.map(id => [...(layout.assignments[id] ?? [])].sort()) })
   return sorted(a) === sorted(b)
 }
