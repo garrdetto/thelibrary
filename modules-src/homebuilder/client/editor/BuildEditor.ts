@@ -2,6 +2,7 @@ import type { Engine, RoomLabel } from '../wasm/Engine'
 import { ObjectKind, PickFlags, PickKind, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
+import { deckOnWall, isDeck } from './deck'
 import { DrawTools } from './DrawTools'
 import type { ToolName } from './DrawTools'
 import { Inspector, recordName } from './Inspector'
@@ -54,11 +55,14 @@ type Drag = {
   node: 'a' | 'b' | null
 }
 
-const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [] }
+const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [] }
 const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
 /** Openings and wall items: they slide along their wall. */
 const isHosted = (record: ObjectRecord) => isOpening(record) || (record.kind === ObjectKind.Item && record.host !== 0)
-const turns = (record: ObjectRecord) => record.kind === ObjectKind.Block || record.kind === ObjectKind.Roof || record.kind === ObjectKind.Item
+/** Things that ride on a wall: hosted objects, and decks on a ledger (which slide along it, but stay when it goes). */
+const onWall = (record: ObjectRecord) => isHosted(record) || deckOnWall(record)
+const turns = (record: ObjectRecord) =>
+  record.kind === ObjectKind.Block || record.kind === ObjectKind.Roof || record.kind === ObjectKind.Item || record.kind === ObjectKind.Deck
 
 export class BuildEditor {
   doc: DocState = { revision: 0, objectCount: 0, canUndo: false, canRedo: false, inTransaction: false, selected: 0 }
@@ -99,7 +103,7 @@ export class BuildEditor {
     this.toolStatus = document.getElementById('tool-status') as HTMLElement
     this.roomLayer = document.getElementById('room-labels') as HTMLElement
     this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
-    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window'), deck: button('tool-deck') }
     this.levelSelect = document.getElementById('level') as HTMLSelectElement
     this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
@@ -198,7 +202,7 @@ export class BuildEditor {
     if (object.id !== this.doc.selected) return
     this.selection = object
     this.buttons.rotate.disabled = !turns(object)
-    this.buttons.rotate.textContent = object.kind === ObjectKind.Item && object.host ? 'Other side' : 'Rotate 15°'
+    this.buttons.rotate.textContent = onWall(object) && !isOpening(object) ? 'Other side' : 'Rotate 15°'
     this.inspector.show(object)
   }
 
@@ -449,6 +453,8 @@ export class BuildEditor {
       const host = plan.walls.find((wall) => wall.id === object.host)
       if (!host) return null
       plane = levelElevation(host.level)
+    } else if (deckOnWall(object)) {
+      if (!plan.walls.some((wall) => wall.id === object.host)) return null
     } else if (object.kind === ObjectKind.Item) {
       plane = levelElevation(object.level) + object.position[1]
     }
@@ -500,7 +506,7 @@ export class BuildEditor {
   }
 
   private toolPick(event: PointerEvent): PickHit | null {
-    return this.tools.tool === 'door' || this.tools.tool === 'window' ? this.pickAt(event) : null
+    return this.tools.tool === 'door' || this.tools.tool === 'window' || this.tools.tool === 'deck' ? this.pickAt(event) : null
   }
 
   private applyDrag(drag: Drag, point: Point, free: boolean) {
@@ -522,7 +528,7 @@ export class BuildEditor {
       this.moveWalls(drag.moves, delta)
       return
     }
-    if (isHosted(original)) {
+    if (onWall(original)) {
       const host = plan.walls.find((wall) => wall.id === original.host)
       if (!host) return
       const offset = this.fitOnWall(host, original, projectOnWall(host, point).offset)
@@ -541,6 +547,8 @@ export class BuildEditor {
   /** Keeps an opening (with its margins) or a wall item inside its wall. */
   private fitOnWall(host: ObjectRecord, record: ObjectRecord, offset: number): number {
     if (isOpening(record)) return fitOpeningOffset(host, offset, record.size[0])
+    // A deck's ledger keeps its middle on the wall; the deck itself may run past the wall's ends.
+    if (isDeck(record)) return round(Math.max(0, Math.min(wallLength(host), offset)))
     const half = Math.min(record.size[0] / 2, wallLength(host) / 2)
     return round(Math.max(half, Math.min(wallLength(host) - half, offset)))
   }
@@ -668,7 +676,7 @@ export class BuildEditor {
       this.engine.begin()
       this.moveWalls(moves, delta)
       this.engine.commit()
-    } else if (isHosted(selection)) {
+    } else if (onWall(selection)) {
       const host = this.plan().walls.find((wall) => wall.id === selection.host)
       if (!host) return
       const along = delta[0] !== 0 ? delta[0] : -delta[1]
@@ -692,7 +700,7 @@ export class BuildEditor {
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window' }
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window', k: 'deck' }
     if (key === 'r' && !mod && !event.altKey && this.placer.active) {
       event.preventDefault()
       this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -833,7 +841,7 @@ export class BuildEditor {
     if (selection.kind === ObjectKind.Wall) {
       copy.a = [round(selection.a[0] + 1), round(selection.a[1] + 1)]
       copy.b = [round(selection.b[0] + 1), round(selection.b[1] + 1)]
-    } else if (isHosted(selection)) {
+    } else if (onWall(selection)) {
       const host = this.plan().walls.find((wall) => wall.id === selection.host)
       if (!host) return
       copy.position[0] = this.fitOnWall(host, selection, selection.position[0] + selection.size[0] + 0.3)
@@ -853,10 +861,12 @@ export class BuildEditor {
     const plan = selection?.kind === ObjectKind.Wall ? this.plan() : null
     const openings = plan ? plan.openings.filter((opening) => opening.host === id).length : 0
     const items = plan ? plan.items.filter((item) => item.host === id).length : 0
+    const decks = plan ? plan.decks.filter((deck) => deck.host === id).length : 0
     this.engine.remove(id)
     this.engine.flush()
     const parts = [openings ? `${openings} ${openings === 1 ? 'opening' : 'openings'}` : '', items ? `${items} ${items === 1 ? 'thing' : 'things'} hung on it` : ''].filter(Boolean)
-    this.hooks.announce(parts.length ? `Deleted, with ${parts.join(' and ')}.` : 'Deleted.')
+    const kept = decks ? ` ${decks === 1 ? 'Its deck stays' : `Its ${decks} decks stay`} standing on posts.` : ''
+    this.hooks.announce((parts.length ? `Deleted, with ${parts.join(' and ')}.` : 'Deleted.') + kept)
   }
 
   rotate(degrees: number) {
@@ -866,7 +876,7 @@ export class BuildEditor {
       this.hooks.announce(isOpening(selection) ? 'Doors and windows turn with their wall.' : 'Turn walls by dragging their ends.')
       return
     }
-    if (isHosted(selection)) {
+    if (onWall(selection)) {
       this.engine.update({ ...copyRecord(selection), position: [selection.position[0], selection.position[1], selection.position[2] < 0 ? 1 : -1] })
       this.engine.flush()
       this.hooks.announce('Moved to the other side of the wall.')

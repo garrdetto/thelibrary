@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 4
+export const PROJECT_SCHEMA_VERSION = 5
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -46,6 +46,8 @@ const finish = z.string().min(1).max(40)
 // Storeys 0–3 (native kMaxLevel).
 const level = z.number().int().min(0).max(3)
 
+const deckSide = z.enum(['front', 'left', 'right', 'back'])
+
 // One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).
 export const projectObjectSchema = z.discriminatedUnion('kind', [
   z.object({ id: objectId, kind: z.literal('block'), name: name.optional(), position: vec3, yaw: finite, size: vec3, finish }),
@@ -85,6 +87,31 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     const none = (values: unknown[]) => values.every((value) => value === undefined)
     return (all(free) && none(hosted)) || (all(hosted) && none(free))
   }, 'An item is either free (level, position, yaw) or on a wall (host, offset, elevation, side).'),
+  // Decks: free (position, yaw) or attached by a ledger to a wall (host, offset, side).
+  z.object({
+    id: objectId,
+    kind: z.literal('deck'),
+    position: vec2.optional(),
+    yaw: finite.optional(),
+    host: objectId.optional(),
+    offset: finite.optional(),
+    side: z.union([z.literal(1), z.literal(-1)]).optional(),
+    elevation: finite,
+    width: finite,
+    depth: finite,
+    boards: finite,
+    railings: z.array(deckSide).max(4),
+    stairs: z.object({ side: deckSide, offset: finite, width: finite }).optional(),
+    lights: z.array(z.enum(['posts', 'stairs'])).max(2),
+    finish,
+    railing: finish,
+  }).refine((deck) => {
+    const free = [deck.position, deck.yaw]
+    const attached = [deck.host, deck.offset, deck.side]
+    const all = (values: unknown[]) => values.every((value) => value !== undefined)
+    const none = (values: unknown[]) => values.every((value) => value === undefined)
+    return (all(free) && none(attached)) || (all(attached) && none(free))
+  }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).'),
 ])
 
 export type ProjectObject = z.infer<typeof projectObjectSchema>

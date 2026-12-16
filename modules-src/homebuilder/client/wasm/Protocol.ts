@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
 
 export const CommandType = {
   SetQuality: 1,
@@ -59,7 +59,11 @@ export interface LawnSettings {
 
 export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
 
-export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6 } as const
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7 } as const
+
+/** Deck sides and style bits (native doc::DeckSide, kDeckRailingMask, kDeckPostLights, kDeckStairLights). */
+export const DeckSide = { Front: 0, Left: 1, Right: 2, Back: 3 } as const
+export const DeckStyle = { Railings: 0xf, PostLights: 1 << 4, StairLights: 1 << 5 } as const
 
 export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3 } as const
 

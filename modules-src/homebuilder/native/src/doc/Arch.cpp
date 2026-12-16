@@ -9,6 +9,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "doc/Deck.h"
 #include "doc/Polygon.h"
 
 namespace hb::arch {
@@ -698,6 +699,24 @@ std::vector<Room> findRooms(const Document& document, uint32_t level) {
   return rooms;
 }
 
+void buildDeck(Model& model, const Object& deck, const Document& document) {
+  const Object* wall = deck.host != doc::kNoObject ? document.find(deck.host) : nullptr;
+  if (deck.host != doc::kNoObject && (!wall || wall->kind != ObjectKind::Wall)) return;
+  deck::Geometry geometry = deck::build(deck, wall, document.lot);
+  for (auto& [finish, mesh] : geometry.meshes) {
+    Part part;
+    part.owner = deck.id;
+    part.level = deck.level;
+    part.role = Role::Deck;
+    part.finish = finish;
+    part.meshUv = true;
+    part.castsShadow = finish != deck::kLampFinish;
+    part.mesh = std::move(mesh);
+    model.parts.push_back(std::move(part));
+  }
+  for (const deck::Light& light : geometry.lights) model.lamps.push_back({deck.id, light.position, light.colour, light.intensity, light.range});
+}
+
 Model build(const Document& document) {
   Model model;
   for (uint32_t level = 0; level <= doc::kMaxLevel; ++level) {
@@ -750,6 +769,7 @@ Model build(const Document& document) {
   for (const Room& room : model.rooms) buildFloors(model, room);
   for (const Object& object : document.objects) {
     if (object.kind == ObjectKind::Roof) buildRoof(model, object);
+    if (object.kind == ObjectKind::Deck) buildDeck(model, object, document);
   }
   return model;
 }

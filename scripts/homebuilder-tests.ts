@@ -6,6 +6,8 @@ import { packRows } from '../modules-src/homebuilder/client/capture/Capture'
 import { finishes } from '../modules-src/homebuilder/client/editor/finishes'
 import {
   CommandType,
+  DeckSide,
+  DeckStyle,
   EventType,
   GradeMode,
   LAWN_PATTERNS,
@@ -31,6 +33,7 @@ import {
 } from '../modules-src/homebuilder/client/editor/plan'
 import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } from '../modules-src/homebuilder/client/editor/catalog'
 import { ceilingHeight, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
+import { DECK_LIMITS, GUARD_HEIGHT, freeDeck, ledgerDeck, ledgerHeight, wallSide } from '../modules-src/homebuilder/client/editor/deck'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
 import {
   MAX_NAME_BYTES,
@@ -388,4 +391,66 @@ test('a worst-case full document exports compactly and imports again', () => {
   assert.ok(!parseProjectFile(JSON.stringify({ ...document, objects: [...document.objects, document.objects[0]] })).ok)
   assert.ok(!parseProjectFile(JSON.stringify({ ...document, name: 'é'.repeat(41) })).ok)
   assert.ok(!parseProjectFile(JSON.stringify({ ...document, name: 'tab\there' })).ok)
+})
+
+test('decks: the file shape, plan records, engine limits and the ledger tool', () => {
+  const header = native('src/doc/Document.h')
+  const constant = (name: string) => Number(header.match(new RegExp(`${name} = ([\\d.x]+)`))?.[1])
+  assert.equal(constant('kMinDeckSide'), DECK_LIMITS.minSide)
+  assert.equal(constant('kMaxDeckWidth'), DECK_LIMITS.maxWidth)
+  assert.equal(constant('kMaxDeckDepth'), DECK_LIMITS.maxDepth)
+  assert.equal(constant('kMinDeckElevation'), DECK_LIMITS.minElevation)
+  assert.equal(constant('kMaxDeckElevation'), DECK_LIMITS.maxElevation)
+  assert.equal(constant('kMinStairWidth'), DECK_LIMITS.minStair)
+  assert.equal(constant('kMaxStairWidth'), DECK_LIMITS.maxStair)
+  assert.deepEqual(cppEnum(header, 'DeckSide'), { ...DeckSide })
+  assert.equal(Number(header.match(/kDeckRailingMask = (0x[0-9A-F]+)u/i)?.[1]), DeckStyle.Railings)
+  assert.equal(Number(header.match(/kDeckPostLights = 1u << (\d+)/)?.[1]), Math.log2(DeckStyle.PostLights))
+  assert.equal(Number(header.match(/kDeckStairLights = 1u << (\d+)/)?.[1]), Math.log2(DeckStyle.StairLights))
+  assert.equal(Number(native('src/doc/Deck.h').match(/kGuardHeight = ([\d.]+)f/)?.[1]), GUARD_HEIGHT)
+
+  const attached = {
+    id: 3, kind: 'deck', host: 1, offset: 2.5, side: -1, elevation: 0.9, width: 4, depth: 3, boards: 45,
+    railings: ['front', 'left', 'right'], stairs: { side: 'front', offset: 0.4, width: 1.2 }, lights: ['posts', 'stairs'],
+    finish: 'deck-ipe', railing: 'trim-white',
+  }
+  const free = { id: 4, kind: 'deck', position: [6, 5], yaw: 30, elevation: 0.45, width: 3, depth: 2.5, boards: 0, railings: [], lights: [], finish: 'deck-cedar', railing: 'trim-white' }
+  assert.ok(projectObjectSchema.safeParse(attached).success)
+  assert.ok(projectObjectSchema.safeParse(free).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...free, host: 1 }).success, 'a deck is not both free and attached')
+  assert.ok(!projectObjectSchema.safeParse({ ...attached, railings: ['top'] }).success)
+  const wall = { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [8, 0], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' }
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [wall, attached, free] }))
+  assert.equal(plan?.decks.length, 2)
+  const [onLedger, standing] = plan!.decks
+  assert.equal(onLedger.kind, ObjectKind.Deck)
+  assert.equal(onLedger.host, 1)
+  assert.deepEqual(onLedger.position, [2.5, 0.9, -1])
+  assert.equal(onLedger.style, 0b0111 | DeckStyle.PostLights | DeckStyle.StairLights)
+  assert.equal(onLedger.model, DeckSide.Front + 1)
+  assert.deepEqual(onLedger.a, [0.4, 1.2])
+  assert.equal(onLedger.finish, finishes.findIndex((finish) => finish.key === 'deck-ipe'))
+  assert.deepEqual(standing.position, [6, 0.45, 5])
+  assert.equal(standing.yaw, 30)
+
+  // The ledger tool: the side is the one the first click was on, width runs along the wall, depth out from its face.
+  const host = plan!.walls[0]
+  assert.equal(wallSide(host, [3, 2]), 1)
+  assert.equal(wallSide(host, [3, -2]), -1)
+  const deck = ledgerDeck(host, 1, 1, [5, 3.1])
+  assert.equal(deck.host, 1)
+  assert.deepEqual(deck.position, [3, ledgerHeight(0), 1])
+  assert.equal(deck.size[0], 4)
+  assert.equal(deck.size[2], 3)
+  // Dragging back across the wall keeps the deck on its side, at its least depth.
+  assert.equal(ledgerDeck(host, 1, 1, [5, -2]).size[2], DECK_LIMITS.minSide)
+  // A ledger high on an upper floor gets railings, posts lit and stairs; a low free deck has no railing.
+  const upper = ledgerDeck({ ...host, level: 1 }, 1, 1, [5, 3.1])
+  assert.ok(upper.position[1] > GUARD_HEIGHT)
+  assert.equal(upper.style & DeckStyle.Railings, 0b0111)
+  assert.ok(upper.style & DeckStyle.PostLights)
+  assert.equal(upper.model, DeckSide.Front + 1)
+  const low = freeDeck([0, 0], [-3, 2])
+  assert.equal(low.style & DeckStyle.Railings, 0)
+  assert.deepEqual(low.position, [-1.5, 0.45, 1])
 })

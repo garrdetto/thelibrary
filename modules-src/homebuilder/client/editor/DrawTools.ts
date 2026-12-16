@@ -1,10 +1,13 @@
 import type { Engine } from '../wasm/Engine'
 import { ObjectKind, PickKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
+import { freeDeck, ledgerDeck, wallSide } from './deck'
 import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'window'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'window' | 'deck'
+
+type DeckStart = { kind: 'free'; corner: Point } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
 
 export type ToolHost = {
   engine: Engine
@@ -33,6 +36,7 @@ const toolHints: Record<ToolName, string> = {
   room: 'Room: click one corner, then the opposite corner. Escape stops.',
   door: 'Door: click a wall to put a door in it.',
   window: 'Window: click a wall to put a window in it.',
+  deck: 'Deck: click the face of a wall to start a deck on a ledger there, or open ground for a free-standing one; click again for the far corner. Escape stops.',
 }
 
 /**
@@ -44,6 +48,7 @@ export class DrawTools {
   private chainStart: Point | null = null
   private segmentStart: Point | null = null
   private corner: Point | null = null
+  private deckStart: DeckStart | null = null
   private preview: ObjectRecord[] = []
 
   constructor(private readonly host: ToolHost) {}
@@ -59,7 +64,7 @@ export class DrawTools {
 
   /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
   get drawing() {
-    return this.busy || this.segmentStart !== null || this.corner !== null
+    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null
   }
 
   setTool(tool: ToolName) {
@@ -70,11 +75,12 @@ export class DrawTools {
 
   /** Drops the preview and any half-drawn chain. Returns whether there was one. */
   cancel(): boolean {
-    const had = this.busy || this.segmentStart !== null || this.corner !== null
+    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null
     this.dropPreview()
     this.chainStart = null
     this.segmentStart = null
     this.corner = null
+    this.deckStart = null
     if (had) this.host.status(toolHints[this.tool])
     return had
   }
@@ -91,12 +97,14 @@ export class DrawTools {
     if (this.tool === 'wall') this.hoverWall(ground, free)
     else if (this.tool === 'room') this.hoverRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'window') this.hoverOpening(ground, hit)
+    else if (this.tool === 'deck') this.hoverDeck(ground, free, hit)
   }
 
   click(ground: Point | null, free: boolean, hit: PickHit | null) {
     if (this.tool === 'wall') this.clickWall(ground, free)
     else if (this.tool === 'room') this.clickRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'window') this.clickOpening(ground, hit)
+    else if (this.tool === 'deck') this.clickDeck(ground, free, hit)
   }
 
   private dropPreview() {
@@ -268,5 +276,58 @@ export class DrawTools {
     if (!id) return
     this.host.select(id)
     this.host.announce(`${name} added, ${round(record.size[0])} m wide.`)
+  }
+
+  private deckFor(start: DeckStart, ground: Point, free: boolean): ObjectRecord {
+    if (start.kind === 'ledger') return ledgerDeck(start.wall, start.offset, start.side, ground)
+    const snap = snapPoint(this.host.plan(), this.host.level(), ground, { free, exclude: this.excluded() })
+    return freeDeck(start.corner, snap.point)
+  }
+
+  private describeDeck(record: ObjectRecord) {
+    return `${record.size[0].toFixed(2)} × ${record.size[2].toFixed(2)} m`
+  }
+
+  private hoverDeck(ground: Point | null, free: boolean, hit: PickHit | null = null) {
+    const start = this.deckStart
+    if (!start) {
+      const found = this.hostWall(ground, hit)
+      this.host.status(found ? `Click to start a deck on wall #${found.wall.id}.` : toolHints.deck)
+      return
+    }
+    if (!ground) return
+    const record = this.deckFor(start, ground, free)
+    if (!this.showPreview([record])) return
+    const where = start.kind === 'ledger' ? ` on wall #${start.wall.id}` : ''
+    this.host.status(`Deck ${this.describeDeck(record)}${where}. Click to place, Escape to stop.`)
+  }
+
+  private clickDeck(ground: Point | null, free: boolean, hit: PickHit | null) {
+    const start = this.deckStart
+    if (!start) {
+      const found = this.hostWall(ground, hit)
+      // The face clicked says which side the deck is on; otherwise the ground point beside the wall does.
+      const onFace = found && hit && hit.kind === PickKind.Object && this.host.plan().records.some((record) =>
+        record.id === hit.id && (record.id === found.wall.id || record.host === found.wall.id))
+      const sidePoint: Point | null = onFace && hit ? [hit.point[0], hit.point[2]] : ground
+      if (found && sidePoint) {
+        this.deckStart = { kind: 'ledger', wall: found.wall, offset: found.offset, side: wallSide(found.wall, sidePoint) }
+        this.host.status('Click how far out and along the wall the deck reaches.')
+        return
+      }
+      if (!ground) return
+      const snap = snapPoint(this.host.plan(), this.host.level(), ground, { free, exclude: this.excluded() })
+      this.deckStart = { kind: 'free', corner: snap.point }
+      this.host.status('Click the opposite corner of the deck.')
+      return
+    }
+    if (!ground) return
+    this.hoverDeck(ground, free)
+    const placed = this.commitPreview()
+    if (!placed.length) return
+    this.deckStart = null
+    this.host.status(toolHints.deck)
+    this.host.select(placed[0].id)
+    this.host.announce(`Deck added, ${this.describeDeck(placed[0])}${start.kind === 'ledger' ? `, on a ledger on wall #${start.wall.id}` : ''}.`)
   }
 }

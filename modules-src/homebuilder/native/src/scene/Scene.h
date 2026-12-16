@@ -159,6 +159,8 @@ private:
   doc::ObjectId selected_ = doc::kNoObject;
   entt::entity ground_ = entt::null;
   uint32_t lawnMaterial_ = 0;
+  uint32_t deckFinishBase_ = 0;
+  uint32_t lampMaterial_ = 0;
   glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
   doc::Lawn lawn_;
   doc::Terrain terrain_;

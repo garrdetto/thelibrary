@@ -11,6 +11,7 @@
 
 #include "doc/Arch.h"
 #include "doc/Catalog.h"
+#include "doc/Deck.h"
 #include "doc/Document.h"
 #include "doc/Editor.h"
 #include "doc/Pick.h"
@@ -152,7 +153,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":4") != std::string::npos);
+  CHECK(json.find("\"schema\":5") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -742,7 +743,7 @@ TEST_CASE("ear clipping covers a concave polygon exactly") {
 }
 
 TEST_CASE("a full document of the largest records of any kind fits the byte limit") {
-  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item}) {
+  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck}) {
     Document document;
     document.name = std::string(kMaxNameBytes, '"');
     document.nextId = 4294967294u;
@@ -758,6 +759,15 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
         object.yawDegrees = 359.876543f;
         object.level = kMaxLevel;
+      } else if (kind == ObjectKind::Deck) {
+        object.kind = ObjectKind::Deck;
+        object.host = hostId;
+        object.position = {123.456789f, 5.876543f, -1.0f};
+        object.size = {29.876543f, 0.0f, 19.876543f};
+        object.pitch = 179.876543f;
+        object.style = kDeckStyleMask;
+        object.model = 4;
+        object.a = {-1.876543f, 3.876543f};
       } else {
         size_t longest = 0;
         for (uint32_t m = 0; m < modelCount(); ++m) {
@@ -1879,4 +1889,262 @@ TEST_CASE("a dab that cannot reach the grid changes nothing") {
   far.toHeight = 3.0f;
   CHECK_FALSE(grade(lot, far));
   CHECK(lot.terrain.flat());
+}
+
+namespace {
+
+Object deckOn(ObjectId host, float offset, float side, float width, float depth, float elevation) {
+  Object object;
+  object.kind = ObjectKind::Deck;
+  object.host = host;
+  object.position = {offset, elevation, side};
+  object.size = {width, 0.0f, depth};
+  object.finish = defaultFinish("deck-cedar");
+  object.finish2 = defaultFinish("trim-white");
+  return object;
+}
+
+Object freeDeck(glm::vec2 centre, float yaw, float width, float depth, float elevation) {
+  Object object = deckOn(kNoObject, 0.0f, 1.0f, width, depth, elevation);
+  object.position = {centre.x, elevation, centre.y};
+  object.yawDegrees = yaw;
+  return object;
+}
+
+float meshTop(const hb::MeshData& mesh) {
+  float top = -1e9f;
+  for (const Vertex& v : mesh.vertices) top = std::max(top, v.position.y);
+  return top;
+}
+
+}
+
+TEST_CASE("decks save and reload exactly, attached or free, with railings, stairs and lights") {
+  Document document;
+  document.objects.push_back(wall({-4.0f, 0.0f}, {4.0f, 0.0f}));
+  document.objects.back().id = 1;
+  Object attached = deckOn(1, 3.5f, -1.0f, 5.0f, 3.6f, 0.9f);
+  attached.id = 2;
+  attached.pitch = 45.0f;
+  attached.style = 0b0111u | kDeckPostLights | kDeckStairLights;
+  attached.model = 1;
+  attached.a = {0.4f, 1.2f};
+  Object free = freeDeck({6.0f, 5.0f}, 30.0f, 3.0f, 2.5f, 0.45f);
+  free.id = 3;
+  free.model = 3;
+  free.a = {-0.2f, 1.0f};
+  document.objects.push_back(attached);
+  document.objects.push_back(free);
+  document.nextId = 4;
+  const ValidationReport report = validate(document);
+  CHECK(report.clean());
+  const std::string json = toJson(document);
+  CHECK(json.find("\"kind\":\"deck\"") != std::string::npos);
+  CHECK(json.find("\"railings\":[\"front\",\"left\",\"right\"]") != std::string::npos);
+  CHECK(json.find("\"lights\":[\"posts\",\"stairs\"]") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.objects == document.objects);
+  CHECK(toJson(loaded) == json);
+}
+
+TEST_CASE("deck values are clamped, and sanitizing twice changes nothing") {
+  Lot lot;
+  Object deck = freeDeck({1000.0f, -1000.0f}, -30.0f, 100.0f, 0.1f, 50.0f);
+  deck.pitch = -45.0f;
+  deck.style = 0xFFFFFFFFu;
+  deck.model = 9;
+  sanitize(deck, lot);
+  CHECK(deck.size.x == kMaxDeckWidth);
+  CHECK(deck.size.z == kMinDeckSide);
+  CHECK(deck.position.y == kMaxDeckElevation);
+  CHECK(deck.pitch == doctest::Approx(135.0f));
+  CHECK(deck.yawDegrees == doctest::Approx(330.0f));
+  CHECK(deck.style == kDeckStyleMask);
+  CHECK(deck.model == kNoStairs);
+  Object stairs = freeDeck({0.0f, 0.0f}, 0.0f, 2.0f, 3.0f, 1.0f);
+  stairs.model = 2;
+  stairs.a = {5.0f, 9.0f};
+  sanitize(stairs, lot);
+  // Left-side stairs fit the deck's 3 m depth, kept within that side.
+  CHECK(stairs.a.y == doctest::Approx(3.0f));
+  CHECK(stairs.a.x == doctest::Approx(0.0f));
+  for (Object object : {deck, stairs}) {
+    const Object once = object;
+    sanitize(object, lot);
+    CHECK(object == once);
+  }
+}
+
+TEST_CASE("an attached deck follows its wall, refits when it shrinks, and stands free where it was when the wall goes") {
+  Editor editor;
+  const ObjectId wallId = editor.create(wall({-4.0f, 0.0f}, {4.0f, 0.0f}));
+  const ObjectId deckId = editor.create(deckOn(wallId, 6.0f, 1.0f, 4.0f, 3.0f, 0.8f));
+  REQUIRE(deckId != kNoObject);
+  const Object* deck = editor.document().find(deckId);
+  const hb::deck::Frame before = hb::deck::frame(*deck, editor.document().find(wallId));
+  // The ledger sits on the wall's outside face: half its 0.2 m thickness out, the deck's middle another 1.5 m.
+  CHECK(before.centre.x == doctest::Approx(2.0f));
+  CHECK(before.centre.y == doctest::Approx(1.6f));
+
+  Object moved = *editor.document().find(wallId);
+  moved.a.y = moved.b.y = 2.0f;
+  REQUIRE(editor.update(moved) == EditStatus::Ok);
+  const hb::deck::Frame after = hb::deck::frame(*editor.document().find(deckId), editor.document().find(wallId));
+  CHECK(after.centre.y == doctest::Approx(3.6f));
+
+  // Shrinking the wall within one edit pulls the ledger's middle onto it; growing it back restores the offset.
+  editor.begin("Drag");
+  Object shrunk = *editor.document().find(wallId);
+  shrunk.b.x = -1.0f;
+  REQUIRE(editor.update(shrunk) == EditStatus::Ok);
+  CHECK(editor.document().find(deckId)->position.x == doctest::Approx(3.0f));
+  Object grown = shrunk;
+  grown.b.x = 4.0f;
+  REQUIRE(editor.update(grown) == EditStatus::Ok);
+  editor.commit();
+  CHECK(editor.document().find(deckId)->position.x == doctest::Approx(6.0f));
+
+  const hb::deck::Frame standing = hb::deck::frame(*editor.document().find(deckId), editor.document().find(wallId));
+  REQUIRE(editor.remove(wallId) == EditStatus::Ok);
+  const Object* left = editor.document().find(deckId);
+  REQUIRE(left);
+  CHECK(left->host == kNoObject);
+  const hb::deck::Frame freed = hb::deck::frame(*left, nullptr);
+  CHECK(freed.centre.x == doctest::Approx(standing.centre.x));
+  CHECK(freed.centre.y == doctest::Approx(standing.centre.y));
+  CHECK(glm::dot(freed.z, standing.z) == doctest::Approx(1.0f));
+  CHECK(left->position.y == doctest::Approx(0.8f));
+  // Undo puts the wall back and the deck on it.
+  REQUIRE(editor.undo());
+  REQUIRE(editor.document().find(wallId));
+  CHECK(editor.document().find(deckId)->host == wallId);
+}
+
+TEST_CASE("a deck whose wall is missing from the file is dropped; one on something else is refused") {
+  Document document;
+  Object orphan = deckOn(42, 1.0f, 1.0f, 3.0f, 2.0f, 0.6f);
+  orphan.id = 1;
+  document.objects.push_back(orphan);
+  document.nextId = 2;
+  const ValidationReport report = validate(document);
+  CHECK(document.objects.empty());
+  CHECK(report.removed == 1);
+
+  Editor editor;
+  const ObjectId blockId = editor.create(block({0, 0, 0}, {1, 1, 1}));
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(deckOn(blockId, 0.5f, 1.0f, 3.0f, 2.0f, 0.6f), &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+}
+
+TEST_CASE("deck stairs land on the graded ground with even risers no taller than the code allows") {
+  Document document;
+  GradeStroke dig;
+  dig.mode = GradeMode::Lower;
+  dig.to = {0.0f, 4.0f};
+  dig.radius = 3.0f;
+  dig.strength = 1.0f;
+  for (int i = 0; i < 3; ++i) REQUIRE(grade(document.lot, dig));
+  Object deck = freeDeck({0.0f, 0.0f}, 0.0f, 4.0f, 3.0f, 1.2f);
+  deck.id = 1;
+  deck.model = 1;
+  deck.a = {0.0f, 1.2f};
+  sanitize(deck, document.lot);
+  const hb::deck::Frame frame = hb::deck::frame(deck, nullptr);
+  const hb::deck::Stairs run = hb::deck::stairs(deck, frame, document.lot);
+  REQUIRE(run.risers > 0);
+  CHECK(run.rise <= hb::deck::kMaxRise + 1e-5f);
+  CHECK(run.rise * static_cast<float>(run.risers) == doctest::Approx(1.2f - run.foot).epsilon(1e-4));
+  // The foot is the ground where the bottom tread lands, which the dig lowered below the deck's own ground.
+  const float reach = static_cast<float>(run.risers - 1) * run.run + run.run * 0.5f;
+  CHECK(run.foot == doctest::Approx(groundHeight(document.lot, {0.0f, 1.5f + reach})).epsilon(0.01));
+  CHECK(run.foot < groundHeight(document.lot, {0.0f, 1.5f}));
+  const hb::deck::Stairs flat = hb::deck::stairs(deck, frame, Lot{});
+  CHECK(flat.risers < run.risers);
+  CHECK(flat.rise * static_cast<float>(flat.risers) == doctest::Approx(1.2f));
+}
+
+TEST_CASE("a deck builds boards at its surface, posts down to the ground, and lamps only when it has lights") {
+  Document document;
+  Object deck = freeDeck({0.0f, 0.0f}, 20.0f, 4.0f, 3.0f, 1.5f);
+  deck.id = 1;
+  deck.style = kDeckRailingMask;
+  deck.model = 1;
+  deck.a = {0.0f, 1.2f};
+  document.objects.push_back(deck);
+  document.nextId = 2;
+  validate(document);
+  arch::Model model = arch::build(document);
+  bool boards = false, framing = false;
+  float lowest = 1e9f;
+  for (const arch::Part& part : model.parts) {
+    CHECK(part.owner == 1);
+    CHECK(part.role == arch::Role::Deck);
+    CHECK(part.meshUv);
+    if (part.finish == deck.finish) {
+      boards = true;
+      CHECK(meshTop(part.mesh) == doctest::Approx(1.5f).epsilon(1e-4));
+    }
+    if (part.finish == defaultFinish("lumber-treated")) {
+      framing = true;
+      // Under the deck itself (the stairs' stringers run on out past its front).
+      const hb::deck::Frame frame = hb::deck::frame(deck, nullptr);
+      for (const Vertex& v : part.mesh.vertices) {
+        const glm::vec2 p = glm::vec2(v.position.x, v.position.z) - frame.centre;
+        if (glm::dot(p, frame.z) < 1.5f) lowest = std::min(lowest, v.position.y);
+      }
+    }
+  }
+  CHECK(boards);
+  CHECK(framing);
+  // Posts stand on footings just above the ground (flat here).
+  CHECK(lowest == doctest::Approx(0.05f).epsilon(1e-3));
+  CHECK(model.lamps.empty());
+  document.objects[0].style |= kDeckPostLights | kDeckStairLights;
+  model = arch::build(document);
+  CHECK(!model.lamps.empty());
+  bool lens = false;
+  for (const arch::Part& part : model.parts) {
+    if (part.finish == hb::deck::kLampFinish) {
+      lens = true;
+      CHECK_FALSE(part.castsShadow);
+    }
+  }
+  CHECK(lens);
+}
+
+TEST_CASE("deck boards run at their angle and their UVs follow the grain along each board") {
+  Document document;
+  Object deck = freeDeck({0.0f, 0.0f}, 0.0f, 3.0f, 3.0f, 0.6f);
+  deck.id = 1;
+  deck.pitch = 90.0f;
+  document.objects.push_back(deck);
+  document.nextId = 2;
+  validate(document);
+  const arch::Model model = arch::build(document);
+  const arch::Part* boards = nullptr;
+  for (const arch::Part& part : model.parts) {
+    if (part.finish == deck.finish) boards = &part;
+  }
+  REQUIRE(boards);
+  // On the top faces, u (the grain) changes along z for boards at 90°, and v not at all along z.
+  int checked = 0;
+  const auto& vertices = boards->mesh.vertices;
+  const auto& indices = boards->mesh.indices;
+  for (size_t t = 0; t + 2 < indices.size(); t += 3) {
+    const Vertex& a = vertices[indices[t]];
+    if (a.normal.y < 0.99f) continue;
+    for (int k = 1; k < 3; ++k) {
+      const Vertex& b = vertices[indices[t + k]];
+      const glm::vec3 dp = b.position - a.position;
+      const glm::vec2 duv = b.uv - a.uv;
+      if (std::abs(dp.x) < 1e-4f && std::abs(dp.z) > 0.1f) {
+        CHECK(std::abs(duv.x) == doctest::Approx(std::abs(dp.z)).epsilon(1e-3));
+        CHECK(std::abs(duv.y) < 1e-3f);
+        checked++;
+      }
+    }
+  }
+  CHECK(checked > 10);
 }

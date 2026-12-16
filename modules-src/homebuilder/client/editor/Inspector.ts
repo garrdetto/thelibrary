@@ -1,4 +1,4 @@
-import { ObjectKind, copyRecord } from '../wasm/Protocol'
+import { DeckSide, DeckStyle, ObjectKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
 import { finishes } from './finishes'
@@ -39,6 +39,7 @@ const kindNames: Record<number, string> = {
   [ObjectKind.Window]: 'Window',
   [ObjectKind.Roof]: 'Roof',
   [ObjectKind.Item]: 'Item',
+  [ObjectKind.Deck]: 'Deck',
 }
 
 export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
@@ -96,6 +97,83 @@ const wallLengthField: NumberField = {
 const itemSize = [axis('Width (m)', 'size', 0, 0.05, 0.05, 10), axis('Depth (m)', 'size', 2, 0.05, 0.01, 10), axis('Height (m)', 'size', 1, 0.05, 0.05, 10)]
 
 const ITEM_ON_WALL = 'item-wall'
+const DECK_ON_WALL = 'deck-wall'
+
+const yesNo = [
+  { value: 1, label: 'Yes' },
+  { value: 0, label: 'No' },
+] as const
+
+const styleBit = (label: string, bit: number): ChoiceField => ({
+  type: 'choice',
+  label,
+  options: yesNo,
+  get: (record) => (record.style & bit ? 1 : 0),
+  set: (record, value) => {
+    record.style = value ? record.style | bit : record.style & ~bit
+  },
+})
+
+const deckFields: Field[] = [
+  axis('Deck height (m)', 'position', 1, 0.05, 0.05, 6),
+  axis('Width (m)', 'size', 0, 0.1, 0.6, 30),
+  axis('Depth (m)', 'size', 2, 0.1, 0.6, 20),
+  {
+    type: 'number',
+    label: 'Board angle (°)',
+    step: 15,
+    min: 0,
+    max: 179,
+    get: (record) => record.pitch,
+    set: (record, value) => {
+      record.pitch = value
+    },
+  },
+  styleBit('Railing at the front', 1 << DeckSide.Front),
+  styleBit('Railing on the left', 1 << DeckSide.Left),
+  styleBit('Railing on the right', 1 << DeckSide.Right),
+  styleBit('Railing at the back', 1 << DeckSide.Back),
+  {
+    type: 'choice',
+    label: 'Stairs',
+    options: [
+      { value: 0, label: 'None' },
+      { value: DeckSide.Front + 1, label: 'Front' },
+      { value: DeckSide.Left + 1, label: 'Left' },
+      { value: DeckSide.Right + 1, label: 'Right' },
+      { value: DeckSide.Back + 1, label: 'Back' },
+    ],
+    get: (record) => record.model,
+    set: (record, value) => {
+      record.model = value
+      if (value && record.a[1] < 0.6) record.a = [0, 1.2]
+    },
+  },
+  {
+    type: 'number',
+    label: 'Stair width (m)',
+    step: 0.1,
+    min: 0.6,
+    max: 4,
+    get: (record) => record.a[1],
+    set: (record, value) => {
+      record.a = [record.a[0], value]
+    },
+  },
+  {
+    type: 'number',
+    label: 'Stairs from middle (m)',
+    step: 0.1,
+    get: (record) => record.a[0],
+    set: (record, value) => {
+      record.a = [value, record.a[1]]
+    },
+  },
+  styleBit('Post-cap lights', DeckStyle.PostLights),
+  styleBit('Step lights', DeckStyle.StairLights),
+  finish('Decking', 'finish'),
+  finish('Railings and fascia', 'finish2'),
+]
 
 const fieldsByKind: Record<string, Field[]> = {
   [ObjectKind.Item]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), axis('Above floor (m)', 'position', 1, 0.05, 0, 20), yaw, ...itemSize],
@@ -115,6 +193,23 @@ const fieldsByKind: Record<string, Field[]> = {
       },
     },
     ...itemSize,
+  ],
+  [ObjectKind.Deck]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), yaw, ...deckFields],
+  [DECK_ON_WALL]: [
+    axis('From wall start (m)', 'position', 0, 0.05, 0),
+    {
+      type: 'choice',
+      label: 'Side of the wall',
+      options: [
+        { value: 1, label: 'Left, looking from the start' },
+        { value: -1, label: 'Right, looking from the start' },
+      ],
+      get: (record) => (record.position[2] < 0 ? -1 : 1),
+      set: (record, value) => {
+        record.position[2] = value < 0 ? -1 : 1
+      },
+    },
+    ...deckFields,
   ],
   [ObjectKind.Block]: [
     axis('X (m)', 'position', 0, 0.05),
@@ -200,7 +295,8 @@ const fieldsByKind: Record<string, Field[]> = {
 }
 
 /** The selection panel: one field per property of the selected kind, applied to the engine on change. */
-const fieldKey = (record: ObjectRecord) => (record.kind === ObjectKind.Item && record.host ? ITEM_ON_WALL : String(record.kind))
+const fieldKey = (record: ObjectRecord) =>
+  record.kind === ObjectKind.Item && record.host ? ITEM_ON_WALL : record.kind === ObjectKind.Deck && record.host ? DECK_ON_WALL : String(record.kind)
 
 export class Inspector {
   private key = ''

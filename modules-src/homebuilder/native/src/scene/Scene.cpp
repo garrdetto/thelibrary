@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "doc/Catalog.h"
+#include "doc/Deck.h"
 #include "doc/Finishes.h"
 
 namespace hb {
@@ -57,6 +58,14 @@ Scene::Scene() {
   const doc::FinishInfo* finishes = doc::finishTable(count);
   finishBase_ = static_cast<uint32_t>(materials_.size());
   for (uint32_t i = 0; i < count; ++i) addMaterial(finishes[i].material);
+  // Decks lay each finish along their boards' grain: the same finishes again, mapped by the mesh's UVs in metres.
+  deckFinishBase_ = static_cast<uint32_t>(materials_.size());
+  for (uint32_t i = 0; i < count; ++i) {
+    Material material = finishes[i].material;
+    material.meshMetres = true;
+    addMaterial(material);
+  }
+  lampMaterial_ = addMaterial({{1.0f, 0.82f, 0.6f}, 0.3f, 0.0f, SurfaceClass::Glossy, nullptr, false, false, 3.0f});
   lawnMaterial_ = addMaterial({{0.2f, 0.27f, 0.11f}, 1.0f, 0.0f, SurfaceClass::Matte, "lawn"});
   modelMaterialBase_ = static_cast<uint32_t>(materials_.size());
   for (uint32_t i = 0; i < doc::modelPartCount(); ++i) {
@@ -90,6 +99,7 @@ void Scene::syncLot(const doc::Document& document) {
   lawn_ = document.lot.lawn;
   const glm::vec2 size(document.lot.width, document.lot.depth);
   if (document.lot.terrain == terrain_ && size == lotSize_) return;
+  const bool terrainChanged = !(document.lot.terrain == terrain_);
   terrain_ = document.lot.terrain;
   lotSize_ = size;
   groundMesh_ = doc::groundMesh(document.lot);
@@ -97,6 +107,10 @@ void Scene::syncLot(const doc::Document& document) {
   groundRange_ = doc::groundRange(document.lot);
   groundVersion_++;
   updateDig(document);
+  // Deck posts and stairs reach down to the ground: regrading moves them.
+  if (terrainChanged && std::any_of(document.objects.begin(), document.objects.end(), [](const doc::Object& object) { return object.kind == doc::ObjectKind::Deck; })) {
+    rebuildArch(document);
+  }
 }
 
 void Scene::updateDig(const doc::Document& document) {
@@ -280,8 +294,9 @@ void Scene::rebuildArch(const doc::Document& document) {
   for (size_t i = 0; i < arch_.parts.size(); ++i) {
     MeshRenderer& renderer = registry_.get<MeshRenderer>(archEntities_[i]);
     renderer.mesh = static_cast<uint32_t>(BuiltinMesh::Count) + static_cast<uint32_t>(i);
-    renderer.material = finishBase_ + std::min(arch_.parts[i].finish, lastFinish);
-    renderer.castsShadow = arch_.parts[i].castsShadow;
+    const arch::Part& part = arch_.parts[i];
+    renderer.material = part.finish == deck::kLampFinish ? lampMaterial_ : (part.meshUv ? deckFinishBase_ : finishBase_) + std::min(part.finish, lastFinish);
+    renderer.castsShadow = part.castsShadow;
   }
   partVisible_.assign(arch_.parts.size(), 0);
   applyArchHighlight();
