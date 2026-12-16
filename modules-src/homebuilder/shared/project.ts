@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 3
+export const PROJECT_SCHEMA_VERSION = 4
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
+/** Mirrors doc::kMaxTerrainSamples: the most grading samples along either side of the lot. */
+export const MAX_TERRAIN_SAMPLES = 129
 /** Export files and save requests wrap the document; this is the most that wrapper may add. */
 export const PROJECT_ENVELOPE_BYTES = 4096
 export const MAX_PROJECTS = 50
@@ -71,7 +73,26 @@ export const projectDocumentSchema = z.object({
   schema: z.number().int().min(1).max(PROJECT_SCHEMA_VERSION),
   units: z.literal('m'),
   name,
-  lot: z.object({ width: finite, depth: finite }),
+  lot: z.object({
+    width: finite,
+    depth: finite,
+    lawn: z
+      .object({
+        pattern: z.enum(['plain', 'stripes', 'diamonds', 'checker']),
+        length: finite,
+        stripe: finite,
+        angle: finite,
+      })
+      .optional(),
+    terrain: z
+      .object({
+        columns: z.number().int().min(2).max(MAX_TERRAIN_SAMPLES),
+        rows: z.number().int().min(2).max(MAX_TERRAIN_SAMPLES),
+        heights: z.array(z.number().int().min(-8000).max(8000)).max(MAX_TERRAIN_SAMPLES * MAX_TERRAIN_SAMPLES),
+      })
+      .refine((terrain) => terrain.heights.length === terrain.columns * terrain.rows, 'The grading grid has the wrong number of heights.')
+      .optional(),
+  }),
   nextId: z.number().int().min(1).max(4_294_967_295),
   objects: z.array(projectObjectSchema).max(MAX_OBJECTS),
 })

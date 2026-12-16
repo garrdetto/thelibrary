@@ -1,4 +1,5 @@
 #include "doc/Document.h"
+#include "doc/Terrain.h"
 
 #include <algorithm>
 #include <cmath>
@@ -318,6 +319,8 @@ ValidationReport validate(Document& document) {
   document.lot.width = clampTracked(document.lot.width, kMinLot, kMaxLot, lotChanged);
   document.lot.depth = clampTracked(document.lot.depth, kMinLot, kMaxLot, lotChanged);
   if (lotChanged) note(&report, "The lot size was out of range and was corrected.");
+  sanitizeLawn(document.lot.lawn);
+  if (sanitizeTerrain(document.lot)) note(&report, "The lot's grading did not fit the lot and was corrected.");
   document.name = cleanName(document.name);
   if (document.name.empty()) document.name = "Untitled project";
 
@@ -384,6 +387,25 @@ std::string toJson(const Document& document) {
   yyjson_mut_val* lot = yyjson_mut_obj(doc);
   yyjson_mut_obj_add_real(doc, lot, "width", document.lot.width);
   yyjson_mut_obj_add_real(doc, lot, "depth", document.lot.depth);
+  const Lawn& lawnValue = document.lot.lawn;
+  yyjson_mut_val* lawn = yyjson_mut_obj(doc);
+  const std::string_view pattern = lawnPatternKey(lawnValue.pattern);
+  yyjson_mut_obj_add_strn(doc, lawn, "pattern", pattern.data(), pattern.size());
+  yyjson_mut_obj_add_real(doc, lawn, "length", lawnValue.length);
+  yyjson_mut_obj_add_real(doc, lawn, "stripe", lawnValue.stripe);
+  yyjson_mut_obj_add_real(doc, lawn, "angle", lawnValue.angle);
+  yyjson_mut_obj_add_val(doc, lot, "lawn", lawn);
+  if (!document.lot.terrain.flat()) {
+    const Terrain& terrainValue = document.lot.terrain;
+    yyjson_mut_val* terrain = yyjson_mut_obj(doc);
+    yyjson_mut_obj_add_uint(doc, terrain, "columns", terrainValue.columns);
+    yyjson_mut_obj_add_uint(doc, terrain, "rows", terrainValue.rows);
+    // Heights in whole millimetres keep the file small and exact.
+    yyjson_mut_val* heights = yyjson_mut_arr(doc);
+    for (const float height : terrainValue.heights) yyjson_mut_arr_add_int(doc, heights, static_cast<int64_t>(std::lround(height * 1000.0f)));
+    yyjson_mut_obj_add_val(doc, terrain, "heights", heights);
+    yyjson_mut_obj_add_val(doc, lot, "terrain", terrain);
+  }
   yyjson_mut_obj_add_val(doc, root, "lot", lot);
   yyjson_mut_obj_add_uint(doc, root, "nextId", document.nextId);
   yyjson_mut_val* objects = yyjson_mut_arr(doc);
@@ -494,12 +516,40 @@ LoadResult fromJson(std::string_view json, Document& out) {
 
   Document loaded;
   loaded.schema = kSchemaVersion;
+  bool unreadableTerrain = false;
   if (yyjson_val* name = yyjson_obj_get(root, "name"); name && yyjson_is_str(name)) {
     loaded.name = cleanName(std::string_view(yyjson_get_str(name), yyjson_get_len(name)));
   }
   if (yyjson_val* lot = yyjson_obj_get(root, "lot"); lot && yyjson_is_obj(lot)) {
     loaded.lot.width = static_cast<float>(numberOr(yyjson_obj_get(lot, "width"), loaded.lot.width));
     loaded.lot.depth = static_cast<float>(numberOr(yyjson_obj_get(lot, "depth"), loaded.lot.depth));
+    if (yyjson_val* lawn = yyjson_obj_get(lot, "lawn"); lawn && yyjson_is_obj(lawn)) {
+      Lawn& value = loaded.lot.lawn;
+      if (yyjson_val* pattern = yyjson_obj_get(lawn, "pattern"); pattern && yyjson_is_str(pattern)) {
+        value.pattern = lawnPatternFromKey(std::string_view(yyjson_get_str(pattern), yyjson_get_len(pattern))).value_or(value.pattern);
+      }
+      value.length = static_cast<float>(numberOr(yyjson_obj_get(lawn, "length"), value.length));
+      value.stripe = static_cast<float>(numberOr(yyjson_obj_get(lawn, "stripe"), value.stripe));
+      value.angle = static_cast<float>(numberOr(yyjson_obj_get(lawn, "angle"), value.angle));
+    }
+    if (yyjson_val* terrain = yyjson_obj_get(lot, "terrain"); terrain && yyjson_is_obj(terrain)) {
+      const double columns = numberOr(yyjson_obj_get(terrain, "columns"), 0);
+      const double rows = numberOr(yyjson_obj_get(terrain, "rows"), 0);
+      yyjson_val* heights = yyjson_obj_get(terrain, "heights");
+      if (columns >= 2 && rows >= 2 && columns <= kMaxTerrainSamples && rows <= kMaxTerrainSamples && heights && yyjson_is_arr(heights) &&
+          yyjson_arr_size(heights) == static_cast<size_t>(columns * rows)) {
+        Terrain& value = loaded.lot.terrain;
+        value.columns = static_cast<uint32_t>(columns);
+        value.rows = static_cast<uint32_t>(rows);
+        value.heights.reserve(yyjson_arr_size(heights));
+        size_t index = 0;
+        size_t count = 0;
+        yyjson_val* height = nullptr;
+        yyjson_arr_foreach(heights, index, count, height) value.heights.push_back(static_cast<float>(numberOr(height, 0) / 1000.0));
+      } else {
+        unreadableTerrain = true;
+      }
+    }
   }
   const double nextId = numberOr(yyjson_obj_get(root, "nextId"), 1);
   loaded.nextId = nextId >= 1 && nextId < 4294967295.0 ? static_cast<ObjectId>(nextId) : 1;
@@ -614,6 +664,10 @@ LoadResult fromJson(std::string_view json, Document& out) {
   result.report = validate(loaded);
   result.report.removed += skipped;
   result.report.corrected += unknownFinishes;
+  if (unreadableTerrain) {
+    result.report.corrected++;
+    result.report.notes.push_back("The lot's grading was unreadable and was left flat.");
+  }
   out = std::move(loaded);
   result.ok = true;
   return result;

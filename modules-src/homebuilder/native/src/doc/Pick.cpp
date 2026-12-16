@@ -1,5 +1,7 @@
 #include "doc/Pick.h"
+#include "doc/Terrain.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -135,8 +137,10 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
     }
   }
 
-  if (std::abs(ray.direction.y) > 1e-6f) {
-    const float t = -ray.origin.y / ray.direction.y;
+  float groundT = 0.0f;
+  glm::vec3 groundNormal(0.0f, 1.0f, 0.0f);
+  if (intersectGround(document.lot, ray, groundT, groundNormal)) {
+    const float t = groundT;
     if (t >= 0.0f && t < bestDistance) {
       const glm::vec3 point = ray.origin + ray.direction * t;
       const bool onLot = std::abs(point.x) <= document.lot.width * 0.5f && std::abs(point.z) <= document.lot.depth * 0.5f;
@@ -145,11 +149,69 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
         best.id = kNoObject;
         best.distance = t;
         best.point = point;
-        best.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        best.normal = groundNormal;
       }
     }
   }
   return best;
+}
+
+bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal) {
+  normal = glm::vec3(0.0f, 1.0f, 0.0f);
+  if (lot.terrain.flat()) {
+    if (std::abs(ray.direction.y) <= 1e-6f) return false;
+    distance = -ray.origin.y / ray.direction.y;
+    return distance >= 0.0f;
+  }
+  const glm::vec2 range = groundRange(lot);
+  constexpr float kFar = 4000.0f;
+  float t0 = 0.0f;
+  float t1 = kFar;
+  if (std::abs(ray.direction.y) > 1e-6f) {
+    float a = (range.x - 0.01f - ray.origin.y) / ray.direction.y;
+    float b = (range.y + 0.01f - ray.origin.y) / ray.direction.y;
+    if (a > b) std::swap(a, b);
+    t0 = std::max(a, 0.0f);
+    t1 = std::min(b, kFar);
+  } else if (ray.origin.y < range.x - 0.01f || ray.origin.y > range.y + 0.01f) {
+    return false;
+  }
+  if (t0 > t1) return false;
+  const auto above = [&lot, &ray](float t) {
+    const glm::vec3 p = ray.origin + ray.direction * t;
+    return p.y - groundHeight(lot, glm::vec2(p.x, p.z));
+  };
+  const float horizontal = std::max(glm::length(glm::vec2(ray.direction.x, ray.direction.z)), 1e-3f);
+  const float step = std::max(terrainGrid(lot).cell * 0.4f / horizontal, (t1 - t0) / 20000.0f);
+  float previous = t0;
+  if (above(previous) <= 0.0f) {
+    distance = previous;
+  } else {
+    bool found = false;
+    for (float t = t0 + step; previous < t1; t += step) {
+      const float clamped = std::min(t, t1);
+      if (above(clamped) <= 0.0f) {
+        float lo = previous;
+        float hi = clamped;
+        for (int i = 0; i < 24; ++i) {
+          const float mid = (lo + hi) * 0.5f;
+          if (above(mid) > 0.0f) lo = mid;
+          else hi = mid;
+        }
+        distance = hi;
+        found = true;
+        break;
+      }
+      previous = clamped;
+    }
+    if (!found) return false;
+  }
+  const glm::vec3 p = ray.origin + ray.direction * distance;
+  constexpr float e = 0.05f;
+  const float dx = groundHeight(lot, glm::vec2(p.x + e, p.z)) - groundHeight(lot, glm::vec2(p.x - e, p.z));
+  const float dz = groundHeight(lot, glm::vec2(p.x, p.z + e)) - groundHeight(lot, glm::vec2(p.x, p.z - e));
+  normal = glm::normalize(glm::vec3(-dx, 2.0f * e, -dz));
+  return true;
 }
 
 bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float& distance) {

@@ -15,12 +15,21 @@
 #include "doc/Editor.h"
 #include "doc/Pick.h"
 #include "doc/Polygon.h"
+#include "doc/Terrain.h"
 
 using namespace hb::doc;
 namespace arch = hb::arch;
 using hb::Vertex;
 
 namespace {
+
+/** Grades every sample of the lot to the widest number the file can hold. */
+void fillTerrain(Lot& lot) {
+  const TerrainGrid grid = terrainGrid(lot);
+  lot.terrain.columns = grid.columns;
+  lot.terrain.rows = grid.rows;
+  lot.terrain.heights.assign(static_cast<size_t>(grid.columns) * grid.rows, kMinGrade + 0.001f);
+}
 
 Object block(glm::vec3 position, glm::vec3 size, float yaw = 0.0f, uint32_t finish = 0) {
   Object object;
@@ -129,7 +138,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":3") != std::string::npos);
+  CHECK(json.find("\"schema\":4") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -456,8 +465,13 @@ TEST_CASE("the largest valid document fits the shared byte limit") {
     object.name = std::string(kMaxNameBytes, '"');
     document.objects.push_back(object);
   }
+  document.lot.width = 64.0f;
+  document.lot.depth = 64.0f;
+  fillTerrain(document.lot);
+  document.lot.lawn = {LawnPattern::Diamonds, 0.123f, 1.234f, -89.9f};
   validate(document);
   REQUIRE(document.objects.size() == kMaxObjects);
+  REQUIRE(document.lot.terrain.heights.size() == kMaxTerrainSamples * kMaxTerrainSamples);
   const std::string json = toJson(document);
   MESSAGE("worst-case document: " << json.size() << " bytes, " << json.size() / kMaxObjects << " per object");
   // 4 KiB headroom for the export file wrapper and the save request envelope.
@@ -744,8 +758,10 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
       object.finish2 = finishCount() - 1;
       document.objects.push_back(object);
     }
+    fillTerrain(document.lot);
     validate(document);
     REQUIRE(document.objects.size() == kMaxObjects);
+    REQUIRE(!document.lot.terrain.flat());
     const std::string json = toJson(document);
     MESSAGE(kindKey(kind) << " document: " << json.size() << " bytes");
     CHECK(json.size() + 4096 <= kMaxDocumentBytes);
@@ -1276,4 +1292,215 @@ TEST_CASE("the id cursor steps over a waiting item's id") {
   REQUIRE(editor.update(wallEdit) == EditStatus::Ok);
   CHECK(editor.document().find(4)->kind == ObjectKind::Item);
   REQUIRE(editor.commit() == EditStatus::Ok);
+}
+
+TEST_CASE("the lawn and the lot's grading save and reload exactly, and bad values are corrected") {
+  Document document;
+  document.lot.lawn = {LawnPattern::Checker, 0.15f, 2.5f, 30.0f};
+  GradeStroke stroke;
+  stroke.mode = GradeMode::Raise;
+  stroke.to = {2.0f, -3.0f};
+  stroke.radius = 3.0f;
+  stroke.strength = 1.0f;
+  for (int i = 0; i < 5; ++i) REQUIRE(grade(document.lot, stroke));
+  validate(document);
+  const std::string json = toJson(document);
+  CHECK(json.find("\"pattern\":\"checker\"") != std::string::npos);
+  CHECK(json.find("\"terrain\"") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.lot == document.lot);
+  CHECK(toJson(loaded) == json);
+  CHECK(groundHeight(loaded.lot, {2.0f, -3.0f}) == doctest::Approx(0.5f).epsilon(0.01));
+
+  // A schema 3 file has no lawn or grading: it loads flat, with the default lawn.
+  Document old;
+  REQUIRE(fromJson(R"({"schema":3,"units":"m","lot":{"width":30,"depth":24},"objects":[]})", old).ok);
+  CHECK(old.lot.terrain.flat());
+  CHECK(old.lot.lawn == Lawn{});
+
+  Document wild;
+  const LoadResult result = fromJson(
+    R"({"schema":4,"lot":{"width":30,"depth":24,"lawn":{"pattern":"zigzag","length":3,"stripe":-1,"angle":135},)"
+    R"("terrain":{"columns":5,"rows":5,"heights":[1,2,3]}},"objects":[]})", wild);
+  REQUIRE(result.ok);
+  CHECK(wild.lot.lawn.pattern == LawnPattern::Stripes);
+  CHECK(wild.lot.lawn.length == kMaxGrassLength);
+  CHECK(wild.lot.lawn.stripe == kMinStripe);
+  CHECK(wild.lot.lawn.angle == doctest::Approx(-45.0f));
+  CHECK(wild.lot.terrain.flat());
+  CHECK(result.report.corrected > 0);
+
+  // A grid of the wrong shape for the lot, or heights past the limits, are corrected by validate.
+  Document shaped;
+  shaped.lot.terrain = {3, 3, std::vector<float>(9, 1.0f)};
+  validate(shaped);
+  CHECK(shaped.lot.terrain.flat());
+  fillTerrain(shaped.lot);
+  shaped.lot.terrain.heights[0] = 100.0f;
+  shaped.lot.terrain.heights[1] = std::numeric_limits<float>::quiet_NaN();
+  validate(shaped);
+  CHECK(shaped.lot.terrain.heights[0] == kMaxGrade);
+  CHECK(shaped.lot.terrain.heights[1] == 0.0f);
+}
+
+TEST_CASE("grading tools: raise, lower, flatten, level, smooth and slope") {
+  Lot lot;
+  const TerrainGrid grid = terrainGrid(lot);
+  CHECK(grid.cell == kTerrainCell);
+  CHECK(grid.columns == 61);
+  CHECK(grid.rows == 49);
+
+  GradeStroke raise;
+  raise.mode = GradeMode::Raise;
+  raise.to = {0.0f, 0.0f};
+  raise.radius = 4.0f;
+  raise.strength = 1.0f;
+  REQUIRE(grade(lot, raise));
+  CHECK(groundHeight(lot, {0.0f, 0.0f}) == doctest::Approx(0.1f));
+  CHECK(groundHeight(lot, {2.0f, 0.0f}) < 0.1f);
+  CHECK(groundHeight(lot, {2.0f, 0.0f}) > 0.0f);
+  CHECK(groundHeight(lot, {5.0f, 0.0f}) == 0.0f);
+
+  GradeStroke lower = raise;
+  lower.mode = GradeMode::Lower;
+  REQUIRE(grade(lot, lower));
+  CHECK(lot.terrain.flat());
+
+  GradeStroke level;
+  level.mode = GradeMode::Level;
+  level.to = {-5.0f, 4.0f};
+  level.fromHeight = 1.2f;
+  level.radius = 3.0f;
+  REQUIRE(grade(lot, level));
+  CHECK(groundHeight(lot, {-5.0f, 4.0f}) == doctest::Approx(1.2f));
+  CHECK(groundHeight(lot, {-4.0f, 4.0f}) == doctest::Approx(1.2f));
+  CHECK(groundHeight(lot, {-9.0f, 4.0f}) == 0.0f);
+
+  GradeStroke flatten = level;
+  flatten.mode = GradeMode::Flatten;
+  flatten.fromHeight = 0.0f;
+  flatten.strength = 0.5f;
+  REQUIRE(grade(lot, flatten));
+  CHECK(groundHeight(lot, {-5.0f, 4.0f}) == doctest::Approx(0.6f));
+
+  GradeStroke smooth = level;
+  smooth.mode = GradeMode::Smooth;
+  smooth.to = {-2.0f, 4.0f};
+  smooth.strength = 1.0f;
+  const float edge = groundHeight(lot, {-2.0f, 4.0f});
+  REQUIRE(grade(lot, smooth));
+  CHECK(groundHeight(lot, {-2.0f, 4.0f}) > edge);
+
+  GradeStroke slope;
+  slope.mode = GradeMode::Slope;
+  slope.from = {8.0f, -8.0f};
+  slope.to = {8.0f, 2.0f};
+  slope.fromHeight = 0.0f;
+  slope.toHeight = -2.5f;
+  slope.radius = 2.0f;
+  REQUIRE(grade(lot, slope));
+  CHECK(groundHeight(lot, {8.0f, -8.0f}) == doctest::Approx(0.0f));
+  CHECK(groundHeight(lot, {8.0f, -3.0f}) == doctest::Approx(-1.25f));
+  CHECK(groundHeight(lot, {8.0f, 2.0f}) == doctest::Approx(-2.5f));
+  CHECK(groundRange(lot).x == doctest::Approx(-2.5f));
+
+  // Past the lot's edge the ground eases back to level.
+  GradeStroke corner = level;
+  corner.to = {15.0f, 12.0f};
+  corner.fromHeight = 2.0f;
+  REQUIRE(grade(lot, corner));
+  CHECK(groundHeight(lot, {15.0f, 12.0f}) == doctest::Approx(2.0f));
+  CHECK(groundHeight(lot, {15.0f + kTerrainMargin * 0.5f, 12.0f}) == doctest::Approx(1.0f));
+  CHECK(groundHeight(lot, {15.0f + kTerrainMargin, 12.0f}) == 0.0f);
+
+  GradeStroke nonsense = slope;
+  nonsense.to = nonsense.from;
+  CHECK(!grade(lot, nonsense));
+  nonsense = raise;
+  nonsense.radius = std::numeric_limits<float>::infinity();
+  CHECK(!grade(lot, nonsense));
+  nonsense = raise;
+  nonsense.mode = static_cast<GradeMode>(99);
+  CHECK(!grade(lot, nonsense));
+}
+
+TEST_CASE("a grading stroke is one undo step, and lawn changes undo too") {
+  Editor editor;
+  editor.replace(Document{});
+  CHECK(editor.takeLotDirty());
+  GradeStroke dab;
+  dab.mode = GradeMode::Raise;
+  dab.radius = 3.0f;
+  dab.strength = 1.0f;
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  for (int i = 0; i < 10; ++i) {
+    dab.to = {static_cast<float>(i) * 0.5f, 0.0f};
+    CHECK(editor.grade(dab) == EditStatus::Ok);
+  }
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(editor.takeLotDirty());
+  CHECK(editor.undoDepth() == 1);
+  const Lot graded = editor.document().lot;
+  CHECK(!graded.terrain.flat());
+  REQUIRE(editor.undo());
+  CHECK(editor.document().lot.terrain.flat());
+  CHECK(editor.takeLotDirty());
+  REQUIRE(editor.redo());
+  CHECK(editor.document().lot == graded);
+
+  // A cancelled stroke leaves the ground as it was; a stroke that changes nothing leaves no step.
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  dab.to = {-6.0f, -6.0f};
+  editor.grade(dab);
+  REQUIRE(editor.cancel() == EditStatus::Ok);
+  CHECK(editor.document().lot == graded);
+  REQUIRE(editor.begin("Grade") == EditStatus::Ok);
+  GradeStroke idle = dab;
+  idle.strength = 0.0f;
+  editor.grade(idle);
+  REQUIRE(editor.commit() == EditStatus::Ok);
+  CHECK(editor.undoDepth() == 1);
+
+  Lawn lawn;
+  lawn.pattern = LawnPattern::Diamonds;
+  lawn.length = 0.25f;
+  CHECK(editor.setLawn(lawn) == EditStatus::Ok);
+  CHECK(editor.document().lot.lawn.pattern == LawnPattern::Diamonds);
+  CHECK(editor.undoDepth() == 2);
+  REQUIRE(editor.undo());
+  CHECK(editor.document().lot.lawn == Lawn{});
+  CHECK(editor.document().lot.terrain == graded.terrain);
+}
+
+TEST_CASE("picking finds graded ground, and its slope") {
+  Document document;
+  GradeStroke level;
+  level.mode = GradeMode::Level;
+  level.to = {0.0f, 0.0f};
+  level.fromHeight = 1.5f;
+  level.radius = 4.0f;
+  REQUIRE(grade(document.lot, level));
+  Ray down;
+  down.origin = {0.0f, 20.0f, 0.0f};
+  down.direction = {0.0f, -1.0f, 0.0f};
+  PickHit hit = pick(document, down, PickGroundOnly);
+  REQUIRE(hit.kind == PickKind::Ground);
+  CHECK(hit.point.y == doctest::Approx(1.5f).epsilon(0.001));
+  CHECK(hit.normal.y == doctest::Approx(1.0f));
+
+  // A low ray along the ground meets the side of the mound, not the level ground behind it.
+  Ray across;
+  across.origin = {-12.0f, 0.5f, 0.0f};
+  across.direction = glm::normalize(glm::vec3(1.0f, -0.001f, 0.0f));
+  hit = pick(document, across, PickGroundOnly);
+  REQUIRE(hit.kind == PickKind::Ground);
+  CHECK(hit.point.x < -2.0f);
+  CHECK(hit.point.x > -5.0f);
+  CHECK(hit.normal.x < -0.1f);
+
+  // Beyond the mound the ray from above meets level ground at 0.
+  down.origin = {10.0f, 20.0f, 0.0f};
+  hit = pick(document, down, PickGroundOnly);
+  CHECK(hit.point.y == doctest::Approx(0.0f));
 }

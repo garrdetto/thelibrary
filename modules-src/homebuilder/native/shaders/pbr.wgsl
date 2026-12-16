@@ -45,6 +45,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_prepass(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  if (groundCut(in)) { discard; }
   var n = normalize(in.normal);
   if (!frontFacing) { n = -n; }
   return vec4f((frame.view * vec4f(n, 0.0)).xyz, 1.0);
@@ -145,6 +146,17 @@ fn surfaceAt(in: VertexOut, material: Material, basis: SurfaceFrame, uvMetres: v
   if (material.texture.z > 0.5) { color *= material.tint.rgb; }
   if (ground) {
     color = mix(vec3f(luminance(color)), color, 0.82) * lawnMacro(in.world);
+    let inLot = all(in.world.xz >= frame.lot.xy) && all(in.world.xz <= frame.lot.zw);
+    if (inLot) {
+      // Longer grass shades itself deeper and greener; short-cut grass shows more of its paler, drier stems.
+      let longness = smoothstep(0.03, 0.3, frame.mow.w);
+      color *= mix(vec3f(1.06, 1.04, 0.98), vec3f(0.8, 0.88, 0.76), longness);
+      color *= mowSheen(in.world.xz, v);
+    }
+    // Banks too steep for turf show the soil.
+    let bare = smoothstep(0.2, 0.4, 1.0 - basis.n.y);
+    let soil = vec3f(0.2, 0.15, 0.1) * (0.8 + 0.4 * fbm(in.world.xz * 1.3));
+    color = mix(color, soil, bare);
   }
   surface.albedo = clamp(color, vec3f(0.0), vec3f(0.95));
 
@@ -193,18 +205,54 @@ fn modelSurface(material: Material, basis: SurfaceFrame, uv: vec2f, dx: vec2f, d
   return surface;
 }
 
+/** The ground stops at the outside of the walls of the storey at ground level: inside, the floor is all there is. */
+fn groundCut(in: VertexOut) -> bool {
+  return (in.flags & FLAG_GROUND) != 0u && in.world.y > -0.02 && dugOut(in.world.xz);
+}
+
+/** Grading aids drawn on the ground: contour lines every 25 cm (stronger each metre) and the brush's ring. */
+fn groundOverlay(in: VertexOut, color: vec3f) -> vec3f {
+  // Screen derivatives first, while every pixel of the quad still runs the same code.
+  let height = in.world.y + 0.005;
+  let heightWidth = max(fwidth(height), 1e-4);
+  let distance = length(in.world.xz - frame.overlay.yz);
+  let ringWidth = max(fwidth(distance), 1e-3) * 1.5;
+  if ((in.flags & FLAG_GROUND) == 0u) { return color; }
+  var out = color;
+  // Level ground has no contours to draw (and would sit right on one).
+  let sloped = smoothstep(0.004, 0.02, 1.0 - normalize(in.normal).y);
+  if (frame.overlay.x > 0.5 && sloped > 0.0) {
+    let minor = 1.0 - clamp(abs(fract(height / 0.25 + 0.5) - 0.5) * 0.25 / heightWidth - 0.5, 0.0, 1.0);
+    let major = 1.0 - clamp(abs(fract(height + 0.5) - 0.5) / heightWidth - 0.8, 0.0, 1.0);
+    out = mix(out, out * 0.35, minor * 0.6 * sloped);
+    out = mix(out, vec3f(0.9, 0.75, 0.35) * luminance(color) * 3.0 + 0.02, major * 0.8 * sloped);
+  }
+  if (frame.overlay.w > 0.0) {
+    let ring = 1.0 - clamp(abs(distance - frame.overlay.w) / ringWidth - 0.5, 0.0, 1.0);
+    let inside = select(0.0, 0.12, distance < frame.overlay.w);
+    out = mix(out, vec3f(1.0, 0.85, 0.4) * max(luminance(color) * 4.0, 0.05), max(ring * 0.85, inside));
+  }
+  return out;
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  if (groundCut(in)) { discard; }
   let material = materials[in.material];
   var geometric = normalize(in.normal);
   if (!frontFacing) { geometric = -geometric; }
   let v = normalize(frame.cameraPos.xyz - in.world);
-  let basis = planarFrame(geometric);
+  // The ground's texture is laid from above, so it runs on unbroken over banks and slopes.
+  var basis = planarFrame(geometric);
+  if ((in.flags & FLAG_GROUND) != 0u) {
+    let t = normalize(vec3f(1.0, 0.0, 0.0) - geometric * geometric.x);
+    basis = SurfaceFrame(t, -cross(geometric, t), geometric);
+  }
   let uvMetres = vec2f(dot(in.world, basis.t), dot(in.world, basis.v));
   let dxMetres = dpdx(uvMetres);
   let dyMetres = dpdy(uvMetres);
   let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
-  return vec4f(shade(in, material, geometric, surface, v), 1.0);
+  return vec4f(groundOverlay(in, shade(in, material, geometric, surface, v)), 1.0);
 }
 
 @fragment

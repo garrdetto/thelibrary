@@ -49,6 +49,7 @@ fn vs_grass(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instanc
     if (textureSampleLevel(grassMask, maskSampler, maskUv, 0.0).r > 0.01) { return out; }
   }
 
+  if (dugOut(root)) { return out; }
   let inLot = all(root >= frame.lot.xy) && all(root <= frame.lot.zw);
   let clump = valueNoise(root * 1.7);
   let r0 = nextRandom(&seed);
@@ -57,12 +58,20 @@ fn vs_grass(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instanc
   let r3 = nextRandom(&seed);
   let r4 = nextRandom(&seed);
   let r5 = nextRandom(&seed);
-  let mown = mix(0.06, 0.1, r0) * (0.85 + 0.3 * clump);
+  // The lot is cut to the lawn's length (a little uneven, clumpy and taller where it grows thick); the field around it is rough.
+  let cut = frame.mow.w;
+  let longness = smoothstep(0.04, 0.3, cut);
+  let mown = cut * mix(0.8, 1.25, r0) * (0.85 + 0.3 * clump);
   let field = mix(0.1, 0.2, r0) * (0.7 + 0.6 * clump);
   let fade = clamp((keep - f32(blade)) / max(0.15 * f32(perTile), 1.0), 0.0, 1.0);
   let height = select(field, mown, inLot) * fade;
-  let lean = select(mix(0.25, 0.7, r1), mix(0.08, 0.4, r1), inLot);
-  let angle = r2 * 2.0 * PI;
+  let laid = mowLean(root);
+  let patterned = dot(laid, laid) > 0.5;
+  var lean = select(mix(0.25, 0.7, r1), mix(0.08, 0.4, r1) + longness * 0.25, inLot);
+  // Mower passes lay the blades over the way the mower went, so most of a stripe leans together.
+  if (patterned) { lean = mix(0.3, 0.62, r1) + longness * 0.15; }
+  var angle = r2 * 2.0 * PI;
+  if (patterned && r3 < 0.85) { angle = atan2(laid.y, laid.x) - 0.5 * PI + (r2 - 0.5) * 1.1; }
   let side = vec3f(cos(angle), 0.0, sin(angle));
   let facing = vec3f(-side.z, 0.0, side.x);
 
@@ -70,7 +79,15 @@ fn vs_grass(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instanc
   let windDir = normalize(vec3f(1.0, 0.0, 0.35));
   let gust = fbm(root * 0.15 - vec2f(time * 0.45, time * 0.16));
   let sway = ((gust - 0.4) * 0.9 + sin(time * 2.3 + r3 * 6.2831) * 0.12) * frame.lawn.y;
-  let rootPos = vec3f(root.x, 0.0, root.y);
+  let groundY = groundHeightAt(root);
+  if (frame.terrain.w > 0.5) {
+    // Turf thins out on banks too steep for it, as the ground shader turns them to soil.
+    let gx = (groundHeightAt(root + vec2f(0.25, 0.0)) - groundY) / 0.25;
+    let gz = (groundHeightAt(root + vec2f(0.0, 0.25)) - groundY) / 0.25;
+    let bare = smoothstep(0.2, 0.4, 1.0 - inverseSqrt(1.0 + gx * gx + gz * gz));
+    if (r5 < bare) { return out; }
+  }
+  let rootPos = vec3f(root.x, groundY, root.y);
   let windOffset = windDir * sway * height;
   let tip = rootPos + vec3f(0.0, height * sqrt(max(1.0 - lean * lean, 0.1)), 0.0) + facing * height * lean + windOffset;
   let control = rootPos + vec3f(0.0, height * 0.62, 0.0) + facing * height * lean * 0.15 + windOffset * 0.25;
@@ -111,6 +128,7 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4f {
   albedo *= mix(0.8, 1.2, in.root.z);
   if (in.root.z > 0.94) { albedo = mix(albedo, vec3f(0.22, 0.19, 0.1), 0.5); }
   albedo *= mix(0.7, 1.15, t);
+  if (in.root.w > 0.5) { albedo *= mowSheen(in.root.xy, v); }
   albedo = clamp(albedo, vec3f(0.0), vec3f(0.9));
 
   let selfShadow = mix(0.55, 1.0, smoothstep(0.0, 0.7, t));

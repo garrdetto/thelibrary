@@ -256,6 +256,37 @@ void App::applyCommands() {
         captureRequested_ = true;
         break;
       }
+      case CommandType::Grade: {
+        GradeCommand command;
+        if (!readPayload(record, command)) return;
+        doc::GradeStroke stroke;
+        stroke.mode = static_cast<doc::GradeMode>(command.mode);
+        stroke.from = {command.from[0], command.from[1]};
+        stroke.to = {command.to[0], command.to[1]};
+        stroke.fromHeight = command.fromHeight;
+        stroke.toHeight = command.toHeight;
+        stroke.radius = command.radius;
+        stroke.strength = command.strength;
+        editor_.grade(stroke);
+        break;
+      }
+      case CommandType::SetLawn: {
+        LawnCommand command;
+        if (!readPayload(record, command)) return;
+        doc::Lawn lawn;
+        lawn.pattern = static_cast<doc::LawnPattern>(command.pattern);
+        lawn.length = command.length;
+        lawn.stripe = command.stripe;
+        lawn.angle = command.angleDegrees;
+        editor_.setLawn(lawn);
+        break;
+      }
+      case CommandType::SetGroundOverlay: {
+        GroundOverlayCommand command;
+        if (!readPayload(record, command)) return;
+        scene_.setGroundOverlay(command.contours != 0, glm::vec2(command.brush[0], command.brush[1]), command.radius);
+        break;
+      }
       case CommandType::ShowLab: {
         IdCommand command;
         if (!readPayload(record, command)) return;
@@ -270,6 +301,7 @@ void App::applyCommands() {
 void App::syncScene() {
   std::unordered_set<doc::ObjectId> dirty;
   bool all = false;
+  if (editor_.takeLotDirty()) scene_.syncLot(editor_.document());
   if (editor_.takeDirty(dirty, all)) {
     scene_.syncDocument(editor_.document(), dirty, all);
     if (scene_.selected() != doc::kNoObject && !editor_.document().find(scene_.selected())) scene_.setSelected(doc::kNoObject);

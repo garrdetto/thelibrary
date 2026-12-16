@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 3;
+constexpr uint32_t kSchemaVersion = 4;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -99,10 +99,48 @@ float levelElevation(uint32_t level);
 std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
 
+// The lot's ground: a height grid (empty while the lot is flat) that eases back to level past the lot's edge.
+constexpr float kTerrainCell = 0.5f;
+constexpr uint32_t kMaxTerrainSamples = 129;
+constexpr float kMinGrade = -8.0f;
+constexpr float kMaxGrade = 8.0f;
+constexpr float kTerrainMargin = 16.0f;
+
+struct Terrain {
+  uint32_t columns = 0;
+  uint32_t rows = 0;
+  // Row by row from the lot's (-x, -z) corner, in metres rounded to mm.
+  std::vector<float> heights;
+  bool flat() const { return heights.empty(); }
+  bool operator==(const Terrain& other) const { return columns == other.columns && rows == other.rows && heights == other.heights; }
+};
+
+// How the lawn is mown: the pattern the mower's passes leave, how far apart they are, which way they run, and how long it is cut.
+enum class LawnPattern : uint32_t { Plain = 0, Stripes = 1, Diamonds = 2, Checker = 3 };
+constexpr uint32_t kLawnPatternCount = 4;
+constexpr float kMinGrassLength = 0.02f;
+constexpr float kMaxGrassLength = 0.4f;
+constexpr float kMinStripe = 0.4f;
+constexpr float kMaxStripe = 4.0f;
+
+struct Lawn {
+  LawnPattern pattern = LawnPattern::Stripes;
+  float length = 0.06f;
+  float stripe = 1.0f;
+  float angle = 0.0f;
+  bool operator==(const Lawn& other) const {
+    return pattern == other.pattern && length == other.length && stripe == other.stripe && angle == other.angle;
+  }
+};
+
 struct Lot {
   float width = 30.0f;
   float depth = 24.0f;
-  bool operator==(const Lot& other) const { return width == other.width && depth == other.depth; }
+  Lawn lawn;
+  Terrain terrain;
+  bool operator==(const Lot& other) const {
+    return width == other.width && depth == other.depth && lawn == other.lawn && terrain == other.terrain;
+  }
 };
 
 struct Document {

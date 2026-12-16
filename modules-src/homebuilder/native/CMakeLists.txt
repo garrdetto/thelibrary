@@ -24,6 +24,7 @@ add_library(hb_doc STATIC
   src/doc/Polygon.cpp
   src/doc/Arch.cpp
   src/doc/Catalog.cpp
+  src/doc/Terrain.cpp
 )
 target_include_directories(hb_doc PUBLIC src)
 target_link_libraries(hb_doc PUBLIC glm::glm yyjson)

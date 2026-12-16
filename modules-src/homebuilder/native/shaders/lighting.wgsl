@@ -16,6 +16,8 @@ struct Material {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> materials: array<Material>;
+@group(0) @binding(3) var groundHeights: texture_2d<f32>;
+@group(0) @binding(4) var groundDig: texture_2d<f32>;
 
 @group(1) @binding(0) var shadowMap: texture_depth_2d_array;
 @group(1) @binding(1) var shadowSampler: sampler_comparison;
@@ -89,4 +91,62 @@ fn lawnMacro(world: vec3f) -> vec3f {
   let inLot = all(world.xz >= frame.lot.xy) && all(world.xz <= frame.lot.zw);
   if (inLot) { tone *= vec3f(0.96, 1.04, 0.95); }
   return tone;
+}
+
+/** The graded ground's height at a point, bilinear between the height map's samples (0 on a level lot). */
+fn groundHeightAt(p: vec2f) -> f32 {
+  if (frame.terrain.w < 0.5) { return 0.0; }
+  let size = vec2i(textureDimensions(groundHeights));
+  let local = clamp((p - frame.terrain.xy) / frame.terrain.z, vec2f(0.0), vec2f(size - vec2i(1)));
+  let i0 = min(vec2i(floor(local)), size - vec2i(2));
+  let f = local - vec2f(i0);
+  let h00 = textureLoad(groundHeights, i0, 0).r;
+  let h10 = textureLoad(groundHeights, i0 + vec2i(1, 0), 0).r;
+  let h01 = textureLoad(groundHeights, i0 + vec2i(0, 1), 0).r;
+  let h11 = textureLoad(groundHeights, i0 + vec2i(1, 1), 0).r;
+  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+}
+
+/** Inside the rooms (and under the walls) of the storey at ground level, where the ground is dug out below the floor. */
+fn dugOut(p: vec2f) -> bool {
+  let uv = (p - frame.dig.xy) * frame.dig.zw;
+  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return false; }
+  let size = textureDimensions(groundDig);
+  return textureLoad(groundDig, vec2i(uv * vec2f(size)), 0).r > 0.5;
+}
+
+fn stripeSign(distance: f32, band: f32) -> f32 {
+  return select(-1.0, 1.0, (i32(floor(distance / band)) & 1) == 0);
+}
+
+/**
+ * Which way the mower laid the grass at a point, as a unit (x, z) direction, or zero on an unpatterned lawn. Stripes alternate
+ * pass by pass; diamonds and checks cross two sets of passes, so each patch leans one of four ways.
+ */
+fn mowLean(p: vec2f) -> vec2f {
+  let pattern = u32(frame.mow.x + 0.5);
+  if (pattern == 0u || !(all(p >= frame.lot.xy) && all(p <= frame.lot.zw))) { return vec2f(0.0); }
+  let band = max(frame.mow.y, 0.1);
+  let d = vec2f(cos(frame.mow.z), sin(frame.mow.z));
+  let n = vec2f(-d.y, d.x);
+  if (pattern == 1u) { return d * stripeSign(dot(p, n), band); }
+  if (pattern == 2u) {
+    let d1 = normalize(d + n);
+    let d2 = normalize(d - n);
+    return normalize(d1 * stripeSign(dot(p, d2), band) + d2 * stripeSign(dot(p, d1), band));
+  }
+  return normalize(d * stripeSign(dot(p, n), band) + n * stripeSign(dot(p, d), band));
+}
+
+/**
+ * How bright mown grass looks from where it is seen: blades laid away from the eye show their long sunlit sides, blades laid
+ * toward it show their tips and shaded undersides. Longer grass lays over further, so its stripes are stronger.
+ */
+fn mowSheen(p: vec2f, toEye: vec3f) -> f32 {
+  let lean = mowLean(p);
+  let across = vec2f(toEye.x, toEye.z);
+  let reach = length(across);
+  if (dot(lean, lean) < 0.5 || reach < 1e-4) { return 1.0; }
+  let strength = mix(0.16, 0.3, smoothstep(0.03, 0.12, frame.mow.w)) * smoothstep(0.02, 0.35, reach);
+  return 1.0 + strength * dot(lean, -across / reach);
 }

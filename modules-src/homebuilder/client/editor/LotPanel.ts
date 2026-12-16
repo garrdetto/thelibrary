@@ -1,0 +1,340 @@
+import type { Engine } from '../wasm/Engine'
+import { GradeMode, LAWN_PATTERNS } from '../wasm/Protocol'
+import type { LawnPatternKey, LawnSettings } from '../wasm/Protocol'
+
+export type GroundPoint = { x: number; y: number; z: number }
+
+export type LotHooks = {
+  engine: Engine
+  /** The graded ground under a pointer, or null off the ground. */
+  groundAt: (event: { clientX: number; clientY: number }) => GroundPoint | null
+  announce: (text: string) => void
+  status: (text: string) => void
+  /** Called as grading starts (so the editor can drop other tools) and stops. */
+  grading: (on: boolean) => void
+  opened: () => void
+}
+
+const modeNames: Record<number, string> = {
+  [GradeMode.Raise]: 'Raise',
+  [GradeMode.Lower]: 'Lower',
+  [GradeMode.Flatten]: 'Flatten',
+  [GradeMode.Smooth]: 'Smooth',
+  [GradeMode.Level]: 'Level',
+  [GradeMode.Slope]: 'Slope',
+}
+
+const modeHints: Record<number, string> = {
+  [GradeMode.Raise]: 'Press and hold on the ground to build it up.',
+  [GradeMode.Lower]: 'Press and hold on the ground to dig it down.',
+  [GradeMode.Flatten]: 'Press where the height is right, then paint to bring the ground around it to that height.',
+  [GradeMode.Smooth]: 'Paint over bumps and ridges to soften them.',
+  [GradeMode.Level]: 'Paint a level pad at the height set below.',
+  [GradeMode.Slope]: 'Drag from the top of the grade to its foot: an even slope from the ground there to the height set below.',
+}
+
+const defaultLawn: LawnSettings = { pattern: 'stripes', length: 0.06, stripe: 1, angle: 0 }
+
+type Stroke = {
+  pointerId: number
+  mode: number
+  start: [number, number]
+  startHeight: number
+  at: [number, number]
+  last: number
+  frame: number
+}
+
+/** The lot panel: grading brushes for the ground, and how the lawn is mown. Grading strokes undo as one step each. */
+export class LotPanel {
+  mode: number | null = null
+  private stroke: Stroke | null = null
+  private lawnOpen = false
+  private readonly modeButtons: HTMLButtonElement[]
+  private readonly radius: HTMLInputElement
+  private readonly strength: HTMLInputElement
+  private readonly height: HTMLInputElement
+  private readonly contours: HTMLInputElement
+  private readonly hint: HTMLElement
+  private readonly lawnInputs: { pattern: HTMLSelectElement; length: HTMLInputElement; stripe: HTMLInputElement; angle: HTMLInputElement }
+
+  constructor(
+    private readonly panel: HTMLElement,
+    private readonly toggle: HTMLButtonElement,
+    private readonly hooks: LotHooks,
+  ) {
+    const input = (id: string) => panel.querySelector(`#${id}`) as HTMLInputElement
+    this.modeButtons = [...panel.querySelectorAll<HTMLButtonElement>('[data-grade]')]
+    this.radius = input('lot-radius')
+    this.strength = input('lot-strength')
+    this.height = input('lot-height')
+    this.contours = input('lot-contours')
+    this.hint = panel.querySelector('#lot-hint') as HTMLElement
+    this.lawnInputs = {
+      pattern: panel.querySelector('#lawn-pattern') as HTMLSelectElement,
+      length: input('lawn-length'),
+      stripe: input('lawn-stripe'),
+      angle: input('lawn-angle'),
+    }
+    for (const button of this.modeButtons) {
+      button.addEventListener('click', () => {
+        const mode = Number(button.dataset.grade)
+        this.setMode(this.mode === mode ? null : mode)
+      })
+    }
+    this.contours.addEventListener('change', () => this.sendOverlay())
+    for (const range of [this.radius, this.strength, this.lawnInputs.length, this.lawnInputs.stripe, this.lawnInputs.angle]) {
+      range.addEventListener('input', () => this.showValues())
+    }
+    this.radius.addEventListener('input', () => this.sendOverlay())
+    // Dragging a lawn slider previews the change live and keeps it as one undo step when let go.
+    for (const control of [this.lawnInputs.length, this.lawnInputs.stripe, this.lawnInputs.angle]) {
+      control.addEventListener('input', () => this.previewLawn())
+      control.addEventListener('change', () => this.commitLawn())
+    }
+    this.lawnInputs.pattern.addEventListener('change', () => {
+      this.previewLawn()
+      this.commitLawn()
+      this.hooks.announce(`Lawn mown in ${this.lawnInputs.pattern.selectedOptions[0]?.textContent?.toLowerCase() ?? 'a new pattern'}.`)
+    })
+    this.toggle.addEventListener('click', () => this.show(this.panel.hidden))
+    ;(panel.querySelector('#lot-close') as HTMLButtonElement).addEventListener('click', () => this.show(false))
+    panel.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.mode !== null) this.setMode(null)
+      else this.show(false)
+    })
+    this.showValues()
+  }
+
+  get open() {
+    return !this.panel.hidden
+  }
+
+  get grading() {
+    return this.mode !== null
+  }
+
+  get stroking() {
+    return this.stroke !== null
+  }
+
+  /** A stroke or a lawn slider drag holds an open edit. */
+  get busy() {
+    return this.stroke !== null || this.lawnOpen
+  }
+
+  /** Ends whatever edit is open: a stroke is dropped, a lawn change is kept. */
+  settle() {
+    this.cancelStroke()
+    this.commitLawn()
+  }
+
+  show(open: boolean) {
+    if (!open) {
+      this.cancelStroke()
+      this.setMode(null)
+    }
+    this.panel.hidden = !open
+    this.toggle.setAttribute('aria-expanded', String(open))
+    if (open) {
+      this.refresh()
+      this.hooks.opened()
+      this.modeButtons[0]?.focus({ preventScroll: true })
+    }
+  }
+
+  setMode(mode: number | null) {
+    if (mode === this.mode) return
+    this.cancelStroke()
+    this.mode = mode
+    for (const button of this.modeButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.grade) === mode))
+    this.hint.textContent = mode === null ? 'Choose a brush to grade the ground.' : modeHints[mode]
+    this.hooks.grading(mode !== null)
+    if (mode !== null) {
+      this.hooks.status(`${modeNames[mode]}: ${modeHints[mode]} Escape stops grading.`)
+      this.hooks.announce(`${modeNames[mode]} brush.`)
+    } else {
+      this.hooks.status('')
+    }
+    this.sendOverlay()
+  }
+
+  /** Reads the lawn back from the document (after undo, redo or opening a project). */
+  refresh() {
+    if (this.panel.hidden || this.lawnOpen) return
+    let lawn = defaultLawn
+    try {
+      const parsed = JSON.parse(this.hooks.engine.serialize()) as { lot?: { lawn?: Partial<LawnSettings> } }
+      lawn = { ...defaultLawn, ...parsed.lot?.lawn }
+    } catch {
+      lawn = defaultLawn
+    }
+    this.lawnInputs.pattern.value = LAWN_PATTERNS.includes(lawn.pattern) ? lawn.pattern : 'stripes'
+    this.lawnInputs.length.value = String(lawn.length)
+    this.lawnInputs.stripe.value = String(lawn.stripe)
+    this.lawnInputs.angle.value = String(lawn.angle)
+    this.showValues()
+  }
+
+  /** The ring under the cursor while a brush is chosen. */
+  hover(point: GroundPoint | null) {
+    if (this.mode === null) return
+    this.sendOverlay(point)
+  }
+
+  begin(event: PointerEvent, point: GroundPoint) {
+    if (this.mode === null) return
+    this.cancelStroke()
+    const engine = this.hooks.engine
+    engine.begin()
+    this.stroke = {
+      pointerId: event.pointerId,
+      mode: this.mode,
+      start: [point.x, point.z],
+      startHeight: point.y,
+      at: [point.x, point.z],
+      last: performance.now(),
+      frame: 0,
+    }
+    this.sendOverlay(point)
+    if (this.mode !== GradeMode.Slope) {
+      this.dab(1)
+      this.stroke.frame = requestAnimationFrame(this.tick)
+    }
+  }
+
+  move(point: GroundPoint | null) {
+    const stroke = this.stroke
+    if (!stroke || !point) return
+    stroke.at = [point.x, point.z]
+    this.sendOverlay(point)
+    if (stroke.mode !== GradeMode.Slope) return
+    const engine = this.hooks.engine
+    // A slope is redrawn whole from the start of the drag each time, so it always runs straight from start to cursor.
+    engine.cancel()
+    engine.begin()
+    engine.grade({
+      mode: GradeMode.Slope,
+      from: stroke.start,
+      to: stroke.at,
+      fromHeight: stroke.startHeight,
+      toHeight: this.targetHeight(),
+      radius: this.brushRadius(),
+      strength: 1,
+    })
+    engine.flush()
+  }
+
+  end(pointerId: number): boolean {
+    const stroke = this.stroke
+    if (!stroke || stroke.pointerId !== pointerId) return false
+    cancelAnimationFrame(stroke.frame)
+    this.stroke = null
+    this.hooks.engine.commit()
+    this.hooks.engine.flush()
+    this.hooks.announce(`${modeNames[stroke.mode]} done.`)
+    return true
+  }
+
+  cancelStroke(): boolean {
+    const stroke = this.stroke
+    if (!stroke) return false
+    cancelAnimationFrame(stroke.frame)
+    this.stroke = null
+    this.hooks.engine.cancel()
+    this.hooks.engine.flush()
+    this.hooks.announce('Grading cancelled.')
+    return true
+  }
+
+  pointerId(): number | null {
+    return this.stroke?.pointerId ?? null
+  }
+
+  private tick = (now: number) => {
+    const stroke = this.stroke
+    if (!stroke) return
+    // Brushes work at the same rate however fast the screen refreshes.
+    const elapsed = Math.min(Math.max((now - stroke.last) / (1000 / 60), 0.25), 3)
+    stroke.last = now
+    this.dab(elapsed)
+    stroke.frame = requestAnimationFrame(this.tick)
+  }
+
+  private dab(scale: number) {
+    const stroke = this.stroke
+    if (!stroke) return
+    const engine = this.hooks.engine
+    const level = stroke.mode === GradeMode.Level
+    engine.grade({
+      mode: stroke.mode,
+      from: stroke.start,
+      to: stroke.at,
+      fromHeight: level ? this.targetHeight() : stroke.startHeight,
+      toHeight: 0,
+      radius: this.brushRadius(),
+      strength: Math.min(1, Number(this.strength.value) * 0.2 * scale),
+    })
+    engine.flush()
+  }
+
+  private brushRadius() {
+    return Math.max(0.25, Math.min(20, Number(this.radius.value) || 2))
+  }
+
+  private targetHeight() {
+    const value = Number(this.height.value)
+    return Number.isFinite(value) ? Math.max(-8, Math.min(8, value)) : 0
+  }
+
+  private sendOverlay(point: GroundPoint | null = null) {
+    const contours = this.contours.checked || this.mode !== null
+    const engine = this.hooks.engine
+    if (this.mode !== null && point) engine.setGroundOverlay(contours, point.x, point.z, this.brushRadius())
+    else engine.setGroundOverlay(contours)
+    engine.flush()
+  }
+
+  private lawnValues(): LawnSettings {
+    const number = (element: HTMLInputElement, fallback: number) => (Number.isFinite(Number(element.value)) ? Number(element.value) : fallback)
+    return {
+      pattern: (LAWN_PATTERNS as readonly string[]).includes(this.lawnInputs.pattern.value) ? (this.lawnInputs.pattern.value as LawnPatternKey) : 'stripes',
+      length: number(this.lawnInputs.length, defaultLawn.length),
+      stripe: number(this.lawnInputs.stripe, defaultLawn.stripe),
+      angle: number(this.lawnInputs.angle, defaultLawn.angle),
+    }
+  }
+
+  private previewLawn() {
+    const engine = this.hooks.engine
+    if (!this.lawnOpen) {
+      this.cancelStroke()
+      engine.begin()
+      this.lawnOpen = true
+    }
+    engine.setLawn(this.lawnValues())
+    engine.flush()
+  }
+
+  private commitLawn() {
+    if (!this.lawnOpen) return
+    this.lawnOpen = false
+    this.hooks.engine.commit()
+    this.hooks.engine.flush()
+  }
+
+  private showValues() {
+    const out = (id: string, text: string) => {
+      const element = this.panel.querySelector(`#${id}`)
+      if (element) element.textContent = text
+    }
+    out('lot-radius-out', `${Number(this.radius.value).toFixed(1)} m`)
+    out('lot-strength-out', `${Math.round(Number(this.strength.value) * 100)}%`)
+    out('lawn-length-out', `${Math.round(Number(this.lawnInputs.length.value) * 100)} cm`)
+    out('lawn-stripe-out', `${Number(this.lawnInputs.stripe.value).toFixed(1)} m`)
+    out('lawn-angle-out', `${Math.round(Number(this.lawnInputs.angle.value))}°`)
+  }
+}

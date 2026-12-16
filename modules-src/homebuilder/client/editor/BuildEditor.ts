@@ -6,6 +6,7 @@ import { DrawTools } from './DrawTools'
 import type { ToolName } from './DrawTools'
 import { Inspector, recordName } from './Inspector'
 import { ItemPlacer } from './ItemPlacer'
+import { LotPanel } from './LotPanel'
 import {
   GRID,
   MAX_LEVEL,
@@ -69,6 +70,7 @@ export class BuildEditor {
   readonly tools: DrawTools
   readonly placer: ItemPlacer
   readonly catalog: CatalogPanel
+  readonly lot: LotPanel
   private drag: Drag | null = null
   private clickCandidate: { x: number; y: number } | null = null
   private pendingSelect = new Map<number, string>()
@@ -120,6 +122,28 @@ export class BuildEditor {
       freeSpot: (start, width, depth, span) => this.freeSpot(start, width, depth, span),
     })
     this.catalog = new CatalogPanel(document.getElementById('catalog') as HTMLElement, button('btn-catalog'), (index, fromKeyboard) => this.placeItem(index, fromKeyboard))
+    this.lot = new LotPanel(document.getElementById('lot') as HTMLElement, button('btn-lot'), {
+      engine,
+      groundAt: (event) => this.groundAt(event),
+      announce: (text) => this.hooks.announce(text),
+      status: (text) => this.setToolStatus(text),
+      grading: (on) => {
+        if (!on) {
+          this.canvas.style.cursor = this.tools.active ? 'crosshair' : ''
+          return
+        }
+        this.cancelDrag()
+        if (this.placer.cancel()) this.refreshHistory()
+        if (this.tools.active) this.setTool('select')
+        if (this.doc.selected !== 0) this.select(0)
+        this.canvas.style.cursor = 'crosshair'
+      },
+      opened: () => this.catalog.show(false),
+    })
+    // The lot and catalog panels share a place on screen: opening one closes the other.
+    button('btn-catalog').addEventListener('click', () => {
+      if (this.catalog.open) this.lot.show(false)
+    })
 
     canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true })
     canvas.addEventListener('pointermove', this.onPointerMove)
@@ -148,7 +172,9 @@ export class BuildEditor {
   }
 
   onDocChanged(state: DocState) {
+    const revised = state.revision !== this.doc.revision
     this.doc = state
+    if (revised && !state.inTransaction) this.lot.refresh()
     if (state.selected === 0) this.selection = null
     this.refreshHistory()
     this.buttons.delete.disabled = state.selected === 0
@@ -198,6 +224,7 @@ export class BuildEditor {
 
   /** Ends any drag or drawing preview, so the document holds only what the user placed. */
   settle() {
+    this.lot.settle()
     this.cancelDrag()
     this.tools.cancel()
     if (this.placer.cancel()) this.refreshHistory()
@@ -228,6 +255,7 @@ export class BuildEditor {
   }
 
   setTool(tool: ToolName) {
+    if (tool !== 'select') this.lot.setMode(null)
     this.cancelDrag()
     if (this.placer.cancel()) {
       this.canvas.style.cursor = ''
@@ -315,6 +343,11 @@ export class BuildEditor {
     return this.lastPick
   }
 
+  private groundAt(event: { clientX: number; clientY: number }) {
+    const hit = this.pickAt(event, PickFlags.GroundOnly)
+    return hit.kind === PickKind.Ground ? { x: hit.point[0], y: hit.point[1], z: hit.point[2] } : null
+  }
+
   private planeAt(event: { clientX: number; clientY: number }, height: number): Point | null {
     const [x, y] = this.ndc(event)
     const hit = this.engine.pickPlane(x, y, height)
@@ -328,6 +361,16 @@ export class BuildEditor {
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || this.drag) return
+    if (this.lot.grading && !this.lot.stroking) {
+      const ground = this.groundAt(event)
+      if (!ground) return
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      this.canvas.focus({ preventScroll: true })
+      this.canvas.setPointerCapture(event.pointerId)
+      this.lot.begin(event, ground)
+      return
+    }
     if (this.tools.active || this.placer.active) {
       this.clickCandidate = { x: event.clientX, y: event.clientY }
       return
@@ -387,6 +430,14 @@ export class BuildEditor {
   }
 
   private onPointerMove = (event: PointerEvent) => {
+    if (this.lot.stroking) {
+      if (event.pointerId === this.lot.pointerId()) this.lot.move(this.groundAt(event))
+      return
+    }
+    if (this.lot.grading && event.buttons === 0) {
+      this.lot.hover(this.groundAt(event))
+      return
+    }
     const drag = this.drag
     if (!drag) {
       if (this.placer.active && event.buttons === 0) this.placer.hover(this.placerInput(event))
@@ -460,6 +511,10 @@ export class BuildEditor {
   }
 
   private onPointerUp = (event: PointerEvent) => {
+    if (this.lot.stroking && this.lot.end(event.pointerId)) {
+      this.releasePointer(event.pointerId)
+      return
+    }
     const drag = this.drag
     if (drag && event.pointerId === drag.pointerId) {
       this.releasePointer(drag.pointerId)
@@ -490,6 +545,11 @@ export class BuildEditor {
   }
 
   private onPointerCancel = (event: PointerEvent) => {
+    if (this.lot.stroking && event.pointerId === this.lot.pointerId()) {
+      this.lot.cancelStroke()
+      this.releasePointer(event.pointerId)
+      return
+    }
     if (this.drag && event.pointerId === this.drag.pointerId) this.cancelDrag()
   }
 
@@ -499,6 +559,13 @@ export class BuildEditor {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (this.cancelDrag()) return
+      if (this.lot.cancelStroke()) return
+      if (this.lot.grading) {
+        this.lot.setMode(null)
+        this.canvas.style.cursor = ''
+        this.hooks.announce('Grading stopped.')
+        return
+      }
       if (this.placer.cancel()) {
         this.refreshHistory()
         this.canvas.style.cursor = ''
@@ -594,6 +661,10 @@ export class BuildEditor {
     } else if (key === 'f') {
       event.preventDefault()
       this.catalog.show(!this.catalog.open)
+      if (this.catalog.open) this.lot.show(false)
+    } else if (key === 'l') {
+      event.preventDefault()
+      this.lot.show(!this.lot.open)
     } else if (key === 'r' && this.selection) {
       event.preventDefault()
       this.rotate(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -618,7 +689,7 @@ export class BuildEditor {
 
   undo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy) this.settle()
+    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
     this.hooks.announce('Undone.')
@@ -626,7 +697,7 @@ export class BuildEditor {
 
   redo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy) this.settle()
+    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
     this.hooks.announce('Redone.')

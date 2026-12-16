@@ -46,6 +46,8 @@ bool intersectTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, c
  */
 PickHit pick(const Document& document, const Ray& ray, uint32_t flags = 0, ObjectId exclude = kNoObject, const arch::Model* model = nullptr,
   const std::vector<uint8_t>* visible = nullptr, const std::unordered_set<ObjectId>* hidden = nullptr);
+/** Where the ray first meets the lot's graded ground (or the level ground around it). */
+bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal);
 /** Where the ray meets the horizontal plane at `height` (kind Ground), or kind None. */
 PickHit pickPlane(const Ray& ray, float height);
 

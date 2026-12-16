@@ -200,6 +200,43 @@ void Editor::refitHosted(ObjectId wall) {
   }
 }
 
+EditStatus Editor::changeLot(const Lot& next, const char* label) {
+  if (next == document_.lot) return EditStatus::Ok;
+  const bool started = autoBegin(label);
+  if (!transaction_->lotBefore) transaction_->lotBefore = document_.lot;
+  document_.lot = next;
+  transaction_->lotAfter = next;
+  lotDirty_ = true;
+  revision_++;
+  autoCommit(started);
+  return EditStatus::Ok;
+}
+
+void Editor::restoreLot(const Lot& lot) {
+  document_.lot = lot;
+  lotDirty_ = true;
+  revision_++;
+}
+
+EditStatus Editor::setLawn(const Lawn& lawn) {
+  Lot next = document_.lot;
+  next.lawn = lawn;
+  sanitizeLawn(next.lawn);
+  return changeLot(next, "Lawn");
+}
+
+EditStatus Editor::grade(const GradeStroke& stroke) {
+  Lot next = document_.lot;
+  if (!doc::grade(next, stroke)) return EditStatus::Ok;
+  return changeLot(next, "Grade");
+}
+
+bool Editor::takeLotDirty() {
+  const bool dirty = lotDirty_;
+  lotDirty_ = false;
+  return dirty;
+}
+
 EditStatus Editor::begin(std::string label) {
   if (transaction_) return EditStatus::Busy;
   startTransaction(std::move(label));
@@ -213,7 +250,11 @@ EditStatus Editor::commit() {
   edit.changes.erase(std::remove_if(edit.changes.begin(), edit.changes.end(),
                        [](const Change& change) { return change.before == change.after; }),
     edit.changes.end());
-  if (edit.changes.empty()) {
+  if (edit.lotBefore && *edit.lotBefore == *edit.lotAfter) {
+    edit.lotBefore.reset();
+    edit.lotAfter.reset();
+  }
+  if (edit.changes.empty() && !edit.lotBefore) {
     // Nothing changed overall (for example, add then delete in one edit): leave no trace, not even a used id.
     if (edit.structural) restoreOrder(edit.orderBefore);
     document_.nextId = edit.nextIdBefore;
@@ -235,6 +276,7 @@ EditStatus Editor::cancel() {
   endTransaction();
   for (auto it = edit.changes.rbegin(); it != edit.changes.rend(); ++it) put(it->id, it->before);
   if (edit.structural) restoreOrder(edit.orderBefore);
+  if (edit.lotBefore) restoreLot(*edit.lotBefore);
   document_.nextId = edit.nextIdBefore;
   revision_++;
   return EditStatus::Ok;
@@ -246,6 +288,7 @@ bool Editor::undo() {
   undo_.pop_back();
   for (auto it = edit.changes.rbegin(); it != edit.changes.rend(); ++it) put(it->id, it->before);
   if (edit.structural) restoreOrder(edit.orderBefore);
+  if (edit.lotBefore) restoreLot(*edit.lotBefore);
   document_.nextId = edit.nextIdBefore;
   redo_.push_back(std::move(edit));
   return true;
@@ -257,6 +300,7 @@ bool Editor::redo() {
   redo_.pop_back();
   for (const Change& change : edit.changes) put(change.id, change.after);
   if (edit.structural) restoreOrder(edit.orderAfter);
+  if (edit.lotAfter) restoreLot(*edit.lotAfter);
   document_.nextId = edit.nextIdAfter;
   undo_.push_back(std::move(edit));
   return true;
@@ -270,6 +314,7 @@ void Editor::replace(Document document) {
   redo_.clear();
   dirty_.clear();
   dirtyAll_ = true;
+  lotDirty_ = true;
   revision_++;
 }
 

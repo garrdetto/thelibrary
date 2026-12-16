@@ -2,7 +2,7 @@ import createHomeBuilder from '../../wasm/homebuilder.mjs'
 import type { HomeBuilderWasm } from '../../wasm/homebuilder.mjs'
 import wasmUrl from '../../wasm/homebuilder.wasm?url'
 import { CommandType, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readPick, writeInput } from './Protocol'
-import type { EngineEvent, InputDeltas, ObjectRecord, PickHit } from './Protocol'
+import type { EngineEvent, GradeStroke, InputDeltas, LawnSettings, ObjectRecord, PickHit } from './Protocol'
 
 export type Quality = 'low' | 'high' | 'ultra'
 
@@ -157,6 +157,20 @@ export class Engine {
 
   setView(mode: number, level: number) {
     this.push(CommandType.SetView, encode.view(mode, level))
+  }
+
+  /** One dab of the grading brush; wrap a stroke's dabs in beginEdit/commitEdit so it undoes as one step. */
+  grade(stroke: GradeStroke) {
+    this.push(CommandType.Grade, encode.grade(stroke))
+  }
+
+  setLawn(lawn: LawnSettings) {
+    this.push(CommandType.SetLawn, encode.lawn(lawn))
+  }
+
+  /** Contour lines on the ground and the grading brush's ring (radius 0 hides the ring). */
+  setGroundOverlay(contours: boolean, x = 0, z = 0, radius = 0) {
+    this.push(CommandType.SetGroundOverlay, encode.groundOverlay(contours, x, z, radius))
   }
 
   showLab(on: boolean) {

@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 3 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 4 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -567,6 +567,110 @@ try {
   const plantHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), plantNdc)
   check('Items on the floor above are hidden and unpickable from the ground floor', plantHit.id !== plant.id, `picked ${plantHit.id}`)
 
+  // Phase 1 gate: an L-shaped room drawn wall by wall on floor 2, resized by dragging a wall, with a window, a picture and a
+  // chair; every wall view keeps them; a low wall does not block picking what is behind it.
+  await canvas.focus()
+  await page.keyboard.press('PageUp')
+  await page.keyboard.press('PageUp')
+  await page.selectOption('#wall-view', 'Full')
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.6, pitch: 1.25, distance: 17, target: [-3, 6, -1] }))
+  await page.waitForTimeout(100)
+  await canvas.focus()
+  await page.keyboard.press('w')
+  for (const [x, z] of [[-6, -4], [0, -4], [0, -1], [-3, -1], [-3, 2], [-6, 2], [-6, -4]]) await clickWorld(x, 6, z)
+  const lDrawn = (await waitFor((st) => st.rooms.some((room) => room.level === 2), 5000, 'L room').catch(() => false)) ? await status() : null
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  const lRoom = lDrawn?.rooms.find((room) => room.level === 2)
+  check('Gate: an L-shaped room drawn wall by wall closes into one room', lRoom && Math.abs(lRoom.area - 27) < 0.01, lRoom ? `${lRoom.area.toFixed(2)} m²` : 'no room')
+  const lWalls = () => plan().then((list) => list.filter((object) => object.kind === 'wall' && object.level === 2))
+  let spine = (await lWalls()).find((wall) => wall.a[0] === 0 && wall.b[0] === 0)
+  let resized = false
+  if (spine) {
+    const grab = await screenOf(0, 6 + 2.9, -2.5)
+    const grabNdc = [((grab.x - box.x) / box.width) * 2 - 1, 1 - ((grab.y - box.y) / box.height) * 2]
+    const grabHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), grabNdc)
+    if (grabHit.id === spine.id) {
+      // Drags follow the cursor on the active floor's plane.
+      const ground = await page.evaluate(([nx, ny]) => window.__hb.engine.pickPlane(nx, ny, 6).point, grabNdc)
+      const to = await screenOf(ground[0] + 1, 6, ground[2])
+      await page.mouse.move(grab.x, grab.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(200)
+      const grown = (await status()).rooms.find((room) => room.level === 2)
+      spine = (await lWalls()).find((wall) => wall.id === spine.id)
+      resized = grown && Math.abs(grown.area - 30) < 0.05 && Math.abs(spine.a[0] - 1) < 0.03
+      check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', resized, `${grown?.area.toFixed(2)} m², wall at x = ${spine.a[0]}`)
+    } else {
+      check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', false, `picked ${grabHit.id}, wall ${spine.id}`)
+    }
+  } else {
+    check('Gate: dragging the L room\'s wall resizes the room, its neighbours following', false, 'no wall at x = 0')
+  }
+  const front = (await lWalls()).find((wall) => wall.a[1] === -4 && wall.b[1] === -4)
+  await page.evaluate((host) => {
+    const engine = window.__hb.engine
+    engine.create({ ...window.__hb.editor.plan().walls.find((wall) => wall.id === host), id: 0, kind: 4, host, position: [2.0, 0.9, 0], size: [1.2, 1.2, 0], finish: 0 })
+    engine.flush()
+  }, front.id)
+  if (!(await page.isVisible('#catalog'))) {
+    await canvas.focus()
+    await page.keyboard.press('f')
+  }
+  await page.fill('#catalog-search', '')
+  await page.locator('#catalog-list button[data-model="armchair-classic"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  const chair = (await items()).find((item) => item.model === 'armchair-classic')
+  const lOpening = (await plan()).find((object) => object.kind === 'window' && object.host === front.id)
+  check('Gate: an opening and furniture go into the L room', !!chair && chair.level === 2 && !!lOpening, chair ? `chair at ${chair.position.join(', ')}` : 'no chair')
+  // Stand the chair just inside the front wall, then look over that wall at it.
+  await page.evaluate(([id, wall]) => {
+    const engine = window.__hb.engine
+    const record = window.__hb.editor.plan().items.find((item) => item.id === id)
+    engine.update({ ...record, position: [-1.5, 0, wall + 0.8] })
+    engine.flush()
+  }, [chair.id, -4])
+  const chairNow = (await items()).find((item) => item.id === chair.id)
+  const beforeViews = await page.evaluate(() => window.__hb.serialize())
+  for (const view of ['Full', 'Cutaway', 'Low', 'Hidden', 'Full']) {
+    await page.selectOption('#wall-view', view)
+    await page.waitForTimeout(120)
+  }
+  check('Gate: toggling every wall view keeps the walls, the opening and the furniture exactly', (await page.evaluate(() => window.__hb.serialize())) === beforeViews)
+  let behind = null
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4]) {
+    await page.selectOption('#wall-view', 'Full')
+    await page.evaluate((y) => window.__hb.engine.setCamera({ yaw: y, pitch: 0.42, distance: 6, target: [-1.5, 6.4, -3.2] }), yaw)
+    await page.waitForTimeout(80)
+    const at = await screenOf(chairNow.position[0], 6 + chairNow.size[1] * 0.6, chairNow.position[2])
+    const ndc = [((at.x - box.x) / box.width) * 2 - 1, 1 - ((at.y - box.y) / box.height) * 2]
+    const full = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+    if (full.id !== front.id) continue
+    await page.selectOption('#wall-view', 'Low')
+    await page.waitForTimeout(120)
+    const low = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+    if (low.id === chair.id) {
+      behind = at
+      break
+    }
+  }
+  if (behind) {
+    await page.mouse.click(behind.x, behind.y)
+    await page.waitForTimeout(150)
+    s = await status()
+    check('Gate: with low walls, a click selects the chair the full wall would hide', s.selected === chair.id, `selected ${s.selected}`)
+  } else {
+    check('Gate: with low walls, a click selects the chair the full wall would hide', false, 'no camera found where the full wall hides the chair')
+  }
+  await page.screenshot({ path: join(outDir, '11-gate-l-room-low.png') })
+  await canvas.focus()
+  await page.keyboard.press('PageDown')
+  await page.keyboard.press('PageDown')
+  await page.selectOption('#wall-view', 'Cutaway')
+
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.__hb.editor.select(0))
   await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.7, pitch: 0.55, distance: 9, target: [-1.5, 0.6, 0] }))
@@ -605,6 +709,64 @@ try {
   })
   check('Frame timing recorded', perf.p50 > 0, `p50 ${perf.p50.toFixed(2)} ms, p95 ${perf.p95.toFixed(2)} ms at 1280×720 (High), ${perf.draws} draws, ${perf.triangles} triangles`)
   results.perf = perf
+
+  // Phase 2, first slice: the lot panel, lawn patterns and grading by pointer.
+  const lotState = async () => JSON.parse(await page.evaluate(() => window.__hb.serialize())).lot
+  const peak = (lot) => Math.max(0, ...(lot.terrain?.heights ?? [0]))
+  await page.selectOption('#wall-view', 'Full')
+  await page.evaluate(() => window.__hb.editor.select(0))
+  await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.6, pitch: 0.75, distance: 14, target: [9, 0, 6] }))
+  await canvas.focus()
+  await page.keyboard.press('l')
+  check('L opens the lot and lawn panel', await page.isVisible('#lot'))
+  const lawnBefore = (await lotState()).lawn?.pattern ?? 'stripes'
+  const lawnAfter = lawnBefore === 'diamonds' ? 'checker' : 'diamonds'
+  await page.selectOption('#lawn-pattern', lawnAfter)
+  await page.waitForTimeout(150)
+  const mown = (await lotState()).lawn?.pattern
+  await canvas.focus()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(150)
+  const unmown = (await lotState()).lawn?.pattern ?? 'stripes'
+  await page.keyboard.press('Control+y')
+  await page.waitForTimeout(150)
+  check('A lawn pattern change saves with the project and undoes as one step', mown === lawnAfter && unmown === lawnBefore &&
+    (await lotState()).lawn?.pattern === lawnAfter, `${lawnBefore} → ${mown} → undo ${unmown}`)
+  const flatPeak = peak(await lotState())
+  await page.click('#lot [data-grade="0"]')
+  check('The Raise brush is chosen', await page.evaluate(() => window.__hb.editor.lot.grading))
+  const spot = await screenOf(9, 0, 6)
+  await page.mouse.move(spot.x, spot.y)
+  await page.mouse.down()
+  for (let step = 1; step <= 12; step++) {
+    await page.mouse.move(spot.x + step * 3, spot.y + (step % 2) * 2)
+    await page.waitForTimeout(30)
+  }
+  await page.mouse.up()
+  await page.waitForTimeout(250)
+  const raisedLot = await lotState()
+  const ndc = [((spot.x - box.x) / box.width) * 2 - 1, 1 - ((spot.y - box.y) / box.height) * 2]
+  const groundHit = await page.evaluate(([nx, ny]) => window.__hb.engine.pick(nx, ny), ndc)
+  check('A Raise stroke by pointer builds the ground up where it was drawn', peak(raisedLot) > flatPeak + 20 && groundHit.point[1] > 0.02,
+    `peak ${peak(raisedLot)} mm, ground picked at ${groundHit.point[1].toFixed(3)} m`)
+  await page.screenshot({ path: join(outDir, '13-graded-lot.png') })
+  await canvas.focus()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(200)
+  const undoneLot = await lotState()
+  check('The whole stroke undoes as one step', peak(undoneLot) === flatPeak && undoneLot.lawn?.pattern === lawnAfter, `peak ${peak(undoneLot)} mm`)
+  await page.keyboard.press('Control+y')
+  await page.waitForTimeout(200)
+  await canvas.focus()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  check('Escape stops grading', !(await page.evaluate(() => window.__hb.editor.lot.grading)) && peak(await lotState()) === peak(raisedLot))
+  const graded = await page.evaluate(() => window.__hb.serialize())
+  const gradedReload = await page.evaluate((text) => {
+    const result = window.__hb.engine.load(text)
+    return { ok: result.ok, text: window.__hb.serialize() }
+  }, graded)
+  check('The graded, mown lot reloads exactly', gradedReload.ok && gradedReload.text === graded, `${graded.length} bytes`)
 
   if (withAccount) {
     // One stable local QA account, created on first use with a random password kept in the git-ignored

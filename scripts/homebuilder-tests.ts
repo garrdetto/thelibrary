@@ -7,6 +7,8 @@ import { finishes } from '../modules-src/homebuilder/client/editor/finishes'
 import {
   CommandType,
   EventType,
+  GradeMode,
+  LAWN_PATTERNS,
   OBJECT_RECORD_BYTES,
   ObjectKind,
   PROTOCOL_VERSION,
@@ -34,6 +36,7 @@ import {
   MAX_NAME_BYTES,
   MAX_OBJECTS,
   MAX_PROJECT_BYTES,
+  MAX_TERRAIN_SAMPLES,
   PROJECT_ENVELOPE_BYTES,
   PROJECT_FILE_KIND,
   PROJECT_SCHEMA_VERSION,
@@ -284,13 +287,52 @@ test('document limits match native/src/doc/Document.h', () => {
   assert.ok(MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES <= 2_000_000)
 })
 
+test('the lot keeps its lawn and grading; schema 3 files without them still open', () => {
+  const lot = {
+    width: 30,
+    depth: 24,
+    lawn: { pattern: 'diamonds' as const, length: 0.05, stripe: 1.5, angle: 30 },
+    terrain: { columns: 3, rows: 2, heights: [0, 120, -350, 8000, -8000, 0] },
+  }
+  const graded = parseProjectFile(JSON.stringify({ ...house, schema: PROJECT_SCHEMA_VERSION, lot }))
+  assert.ok(graded.ok)
+  assert.deepEqual(graded.document.lot, lot)
+  assert.ok(parseProjectFile(JSON.stringify({ ...house, schema: 3 })).ok)
+  const refused = (change: object) => !parseProjectFile(JSON.stringify({ ...house, lot: { ...lot, ...change } })).ok
+  assert.ok(refused({ terrain: { ...lot.terrain, heights: lot.terrain.heights.slice(1) } }), 'heights must fill the grid')
+  assert.ok(refused({ terrain: { ...lot.terrain, heights: [0, 1.5, 0, 0, 0, 0] } }), 'heights are whole millimetres')
+  assert.ok(refused({ terrain: { ...lot.terrain, heights: [0, 8001, 0, 0, 0, 0] } }), 'grading stops at 8 m')
+  assert.ok(refused({ terrain: { columns: MAX_TERRAIN_SAMPLES + 1, rows: 1, heights: [] } }))
+  assert.ok(refused({ lawn: { ...lot.lawn, pattern: 'spirals' } }))
+})
+
+test('lawn patterns, grading modes and grading limits match the engine', () => {
+  const header = native('src/doc/Document.h')
+  assert.equal(Number(header.match(/constexpr uint32_t kMaxTerrainSamples = (\d+);/)?.[1]), MAX_TERRAIN_SAMPLES)
+  assert.equal(Number(header.match(/constexpr float kMaxGrade = ([\d.]+)f;/)?.[1]) * 1000, 8000)
+  assert.equal(Number(header.match(/constexpr float kMinGrade = (-[\d.]+)f;/)?.[1]) * 1000, -8000)
+  const patterns = cppEnum(header, 'LawnPattern')
+  assert.deepEqual(Object.values(patterns), LAWN_PATTERNS.map((_, index) => index))
+  assert.deepEqual(Object.keys(patterns).map((key) => key.toLowerCase()), [...LAWN_PATTERNS])
+  assert.deepEqual(cppEnum(native('src/doc/Terrain.h'), 'GradeMode'), GradeMode)
+})
+
 test('a worst-case full document exports compactly and imports again', () => {
   const quotes = '"'.repeat(MAX_NAME_BYTES)
   const document = {
     schema: PROJECT_SCHEMA_VERSION,
     units: 'm' as const,
     name: quotes,
-    lot: { width: 399.99997, depth: 399.99997 },
+    lot: {
+      width: 64,
+      depth: 64,
+      lawn: { pattern: 'diamonds' as const, length: 0.123, stripe: 1.234, angle: -89.9 },
+      terrain: {
+        columns: MAX_TERRAIN_SAMPLES,
+        rows: MAX_TERRAIN_SAMPLES,
+        heights: Array.from({ length: MAX_TERRAIN_SAMPLES * MAX_TERRAIN_SAMPLES }, (_, i) => (i % 2 ? -7999 : 7999)),
+      },
+    },
     nextId: 4_294_967_294,
     objects: Array.from({ length: MAX_OBJECTS }, (_, i) => ({
       id: 4_294_967_293 - i,
