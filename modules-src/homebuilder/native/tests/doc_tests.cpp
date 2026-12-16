@@ -1863,3 +1863,20 @@ TEST_CASE("flatten reaches a target a millimetre away, however the floats round"
   CHECK(lot.terrain.heights[static_cast<size_t>(r) * grid.columns + c] == doctest::Approx(1.0f));
   CHECK_FALSE(grade(lot, flatten));
 }
+
+TEST_CASE("a dab that cannot reach the grid changes nothing") {
+  Lot lot;
+  GradeStroke far;
+  far.mode = GradeMode::Raise;
+  far.to = {5000.0f, -3000.0f};
+  far.radius = 2.0f;
+  far.strength = 1.0f;
+  CHECK_FALSE(grade(lot, far));
+  CHECK(lot.terrain.flat());
+  far.mode = GradeMode::Slope;
+  far.from = {900.0f, 900.0f};
+  far.to = {950.0f, 900.0f};
+  far.toHeight = 3.0f;
+  CHECK_FALSE(grade(lot, far));
+  CHECK(lot.terrain.flat());
+}

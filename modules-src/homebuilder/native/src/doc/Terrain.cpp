@@ -137,6 +137,17 @@ bool grade(Lot& lot, const GradeStroke& requested) {
   const TerrainGrid grid = terrainGrid(lot);
   // A brush always reaches the nearest sample, however coarse the grid of a large lot.
   stroke.radius = std::max(stroke.radius, grid.cell * 0.75f);
+  // A dab that cannot reach the grid changes nothing, and costs nothing.
+  {
+    glm::vec2 reachLo = stroke.to - glm::vec2(stroke.radius);
+    glm::vec2 reachHi = stroke.to + glm::vec2(stroke.radius);
+    if (stroke.mode == GradeMode::Slope) {
+      reachLo = glm::min(reachLo, stroke.from - glm::vec2(stroke.radius));
+      reachHi = glm::max(reachHi, stroke.from + glm::vec2(stroke.radius));
+    }
+    const glm::vec2 gridHi = grid.origin + glm::vec2(static_cast<float>(grid.columns - 1), static_cast<float>(grid.rows - 1)) * grid.cell;
+    if (reachHi.x < grid.origin.x || reachHi.y < grid.origin.y || reachLo.x > gridHi.x || reachLo.y > gridHi.y) return false;
+  }
   Terrain next = lot.terrain;
   if (next.flat()) {
     next.columns = grid.columns;

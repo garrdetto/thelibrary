@@ -57,6 +57,8 @@ export class LotPanel {
   private lawnOpen = false
   /** The lot's grading cell: a brush never grades less than three quarters of one around its centre. */
   private cell = 0.5
+  /** Half the lot's size (metres): dabs only matter on the grid, which is at most a cell wider. */
+  private half: [number, number] = [15, 12]
   /** The lawn as the document holds it; a control only changes its own setting, so the rest keep their exact values. */
   private lawn: LawnSettings = defaultLawn
   private readonly modeButtons: HTMLButtonElement[]
@@ -182,7 +184,10 @@ export class LotPanel {
     try {
       const parsed = JSON.parse(this.hooks.engine.serialize()) as { lot?: { width?: number; depth?: number; lawn?: Partial<LawnSettings> } }
       lawn = { ...defaultLawn, ...parsed.lot?.lawn }
-      this.cell = terrainGrid(Number(parsed.lot?.width) || 30, Number(parsed.lot?.depth) || 24).cell
+      const width = Number(parsed.lot?.width) || 30
+      const depth = Number(parsed.lot?.depth) || 24
+      this.cell = terrainGrid(width, depth).cell
+      this.half = [width / 2, depth / 2]
       this.showValues()
     } catch {
       lawn = defaultLawn
@@ -274,6 +279,11 @@ export class LotPanel {
     return true
   }
 
+  /** The level a slope stroke is drawn from, or null for any other brush. */
+  planeHeight(): number | null {
+    return this.stroke?.mode === GradeMode.Slope ? this.stroke.startHeight : null
+  }
+
   pointerId(): number | null {
     return this.stroke?.pointerId ?? null
   }
@@ -296,9 +306,14 @@ export class LotPanel {
   private paintTo(to: [number, number], reach: boolean) {
     const stroke = this.stroke
     if (!stroke) return
-    const [x, z] = stroke.painted
-    const dx = to[0] - x
-    const dz = to[1] - z
+    const from = stroke.painted
+    stroke.painted = [...to]
+    // Only the part of the way that can reach the grid is painted, so a drag toward the horizon stays cheap.
+    const clipped = this.clipToGrid(from, to)
+    if (!clipped) return
+    const [[x, z], [endX, endZ]] = clipped
+    const dx = endX - x
+    const dz = endZ - z
     const length = Math.hypot(dx, dz)
     // Spacing follows the brush the engine really uses, so even the longest drag across a lot stays a few thousand dabs.
     const spacing = Math.max(this.effectiveRadius() * 0.5, 0.1)
@@ -307,12 +322,42 @@ export class LotPanel {
       const t = (step * spacing) / length
       this.dab(1, [x + dx * t, z + dz * t], false)
     }
-    if (steps > 0) stroke.painted = [x + (dx * steps * spacing) / length, z + (dz * steps * spacing) / length]
-    if (reach && Math.hypot(to[0] - stroke.painted[0], to[1] - stroke.painted[1]) > 1e-4) {
-      this.dab(1, to, false)
-      stroke.painted = [...to]
-    }
+    if (reach && length - steps * spacing > 1e-4 && this.onGrid(to)) this.dab(1, to, false)
     this.hooks.engine.flush()
+  }
+
+  /** The grid and a brush's reach around it. */
+  private reach(): [number, number, number, number] {
+    const margin = this.cell + this.effectiveRadius()
+    return [-this.half[0] - margin, -this.half[1] - margin, this.half[0] + margin, this.half[1] + margin]
+  }
+
+  private onGrid([x, z]: [number, number]) {
+    const [minX, minZ, maxX, maxZ] = this.reach()
+    return x >= minX && x <= maxX && z >= minZ && z <= maxZ
+  }
+
+  /** The stretch of a segment inside the brush's reach of the grid (Liang–Barsky), or null when none is. */
+  private clipToGrid(from: [number, number], to: [number, number]): [[number, number], [number, number]] | null {
+    const [minX, minZ, maxX, maxZ] = this.reach()
+    const dx = to[0] - from[0]
+    const dz = to[1] - from[1]
+    let t0 = 0
+    let t1 = 1
+    for (const [p, q] of [[-dx, from[0] - minX], [dx, maxX - from[0]], [-dz, from[1] - minZ], [dz, maxZ - from[1]]] as const) {
+      if (p === 0) {
+        if (q < 0) return null
+        continue
+      }
+      const r = q / p
+      if (p < 0) t0 = Math.max(t0, r)
+      else t1 = Math.min(t1, r)
+      if (t0 > t1) return null
+    }
+    return [
+      [from[0] + dx * t0, from[1] + dz * t0],
+      [from[0] + dx * t1, from[1] + dz * t1],
+    ]
   }
 
   private dab(scale: number, at?: [number, number], flush = true) {
@@ -321,6 +366,7 @@ export class LotPanel {
     const engine = this.hooks.engine
     const level = stroke.mode === GradeMode.Level
     if (!at) stroke.painted = [...stroke.at]
+    if (stroke.mode !== GradeMode.Slope && !this.onGrid(at ?? stroke.at)) return
     engine.grade({
       mode: stroke.mode,
       from: stroke.start,

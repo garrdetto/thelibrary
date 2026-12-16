@@ -70,6 +70,8 @@ export class BuildEditor {
   readonly tools: DrawTools
   readonly placer: ItemPlacer
   readonly catalog: CatalogPanel
+  /** Where on screen the grading stroke's pointer was last heard of. */
+  private strokeScreen: [number, number] | null = null
   readonly lot: LotPanel
   private drag: Drag | null = null
   private clickCandidate: { x: number; y: number } | null = null
@@ -379,6 +381,17 @@ export class BuildEditor {
     return hit.kind === PickKind.None ? null : [hit.point[0], hit.point[2]]
   }
 
+  /**
+   * Where a grading stroke is under the pointer. A slope is found on the level of its start, so the slope it is
+   * drawing never moves its own end; other brushes follow the ground as it is graded.
+   */
+  private strokeAt(event: { clientX: number; clientY: number }) {
+    const height = this.lot.planeHeight()
+    if (height === null) return this.groundAt(event)
+    const point = this.planeAt(event, height)
+    return point ? { x: point[0], y: height, z: point[1] } : null
+  }
+
   select(id: number) {
     // Grading and object editing never share an edit: choosing an object puts the brush down.
     if (id !== 0) this.lot.setMode(null)
@@ -395,6 +408,7 @@ export class BuildEditor {
       event.preventDefault()
       this.canvas.focus({ preventScroll: true })
       this.canvas.setPointerCapture(event.pointerId)
+      this.strokeScreen = [event.clientX, event.clientY]
       this.lot.begin(event, ground)
       return
     }
@@ -458,7 +472,10 @@ export class BuildEditor {
 
   private onPointerMove = (event: PointerEvent) => {
     if (this.lot.stroking) {
-      if (event.pointerId === this.lot.pointerId()) this.lot.move(this.groundAt(event))
+      if (event.pointerId === this.lot.pointerId()) {
+        this.strokeScreen = [event.clientX, event.clientY]
+        this.lot.move(this.strokeAt(event))
+      }
       return
     }
     if (this.lot.grading && event.buttons === 0) {
@@ -538,7 +555,9 @@ export class BuildEditor {
   }
 
   private onPointerUp = (event: PointerEvent) => {
-    if (this.lot.stroking && this.lot.end(event.pointerId, this.groundAt(event))) {
+    // A release where the pointer last was adds nothing: picking again would hit ground the stroke has just raised.
+    const moved = !this.strokeScreen || this.strokeScreen[0] !== event.clientX || this.strokeScreen[1] !== event.clientY
+    if (this.lot.stroking && this.lot.end(event.pointerId, moved ? this.strokeAt(event) : null)) {
       this.releasePointer(event.pointerId)
       return
     }

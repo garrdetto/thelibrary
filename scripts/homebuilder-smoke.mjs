@@ -888,6 +888,37 @@ try {
   const slopeEnd = heightAt(await lotState(), 11.5, -1)
   check('Level and Slope strokes reach where the pointer is let go', released.every((height) => height === 1000) && slopeEnd > 700,
     `level ${released.join(', ')} mm; slope ${slopeEnd} mm near its end`)
+  // A click let go where it was pressed grades under the brush only, even though the pad it raises meets the ray sooner.
+  const flatLot = JSON.parse(beforeChain)
+  delete flatLot.lot.terrain
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify(flatLot))
+  await page.waitForTimeout(150)
+  await page.evaluate(() => {
+    const set = (id, value) => {
+      const input = document.getElementById(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('change'))
+    }
+    set('lot-height', '4')
+    set('lot-radius', '2.5')
+  })
+  await page.click('#lot [data-grade="5"]')
+  const still = await screenOf(0, 0, -6)
+  await page.mouse.move(still.x, still.y)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const padLot = await lotState()
+  const padCell = Math.max(0.5, Math.ceil(Math.max(padLot.width, padLot.depth) / 128 * 4 - 1e-4) / 4)
+  let farthest = 0
+  padLot.terrain?.heights.forEach((height, index) => {
+    if (!height) return
+    const x = -padLot.width / 2 + (index % padLot.terrain.columns) * padCell
+    const z = -padLot.depth / 2 + Math.floor(index / padLot.terrain.columns) * padCell
+    farthest = Math.max(farthest, Math.hypot(x, z + 6))
+  })
+  check('A click released where it was pressed grades only under the brush', padLot.terrain && farthest <= 2.5 + padCell, `graded out to ${farthest.toFixed(2)} m`)
   // Adding a block puts the brush down, so editing it never joins a grading stroke.
   await canvas.focus()
   await page.keyboard.press('b')
