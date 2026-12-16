@@ -9,6 +9,7 @@
 
 #include "render/Mesh.h"
 #include "render/SkyIbl.h"
+#include "render/TextureSets.h"
 
 namespace hb {
 
@@ -22,23 +23,50 @@ struct RenderStats {
   uint32_t triangles = 0;
 };
 
+/** A photographed sky: the panorama's measured sun and ground, already scaled to the engine's light level. */
+struct SkyDefinition {
+  glm::vec3 sunDirection{0.0f, 1.0f, 0.0f};
+  glm::vec3 sunIrradiance{0.0f};
+  glm::vec3 groundRadiance{0.05f};
+  glm::vec3 logLo{0.0f};
+  glm::vec3 logHi{1.0f};
+  float lowElevationDegrees = -10.0f;
+};
+
 class Renderer {
 public:
   static constexpr uint32_t kMaxCascades = 4;
+  static constexpr uint32_t kMaxGrassTiles = 1024;
 
   bool create(const Device& device, const Scene& scene);
   void setQuality(const Device& device, Quality quality);
   void setExposure(float ev) { exposureEv_ = ev; }
+  void setTime(float seconds) { timeSeconds_ = seconds; }
   void markLightingDirty() { lightingDirty_ = true; }
+  /** Starts the frame history over, for a camera cut. */
+  void resetHistory() { main_.historyValid = false; }
   RenderStats render(const Device& device, const Scene& scene, const wgpu::TextureView& target);
-  RenderStats renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height);
+  /** Renders a still: several jittered frames averaged, so edges and fine texture resolve cleanly. */
+  RenderStats renderOffscreen(const Device& device, const Scene& scene, const wgpu::TextureView& target, uint32_t width, uint32_t height,
+    uint32_t samples);
   Quality quality() const { return quality_; }
+
+  TextureSets& textures() { return textures_; }
+  /** Uses a photographed sky; its panorama arrives separately through setSkyPanorama. */
+  void defineSky(const SkyDefinition& sky);
+  bool setSkyPanorama(const Device& device, int bitmap, uint32_t width, uint32_t height);
+  void clearSky();
+  bool hasSky() const { return skyActive_; }
+  const SkyDefinition& sky() const { return skyDefinition_; }
+  /** The texture sets the visible scene uses and that are not on the GPU yet, one bit per set index. */
+  uint32_t wantedTextures(const Scene& scene) const;
 
 private:
   struct FrameUniforms {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
     glm::mat4 view;
+    glm::mat4 prevViewProj;
     glm::vec4 cameraPos;
     glm::vec4 sunDir;
     glm::vec4 sunColor;
@@ -48,6 +76,12 @@ private:
     glm::vec4 shadowParams;
     glm::vec4 viewport;
     glm::vec4 lighting;
+    glm::vec4 jitter;
+    glm::vec4 projection;
+    glm::vec4 lot;
+    glm::vec4 grass;
+    glm::vec4 lawn;
+    SkyParams sky;
   };
 
   struct InstanceData {
@@ -57,6 +91,7 @@ private:
 
   struct DrawRange {
     uint32_t mesh;
+    int set;
     uint32_t first;
     uint32_t count;
   };
@@ -64,50 +99,81 @@ private:
   struct Targets {
     wgpu::Texture hdr;
     wgpu::Texture depth;
-    wgpu::Texture ldr;
+    wgpu::Texture normal;
+    wgpu::Texture ao;
+    std::array<wgpu::Texture, 2> history;
     wgpu::TextureView hdrView;
     wgpu::TextureView depthView;
-    wgpu::TextureView ldrView;
-    wgpu::BindGroup skyGroup;
-    wgpu::BindGroup tonemapGroup;
-    wgpu::BindGroup fxaaGroup;
+    wgpu::TextureView normalView;
+    wgpu::TextureView aoView;
+    std::array<wgpu::TextureView, 2> historyView;
+    wgpu::Buffer taaBuffer;
+    wgpu::BindGroup lightingGroup;
+    wgpu::BindGroup gtaoGroup;
+    std::array<wgpu::BindGroup, 2> taaGroups;
+    std::array<wgpu::BindGroup, 2> tonemapGroups;
     uint32_t width = 0;
     uint32_t height = 0;
+    uint32_t historyIndex = 0;
+    uint32_t frameIndex = 0;
+    bool historyValid = false;
     bool groupsDirty = true;
+    glm::mat4 prevViewProj{1.0f};
   };
 
-  RenderStats renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t width, uint32_t height);
+  enum class HistoryMode { Blend, Reset, Accumulate };
+
+  RenderStats renderTo(const Device& device, const Scene& scene, const wgpu::TextureView& target, Targets& targets, uint32_t width, uint32_t height,
+    HistoryMode mode, float weight, glm::vec2 jitter);
   void createPipelines(const Device& device);
   void createShadowMap(const wgpu::Device& device);
   void ensureTargets(const wgpu::Device& device, Targets& targets, uint32_t width, uint32_t height);
-  void uploadMaterials(const wgpu::Device& device, const Scene& scene);
+  void packMaterials(const wgpu::Device& device, const Scene& scene);
   void buildInstances(const wgpu::Device& device, const Scene& scene);
+  void buildGrassTiles(const wgpu::Device& device, const Scene& scene, const glm::mat4& viewProj);
   void syncDynamicMeshes(const wgpu::Device& device, const Scene& scene);
   void fitCascades(const Scene& scene, float aspect, FrameUniforms& frame);
+  SkyParams skyParams(float sunAzimuth) const;
+  glm::vec3 sunDirection(const Scene& scene) const;
   wgpu::Buffer ensureStorage(const wgpu::Device& device, wgpu::Buffer& buffer, uint64_t& capacity, uint64_t bytes, const char* label);
+  const wgpu::TextureView& panoramaView() const;
 
   std::vector<GpuMesh> meshes_;
   std::vector<uint64_t> dynamicVersions_;
   SkyIbl ibl_;
+  TextureSets textures_;
 
   wgpu::BindGroupLayout sceneLayout_;
   wgpu::BindGroupLayout lightingLayout_;
   wgpu::BindGroupLayout shadowLayout_;
-  wgpu::BindGroupLayout postLayout_;
+  wgpu::BindGroupLayout skyLayout_;
+  wgpu::BindGroupLayout gtaoLayout_;
+  wgpu::BindGroupLayout taaLayout_;
+  wgpu::BindGroupLayout tonemapLayout_;
+  wgpu::BindGroupLayout grassLayout_;
+  wgpu::RenderPipeline prepassPipeline_;
   wgpu::RenderPipeline pbrPipeline_;
   wgpu::RenderPipeline skyPipeline_;
   wgpu::RenderPipeline shadowPipeline_;
+  wgpu::RenderPipeline maskPipeline_;
+  wgpu::RenderPipeline gtaoPipeline_;
+  wgpu::RenderPipeline taaPipeline_;
   wgpu::RenderPipeline tonemapPipeline_;
-  wgpu::RenderPipeline fxaaPipeline_;
+  wgpu::RenderPipeline grassPipeline_;
 
   wgpu::Buffer frameBuffer_;
   wgpu::Buffer cascadeBuffer_;
   wgpu::Buffer materialBuffer_;
   wgpu::Buffer instanceBuffer_;
   wgpu::Buffer shadowInstanceBuffer_;
+  wgpu::Buffer grassTileBuffer_;
   uint64_t instanceCapacity_ = 0;
   uint64_t shadowInstanceCapacity_ = 0;
   uint32_t materialCount_ = 0;
+  uint64_t packedTextureVersion_ = 0;
+  std::vector<int> materialSets_;
+  /** Texture sets the last frame's visible materials use, one bit per set. */
+  uint32_t usedSets_ = 0;
 
   wgpu::Sampler linearClamp_;
   wgpu::Sampler shadowSampler_;
@@ -115,23 +181,42 @@ private:
   wgpu::TextureView shadowArrayView_;
   std::array<wgpu::TextureView, kMaxCascades> shadowLayerViews_;
 
+  wgpu::Texture grassMask_;
+  wgpu::TextureView grassMaskView_;
+  glm::vec4 grassMaskRect_{0.0f};
+
+  wgpu::Texture panorama_;
+  wgpu::TextureView panoramaView_;
+  uint32_t panoramaWidth_ = 0;
+  SkyDefinition skyDefinition_;
+  bool skyDefined_ = false;
+  bool skyActive_ = false;
+
   Targets main_;
   Targets offscreen_;
 
   wgpu::BindGroup sceneGroup_;
   wgpu::BindGroup shadowGroup_;
-  wgpu::BindGroup lightingGroup_;
+  wgpu::BindGroup maskGroup_;
+  wgpu::BindGroup skyGroup_;
+  wgpu::BindGroup grassGroup_;
   bool groupsDirty_ = true;
 
   std::vector<DrawRange> drawRanges_;
   std::vector<DrawRange> shadowRanges_;
+  uint32_t grassTileCount_ = 0;
 
   wgpu::TextureFormat surfaceFormat_ = wgpu::TextureFormat::Undefined;
   Quality quality_ = Quality::High;
   uint32_t shadowSize_ = 2048;
   uint32_t cascadeCount_ = 4;
   float shadowDistance_ = 80.0f;
+  float parallaxSteps_ = 16.0f;
+  float aoSlices_ = 3.0f;
+  uint32_t grassBlades_ = 1400;
+  float grassRadius_ = 20.0f;
   float exposureEv_ = 0.0f;
+  float timeSeconds_ = 0.0f;
   bool lightingDirty_ = true;
   glm::vec3 lastSunDirection_{0.0f};
 };

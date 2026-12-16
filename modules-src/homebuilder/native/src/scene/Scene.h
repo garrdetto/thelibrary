@@ -25,6 +25,7 @@ struct Transform {
 
 enum RenderFlags : uint32_t {
   RenderHighlight = 1u << 0,
+  RenderGround = 1u << 1,
 };
 
 struct MeshRenderer {
@@ -48,7 +49,7 @@ struct OrbitCamera {
   float distance = 9.0f;
   float fovY = 0.75f;
   float nearPlane = 0.05f;
-  float farPlane = 600.0f;
+  float farPlane = 4200.0f;
 
   glm::vec3 position() const;
   glm::mat4 view() const;
@@ -103,6 +104,8 @@ public:
   doc::ObjectId selected() const { return selected_; }
   void showLab(bool on);
   void frameLot(const doc::Lot& lot);
+  /** The lot on the ground: min x, min z, max x, max z, in metres. */
+  glm::vec4 lotRect() const { return lotRect_; }
 
 private:
   uint32_t addMaterial(const Material& material);
@@ -118,10 +121,9 @@ private:
   std::vector<Material> materials_;
   std::unordered_map<doc::ObjectId, entt::entity> objects_;
   doc::ObjectId selected_ = doc::kNoObject;
-  entt::entity lot_ = entt::null;
-  entt::entity surround_ = entt::null;
-  uint32_t lotMaterial_ = 0;
-  uint32_t surroundMaterial_ = 0;
+  entt::entity ground_ = entt::null;
+  uint32_t lawnMaterial_ = 0;
+  glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
   uint32_t finishBase_ = 0;
   bool labVisible_ = false;
 

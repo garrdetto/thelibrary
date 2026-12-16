@@ -28,6 +28,14 @@ export type HomeBuilderWasm = {
   _hb_debug_lose_device(): void
   _hb_alloc(bytes: number): number
   _hb_free(pointer: number): void
+  _hb_texture_define(index: number, key: number, keyLength: number, metres: number, paint: number, height: number, r: number, g: number, b: number): number
+  _hb_texture_upload(index: number, kind: number, bitmap: number, width: number, height: number): number
+  _hb_texture_wanted(): number
+  _hb_sky_define(values: number): void
+  _hb_sky_upload(bitmap: number, width: number, height: number): number
+  _hb_sky_clear(): void
+  _hb_set_camera(yaw: number, pitch: number, distance: number, x: number, y: number, z: number): void
+  hbBitmaps?: Map<number, ImageBitmap>
 }
 
 export type HomeBuilderOptions = {

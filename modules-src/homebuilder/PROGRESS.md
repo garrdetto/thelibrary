@@ -52,6 +52,10 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 
 | Date | Command | Result |
 | --- | --- | --- |
+| 2026-12-16 | photoreal pass: `pnpm homebuilder:wasm`, `homebuilder:test`, `tsc -p modules-src/homebuilder`, `tsx --test scripts/homebuilder-tests.ts`, `node scripts/homebuilder-assets.mjs --check`, `pnpm assets:check` | wasm 462 KB current; 30 engine cases / 7300 assertions; TS 11/11; 74 asset files in step; 200 outputs up to date |
+| 2026-12-16 | `node scripts/homebuilder-smoke.mjs` (photoreal) | 39/39, 682 ms to ready; the visible scene loaded 8 of 11 sets at 2048 (High) |
+| 2026-12-16 | `node scripts/homebuilder-assets.mjs --upload` | 74 of 74 values in both FILES namespaces |
+| 2026-12-16 | `pnpm build` (Windows) | stops at `railsetup: version.txt differs from the original` (CRLF checkout of an LF file, `core.autocrlf=true`); untouched by this branch, CI on Linux is the gate |
 | 2026-12-14 | `node scripts/homebuilder-wasm.mjs --check` on `main` 8dbeca87 | passes (126 KB) |
 | 2026-12-14 | `pnpm homebuilder:wasm` on `main` 8dbeca87 | byte-identical `.wasm`/`.mjs` to the committed build (reproducible) |
 | 2026-12-15 | `pnpm homebuilder:test` | 15 cases, 93 assertions pass (Emscripten build, run in Node) |
@@ -83,4 +87,4 @@ Resumable log for Claude Code (implementation lead) and Codex (independent revie
 
 ## Next runnable step
 
-Phase 1 is in its PR. Possible follow-ups inside Phase 1: stairs between storeys, room names, wall split/merge, per-room floor finishes, a 2D plan overlay with dimensions. Then Phase 2 (lot and additions). Owner action still open from Phase 0: `wrangler d1 migrations apply thelibrary-db --remote` for 0064 (the first-use fallback covers the gap).
+The photoreal renderer pass is in its PR (textures and skies uploaded to KV). Possible follow-ups inside Phase 1: stairs between storeys, room names, wall split/merge, per-room floor finishes, a 2D plan overlay with dimensions. Then Phase 2 (lot and additions). Owner action still open from Phase 0: `wrangler d1 migrations apply thelibrary-db --remote` for 0064 (the first-use fallback covers the gap).

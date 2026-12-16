@@ -1,0 +1,301 @@
+{
+ "prefix": "homebuilder-assets/",
+ "files": {
+  "sets/brick/1024/albedo.avif": {
+   "sha": "e6f565d232b1f8da25b60cef3c2b22426c8cc110950ee642387312b4e72b6500",
+   "size": 357740
+  },
+  "sets/brick/1024/detail.avif": {
+   "sha": "535a856a21e3c2135891f6f10bcc4e5d9382de698552d20aa58e1670798858d7",
+   "size": 817103
+  },
+  "sets/brick/2048/albedo.avif": {
+   "sha": "d05bccae2f29abc78d0f95428de2197547a4fc7ffcf20c7d5956abeb1949edf3",
+   "size": 1571217
+  },
+  "sets/brick/2048/detail.avif": {
+   "sha": "288453f79f55c68f0b9c8660c43e4b5ebdf364ce464d9faea143a107b3e79da2",
+   "size": 3396642
+  },
+  "sets/brick/4096/albedo.avif": {
+   "sha": "40c8ab6467e980c5ff499b4adc289a28409073c8f9fd3238a1bc31c0b23103f7",
+   "size": 5435943
+  },
+  "sets/brick/4096/detail.avif": {
+   "sha": "7aa1720aecc105843855bbf6525782a58f9d28fe3064297bbfb2a850b7598976",
+   "size": 10351907
+  },
+  "sets/concrete/1024/albedo.avif": {
+   "sha": "8ad7f1f1502544dc3f284b219c153a41c9b7d06d1025045d3a90b7388d5f0ba7",
+   "size": 489355
+  },
+  "sets/concrete/1024/detail.avif": {
+   "sha": "03989ed08e7f60717eab11b0c3e182fbc72eae9ccf3b37e9a18e0bcf83e6e7e5",
+   "size": 884549
+  },
+  "sets/concrete/2048/albedo.avif": {
+   "sha": "baba19fa3850c4fc275bc268dabcd46f7e0a69aa44687d62e2676c9ead1b7596",
+   "size": 1781288
+  },
+  "sets/concrete/2048/detail.avif": {
+   "sha": "78bc0da38184ae042e7d3084854c8660b4fcc07ac96a85fd9c374fa56133ed16",
+   "size": 3271278
+  },
+  "sets/concrete/4096/albedo.avif": {
+   "sha": "5660f662334621e48bea32517027d02af8a780bf3e2ae77fa9db77212b30c440",
+   "size": 5441794
+  },
+  "sets/concrete/4096/detail.avif": {
+   "sha": "79491f6da343642d4167b95d76dfd7c7dae866e7d731e8c0ade0777621a7e0a3",
+   "size": 9883354
+  },
+  "sets/lawn/1024/albedo.avif": {
+   "sha": "bf579f0384fbcfafe581293657ed5b7f837728c0dfeba55f0fc5b3551dfae751",
+   "size": 1045080
+  },
+  "sets/lawn/1024/detail.avif": {
+   "sha": "87fff3c8c5e5d73b73aba99191096f822398de7686950a3e915ad942e6ad5d24",
+   "size": 1650677
+  },
+  "sets/lawn/2048/albedo.avif": {
+   "sha": "7cc372316326318a4cbe76e485f1f1092dc923de593e9e269012f071117a59a7",
+   "size": 3557029
+  },
+  "sets/lawn/2048/detail.avif": {
+   "sha": "2702128dae39a9439e04a64299e508c6580d05cc03854ed35bbfa1491c37d5ec",
+   "size": 6957440
+  },
+  "sets/lawn/4096/albedo.avif": {
+   "sha": "2bb4e3b75935b82468de6090113d9f2990949e837994b327b634912e7a1069ec",
+   "size": 9548221
+  },
+  "sets/lawn/4096/detail.avif": {
+   "sha": "a52192a440849030e9d09d9bfa7d8a7c32650fd1bb07bf26a7054c582aa76342",
+   "size": 24202473
+  },
+  "sets/maple/1024/albedo.avif": {
+   "sha": "9372f235fc1d8a40e9253df72110e1f6d473fdfb8b2a1cafb2d04d3d20a2fccf",
+   "size": 253671
+  },
+  "sets/maple/1024/detail.avif": {
+   "sha": "55be421f16d13fd1a44f854835b80525660aeb2ca364671625f7dc9788779c85",
+   "size": 95652
+  },
+  "sets/maple/2048/albedo.avif": {
+   "sha": "8351924be0a328374c64dd032886d92ea74cc9008c7387f514e6aab606ae1da1",
+   "size": 1092108
+  },
+  "sets/maple/2048/detail.avif": {
+   "sha": "bbf726cecd4f13dfbf1bac94903c4bd866eecf1f1937cca652ffbea075e3ee64",
+   "size": 811014
+  },
+  "sets/maple/4096/albedo.avif": {
+   "sha": "064cd52f5fcc4c91d7c82061c27b904dc5ba28e4048414906a60f7315c1b6646",
+   "size": 5135739
+  },
+  "sets/maple/4096/detail.avif": {
+   "sha": "aa379e1ec98a54e5dc20625089c2a5c4f77ff95bf96c258acfec3fa7ce966463",
+   "size": 4318042
+  },
+  "sets/oak/1024/albedo.avif": {
+   "sha": "a02c97c6cc3e42b924a87c26f4a8187fb732f25c459a336d81f8a7c0ac948886",
+   "size": 85550
+  },
+  "sets/oak/1024/detail.avif": {
+   "sha": "738c245e031ed9cd90f60245a8d14eb9bd5994c72c00079c3ba1e56a60a77289",
+   "size": 287022
+  },
+  "sets/oak/2048/albedo.avif": {
+   "sha": "56172f643b81ae233d09f271315bfcd50856ed6c98192f0ae033db1e55a7de24",
+   "size": 425595
+  },
+  "sets/oak/2048/detail.avif": {
+   "sha": "19b323997f59ba04a80ab705bc0d35fb650440e3f66ccc6d74b5b38fc9b62161",
+   "size": 1826721
+  },
+  "sets/oak/4096/albedo.avif": {
+   "sha": "a1fe9fd8b9965f5036c1c3c70086b888fcedaf45de56ecabc07f23923c9338e5",
+   "size": 3172563
+  },
+  "sets/oak/4096/detail.avif": {
+   "sha": "b5335e9e2e308c395ff0877a0d3123e867a2ec44a46c30823d0dcfae46bcff28",
+   "size": 12603405
+  },
+  "sets/plaster/1024/albedo.avif": {
+   "sha": "b17ded54f58415aac202bd8e49112a9131407bbb103fbd4f95f498d363596b31",
+   "size": 7072
+  },
+  "sets/plaster/1024/detail.avif": {
+   "sha": "fa08127d272c25fb73c8686b11e9004600a11b213d82ef6640e886eb3821ba7a",
+   "size": 14414
+  },
+  "sets/plaster/2048/albedo.avif": {
+   "sha": "2e5c1ccfa08f940824b0049f4ce22a7b0a8a030710807b5a72b6bd7cd4f0d158",
+   "size": 19912
+  },
+  "sets/plaster/2048/detail.avif": {
+   "sha": "27d23164b2e0474f1fdea0ccdd4cb25e8dbb3aa34b8a6eca1e5592389acf0bde",
+   "size": 136375
+  },
+  "sets/plaster/4096/albedo.avif": {
+   "sha": "9dbae2bd03ff42d8aa2133ea3076dc599a1c2abe9a0f16639abba7112a6cf978",
+   "size": 80573
+  },
+  "sets/plaster/4096/detail.avif": {
+   "sha": "7b65c3a06f7290df15628157c6dc2de0a6fc483873abab79b68fb4d05302e640",
+   "size": 558246
+  },
+  "sets/shingles/1024/albedo.avif": {
+   "sha": "2a56a1808afab17f6d1561bdd33cee8aa2d5ddc2c86a017145d34ab31a89963e",
+   "size": 221731
+  },
+  "sets/shingles/1024/detail.avif": {
+   "sha": "bcb19c281325d4d37af38e9474df3056de3d2f10e3df1516193eab014848b57c",
+   "size": 475810
+  },
+  "sets/shingles/2048/albedo.avif": {
+   "sha": "3b7fd456675684dbd6cd9ae3932f6e536f59e6ea72eed587aa8d025006e93847",
+   "size": 524048
+  },
+  "sets/shingles/2048/detail.avif": {
+   "sha": "ca79335c159e5bca10abb4c049ad81d5e173790dce7ab5a813ded96d8b9868f0",
+   "size": 1119248
+  },
+  "sets/shingles/4096/albedo.avif": {
+   "sha": "4d0fc4e189a89e50450fee369180500d527199759ec16657d6d8dce4af9997e2",
+   "size": 1057809
+  },
+  "sets/shingles/4096/detail.avif": {
+   "sha": "98e580aa5656795a8ec7339c196362989e4625afb8589df4d07f33ab6d4268fd",
+   "size": 3483103
+  },
+  "sets/siding/1024/albedo.avif": {
+   "sha": "ea9f24d7977d9a53bf8e51941a1ed14aeeec802c5b735f9768f00130efd1aeb0",
+   "size": 122149
+  },
+  "sets/siding/1024/detail.avif": {
+   "sha": "4b9d58b15040f507a2c1409627f2d0997f44febac0d3ca26f76f98af5ea5da25",
+   "size": 420218
+  },
+  "sets/siding/2048/albedo.avif": {
+   "sha": "1751d9bbe20a428705200924a548b49588592870f9f27cbb5736a755a4dac4e7",
+   "size": 346101
+  },
+  "sets/siding/2048/detail.avif": {
+   "sha": "c0b746522f3730febf5295785fd5fdf6db8a2fc43bae3807460da68fb77aad00",
+   "size": 1506983
+  },
+  "sets/siding/4096/albedo.avif": {
+   "sha": "26fa469a57037706759891caebfa75b2962f5a7f66b81cf2e127f2a0ca658f60",
+   "size": 945552
+  },
+  "sets/siding/4096/detail.avif": {
+   "sha": "4e98703395d486b80a78afc815c74b42ad7e75360c02fdaa67f0eb679c0847a0",
+   "size": 5993107
+  },
+  "sets/steel/1024/albedo.avif": {
+   "sha": "a57b7763b28cdf4c33c39dacb582469e4abb6a2ee4c54f10610875e85f8a12aa",
+   "size": 385614
+  },
+  "sets/steel/1024/detail.avif": {
+   "sha": "fc16b35c526ef45ab20cb8a5e978e94d30b8f5d38832b7be1f83ebb38c9ca374",
+   "size": 2760
+  },
+  "sets/steel/2048/albedo.avif": {
+   "sha": "3a07e05fb484961ce18463e9d030b3657323b8a3f1483d33bfc20d542fe1094a",
+   "size": 1696424
+  },
+  "sets/steel/2048/detail.avif": {
+   "sha": "e762736bf819af883c4b51ee60bf5bd32bfa8cccc477830eac375d1275e1b7ed",
+   "size": 49159
+  },
+  "sets/steel/4096/albedo.avif": {
+   "sha": "4cef0d9803be8c5a2f6b994349d894c2202093388819fe509388b7cdb9e89a2a",
+   "size": 9581824
+  },
+  "sets/steel/4096/detail.avif": {
+   "sha": "755bec83d9617d247546387598e0fc2e20d0d31ac60f1b169f81671b13e407f4",
+   "size": 1708520
+  },
+  "sets/stucco/1024/albedo.avif": {
+   "sha": "6eb4cfd5a1aaa8804b04306aceffb5b3fc945f0a9329b04a3800e95dd2c483ef",
+   "size": 223283
+  },
+  "sets/stucco/1024/detail.avif": {
+   "sha": "770eb23bc1725715d59ce243fca7b75518443e4bcb2cc4ee34d65ac8e51f730b",
+   "size": 600272
+  },
+  "sets/stucco/2048/albedo.avif": {
+   "sha": "565612c9a87cab26176409f2390258bf2ade030cdfa4979ef664514ad73bf7a3",
+   "size": 760855
+  },
+  "sets/stucco/2048/detail.avif": {
+   "sha": "32b777783dc551d23d2942c6520a8d9dad2cccb4416f2fb6639426635a4019d9",
+   "size": 2917627
+  },
+  "sets/stucco/4096/albedo.avif": {
+   "sha": "016fa04656120e8789185e058c046d66db10e4d1d4bf3440b07c19a1531320b2",
+   "size": 1823276
+  },
+  "sets/stucco/4096/detail.avif": {
+   "sha": "35c13ba85ebdcdca03e16f7355bf72ed19ee897e5c17951648f90c08b2723b92",
+   "size": 12872357
+  },
+  "sets/tile/1024/albedo.avif": {
+   "sha": "9f369608325aa7f4eabea1d50493575654cbcbc6e17d7fffff26b58822a2d298",
+   "size": 110176
+  },
+  "sets/tile/1024/detail.avif": {
+   "sha": "b2db59423ae32a23b6c21695979aa7a2e825f4fc6f51672fc98d912910219515",
+   "size": 292982
+  },
+  "sets/tile/2048/albedo.avif": {
+   "sha": "7af3589b24e33147662f3b825a4156f270c9bbb383cf5a12e231b79edaefee60",
+   "size": 378114
+  },
+  "sets/tile/2048/detail.avif": {
+   "sha": "e9e0619e10c229f6bf946b3e6fddf4df7c82c0b2fbc676f8907c4617446211ff",
+   "size": 1057582
+  },
+  "sets/tile/4096/albedo.avif": {
+   "sha": "290b5b12e668ec694b26cb078d195a613bf6b69c3867447494b8cb64e3652f3c",
+   "size": 1506525
+  },
+  "sets/tile/4096/detail.avif": {
+   "sha": "e07d540e325430fe39026371d3438d4e13e3894b25542169eff492ded0d8a629",
+   "size": 3686999
+  },
+  "skies/afternoon/4096.avif": {
+   "sha": "63400f480f070fa62c3f73008b3628670d53427581c9f0b66a3951cb2850eb13",
+   "size": 309133
+  },
+  "skies/afternoon/8192.avif": {
+   "sha": "24cf04e2348ea3e7a54c220e5f7364891dd00f495cbac570c36959caa544b85e",
+   "size": 1140065
+  },
+  "skies/clear-noon/4096.avif": {
+   "sha": "ff145654af66c2cf642ec095599f6e1fe3d9fa19b50ff055c5a8839246cf5b2d",
+   "size": 480677
+  },
+  "skies/clear-noon/8192.avif": {
+   "sha": "6a797b7dc10e1079e7d715274d6a0c3e328cc7ec9164d9f1d87f1327a8e1f49f",
+   "size": 1741165
+  },
+  "skies/overcast/4096.avif": {
+   "sha": "f71569dbb9d630a871a0365a2423c3ef0636c61e03b48a5ff68d6ada98628415",
+   "size": 257500
+  },
+  "skies/overcast/8192.avif": {
+   "sha": "9a5bfbb8a4e7137007d215744cfc7c8d82acdfb55e08fa5465fc0b81e28abf27",
+   "size": 758650
+  },
+  "skies/partly-cloudy/4096.avif": {
+   "sha": "0c3aeff4f3ca9b8e45cfa62e2af644fb2fbe8028336c3615e8e592a0ace23c9f",
+   "size": 407304
+  },
+  "skies/partly-cloudy/8192.avif": {
+   "sha": "29ca6c3faaa8f148c7ac0ec8ec90a91c32fa2a5340ceba594f741e98de635963",
+   "size": 1209838
+  }
+ }
+}

@@ -1,26 +1,9 @@
-struct Instance {
-  model: mat4x4f,
-  material: vec4u,
-};
+@group(2) @binding(0) var albedoMap: texture_2d<f32>;
+@group(2) @binding(1) var detailMap: texture_2d<f32>;
+@group(2) @binding(2) var materialSampler: sampler;
 
-struct Material {
-  baseColor: vec4f,
-  roughness: f32,
-  metallic: f32,
-  specular: f32,
-  surface: f32,
-};
-
-@group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var<storage, read> instances: array<Instance>;
-@group(0) @binding(2) var<storage, read> materials: array<Material>;
-
-@group(1) @binding(0) var shadowMap: texture_depth_2d_array;
-@group(1) @binding(1) var shadowSampler: sampler_comparison;
-@group(1) @binding(2) var irradianceMap: texture_cube<f32>;
-@group(1) @binding(3) var prefilterMap: texture_cube<f32>;
-@group(1) @binding(4) var brdfLut: texture_2d<f32>;
-@group(1) @binding(5) var linearSampler: sampler;
+const FLAG_SELECTED: u32 = 1u;
+const FLAG_GROUND: u32 = 2u;
 
 struct VertexIn {
   @location(0) position: vec3f,
@@ -30,12 +13,11 @@ struct VertexIn {
 };
 
 struct VertexOut {
-  @builtin(position) clip: vec4f,
+  @invariant @builtin(position) clip: vec4f,
   @location(0) world: vec3f,
   @location(1) normal: vec3f,
-  @location(2) uv: vec2f,
-  @location(3) @interpolate(flat) material: u32,
-  @location(4) @interpolate(flat) flags: u32,
+  @location(2) @interpolate(flat) material: u32,
+  @location(3) @interpolate(flat) flags: u32,
 };
 
 @vertex
@@ -46,47 +28,124 @@ fn vs_main(in: VertexIn) -> VertexOut {
   out.clip = frame.viewProj * world;
   out.world = world.xyz;
   out.normal = normalize((instance.model * vec4f(in.normal, 0.0)).xyz);
-  out.uv = in.uv;
   out.material = instance.material.x;
   out.flags = instance.material.y;
   return out;
 }
 
-fn cascadeShadow(world: vec3f, normal: vec3f, nDotL: f32) -> f32 {
-  let cascadeCount = u32(frame.shadowParams.x);
-  if (cascadeCount == 0u) { return 1.0; }
-  let viewDepth = -(frame.view * vec4f(world, 1.0)).z;
-  var cascade = cascadeCount;
-  for (var i = 0u; i < cascadeCount; i++) {
-    if (viewDepth < frame.cascadeSplits[i]) {
-      cascade = i;
-      break;
-    }
+@fragment
+fn fs_prepass(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  var n = normalize(in.normal);
+  if (!frontFacing) { n = -n; }
+  return vec4f((frame.view * vec4f(n, 0.0)).xyz, 1.0);
+}
+
+/** Planar texture frame in metres: u runs along the surface horizontally, v down it, so textures stand upright on walls. */
+struct SurfaceFrame {
+  t: vec3f,
+  v: vec3f,
+  n: vec3f,
+};
+
+fn planarFrame(n: vec3f) -> SurfaceFrame {
+  var t: vec3f;
+  if (abs(n.y) > 0.95) {
+    t = normalize(vec3f(1.0, 0.0, 0.0) - n * n.x);
+  } else {
+    t = normalize(cross(vec3f(0.0, 1.0, 0.0), n));
   }
-  if (cascade >= cascadeCount) { return 1.0; }
-  let texelWorld = frame.cascadeTexel[cascade];
-  let offsetWorld = world + normal * texelWorld * (1.5 + 2.0 * (1.0 - nDotL));
-  let lightClip = frame.cascadeViewProj[cascade] * vec4f(offsetWorld, 1.0);
-  let ndc = lightClip.xyz / lightClip.w;
-  let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || ndc.z > 1.0) { return 1.0; }
-  let depth = ndc.z - frame.shadowParams.w;
-  let texel = 1.0 / f32(textureDimensions(shadowMap).x);
-  var lit = 0.0;
-  for (var y = -2; y <= 2; y++) {
-    for (var x = -2; x <= 2; x++) {
-      lit += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(f32(x), f32(y)) * texel, cascade, depth);
-    }
+  return SurfaceFrame(t, -cross(n, t), n);
+}
+
+fn heightAt(uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
+  return 1.0 - textureSampleGrad(albedoMap, materialSampler, uv, dx, dy).a;
+}
+
+/** Parallax occlusion: march the height field along the view ray, then interpolate between the last two layers. */
+fn parallaxUv(uv: vec2f, viewTs: vec3f, depthUv: f32, dx: vec2f, dy: vec2f, maxSteps: f32) -> vec2f {
+  let steps = clamp(mix(maxSteps, maxSteps * 0.35, abs(viewTs.z)), 4.0, 48.0);
+  let layer = 1.0 / steps;
+  let delta = viewTs.xy / max(viewTs.z, 0.2) * depthUv / steps;
+  var current = uv;
+  var depth = 0.0;
+  var height = heightAt(current, dx, dy);
+  for (var i = 0; i < 48; i++) {
+    if (f32(i) >= steps || depth >= height) { break; }
+    current -= delta;
+    depth += layer;
+    height = heightAt(current, dx, dy);
   }
-  return lit / 25.0;
+  let previous = current + delta;
+  let after = height - depth;
+  let before = heightAt(previous, dx, dy) - depth + layer;
+  let weight = clamp(after / min(after - before, -1e-5), 0.0, 1.0);
+  return mix(current, previous, weight);
+}
+
+struct Surface {
+  albedo: vec3f,
+  normal: vec3f,
+  roughness: f32,
+  occlusion: f32,
+};
+
+fn surfaceAt(in: VertexOut, material: Material, basis: SurfaceFrame, uvMetres: vec2f, dxMetres: vec2f, dyMetres: vec2f, v: vec3f) -> Surface {
+  var surface: Surface;
+  surface.albedo = material.baseColor.rgb;
+  surface.normal = basis.n;
+  surface.roughness = material.roughness;
+  surface.occlusion = 1.0;
+  if (material.texture.w < 0.5) { return surface; }
+
+  var uv = uvMetres * material.texture.x;
+  let dx = dxMetres * material.texture.x;
+  let dy = dyMetres * material.texture.x;
+  let ground = (in.flags & FLAG_GROUND) != 0u;
+  let distance = length(frame.cameraPos.xyz - in.world);
+  let viewTs = vec3f(dot(v, basis.t), dot(v, basis.v), dot(v, basis.n));
+  if (frame.lighting.z > 0.0 && material.texture.y > 0.0 && distance < 18.0 && !ground) {
+    uv = parallaxUv(uv, viewTs, material.texture.y * material.texture.x, dx, dy, frame.lighting.z);
+  }
+
+  var albedo = textureSampleGrad(albedoMap, materialSampler, uv, dx, dy);
+  var detail = textureSampleGrad(detailMap, materialSampler, uv, dx, dy);
+  if (ground) {
+    let rotated = mat2x2f(0.8, 0.6, -0.6, 0.8) * uv * 0.37 + vec2f(0.31, 0.77);
+    let far = textureSampleGrad(albedoMap, materialSampler, rotated, dx * 0.37, dy * 0.37);
+    let farDetail = textureSampleGrad(detailMap, materialSampler, rotated, dx * 0.37, dy * 0.37);
+    let blend = clamp(fbm(in.world.xz * 0.35) * 1.4 - 0.2, 0.0, 1.0);
+    albedo = mix(albedo, far, blend);
+    detail = mix(detail, farDetail, blend);
+  }
+  var color = albedo.rgb;
+  if (material.texture.z > 0.5) { color *= material.tint.rgb; }
+  if (ground) {
+    color = mix(vec3f(luminance(color)), color, 0.82) * lawnMacro(in.world);
+  }
+  surface.albedo = clamp(color, vec3f(0.0), vec3f(0.95));
+
+  let xy = detail.xy * 2.0 - 1.0;
+  let ts = vec3f(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+  surface.normal = normalize(basis.t * ts.x + basis.v * ts.y + basis.n * ts.z);
+  surface.occlusion = mix(1.0, detail.a, 0.85);
+  if (material.surface > 0.5 && material.surface < 1.5) {
+    surface.roughness = clamp(material.roughness + (detail.b - 0.5) * 0.12, 0.6, 1.0);
+  }
+  return surface;
 }
 
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
   let material = materials[in.material];
-  var n = normalize(in.normal);
-  if (!frontFacing) { n = -n; }
+  var geometric = normalize(in.normal);
+  if (!frontFacing) { geometric = -geometric; }
   let v = normalize(frame.cameraPos.xyz - in.world);
+  let basis = planarFrame(geometric);
+  let uvMetres = vec2f(dot(in.world, basis.t), dot(in.world, basis.v));
+  let dxMetres = dpdx(uvMetres);
+  let dyMetres = dpdy(uvMetres);
+  let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
+  let n = surface.normal;
   let l = normalize(frame.sunDir.xyz);
   let h = normalize(v + l);
   let nDotV = max(dot(n, v), 1e-4);
@@ -94,8 +153,8 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let nDotH = max(dot(n, h), 0.0);
   let vDotH = max(dot(v, h), 0.0);
 
-  let base = material.baseColor.rgb;
-  let roughness = clamp(material.roughness, 0.03, 1.0);
+  let base = surface.albedo;
+  let roughness = clamp(surface.roughness, 0.03, 1.0);
   let metallic = material.metallic;
   let f90 = material.specular;
   let f0 = mix(vec3f(0.04 * f90), base, metallic);
@@ -105,27 +164,33 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let fresnel = f0 + (vec3f(f90) - f0) * fc;
   let specular = distributionGGX(nDotH, roughness) * visibilitySmithGGXCorrelated(nDotV, nDotL, roughness) * fresnel;
   let diffuse = diffuseColor / PI * (vec3f(1.0) - fresnel);
-  let shadow = cascadeShadow(in.world, n, nDotL);
-  let sunRadiance = frame.sunColor.rgb * frame.sunDir.w;
-  let direct = (diffuse + specular) * sunRadiance * nDotL * shadow;
+  let geometricNDotL = max(dot(geometric, l), 0.0);
+  let shadow = cascadeShadow(in.world, geometric, geometricNDotL) * smoothstep(0.0, 0.08, geometricNDotL + 0.04);
+  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow;
 
+  let ssao = screenOcclusion(in.clip.xy);
+  let occlusion = surface.occlusion * ssao;
   let brdf = textureSampleLevel(brdfLut, linearSampler, vec2f(nDotV, roughness), 0.0).rg;
   let irradiance = textureSampleLevel(irradianceMap, linearSampler, n, 0.0).rgb / PI;
   let r = reflect(-v, n);
-  let prefiltered = textureSampleLevel(prefilterMap, linearSampler, r, roughness * frame.shadowParams.z).rgb;
+  var prefiltered = textureSampleLevel(prefilterMap, linearSampler, r, roughness * frame.shadowParams.z).rgb;
+  if (material.surface > 1.5 && hdriActive(frame.sky) && roughness < 0.12) {
+    prefiltered = hdriRadiance(panorama, panoramaSampler, r, frame.sky, 0.0);
+  }
   let specularColor = f0 * brdf.x + vec3f(f90) * brdf.y;
   let energy = 1.0 + f0 * (1.0 / max(brdf.x + brdf.y, 1e-3) - 1.0);
-  let horizon = clamp(1.0 + dot(r, normalize(in.normal)), 0.0, 1.0);
-  let ambientSpecular = prefiltered * specularColor * energy * horizon * horizon;
-  let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor);
+  let horizon = clamp(1.0 + dot(r, geometric), 0.0, 1.0);
+  var specularOcclusion = clamp(pow(nDotV + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+  if (material.surface > 1.5) { specularOcclusion = mix(1.0, specularOcclusion, 0.25); }
+  let ambientSpecular = prefiltered * specularColor * energy * horizon * horizon * specularOcclusion;
+  let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor) * multiBounce(occlusion, diffuseColor);
   let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x;
 
   var color = direct + ambient;
-  if ((in.flags & 1u) != 0u) {
-    // Selection: an even orange wash so the whole object reads as selected, brighter at grazing edges.
+  if ((in.flags & FLAG_SELECTED) != 0u) {
     let rim = pow(1.0 - nDotV, 2.0);
     let tint = vec3f(1.0, 0.55, 0.15) * max(luminance(color), 0.25) * (1.6 + 2.5 * rim);
     color = mix(color, tint, 0.45 + 0.35 * rim);
   }
-  return vec4f(color, 1.0);
+  return vec4f(finishColor(color, in.world), 1.0);
 }

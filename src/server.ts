@@ -1,5 +1,6 @@
 import handler from '@tanstack/react-start/server-entry'
 import { handleApi } from './server/api'
+import { isHomeBuilderAsset, serveHomeBuilderAsset } from './server/homebuilder-assets'
 import { isQuarryData, serveQuarryData } from './server/quarry-data'
 import type { Env } from './server/env'
 import { genealogyViewer, isGenealogyPage } from './server/genealogy/flag'
@@ -18,6 +19,10 @@ export default {
     if (isQuarryData(pathname)) {
       const data = await serveQuarryData(request, env, ctx)
       if (data) return data
+    }
+    if (isHomeBuilderAsset(pathname)) {
+      const asset = await serveHomeBuilderAsset(request, env, ctx)
+      if (asset) return asset
     }
     if (isGenealogyPage(pathname) && !(await genealogyViewer(request, env))) {
       const missing = new URL(request.url)

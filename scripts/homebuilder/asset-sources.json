@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tiers": [1024, 2048, 4096],
+  "sets": [
+    { "key": "plaster", "label": "Smooth plaster", "source": "polyhaven", "id": "plastered_wall_04", "metres": 3.2, "tint": "paint", "height": 0.002 },
+    { "key": "brick", "label": "Red brick", "source": "polyhaven", "id": "red_brick_03", "metres": 1.0, "tint": "texture", "height": 0.012 },
+    { "key": "oak", "label": "Oak veneer", "source": "polyhaven", "id": "oak_veneer_01", "metres": 1.83, "tint": "texture", "height": 0.0 },
+    { "key": "concrete", "label": "Poured concrete", "source": "polyhaven", "id": "concrete_floor_01", "metres": 2.0, "tint": "paint", "height": 0.003 },
+    { "key": "siding", "label": "Lap siding", "source": "polyhaven", "id": "exterior_wall_cladding_03", "metres": 1.96, "tint": "paint", "height": 0.012 },
+    { "key": "steel", "label": "Brushed steel", "source": "ambientcg", "id": "Metal032", "metres": 1.0, "tint": "paint", "height": 0.0 },
+    { "key": "tile", "label": "White tile", "source": "polyhaven", "id": "long_white_tiles", "metres": 1.27, "tint": "paint", "height": 0.003 },
+    { "key": "shingles", "label": "Asphalt shingles", "source": "polyhaven", "id": "grey_roof_01", "metres": 8.0, "tint": "paint", "height": 0.012 },
+    { "key": "maple", "label": "Maple planks", "source": "polyhaven", "id": "laminate_floor_02", "metres": 1.7, "tint": "texture", "height": 0.001 },
+    { "key": "stucco", "label": "Stucco", "source": "ambientcg", "id": "Plaster001", "metres": 2.0, "tint": "paint", "height": 0.004 },
+    { "key": "lawn", "label": "Lawn", "source": "ambientcg", "id": "Grass004", "metres": 1.4, "tint": "texture", "height": 0.01 }
+  ],
+  "skies": [
+    { "key": "partly-cloudy", "label": "Partly cloudy", "id": "pretoria_gardens" },
+    { "key": "clear-noon", "label": "Clear midday", "id": "noon_grass" },
+    { "key": "afternoon", "label": "Afternoon", "id": "evening_meadow" },
+    { "key": "overcast", "label": "Overcast", "id": "suburban_soccer_park" }
+  ]
+}

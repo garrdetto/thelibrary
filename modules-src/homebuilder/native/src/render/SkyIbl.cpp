@@ -20,7 +20,22 @@ bool SkyIbl::create(const wgpu::Device& device) {
     {Kind::Texture, compute, wgpu::TextureViewDimension::Cube},
     {Kind::Sampler, compute},
     {Kind::StorageTexture, compute, wgpu::TextureViewDimension::e2DArray, kFormat},
+    {Kind::Texture, compute},
+    {Kind::Sampler, compute},
   });
+  {
+    wgpu::SamplerDescriptor panorama{};
+    panorama.label = "panorama";
+    panorama.addressModeU = wgpu::AddressMode::Repeat;
+    panorama.addressModeV = wgpu::AddressMode::ClampToEdge;
+    panorama.magFilter = wgpu::FilterMode::Linear;
+    panorama.minFilter = wgpu::FilterMode::Linear;
+    panorama.mipmapFilter = wgpu::MipmapFilterMode::Linear;
+    panoramaSampler_ = device.CreateSampler(&panorama);
+    placeholderPanoramaTexture_ = gpu::createTexture(device, "panorama placeholder", 1, 1, 1, wgpu::TextureFormat::RGBA8Unorm,
+      wgpu::TextureUsage::TextureBinding);
+    placeholderPanorama_ = placeholderPanoramaTexture_.CreateView();
+  }
   const wgpu::PipelineLayout pipelineLayout = gpu::createPipelineLayout(device, "ibl", {layout_});
   const wgpu::ShaderModule module = gpu::createShader(device, "ibl", {shaders::k_common, shaders::k_sky_model, shaders::k_ibl});
   environmentPipeline_ = gpu::createComputePipeline(device, "ibl environment", module, "environment", pipelineLayout);
@@ -59,14 +74,15 @@ bool SkyIbl::create(const wgpu::Device& device) {
 }
 
 void SkyIbl::dispatch(wgpu::CommandEncoder& encoder, const wgpu::Device& device, const wgpu::ComputePipeline& pipeline,
-  const wgpu::TextureView& source, const wgpu::TextureView& target, uint32_t size, const Params& params) {
+  const wgpu::TextureView& source, const wgpu::TextureView& target, uint32_t size, const Params& params, const wgpu::TextureView& panorama) {
   if (uniformCursor_ >= uniforms_.size()) {
     uniforms_.push_back(gpu::createBuffer(device, "ibl params", sizeof(Params), wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst));
   }
   const wgpu::Buffer& uniform = uniforms_[uniformCursor_++];
   device.GetQueue().WriteBuffer(uniform, 0, &params, sizeof(params));
   const wgpu::BindGroup group = gpu::createBindGroup(device, "ibl", layout_, {
-    gpu::bindBuffer(uniform), gpu::bindView(source), gpu::bindSampler(sampler_), gpu::bindView(target),
+    gpu::bindBuffer(uniform), gpu::bindView(source), gpu::bindSampler(sampler_), gpu::bindView(target), gpu::bindView(panorama),
+    gpu::bindSampler(panoramaSampler_),
   });
   wgpu::ComputePassEncoder pass = encoder.BeginComputePass();
   pass.SetPipeline(pipeline);
@@ -76,33 +92,36 @@ void SkyIbl::dispatch(wgpu::CommandEncoder& encoder, const wgpu::Device& device,
   pass.End();
 }
 
-void SkyIbl::update(const wgpu::Device& device, const glm::vec3& sunDirection) {
+void SkyIbl::update(const wgpu::Device& device, const glm::vec3& sunDirection, const SkyParams& sky, const wgpu::TextureView& panoramaView,
+  float panoramaLod) {
   uniformCursor_ = 0;
   const glm::vec4 sun(glm::normalize(sunDirection), 0.0f);
+  const wgpu::TextureView& panorama = panoramaView ? panoramaView : placeholderPanorama_;
   wgpu::CommandEncoder encoder = device.CreateCommandEncoder();
 
   dispatch(encoder, device, environmentPipeline_, placeholderCube_,
     gpu::createView(environment_, wgpu::TextureViewDimension::e2DArray, 0, 1, 0, 6), kEnvironmentSize,
-    {sun, glm::vec4(static_cast<float>(kEnvironmentSize), 0.0f, 0.0f, 0.0f)});
+    {sun, glm::vec4(static_cast<float>(kEnvironmentSize), panoramaLod, 0.0f, 0.0f), sky}, panorama);
 
   for (uint32_t mip = 1; mip < kEnvironmentMips; ++mip) {
     const uint32_t size = kEnvironmentSize >> mip;
     dispatch(encoder, device, downsamplePipeline_,
       gpu::createView(environment_, wgpu::TextureViewDimension::Cube, mip - 1, 1, 0, 6),
       gpu::createView(environment_, wgpu::TextureViewDimension::e2DArray, mip, 1, 0, 6), size,
-      {sun, glm::vec4(static_cast<float>(size), 0.0f, 0.0f, 0.0f)});
+      {sun, glm::vec4(static_cast<float>(size), 0.0f, 0.0f, 0.0f), sky}, panorama);
   }
 
   dispatch(encoder, device, irradiancePipeline_, environmentCube_,
     gpu::createView(irradiance_, wgpu::TextureViewDimension::e2DArray, 0, 1, 0, 6), kIrradianceSize,
-    {sun, glm::vec4(static_cast<float>(kIrradianceSize), 0.0f, 4.0f, static_cast<float>(kEnvironmentSize))});
+    {sun, glm::vec4(static_cast<float>(kIrradianceSize), 0.0f, 4.0f, static_cast<float>(kEnvironmentSize)), sky}, panorama);
 
   for (uint32_t mip = 0; mip < kPrefilterMips; ++mip) {
     const uint32_t size = kPrefilterSize >> mip;
     const float roughness = static_cast<float>(mip) / static_cast<float>(kPrefilterMips - 1);
     dispatch(encoder, device, prefilterPipeline_, environmentCube_,
       gpu::createView(prefilter_, wgpu::TextureViewDimension::e2DArray, mip, 1, 0, 6), size,
-      {sun, glm::vec4(static_cast<float>(size), roughness, static_cast<float>(kEnvironmentMips - 1), static_cast<float>(kEnvironmentSize))});
+      {sun, glm::vec4(static_cast<float>(size), roughness, static_cast<float>(kEnvironmentMips - 1), static_cast<float>(kEnvironmentSize)), sky},
+      panorama);
   }
 
   wgpu::CommandBuffer commands = encoder.Finish();
