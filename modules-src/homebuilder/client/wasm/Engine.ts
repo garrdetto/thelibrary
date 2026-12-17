@@ -269,6 +269,16 @@ export class Engine {
     return textDecoder.decode(heap.slice(pointer, end))
   }
 
+  /** The newest undo steps in words ("Add wall", "Move door"), newest first. */
+  history(count: number): string[] {
+    const pointer = this.wasm._hb_history(count)
+    const heap = this.wasm.HEAPU8
+    let end = pointer
+    while (heap[end] !== 0) end++
+    const text = textDecoder.decode(heap.slice(pointer, end))
+    return text ? text.split('\n') : []
+  }
+
   copyPixels(pointer: number, bytes: number): Uint8Array {
     return this.wasm.HEAPU8.slice(pointer, pointer + bytes)
   }

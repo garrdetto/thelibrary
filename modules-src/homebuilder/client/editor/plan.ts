@@ -1,7 +1,8 @@
-import { ObjectKind, emptyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, emptyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogIndex, catalogModel } from './catalog'
 import { finishes } from './finishes'
+import { DOOR_STYLES, WINDOW_STYLES } from '../../shared/project'
 
 export type Point = [number, number]
 
@@ -23,8 +24,11 @@ export type Plan = {
   paths: ObjectRecord[]
 }
 
-export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle'
-export type Snap = { point: Point; kind: SnapKind; wall?: number }
+export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle' | 'align' | 'length'
+/** A snapped point; `guides` are the corners it lines up with, `match` the length of an existing wall it matches. */
+export type Snap = { point: Point; kind: SnapKind; wall?: number; guides?: Point[]; match?: number }
+const ALIGN_REACH = 0.25
+const LENGTH_REACH = 0.2
 export type WallEnd = { id: number; end: 'a' | 'b' }
 
 const roofStyles = ['gable', 'hip', 'shed', 'flat'] as const
@@ -54,8 +58,11 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
     }
     case 'wall': {
       const record = emptyRecord(ObjectKind.Wall)
+      const wainscot = raw.wainscot && typeof raw.wainscot === 'object' ? (raw.wainscot as Record<string, unknown>) : null
       return {
         ...record,
+        style: wainscot ? finishIndex(wainscot.finish, 'brick-red') : 0,
+        overhang: wainscot ? num(wainscot.height) : 0,
         id,
         level: num(raw.level),
         a: pair(raw.a),
@@ -76,6 +83,7 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         position: [num(raw.offset), num(raw.sill), 0],
         size: [num(raw.width, 0.9), num(raw.height, 2.1), 0],
         finish: finishIndex(raw.finish, 'trim-white'),
+        style: Math.max(0, (raw.kind === 'door' ? (DOOR_STYLES as readonly string[]) : (WINDOW_STYLES as readonly string[])).indexOf(raw.style as string)),
       }
     }
     case 'roof': {
@@ -219,13 +227,49 @@ export function snapPoint(plan: Plan, level: number, raw: Point, options: { from
   }
   if (bestEnd) return { point: [...bestEnd], kind: 'end' }
   const from = options.from
+  const corners: Point[] = []
+  const lengths: number[] = []
+  for (const wall of plan.walls) {
+    if (wall.level !== level || exclude.includes(wall.id)) continue
+    lengths.push(round(wallLength(wall)))
+    for (const end of [wall.a, wall.b]) {
+      if (from && distance(end, from) < JOIN_TOLERANCE) continue
+      if (!corners.some((corner) => distance(corner, end) < JOIN_TOLERANCE)) corners.push(end)
+    }
+  }
   if (from) {
     const length = distance(from, raw)
     if (length > 1e-3) {
       const angle = snapTo(Math.atan2(raw[1] - from[1], raw[0] - from[0]), ANGLE_STEP)
+      const dir: Point = [Math.cos(angle), Math.sin(angle)]
+      const along = (t: number): Point => [round(from[0] + dir[0] * t), round(from[1] + dir[1] * t)]
+      const tolerance = Math.max(reach, length * Math.sin(ANGLE_STEP / 2) + GRID)
+      // Along the locked angle: line the corner up with another wall's corner, or match another wall's length, before the grid.
+      let pick: { t: number; kind: SnapKind; guides?: Point[]; match?: number } | null = null
+      for (const corner of corners) {
+        for (const axis of [0, 1] as const) {
+          if (Math.abs(dir[axis]) < 0.2) continue
+          const t = (corner[axis] - from[axis]) / dir[axis]
+          if (t < GRID || Math.abs(t - length) > ALIGN_REACH) continue
+          if (!pick || Math.abs(t - length) < Math.abs(pick.t - length)) pick = { t, kind: 'align', guides: [[...corner]] }
+        }
+      }
+      if (!pick) {
+        for (const other of lengths) {
+          if (Math.abs(other - length) > LENGTH_REACH) continue
+          if (!pick || Math.abs(other - length) < Math.abs(pick.t - length)) pick = { t: other, kind: 'length', match: other }
+        }
+      }
+      if (pick) {
+        const point = along(pick.t)
+        if (distance(point, raw) <= tolerance) {
+          const onWall = nearestWall(plan, level, point, JOIN_TOLERANCE * 2, exclude)
+          return { point: clampToLot(plan, point), kind: pick.kind, wall: onWall?.wall.id, guides: pick.guides, match: pick.match }
+        }
+      }
       const snappedLength = Math.max(GRID, snapTo(length, GRID))
-      const point: Point = [round(from[0] + Math.cos(angle) * snappedLength), round(from[1] + Math.sin(angle) * snappedLength)]
-      if (distance(point, raw) <= Math.max(reach, length * Math.sin(ANGLE_STEP / 2) + GRID)) {
+      const point = along(snappedLength)
+      if (distance(point, raw) <= tolerance) {
         const onWall = nearestWall(plan, level, point, JOIN_TOLERANCE * 2, exclude)
         return { point: clampToLot(plan, point), kind: 'angle', wall: onWall?.wall.id }
       }
@@ -239,7 +283,44 @@ export function snapPoint(plan: Plan, level: number, raw: Point, options: { from
     const point: Point = [round(onWall.wall.a[0] + (onWall.wall.b[0] - onWall.wall.a[0]) * t), round(onWall.wall.a[1] + (onWall.wall.b[1] - onWall.wall.a[1]) * t)]
     return { point, kind: 'wall', wall: onWall.wall.id }
   }
-  return { point: clampToLot(plan, [round(snapTo(raw[0], GRID)), round(snapTo(raw[1], GRID))]), kind: 'grid' }
+  // Off the angle steps: line up with other corners across or along the lot, then the grid.
+  const point: Point = [round(snapTo(raw[0], GRID)), round(snapTo(raw[1], GRID))]
+  const guides: Point[] = []
+  for (const axis of [0, 1] as const) {
+    let best: Point | null = null
+    for (const corner of corners) {
+      if (Math.abs(corner[axis] - raw[axis]) <= ALIGN_REACH && (!best || Math.abs(corner[axis] - raw[axis]) < Math.abs(best[axis] - raw[axis]))) best = corner
+    }
+    if (best) {
+      point[axis] = best[axis]
+      guides.push([...best])
+    }
+  }
+  if (guides.length) return { point: clampToLot(plan, point), kind: 'align', guides }
+  return { point: clampToLot(plan, point), kind: 'grid' }
+}
+
+/**
+ * The angle a new wall from `start` to `end` turns from the wall it continues (`previous` is that wall's far end), in degrees:
+ * 0 runs straight on, 90 is a square corner, 45 a half turn. Null when there is no wall to measure from.
+ */
+export function turnFrom(previous: Point | null, start: Point, end: Point): number | null {
+  if (!previous) return null
+  const a = Math.atan2(start[1] - previous[1], start[0] - previous[0])
+  const b = Math.atan2(end[1] - start[1], end[0] - start[0])
+  let turn = Math.abs(((b - a) * 180) / Math.PI) % 360
+  if (turn > 180) turn = 360 - turn
+  return Math.round(turn * 10) / 10
+}
+
+/** The far end of a wall on `level` that ends at `point` (the wall a new one drawn from there continues), if any. */
+export function wallEndingAt(plan: Plan, level: number, point: Point, exclude: number[] = []): Point | null {
+  for (const wall of plan.walls) {
+    if (wall.level !== level || exclude.includes(wall.id)) continue
+    if (distance(wall.b, point) <= JOIN_TOLERANCE) return [...wall.a]
+    if (distance(wall.a, point) <= JOIN_TOLERANCE) return [...wall.b]
+  }
+  return null
 }
 
 /** Every wall end on `level` that sits on `point` (the corner a node drag moves together). */
@@ -319,7 +400,9 @@ export const defaultWall = (level: number, a: Point, b: Point): ObjectRecord => 
   finish2: finishIndex('drywall-white', 'drywall-white'),
 })
 
-export const defaultOpening = (kind: number, host: number, offset: number): ObjectRecord =>
+export const defaultOpening = (kind: number, host: number, offset: number, style = 0): ObjectRecord =>
   kind === ObjectKind.Door
-    ? { ...emptyRecord(ObjectKind.Door), host, position: [offset, 0, 0], size: [0.9, 2.1, 0], finish: finishIndex('wood-oak', 'wood-oak') }
-    : { ...emptyRecord(ObjectKind.Window), host, position: [offset, 0.9, 0], size: [1.2, 1.2, 0], finish: finishIndex('trim-white', 'trim-white') }
+    ? style >= DoorStyle.GarageRaised
+      ? { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [2.75, 2.15, 0], finish: finishIndex('trim-white', 'trim-white') }
+      : { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [style === DoorStyle.French || style === DoorStyle.Sliding ? 1.8 : 0.9, 2.1, 0], finish: finishIndex('wood-oak', 'wood-oak') }
+    : { ...emptyRecord(ObjectKind.Window), host, style, position: [offset, 0.9, 0], size: [1.2, 1.2, 0], finish: finishIndex('trim-white', 'trim-white') }

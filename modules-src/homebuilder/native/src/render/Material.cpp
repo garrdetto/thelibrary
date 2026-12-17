@@ -34,8 +34,13 @@ GpuMaterial applyGlossRule(const Material& material) {
 GpuMaterial packMaterial(const Material& material, const TextureSetInfo* set, bool loaded) {
   GpuMaterial out = applyGlossRule(material);
   if (!set || !loaded) return out;
-  out.texture = glm::vec4(1.0f / std::max(set->metres, 0.05f), set->height, set->paint ? 1.0f : 0.0f, 1.0f);
+  out.texture = glm::vec4(1.0f / std::max(set->metres, 0.05f), set->height, material.recolour ? 2.0f : set->paint ? 1.0f : 0.0f, 1.0f);
   const glm::vec3 average = glm::max(set->average, glm::vec3(0.02f));
+  if (material.recolour) {
+    const float luma = std::max(glm::dot(average, glm::vec3(0.2126f, 0.7152f, 0.0722f)), 0.02f);
+    out.tint = glm::vec4(glm::clamp(glm::vec3(out.baseColor) / luma, glm::vec3(0.0f), glm::vec3(8.0f)), out.tint.w);
+    return out;
+  }
   out.tint = glm::vec4(glm::clamp(glm::vec3(out.baseColor) / average, glm::vec3(0.0f), glm::vec3(8.0f)), out.tint.w);
   return out;
 }

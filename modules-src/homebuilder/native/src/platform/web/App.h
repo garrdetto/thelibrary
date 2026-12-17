@@ -39,6 +39,8 @@ public:
   void newDocument(float width, float depth);
   void setName(const char* text, uint32_t length);
   const char* message() const { return message_.c_str(); }
+  /** The newest `count` undo steps described in words, one per line, newest first. */
+  const char* history(uint32_t count);
   void releaseCapture();
   void simulateDeviceLoss() { device_.simulateLoss(); }
 
@@ -92,6 +94,7 @@ private:
   doc::ObjectId sentSelected_ = ~0u;
   std::string documentText_;
   std::string message_;
+  std::string historyText_;
   std::vector<float> roomData_;
 
   uint32_t captureWidth_ = 0;

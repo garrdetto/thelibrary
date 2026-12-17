@@ -68,6 +68,10 @@ const shortTrackTracks = [{ id: 'prison-v2', name: 'Prison Speedway (0.29 mi)' }
 
 const genreOptions = ['Indie pop', 'Pop', 'Pop-punk', 'Rap', 'Old school rap', 'Trap', 'Drill', 'Boyband pop', 'R&B / Soul', 'Hip-hop', 'Emo', 'Punk rock', 'Metal', 'Grunge', 'Country', 'Folk', 'Alternative rock', 'Indie rock', 'Electronic', 'EDM', 'Reggaeton', 'Afrobeats', 'K-pop', 'Funk', 'Blues', 'Jazz', 'Gospel']
 
+
+/** Modules that work best with the whole width of the page (editors with side panels). */
+const wideModuleIds: ReadonlySet<string> = new Set(['homebuilder'])
+
 function BrandMark({ small = false }: { small?: boolean }) {
   return <span className={`brand-mark ${small ? 'small' : ''}`} aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M8 11.5c4.2-1.6 8.3-1.2 12 1.6v16.4c-3.7-2.8-7.8-3.2-12-1.6V11.5Z" stroke="currentColor" strokeOpacity=".55" strokeWidth="2.1" strokeLinejoin="round"/><path d="M32 11.5c-4.2-1.6-8.3-1.2-12 1.6v16.4c3.7-2.8 7.8-3.2 12-1.6V11.5Z" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round"/><path d="M24 17v7h4" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
 }
@@ -539,7 +543,7 @@ function Studio() {
 
     <main className={`main-panel${activePlay ? ' is-playing' : ''}`}><RecordResetProvider>
       <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20}/></button><div className="top-welcome"><h1>{access.username ? <><span className="top-welcome-long">Welcome back, </span><span className="top-welcome-short">Hi, </span><em>{access.username}</em></> : <>Welcome to <em>the library</em></>}</h1><div className="breadcrumb"><span>the library</span><span className="breadcrumb-slash">/</span><strong>{activeLabel}</strong></div></div>{themePicker()}<div className="cloud-badge"><span/><Cloud size={14}/> Cloud-powered</div>{access.isAdmin && <button className="admin-top-button" onClick={() => switchView('admin')} disabled={busy}>Admin</button>}{accountReady && (access.username ? <button type="button" className="top-account" aria-label="Sign out" onClick={() => void signOut()}><LogOut size={14} aria-hidden="true"/><span className="top-account-label">Sign out</span></button> : view !== 'home' && <button type="button" className="top-account is-signin" onClick={() => switchView('home')}>Sign in</button>)}</header>
-      <div className={`workspace-content ${adminStudio ? 'admin-studio-content admin-content' : view === 'admin' ? 'admin-content' : view === 'chat' ? 'chat-content': view === 'racing' || view === 'oval' ? 'racing-content' : view === 'park' || view === 'park2' ? 'park-content' : view === 'lens' ? 'lens-content' : view === 'pool' ? 'pool-content' : activePlay ? `play-content${activePlay.id === 'shorttrack' || activePlay.id === 'fairway' || hasScoreBoard(activePlay.id) ? ' has-board' : ''}` : view === 'home' ? 'hub-content' : ''}`}>
+      <div className={`workspace-content ${adminStudio ? 'admin-studio-content admin-content' : view === 'admin' ? 'admin-content' : view === 'chat' ? 'chat-content': view === 'racing' || view === 'oval' ? 'racing-content' : view === 'park' || view === 'park2' ? 'park-content' : view === 'lens' ? 'lens-content' : view === 'pool' ? 'pool-content' : activePlay ? `play-content${activePlay.id === 'shorttrack' || activePlay.id === 'fairway' || hasScoreBoard(activePlay.id) ? ' has-board' : ''}${wideModuleIds.has(activePlay.id) ? ' is-wide' : ''}` : view === 'home' ? 'hub-content' : ''}`}>
         {error && <div className="error-banner" role="alert"><Info size={18}/><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss error"><X size={16}/></button></div>}
 
         {view === 'home' && access.username && <ScoreNotices username={access.username} onOpen={id => switchView(id)}/>}

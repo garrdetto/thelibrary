@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 
 export const CommandType = {
   SetQuality: 1,
@@ -70,15 +70,23 @@ export const DeckStyle = { Railings: 0xf, PostLights: 1 << 4, StairLights: 1 << 
 
 export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3 } as const
 
+/** Door styles (native doc::DoorStyle); garage doors start at FIRST_GARAGE_STYLE. Window styles (native doc::WindowStyle). */
+export const DoorStyle = {
+  Flush: 0, Panel: 1, HalfGlass: 2, FullGlass: 3, French: 4, Sliding: 5, Dutch: 6, Barn: 7,
+  GarageRaised: 8, GarageCarriage: 9, GarageFlush: 10, GarageGlass: 11, GarageRibbed: 12,
+} as const
+export const FIRST_GARAGE_STYLE = 8
+export const WindowStyle = { Standard: 0, Picture: 1, DoubleHung: 2, Colonial: 3, Casement: 4, Sliding: 5, Prairie: 6, Transom: 7, Awning: 8 } as const
+
 export const WallView = { Full: 0, Cutaway: 1, Low: 2, Hidden: 3 } as const
 
 export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
 
 /**
  * One record for every kind (native/src/doc/Document.h). Blocks use position, yaw, size and finish. Walls use a, b,
- * level, size[1] (height), thickness, finish (outside) and finish2 (inside). Doors and windows use host,
- * position[0] (offset of the centre from the wall start), position[1] (sill), size[0] (width), size[1] (height) and
- * finish. Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
+ * level, size[1] (height), thickness, finish (outside), finish2 (inside), and a wainscot on the outside: overhang its
+ * height (0 for none) and style its finish. Doors and windows use host, position[0] (offset of the centre from the wall
+ * start), position[1] (sill), size[0] (width), size[1] (height), finish and style (DoorStyle or WindowStyle). Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
  * overhang, level, finish (roofing) and finish2 (gable ends). Items use model (catalog index), size, level and either
  * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
  * position[1] (height above the floor) and position[2] (±1, the wall's side).

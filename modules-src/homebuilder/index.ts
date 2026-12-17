@@ -1,6 +1,8 @@
 import { startHomeBuilder } from './client/main'
+import { mountPanels } from './client/ui/Panels'
 
 const stage = document.getElementById('stage') as HTMLDivElement
+mountPanels()
 
 startHomeBuilder(stage).catch((error: unknown) => {
   console.error(error)

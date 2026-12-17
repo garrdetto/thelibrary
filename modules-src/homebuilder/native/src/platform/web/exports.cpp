@@ -69,6 +69,8 @@ EMSCRIPTEN_KEEPALIVE void hb_doc_set_name(const char* text, uint32_t length) { a
 
 EMSCRIPTEN_KEEPALIVE const char* hb_message() { return app().message(); }
 
+EMSCRIPTEN_KEEPALIVE const char* hb_history(uint32_t count) { return app().history(count); }
+
 EMSCRIPTEN_KEEPALIVE void hb_capture_release() { app().releaseCapture(); }
 
 EMSCRIPTEN_KEEPALIVE void hb_debug_lose_device() { app().simulateDeviceLoss(); }

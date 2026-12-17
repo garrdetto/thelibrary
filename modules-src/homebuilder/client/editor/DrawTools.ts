@@ -1,15 +1,18 @@
 import type { Engine } from '../wasm/Engine'
-import { ObjectKind, PickKind, copyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, PickKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
-import { freeDeck, ledgerDeck, wallSide } from './deck'
+import { deckCorners, deckHitsHouse, fitDeck, freeDeck, ledgerDeck, wallSide, yawAlong } from './deck'
 import { defaultPath, defaultPathSettings, smoothBends, snapPathPoint } from './path'
 import type { PathSettings, PathSnap } from './path'
-import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint } from './plan'
+import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint, turnFrom, wallEndingAt } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'window' | 'deck' | 'path'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'deck' | 'path'
 
-type DeckStart = { kind: 'free'; corner: Point } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
+type DeckStart = { kind: 'free'; corner: Point; yaw: number } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
+
+/** A measurement shown beside the cursor while drawing: its text, where it sits in plan, and the corners a point lines up with. */
+export type Measure = { text: string; at: Point; from?: Point; guides?: Point[] }
 
 export type ToolHost = {
   engine: Engine
@@ -20,7 +23,14 @@ export type ToolHost = {
   announce: (text: string) => void
   status: (text: string) => void
   select: (id: number) => void
+  /** Shows (or with null hides) the live measurement while drawing. */
+  measure: (measure: Measure | null) => void
+  /** Whether a plan point is inside a room on a level (the house a deck must stay out of). */
+  inRoom: (level: number, point: Point) => boolean
 }
+
+/** How far a free deck's first corner may be from a wall for the deck to line up with that wall. */
+const DECK_ALIGN_REACH = 2
 
 const MIN_WALL = 0.1
 
@@ -30,15 +40,18 @@ const snapNames: Record<Snap['kind'], string> = {
   end: 'wall end',
   wall: 'on a wall',
   angle: 'angle',
+  align: 'lined up with a corner',
+  length: 'same length as another wall',
 }
 
 const toolHints: Record<ToolName, string> = {
   select: '',
-  wall: 'Wall: click to start, click again for each corner. Enter or double-click finishes, Escape stops. Alt turns off snapping.',
-  room: 'Room: click one corner, then the opposite corner. Escape stops.',
-  door: 'Door: click a wall to put a door in it.',
-  window: 'Window: click a wall to put a window in it.',
-  deck: 'Deck: click the face of a wall to start a deck on a ledger there, or open ground for a free-standing one; click again for the far corner. Escape stops.',
+  wall: 'Wall: press and drag to draw one wall, or click corner by corner. Enter or double-click finishes, Escape stops. Alt turns off snapping.',
+  room: 'Room: drag from one corner to the opposite one, or click both corners. Escape stops.',
+  door: 'Door: click a wall to put a door in it. Choose its style in the panel.',
+  garage: 'Garage door: click a wall to put a garage door in it. Choose its style in the panel.',
+  window: 'Window: click a wall to put a window in it. Choose its style in the panel.',
+  deck: 'Deck: drag out from the face of a wall for a deck on a ledger there, or across open ground for a free-standing one (clicking both corners works too). Decks stop at the house and line up with angled walls. Escape stops.',
   path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
 }
 
@@ -51,6 +64,10 @@ const pathSnapNames: Record<PathSnap['kind'], string> = { free: 'no snap', grid:
 export class DrawTools {
   tool: ToolName = 'select'
   private chainStart: Point | null = null
+  /** The far end of the wall the current segment continues, to measure the turn from. */
+  private previous: Point | null = null
+  /** True while a press-and-drag is drawing: its release places the piece and ends the chain. */
+  private dragging = false
   private segmentStart: Point | null = null
   private corner: Point | null = null
   private deckStart: DeckStart | null = null
@@ -78,6 +95,32 @@ export class DrawTools {
     return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
   }
 
+  /** Tools that draw by pressing and dragging. */
+  get draggable() {
+    return this.tool === 'wall' || this.tool === 'room' || this.tool === 'deck'
+  }
+
+  /** A press-and-drag began at this point: it starts the piece there unless a click already did. */
+  dragStart(ground: Point | null, free: boolean, hit: PickHit | null) {
+    this.dragging = true
+    if (this.tool === 'wall' && !this.segmentStart) this.clickWall(ground, free)
+    else if (this.tool === 'room' && !this.corner) this.clickRoom(ground, free)
+    else if (this.tool === 'deck' && !this.deckStart) this.clickDeck(ground, free, hit)
+  }
+
+  /** The drag was released here: places the piece, and a dragged wall ends its chain (the next drag snaps to its end). */
+  dragEnd(ground: Point | null, free: boolean, hit: PickHit | null) {
+    this.click(ground, free, hit)
+    this.dragging = false
+    if (this.tool === 'wall' && this.segmentStart && !this.busy) {
+      this.segmentStart = null
+      this.chainStart = null
+      this.previous = null
+      this.host.measure(null)
+      this.host.status(toolHints.wall)
+    }
+  }
+
   setTool(tool: ToolName) {
     this.cancel()
     this.tool = tool
@@ -92,8 +135,11 @@ export class DrawTools {
     this.pathPlaced = []
     this.chainStart = null
     this.segmentStart = null
+    this.previous = null
     this.corner = null
     this.deckStart = null
+    this.dragging = false
+    this.host.measure(null)
     if (had) this.host.status(toolHints[this.tool])
     return had
   }
@@ -121,7 +167,7 @@ export class DrawTools {
   hover(ground: Point | null, free: boolean, hit: PickHit | null) {
     if (this.tool === 'wall') this.hoverWall(ground, free)
     else if (this.tool === 'room') this.hoverRoom(ground, free)
-    else if (this.tool === 'door' || this.tool === 'window') this.hoverOpening(ground, hit)
+    else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.hoverOpening(ground, hit)
     else if (this.tool === 'deck') this.hoverDeck(ground, free, hit)
     else if (this.tool === 'path') this.hoverPath(ground, free)
   }
@@ -129,7 +175,7 @@ export class DrawTools {
   click(ground: Point | null, free: boolean, hit: PickHit | null) {
     if (this.tool === 'wall') this.clickWall(ground, free)
     else if (this.tool === 'room') this.clickRoom(ground, free)
-    else if (this.tool === 'door' || this.tool === 'window') this.clickOpening(ground, hit)
+    else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.clickOpening(ground, hit)
     else if (this.tool === 'deck') this.clickDeck(ground, free, hit)
     else if (this.tool === 'path') this.clickPath(ground, free)
   }
@@ -192,12 +238,18 @@ export class DrawTools {
     const start = this.segmentStart
     if (!start) {
       this.host.status(`${toolHints.wall} (${snapNames[snap.kind]})`)
+      this.host.measure(snap.guides?.length ? { text: '', at: snap.point, guides: snap.guides } : null)
       return
     }
     const length = distance(start, snap.point)
     if (length < MIN_WALL) return
     this.showPreview([defaultWall(this.host.level(), [...start], snap.point)])
-    this.host.status(`Wall ${length.toFixed(2)} m (${snapNames[snap.kind]}). Click to place, Enter to finish, Escape to stop.`)
+    const turn = turnFrom(this.previous, start, snap.point)
+    const bearing = Math.round(((Math.atan2(-(snap.point[1] - start[1]), snap.point[0] - start[0]) * 180) / Math.PI + 360) % 360)
+    const angle = turn !== null ? `${turn}° from the last wall` : `${bearing}°`
+    this.host.measure({ text: `${length.toFixed(2)} m · ${angle}`, at: [(start[0] + snap.point[0]) / 2, (start[1] + snap.point[1]) / 2], from: start, guides: snap.guides })
+    const action = this.dragging ? 'Release to place' : 'Click to place, Enter to finish'
+    this.host.status(`Wall ${length.toFixed(2)} m, ${angle} (${snapNames[snap.kind]}${snap.match ? ` ${snap.match.toFixed(2)} m` : ''}). ${action}, Escape to stop.`)
   }
 
   private clickWall(ground: Point | null, free: boolean) {
@@ -207,7 +259,9 @@ export class DrawTools {
     if (!start) {
       this.chainStart = snap.point
       this.segmentStart = snap.point
-      this.host.status('Click the end of this wall. Enter or double-click finishes, Escape stops.')
+      // Starting on the end of a wall continues it, so the turn is measured from that wall.
+      this.previous = wallEndingAt(this.host.plan(), this.host.level(), snap.point, this.excluded())
+      this.host.status(this.dragging ? 'Drag to the end of this wall and release.' : 'Click the end of this wall. Enter or double-click finishes, Escape stops.')
       return
     }
     if (distance(start, snap.point) < MIN_WALL) return
@@ -221,6 +275,7 @@ export class DrawTools {
       this.host.announce(`Wall added, ${length.toFixed(2)} m. The walls close a loop.`)
       return
     }
+    this.previous = start
     this.segmentStart = snap.point
     this.host.announce(`Wall added, ${length.toFixed(2)} m.`)
   }
@@ -246,7 +301,8 @@ export class DrawTools {
     const depth = Math.abs(snap.point[1] - corner[1])
     if (width < MIN_WALL || depth < MIN_WALL) return
     this.showPreview(this.roomWalls(corner, snap.point))
-    this.host.status(`Room ${width.toFixed(2)} × ${depth.toFixed(2)} m. Click to place, Escape to stop.`)
+    this.host.measure({ text: `${width.toFixed(2)} × ${depth.toFixed(2)} m · ${(width * depth).toFixed(1)} m²`, at: [(corner[0] + snap.point[0]) / 2, (corner[1] + snap.point[1]) / 2], guides: snap.guides })
+    this.host.status(`Room ${width.toFixed(2)} × ${depth.toFixed(2)} m. ${this.dragging ? 'Release' : 'Click'} to place, Escape to stop.`)
   }
 
   private clickRoom(ground: Point | null, free: boolean) {
@@ -264,6 +320,7 @@ export class DrawTools {
     this.hoverRoom(ground, free)
     if (!this.commitPreview().length) return
     this.corner = null
+    this.host.measure(null)
     this.host.status(toolHints.room)
     this.host.announce(`Room walls added, ${width.toFixed(2)} × ${depth.toFixed(2)} m.`)
   }
@@ -285,19 +342,20 @@ export class DrawTools {
 
   private hoverOpening(ground: Point | null, hit: PickHit | null) {
     const found = this.hostWall(ground, hit)
-    const name = this.tool === 'door' ? 'door' : 'window'
+    const name = this.tool === 'door' ? 'door' : this.tool === 'garage' ? 'garage door' : 'window'
     this.host.status(found ? `Click to put a ${name} in wall #${found.wall.id}.` : toolHints[this.tool])
   }
 
   private clickOpening(ground: Point | null, hit: PickHit | null) {
     const found = this.hostWall(ground, hit)
-    const kind = this.tool === 'door' ? ObjectKind.Door : ObjectKind.Window
-    const name = this.tool === 'door' ? 'Door' : 'Window'
+    const kind = this.tool === 'window' ? ObjectKind.Window : ObjectKind.Door
+    const name = this.tool === 'door' ? 'Door' : this.tool === 'garage' ? 'Garage door' : 'Window'
     if (!found) {
       this.host.announce(`${name}s go in a wall. Click on a wall.`)
       return
     }
-    const record = defaultOpening(kind, found.wall.id, 0)
+    const record = defaultOpening(kind, found.wall.id, 0, this.tool === 'garage' ? DoorStyle.GarageRaised : 0)
+    if (this.tool === 'garage') record.size[1] = Math.min(record.size[1], Math.max(0.5, found.wall.size[1] - 0.3))
     record.position[0] = fitOpeningOffset(found.wall, found.offset, record.size[0])
     const id = this.host.createNow(record)
     if (!id) return
@@ -305,10 +363,36 @@ export class DrawTools {
     this.host.announce(`${name} added, ${round(record.size[0])} m wide.`)
   }
 
-  private deckFor(start: DeckStart, ground: Point, free: boolean): ObjectRecord {
-    if (start.kind === 'ledger') return ledgerDeck(start.wall, start.offset, start.side, ground)
-    const snap = snapPoint(this.host.plan(), this.host.level(), ground, { free, exclude: this.excluded() })
-    return freeDeck(start.corner, snap.point)
+  /** The deck from its start to the cursor, trimmed so it stays out of the house. */
+  private deckFor(start: DeckStart, ground: Point, free: boolean): { record: ObjectRecord; trimmed: boolean } {
+    const plan = this.host.plan()
+    const level = this.host.level()
+    const exclude = this.excluded()
+    const walls = { ...plan, walls: plan.walls.filter((wall) => !exclude.includes(wall.id)) }
+    const rooms = new Map<string, boolean>()
+    const inRoom = (point: Point) => {
+      const key = `${point[0].toFixed(2)},${point[1].toFixed(2)}`
+      let inside = rooms.get(key)
+      if (inside === undefined) rooms.set(key, (inside = this.host.inRoom(level, point)))
+      return inside
+    }
+    const fits = (record: ObjectRecord) => {
+      const corners = deckCorners(record, plan)
+      return !corners || !deckHitsHouse(corners, walls, level, record.host, inRoom)
+    }
+    if (start.kind === 'ledger') return fitDeck((fu, fw) => ledgerDeck(start.wall, start.offset, start.side, ground, fu, fw), fits)
+    const snap = snapPoint(plan, level, ground, { free, exclude })
+    const end = snap.point
+    const a = start.corner
+    return fitDeck((fu, fw) => {
+      // Shrink toward the first corner along the deck's own sides.
+      const radians = (start.yaw * Math.PI) / 180
+      const x: Point = [Math.cos(radians), -Math.sin(radians)]
+      const z: Point = [Math.sin(radians), Math.cos(radians)]
+      const du = ((end[0] - a[0]) * x[0] + (end[1] - a[1]) * x[1]) * fu
+      const dw = ((end[0] - a[0]) * z[0] + (end[1] - a[1]) * z[1]) * fw
+      return freeDeck(a, [a[0] + x[0] * du + z[0] * dw, a[1] + x[1] * du + z[1] * dw], undefined, start.yaw)
+    }, fits)
   }
 
   private describeDeck(record: ObjectRecord) {
@@ -323,10 +407,12 @@ export class DrawTools {
       return
     }
     if (!ground) return
-    const record = this.deckFor(start, ground, free)
+    const { record, trimmed } = this.deckFor(start, ground, free)
     if (!this.showPreview([record])) return
-    const where = start.kind === 'ledger' ? ` on wall #${start.wall.id}` : ''
-    this.host.status(`Deck ${this.describeDeck(record)}${where}. Click to place, Escape to stop.`)
+    const where = start.kind === 'ledger' ? ` on wall #${start.wall.id}` : start.yaw ? `, lined up with the wall at ${start.yaw}°` : ''
+    const corners = deckCorners(record, this.host.plan())
+    if (corners) this.host.measure({ text: `${this.describeDeck(record)}${trimmed ? ' · kept clear of the house' : ''}`, at: [(corners[0][0] + corners[2][0]) / 2, (corners[0][1] + corners[2][1]) / 2] })
+    this.host.status(`Deck ${this.describeDeck(record)}${where}${trimmed ? ', trimmed to stay out of the house' : ''}. ${this.dragging ? 'Release' : 'Click'} to place, Escape to stop.`)
   }
 
   private clickDeck(ground: Point | null, free: boolean, hit: PickHit | null) {
@@ -343,9 +429,13 @@ export class DrawTools {
         return
       }
       if (!ground) return
-      const snap = snapPoint(this.host.plan(), this.host.level(), ground, { free, exclude: this.excluded() })
-      this.deckStart = { kind: 'free', corner: snap.point }
-      this.host.status('Click the opposite corner of the deck.')
+      const plan = this.host.plan()
+      const snap = snapPoint(plan, this.host.level(), ground, { free, exclude: this.excluded() })
+      // Near a wall that is not square to the lot, the deck's sides follow that wall.
+      const near = nearestWall(plan, this.host.level(), snap.point, DECK_ALIGN_REACH)
+      const yaw = near && !free ? yawAlong(near.wall) : 0
+      this.deckStart = { kind: 'free', corner: snap.point, yaw: Math.abs(yaw % 90) < 0.5 || Math.abs((yaw % 90) - 90) < 0.5 ? 0 : yaw }
+      this.host.status(this.dragging ? 'Drag to the opposite corner of the deck and release.' : 'Click the opposite corner of the deck.')
       return
     }
     if (!ground) return
@@ -353,6 +443,7 @@ export class DrawTools {
     const placed = this.commitPreview()
     if (!placed.length) return
     this.deckStart = null
+    this.host.measure(null)
     this.host.status(toolHints.deck)
     this.host.select(placed[0].id)
     this.host.announce(`Deck added, ${this.describeDeck(placed[0])}${start.kind === 'ledger' ? `, on a ledger on wall #${start.wall.id}` : ''}.`)

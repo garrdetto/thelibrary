@@ -392,6 +392,16 @@ uint32_t App::writePick(const doc::PickHit& hit) {
   return result.kind;
 }
 
+const char* App::history(uint32_t count) {
+  flush();
+  historyText_.clear();
+  for (const std::string& line : editor_.history(count)) {
+    if (!historyText_.empty()) historyText_ += '\n';
+    historyText_ += line;
+  }
+  return historyText_.c_str();
+}
+
 uint32_t App::serialize() {
   flush();
   documentText_ = doc::toJson(editor_.document());

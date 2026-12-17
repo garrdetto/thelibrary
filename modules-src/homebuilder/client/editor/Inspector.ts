@@ -1,7 +1,8 @@
-import { DeckSide, DeckStyle, ObjectKind, copyRecord } from '../wasm/Protocol'
+import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
-import { finishes } from './finishes'
+import { finishGroups, finishIndexOf, finishes } from './finishes'
+import type { FinishGroup, FinishKey } from './finishes'
 import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
 import { round, wallLength } from './plan'
 
@@ -23,7 +24,13 @@ type ChoiceField = {
   set: (record: ObjectRecord, value: number) => void
 }
 
-type Field = NumberField | ChoiceField
+/** A heading that opens a collapsible group of the fields after it. */
+type SectionField = { type: 'section'; label: string; closed?: boolean }
+
+type Field = NumberField | ChoiceField | SectionField
+type ValueField = NumberField | ChoiceField
+
+const section = (label: string, closed = false): SectionField => ({ type: 'section', label, closed })
 
 const finishOptions = finishes.map((finish, index) => ({ value: index, label: finish.label }))
 const roofStyleOptions = [
@@ -49,10 +56,12 @@ export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
 /** What to call a record in messages and the panel title: the catalog name for items, the kind for the rest. */
 export const recordName = (record: ObjectRecord) => (record.kind === ObjectKind.Item ? catalogModel(record.model).label : kindName(record.kind))
 
-const finish = (label: string, which: 'finish' | 'finish2'): ChoiceField => ({
+const groupOptions = (group: FinishGroup) => finishGroups[group].map((key) => ({ value: finishIndexOf(key), label: finishes[finishIndexOf(key)].label }))
+
+const finish = (label: string, which: 'finish' | 'finish2', group?: FinishGroup): ChoiceField => ({
   type: 'choice',
   label,
-  options: finishOptions,
+  options: group ? groupOptions(group) : finishOptions,
   get: (record) => record[which],
   set: (record, value) => {
     record[which] = value
@@ -95,6 +104,99 @@ const wallLengthField: NumberField = {
     record.b = [round(record.a[0] + dx * value), round(record.a[1] + dz * value)]
   },
 }
+
+/** How high a wainscot starts out when one is first chosen: a common brick-to-siding line. */
+const DEFAULT_WAINSCOT = 0.9
+
+type Scheme = { label: string; main: FinishKey; lower: FinishKey | null; height?: number }
+
+/** Ready-made outside colour schemes: brick or stone below, siding above (or one finish all the way up). */
+export const exteriorSchemes: readonly Scheme[] = [
+  { label: 'Grey brick, white siding', main: 'siding-white', lower: 'brick-grey' },
+  { label: 'Light grey brick, charcoal siding', main: 'siding-charcoal', lower: 'brick-light' },
+  { label: 'White brick, navy siding', main: 'siding-navy', lower: 'brick-white' },
+  { label: 'White brick, grey siding', main: 'siding-grey', lower: 'brick-white' },
+  { label: 'Charcoal brick, white siding', main: 'siding-white', lower: 'brick-charcoal' },
+  { label: 'Red brick, cream siding', main: 'siding-cream', lower: 'brick-red' },
+  { label: 'Buff brick, sage siding', main: 'siding-sage', lower: 'brick-buff' },
+  { label: 'Tan brick, slate blue siding', main: 'siding-blue', lower: 'brick-tan' },
+  { label: 'Chocolate brick, tan siding', main: 'siding-tan', lower: 'brick-brown' },
+  { label: 'Fieldstone, charcoal siding', main: 'siding-charcoal', lower: 'stone-grey' },
+  { label: 'Ledgestone, cream siding', main: 'siding-cream', lower: 'stone-buff' },
+  { label: 'Siding only, white', main: 'siding-white', lower: null },
+  { label: 'Brick all the way up, grey', main: 'brick-grey', lower: null },
+  { label: 'Brick all the way up, white', main: 'brick-white', lower: null },
+]
+
+const schemeMatches = (scheme: Scheme, record: ObjectRecord) =>
+  record.finish === finishIndexOf(scheme.main) && (scheme.lower ? record.overhang > 0 && record.style === finishIndexOf(scheme.lower) : record.overhang <= 0)
+
+export function applyScheme(scheme: Scheme, record: ObjectRecord) {
+  record.finish = finishIndexOf(scheme.main)
+  if (!scheme.lower) {
+    record.overhang = 0
+    record.style = 0
+    return
+  }
+  record.style = finishIndexOf(scheme.lower)
+  if (record.overhang <= 0) record.overhang = Math.min(scheme.height ?? DEFAULT_WAINSCOT, record.size[1])
+}
+
+const doorStyleLabels: Record<number, string> = {
+  [DoorStyle.Flush]: 'Flush slab',
+  [DoorStyle.Panel]: 'Six-panel',
+  [DoorStyle.HalfGlass]: 'Half glass',
+  [DoorStyle.FullGlass]: 'Full glass, divided lites',
+  [DoorStyle.French]: 'French doors (pair)',
+  [DoorStyle.Sliding]: 'Sliding patio door',
+  [DoorStyle.Dutch]: 'Dutch door',
+  [DoorStyle.Barn]: 'Plank barn door',
+  [DoorStyle.GarageRaised]: 'Garage, raised panel',
+  [DoorStyle.GarageCarriage]: 'Garage, carriage house',
+  [DoorStyle.GarageFlush]: 'Garage, flush panel',
+  [DoorStyle.GarageGlass]: 'Garage, full-view glass',
+  [DoorStyle.GarageRibbed]: 'Garage, ribbed steel',
+}
+
+const doorStyleOptions = Object.entries(doorStyleLabels).map(([value, label]) => ({ value: Number(value), label }))
+
+const windowStyleOptions = [
+  { value: 0, label: 'Standard' },
+  { value: 1, label: 'Picture (one pane)' },
+  { value: 2, label: 'Double-hung' },
+  { value: 3, label: 'Colonial grid' },
+  { value: 4, label: 'Casement' },
+  { value: 5, label: 'Sliding' },
+  { value: 6, label: 'Prairie' },
+  { value: 7, label: 'With transom' },
+  { value: 8, label: 'Awning' },
+] as const
+
+const isGarage = (record: ObjectRecord) => record.kind === ObjectKind.Door && record.style >= FIRST_GARAGE_STYLE
+
+/** Switching between an entry door and a garage door also gives it that kind of door's size and finish. */
+const doorStyleField: ChoiceField = {
+  type: 'choice',
+  label: 'Door style',
+  options: doorStyleOptions,
+  get: (record) => record.style,
+  set: (record, value) => {
+    const wasGarage = isGarage(record)
+    record.style = value
+    const garage = isGarage(record)
+    if (garage && !wasGarage) {
+      record.size = [Math.max(record.size[0], 2.75), Math.max(record.size[1], 2.15), 0]
+      record.finish = finishIndexOf('trim-white')
+    } else if (!garage && wasGarage) {
+      record.size = [value === DoorStyle.French || value === DoorStyle.Sliding ? 1.8 : 0.9, 2.1, 0]
+      record.finish = finishIndexOf('wood-oak')
+    } else if ((value === DoorStyle.French || value === DoorStyle.Sliding) && record.size[0] < 1.2) {
+      record.size = [1.8, record.size[1], 0]
+    }
+  },
+}
+
+const GARAGE = 'garage'
 
 const itemSize = [axis('Width (m)', 'size', 0, 0.05, 0.05, 10), axis('Depth (m)', 'size', 2, 0.05, 0.01, 10), axis('Height (m)', 'size', 1, 0.05, 0.05, 10)]
 
@@ -279,6 +381,7 @@ const fieldsByKind: Record<string, Field[]> = {
     finish('Finish', 'finish'),
   ],
   [ObjectKind.Wall]: [
+    section('Size'),
     wallLengthField,
     axis('Height (m)', 'size', 1, 0.05, 0.3, 8),
     {
@@ -292,21 +395,83 @@ const fieldsByKind: Record<string, Field[]> = {
         record.thickness = value
       },
     },
-    finish('Outside', 'finish'),
-    finish('Inside', 'finish2'),
+    section('Outside'),
+    {
+      type: 'choice',
+      label: 'Colour scheme',
+      options: [{ value: -1, label: 'Custom' }, ...exteriorSchemes.map((scheme, index) => ({ value: index, label: scheme.label }))],
+      get: (record) => exteriorSchemes.findIndex((scheme) => schemeMatches(scheme, record)),
+      set: (record, value) => {
+        const scheme = exteriorSchemes[value]
+        if (scheme) applyScheme(scheme, record)
+      },
+    },
+    finish('Main finish (upper)', 'finish', 'exterior'),
+    {
+      type: 'choice',
+      label: 'Brick or stone below',
+      options: [{ value: -1, label: 'None' }, ...groupOptions('wainscot')],
+      get: (record) => (record.overhang > 0 ? record.style : -1),
+      set: (record, value) => {
+        if (value < 0) {
+          record.overhang = 0
+          record.style = 0
+          return
+        }
+        record.style = value
+        if (record.overhang <= 0) record.overhang = Math.min(DEFAULT_WAINSCOT, record.size[1])
+      },
+    },
+    {
+      type: 'number',
+      label: 'Brick height (m)',
+      step: 0.05,
+      min: 0,
+      max: 8,
+      get: (record) => record.overhang,
+      set: (record, value) => {
+        if (value > 0 && record.overhang <= 0) record.style = finishIndexOf('brick-grey')
+        record.overhang = value
+      },
+    },
+    section('Inside'),
+    finish('Inside finish', 'finish2', 'interior'),
   ],
   [ObjectKind.Door]: [
+    section('Style'),
+    doorStyleField,
+    finish('Door finish', 'finish', 'door'),
+    section('Size and place'),
     axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
     axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
     axis('From wall start (m)', 'position', 0, 0.05, 0),
-    finish('Door', 'finish'),
+  ],
+  [GARAGE]: [
+    section('Style'),
+    doorStyleField,
+    finish('Door finish', 'finish', 'garage'),
+    section('Size and place'),
+    axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
+    axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
+    axis('From wall start (m)', 'position', 0, 0.05, 0),
   ],
   [ObjectKind.Window]: [
+    section('Style'),
+    {
+      type: 'choice',
+      label: 'Window style',
+      options: windowStyleOptions,
+      get: (record) => record.style,
+      set: (record, value) => {
+        record.style = value
+      },
+    },
+    finish('Frame', 'finish', 'frame'),
+    section('Size and place'),
     axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
     axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
     axis('Sill (m)', 'position', 1, 0.05, 0, 4),
     axis('From wall start (m)', 'position', 0, 0.05, 0),
-    finish('Frame', 'finish'),
   ],
   [ObjectKind.Roof]: [
     {
@@ -353,11 +518,22 @@ const fieldsByKind: Record<string, Field[]> = {
 
 /** The selection panel: one field per property of the selected kind, applied to the engine on change. */
 const fieldKey = (record: ObjectRecord) =>
-  record.kind === ObjectKind.Item && record.host ? ITEM_ON_WALL : record.kind === ObjectKind.Deck && record.host ? DECK_ON_WALL : String(record.kind)
+  record.kind === ObjectKind.Item && record.host
+    ? ITEM_ON_WALL
+    : record.kind === ObjectKind.Deck && record.host
+      ? DECK_ON_WALL
+      : isGarage(record)
+        ? GARAGE
+        : String(record.kind)
+
+/** The panel title: garage doors are named as such. */
+const titleOf = (record: ObjectRecord) => (isGarage(record) ? 'Garage door' : recordName(record))
 
 export class Inspector {
   private key = ''
-  private controls: { field: Field; element: HTMLInputElement | HTMLSelectElement }[] = []
+  private controls: { field: ValueField; element: HTMLInputElement | HTMLSelectElement }[] = []
+  /** Which sections the user has folded away, by label, kept while they work. */
+  private readonly folded = new Set<string>()
   private record: ObjectRecord | null = null
 
   constructor(
@@ -370,10 +546,17 @@ export class Inspector {
     this.record = record
     const key = fieldKey(record)
     if (key !== this.key) this.build(key)
-    this.title.textContent = `${recordName(record)} #${record.id}`
+    this.title.textContent = `${titleOf(record)} #${record.id}`
     for (const { field, element } of this.controls) {
       if (document.activeElement === element) continue
-      element.value = String(field.type === 'number' ? round(field.get(record)) : field.get(record))
+      const value = String(field.type === 'number' ? round(field.get(record)) : field.get(record))
+      // A finish chosen elsewhere (or in an older project) that is not in this part's list still shows by name.
+      if (element instanceof HTMLSelectElement && ![...element.options].some((option) => option.value === value)) {
+        const known = finishes[Number(value)]
+        if (field.type === 'choice' && field.options === finishOptions) continue
+        if (known && field.label !== 'Colour scheme') element.append(new Option(known.label, value))
+      }
+      element.value = value
     }
   }
 
@@ -383,7 +566,24 @@ export class Inspector {
     this.container.replaceChildren()
     const fields = fieldsByKind[key] ?? []
     let row: HTMLDivElement | null = null
+    let parent: HTMLElement = this.container
     for (const field of fields) {
+      if (field.type === 'section') {
+        const details = document.createElement('details')
+        details.className = 'section'
+        details.open = !this.folded.has(field.label) && !field.closed
+        const summary = document.createElement('summary')
+        summary.textContent = field.label
+        details.append(summary)
+        details.addEventListener('toggle', () => {
+          if (details.open) this.folded.delete(field.label)
+          else this.folded.add(field.label)
+        })
+        this.container.append(details)
+        parent = details
+        row = null
+        continue
+      }
       const label = document.createElement('label')
       label.className = 'field'
       const caption = document.createElement('span')
@@ -414,14 +614,14 @@ export class Inspector {
       label.append(element)
       this.controls.push({ field, element })
       if (field.type === 'choice') {
-        this.container.append(label)
+        parent.append(label)
         row = null
         continue
       }
       if (!row) {
         row = document.createElement('div')
         row.className = 'row'
-        this.container.append(row)
+        parent.append(row)
         row.append(label)
       } else {
         row.append(label)
@@ -430,7 +630,7 @@ export class Inspector {
     }
   }
 
-  private commit(field: Field, element: HTMLInputElement | HTMLSelectElement) {
+  private commit(field: ValueField, element: HTMLInputElement | HTMLSelectElement) {
     const record = this.record
     if (!record) return
     const value = Number(element.value)

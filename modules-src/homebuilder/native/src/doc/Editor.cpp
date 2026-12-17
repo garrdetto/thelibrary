@@ -351,4 +351,73 @@ bool Editor::takeDirty(std::unordered_set<ObjectId>& ids, bool& all) {
   return all || !ids.empty();
 }
 
+namespace {
+
+std::string_view kindNoun(ObjectKind kind, bool plural) {
+  switch (kind) {
+    case ObjectKind::Wall: return plural ? "walls" : "wall";
+    case ObjectKind::Door: return plural ? "doors" : "door";
+    case ObjectKind::Window: return plural ? "windows" : "window";
+    case ObjectKind::Roof: return plural ? "roofs" : "roof";
+    case ObjectKind::Item: return plural ? "furniture" : "furniture";
+    case ObjectKind::Deck: return plural ? "decks" : "deck";
+    case ObjectKind::Path: return plural ? "path segments" : "path";
+    case ObjectKind::Block: break;
+  }
+  return plural ? "blocks" : "block";
+}
+
+bool movedOnly(const Object& before, const Object& after) {
+  Object probe = after;
+  probe.position = before.position;
+  probe.a = before.a;
+  probe.b = before.b;
+  probe.yawDegrees = before.yawDegrees;
+  return probe == before;
+}
+
+}
+
+std::string describeEdit(const Edit& edit) {
+  if (edit.changes.empty() && edit.lotBefore && edit.lotAfter) {
+    return edit.lotBefore->terrain == edit.lotAfter->terrain ? "Mow the lawn" : "Grade the ground";
+  }
+  struct Tally {
+    ObjectKind kind = ObjectKind::Block;
+    uint32_t count = 0;
+  };
+  Tally added, removed, changed;
+  bool allMoves = true;
+  const auto count = [](Tally& tally, ObjectKind kind) {
+    if (tally.count == 0) tally.kind = kind;
+    // Hosted parts that ride along (openings refitted with their wall) are counted under the first kind seen.
+    if (tally.kind == kind) tally.count++;
+  };
+  for (const Change& change : edit.changes) {
+    if (!change.before && change.after) count(added, change.after->kind);
+    else if (change.before && !change.after) count(removed, change.before->kind);
+    else if (change.before && change.after) {
+      if (changed.count == 0 || changed.kind == change.after->kind) allMoves = allMoves && movedOnly(*change.before, *change.after);
+      count(changed, change.after->kind);
+    }
+  }
+  const auto phrase = [](const char* verb, const Tally& tally) {
+    std::string text(verb);
+    text += ' ';
+    if (tally.count > 1 && tally.kind != ObjectKind::Item) text += std::to_string(tally.count) + ' ';
+    text += kindNoun(tally.kind, tally.count > 1);
+    return text;
+  };
+  if (added.count) return phrase("Add", added);
+  if (removed.count) return phrase("Delete", removed);
+  if (changed.count) return phrase(allMoves ? "Move" : "Change", changed);
+  return "Edit";
+}
+
+std::vector<std::string> Editor::history(size_t count) const {
+  std::vector<std::string> out;
+  for (auto it = undo_.rbegin(); it != undo_.rend() && out.size() < count; ++it) out.push_back(describeEdit(*it));
+  return out;
+}
+
 }
