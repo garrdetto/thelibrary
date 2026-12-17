@@ -207,8 +207,8 @@ void main() {
     vec2 hit = contact + vec2(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
     float taper = smoothstep(0.6, 3.0, hit.y);
     float rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
-    float red = (1.0 - smoothstep(-0.06, 0.12, rim)) * (0.42 + 0.5 * fres);
-    col = mix(col, vec3(0.31, 0.045, 0.035) * (1.0 - night * 0.9), red);
+    float red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres);
+    col = mix(col, vec3(0.235, 0.038, 0.031) * (1.0 - night * 0.9), red);
     float gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
     col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
   }
@@ -455,8 +455,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let hit = contact + vec2f(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
     let taper = smoothstep(0.6, 3.0, hit.y);
     let rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
-    let red = (1.0 - smoothstep(-0.06, 0.12, rim)) * (0.42 + 0.5 * fres);
-    col = mix(col, vec3f(0.31, 0.045, 0.035) * (1.0 - uniforms.night * 0.9), red);
+    let red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres);
+    col = mix(col, vec3f(0.235, 0.038, 0.031) * (1.0 - uniforms.night * 0.9), red);
     let gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
     col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
   }
