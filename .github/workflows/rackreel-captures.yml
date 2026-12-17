@@ -38,24 +38,54 @@ jobs:
             await page.evaluate(()=>{window.__rackreel.makeCharacter=async()=>{}})
             await page.click('#start-btn')
             await page.waitForFunction(()=>window.__rackreel.playing)
-            for(const name of ['Trail','Cabin','Dock','Sunset']){
+            await page.evaluate(()=>window.__rackreel.ctx.engine.stopRenderLoop())
+            for(const name of ['Dock','Cabin','Lakeshore','Sunset','Boat','Woods']){
+              console.log('Framing',name)
               await page.evaluate(async name=>{
                 const game=window.__rackreel
                 const {foot,dockEnd,cabin,ctx}=game
-                const aim=p=>{ctx.camera.rotation.y=Math.atan2(p.x-foot.x,p.z-foot.z);ctx.camera.rotation.x=0.09}
-                if(name==='Cabin')aim(cabin.root)
-                if(name==='Dock'||name==='Sunset'){
-                  const direction=dockEnd.subtract(cabin.root)
-                  foot.copyFrom(dockEnd)
-                  foot.y=0.58
-                  aim(name==='Dock'?game.boat.root.position:dockEnd.add(direction))
-                  game.clock.set(name==='Dock'?15:17.6)
+                const origin=cabin.root, forward=dockEnd.subtract(origin)
+                forward.y=0
+                const span=forward.length()
+                forward.normalize()
+                const side=forward.clone().set(-forward.z,0,forward.x)
+                const at=(z,x,y)=>{
+                  const p=origin.add(forward.scale(z)).add(side.scale(x))
+                  p.y=y+Math.max(0,game.terrain.heightAt(p.x,p.z))
+                  return p
                 }
-                for(let i=0;i<28;i++)await new Promise(r=>requestAnimationFrame(r))
+                const views={
+                  Dock:[at(span-13,0,3.1),at(span,1,1.15),14],
+                  Cabin:[at(19,4,4.2),at(0,0,2.1),14],
+                  Lakeshore:[at(span+15,11,9),at(8,0,1.6),15],
+                  Sunset:[at(span-5,0,2.2),at(span+45,17,2),17.6],
+                  Boat:[at(span+6,7,3),at(span-3,2,0.9),12],
+                  Woods:[at(14,-2,2.5),at(23,-8,1.2),13]
+                }
+                const [eye,target,hour]=views[name]
+                if(['Dock','Sunset','Boat'].includes(name)){
+                  foot.copyFrom(dockEnd.subtract(forward.scale(2)))
+                  foot.y=0.58
+                }else{
+                  foot.copyFrom(at(11,0,0))
+                }
+                game.clock.set(hour)
+                game.lighting.update(true)
+                game.cameraShot={eye,target}
+                ctx.camera.position.copyFrom(eye)
+                ctx.camera.setTarget(target)
+                game.hud.toast('', 'big')
+                for(let i=0;i<4;i++){
+                  await new Promise(r=>requestAnimationFrame(r))
+                  ctx.engine.beginFrame()
+                  game.frame()
+                  ctx.engine.endFrame()
+                }
+                await new Promise(r=>requestAnimationFrame(r))
               },name)
-              await page.screenshot({path:'shots/'+name+'.png',timeout:60000})
+              await page.screenshot({path:'shots/'+name+'.png',timeout:120000})
             }
-          }catch(e){await page.screenshot({path:'shots/debug.png'});throw e}
+          }catch(e){console.log(e);await page.screenshot({path:'shots/debug.png',timeout:90000});throw e}
           finally{await browser.close()}
           JS
       - uses: actions/upload-artifact@v4
