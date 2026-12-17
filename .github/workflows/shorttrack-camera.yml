@@ -1,0 +1,65 @@
+name: Short Track gameplay captures
+on:
+  push:
+    branches: [codex/shorttrack-camera]
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - run: pnpm build
+      - name: Capture guest gameplay on the local build
+        run: |
+          mkdir shots
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory public >/tmp/server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright'
+          const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
+          for(const [track,night,cam,q] of [['prison',0,'chase','med'],['dells',1,'chase','med'],['dirt',0,'far','low']]){
+            const page=await browser.newPage({viewport:{width:1440,height:810}})
+            page.setDefaultTimeout(120000)
+            page.on('pageerror',e=>console.log('pageerror',e.message))
+            page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load'))console.log(m.text().slice(0,300))})
+            await page.addInitScript(({cam,q})=>{
+              localStorage.setItem('sts_q',JSON.stringify(q))
+              localStorage.setItem('sts_cam',JSON.stringify(cam))
+            },{cam,q})
+            const id=track+'-'+cam+'-'+q
+            try {
+              console.log('starting',id)
+              await page.goto('http://127.0.0.1:8000/modules/shorttrack.html?autopilot=1&engine=next&track='+track+'&night='+night)
+              await page.waitForFunction(()=>window.__stClassic?.frames>0)
+              for (const action of ['flow:solo','track-next','setup-next','start']) {
+                await page.evaluate(a=>document.querySelector('[data-act="'+a+'"]')?.click(),action)
+                await page.waitForTimeout(400)
+              }
+              await page.waitForSelector('#hud:not(.hidden)')
+              const start=await page.evaluate(()=>window.__stClassic.frames)
+              await page.waitForFunction(n=>window.__stClassic.frames>=n+14,start,{timeout:210000})
+              console.log(await page.evaluate(()=>[location.href,window.__stClassic,document.body.innerText.slice(0,200)]))
+              await page.screenshot({path:'shots/'+id+'.png'})
+            }catch(e){console.log(String(e));await page.screenshot({path:'shots/'+id+'-debug.png'}).catch(()=>{});process.exitCode=1}
+            finally{await page.close()}
+          }
+          await browser.close()
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shorttrack-gameplay
+          path: shots/*.png
+          retention-days: 7
