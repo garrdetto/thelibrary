@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 6
+export const PROJECT_SCHEMA_VERSION = 7
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -48,11 +48,27 @@ const level = z.number().int().min(0).max(3)
 
 const deckSide = z.enum(['front', 'left', 'right', 'back'])
 
+// Door and window styles (native kDoorStyles, kWindowStyles in Document.cpp).
+export const DOOR_STYLES = ['flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed'] as const
+export const WINDOW_STYLES = ['standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning'] as const
+const openingStyle = z.enum([...new Set<string>([...DOOR_STYLES, ...WINDOW_STYLES])] as [string, ...string[]])
+
 // One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).
 export const projectObjectSchema = z.discriminatedUnion('kind', [
   z.object({ id: objectId, kind: z.literal('block'), name: name.optional(), position: vec3, yaw: finite, size: vec3, finish }),
-  z.object({ id: objectId, kind: z.literal('wall'), level, a: vec2, b: vec2, height: finite, thickness: finite, finish, inside: finish }),
-  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish }),
+  z.object({
+    id: objectId,
+    kind: z.literal('wall'),
+    level,
+    a: vec2,
+    b: vec2,
+    height: finite,
+    thickness: finite,
+    finish,
+    inside: finish,
+    wainscot: z.object({ finish, height: finite }).optional(),
+  }),
+  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish, style: openingStyle.optional() }),
   z.object({
     id: objectId,
     kind: z.literal('roof'),

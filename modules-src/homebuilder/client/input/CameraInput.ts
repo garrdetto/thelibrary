@@ -32,7 +32,7 @@ export class CameraInput {
     this.element.focus({ preventScroll: true })
     this.element.setPointerCapture(event.pointerId)
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    this.panning = event.button === 2 || event.button === 1 || event.shiftKey
+    this.panning = event.button === 2 || event.shiftKey
     if (this.pointers.size === 2) this.pinchDistance = this.currentPinch()
   }
 

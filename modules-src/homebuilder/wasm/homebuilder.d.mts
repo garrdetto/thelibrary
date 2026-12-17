@@ -25,6 +25,7 @@ export type HomeBuilderWasm = {
   _hb_doc_new(width: number, depth: number): void
   _hb_doc_set_name(text: number, length: number): void
   _hb_message(): number
+  _hb_history(count: number): number
   _hb_capture_release(): void
   _hb_debug_lose_device(): void
   _hb_alloc(bytes: number): number

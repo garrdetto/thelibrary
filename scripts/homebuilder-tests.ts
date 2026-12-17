@@ -23,6 +23,7 @@ import {
   readObjectRecord,
   writeObjectRecord,
 } from '../modules-src/homebuilder/client/wasm/Protocol'
+import type { ObjectRecord } from '../modules-src/homebuilder/client/wasm/Protocol'
 import {
   defaultWall,
   endsAt,
@@ -81,7 +82,7 @@ test('object kinds, roof styles, pick kinds and wall views match the engine', ()
 
 test('finish keys and order match the C++ finish table', () => {
   const source = native('src/doc/Document.cpp')
-  const keys = [...source.matchAll(/\{"([a-z-]+)", "[^"]+", \{\{/g)].map((match) => match[1])
+  const keys = [...source.matchAll(/\{"([a-z-]+)", "[^"]+", (?:recoloured\()?\{\{/g)].map((match) => match[1])
   assert.deepEqual(keys, finishes.map((finish) => finish.key))
 })
 
@@ -541,4 +542,85 @@ test('paths: the file shape, plan records, engine limits, presets, joins and smo
   assert.deepEqual(projectOnPath({ ...semicircle, pitch: -4 }, [4, -9]).point.map((v) => Math.round(v * 1e6) / 1e6), [4, -4])
   // A bend never exceeds a half circle.
   for (const bend of smoothBends([[0, 0], [1, 0], [1, 0.01], [0, 0.02]])) assert.ok(Math.abs(bend) <= 0.5 + 1e-9)
+})
+
+test('door, garage and window styles and wall wainscots: file shape, plan records and engine keys agree', async () => {
+  const { DOOR_STYLES, WINDOW_STYLES } = await import('../modules-src/homebuilder/shared/project')
+  const { DoorStyle, FIRST_GARAGE_STYLE, WindowStyle } = await import('../modules-src/homebuilder/client/wasm/Protocol')
+  const source = native('src/doc/Document.cpp')
+  const list = (name: string) => [...(source.match(new RegExp(`${name}\\[\\] = \\{([^}]+)\\}`))?.[1] ?? '').matchAll(/"([a-z-]+)"/g)].map((match) => match[1])
+  assert.deepEqual(list('kDoorStyles'), [...DOOR_STYLES])
+  assert.deepEqual(list('kWindowStyles'), [...WINDOW_STYLES])
+  assert.equal(Object.keys(DoorStyle).length, DOOR_STYLES.length)
+  assert.equal(Object.keys(WindowStyle).length, WINDOW_STYLES.length)
+  assert.equal(DOOR_STYLES[FIRST_GARAGE_STYLE], 'garage-raised')
+  assert.match(native('src/doc/Document.h'), new RegExp(`kFirstGarageStyle = ${FIRST_GARAGE_STYLE};`))
+
+  const objects = [
+    { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [6, 0], height: 3, thickness: 0.2, finish: 'siding-white', inside: 'drywall-white', wainscot: { finish: 'brick-grey', height: 0.9 } },
+    { id: 2, kind: 'door', host: 1, offset: 3, sill: 0, width: 2.75, height: 2.15, finish: 'trim-white', style: 'garage-carriage' },
+    { id: 3, kind: 'window', host: 1, offset: 1, sill: 0.9, width: 0.8, height: 1.2, finish: 'trim-white', style: 'colonial' },
+  ]
+  for (const object of objects) assert.ok(projectObjectSchema.safeParse(object).success, object.kind)
+  assert.ok(!projectObjectSchema.safeParse({ ...objects[1], style: 'portcullis' }).success)
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects }))!
+  assert.equal(plan.walls[0].overhang, 0.9)
+  assert.equal(finishes[plan.walls[0].style].key, 'brick-grey')
+  assert.equal(plan.openings[0].style, DoorStyle.GarageCarriage)
+  assert.equal(plan.openings[1].style, WindowStyle.Colonial)
+})
+
+test('wall drawing lines corners up with other corners, matches lengths and measures the turn', async () => {
+  const { turnFrom, wallEndingAt } = await import('../modules-src/homebuilder/client/editor/plan')
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [
+    { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [4, 0], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 2, kind: 'wall', level: 0, a: [4, 0], b: [4, 3.2], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+  ] }))!
+  // Drawing up from (0, 0): the end lines up across from the corner at (4, 3.2).
+  const aligned = snapPoint(plan, 0, [0.03, 3.1], { from: [0, 0] })
+  assert.equal(aligned.kind, 'align')
+  assert.deepEqual(aligned.point, [0, 3.2])
+  assert.deepEqual(aligned.guides, [[4, 3.2]])
+  // Along an empty direction, a length close to an existing wall's snaps to it.
+  const matched = snapPoint(plan, 0, [-3.9, -6.1], { from: [-4, -2] })
+  assert.equal(matched.kind, 'length')
+  assert.equal(matched.match, 4)
+  assert.ok(Math.abs(Math.hypot(matched.point[0] + 4, matched.point[1] + 2) - 4) < 0.002)
+  // With no angle lock, a point lines up with corners on both axes.
+  const free = snapPoint(plan, 0, [3.9, 7.1])
+  assert.equal(free.kind, 'align')
+  assert.deepEqual(free.point, [4, 7.1])
+  assert.equal(turnFrom([0, 0], [4, 0], [4, 3]), 90)
+  assert.equal(turnFrom([0, 0], [4, 0], [7, 3]), 45)
+  assert.equal(turnFrom(null, [4, 0], [7, 3]), null)
+  assert.deepEqual(wallEndingAt(plan, 0, [4, 3.2]), [4, 0])
+})
+
+test('decks line up with angled walls and are trimmed to stay out of the house', async () => {
+  const { deckCorners, deckHitsHouse, fitDeck, yawAlong } = await import('../modules-src/homebuilder/client/editor/deck')
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [
+    { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [6, 0], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 2, kind: 'wall', level: 0, a: [6, 0], b: [6, 6], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 3, kind: 'wall', level: 0, a: [0, 0], b: [4, -4], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+  ] }))!
+  const angled = plan.walls[2]
+  const yaw = yawAlong(angled)
+  assert.equal(yaw, 45)
+  const deck = freeDeck([1, -2], [4, -5], undefined, yaw)
+  const corners = deckCorners(deck, plan)!
+  const side = Math.atan2(corners[1][1] - corners[0][1], corners[1][0] - corners[0][0])
+  assert.ok(Math.abs(Math.abs(Math.sin(side)) - Math.SQRT1_2) < 1e-3)
+  const noRooms = () => false
+  // A deck on wall 1's outside face that would run through wall 2 is trimmed back to wall 2's face.
+  const fits = (record: ObjectRecord) => !deckHitsHouse(deckCorners(record, plan)!, plan, 0, record.host, noRooms)
+  const wall = plan.walls[0]
+  assert.ok(!fits(ledgerDeck(wall, 2, 1, [8, 3])))
+  const { record, trimmed } = fitDeck((fu, fw) => ledgerDeck(wall, 2, 1, [8, 3], fu, fw), fits)
+  assert.ok(trimmed)
+  assert.ok(fits(record))
+  const far = deckCorners(record, plan)!.reduce((most, point) => Math.max(most, point[0]), -Infinity)
+  assert.ok(far <= 5.92, `deck reaches ${far}`)
+  assert.ok(record.size[0] * record.size[2] > 3)
+  // Rooms count as the house too.
+  assert.ok(deckHitsHouse(deckCorners(freeDeck([10, 10], [12, 12]), plan)!, plan, 0, 0, () => true))
 })

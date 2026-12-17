@@ -143,7 +143,8 @@ fn surfaceAt(in: VertexOut, material: Material, basis: SurfaceFrame, uvMetres: v
     detail = mix(detail, farDetail, blend);
   }
   var color = albedo.rgb;
-  if (material.texture.z > 0.5) { color *= material.tint.rgb; }
+  if (material.texture.z > 1.5) { color = vec3f(luminance(color)) * material.tint.rgb; }
+  else if (material.texture.z > 0.5) { color *= material.tint.rgb; }
   if (ground) {
     color = mix(vec3f(luminance(color)), color, 0.82) * lawnMacro(in.world);
     let inLot = all(in.world.xz >= frame.lot.xy) && all(in.world.xz <= frame.lot.zw);

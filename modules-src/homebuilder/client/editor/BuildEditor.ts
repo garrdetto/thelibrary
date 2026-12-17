@@ -5,7 +5,7 @@ import { CatalogPanel } from './CatalogPanel'
 import { deckOnWall, isDeck } from './deck'
 import { isPath, pathChain, pathEndsAt, settingsOf, snapPathPoint } from './path'
 import { DrawTools } from './DrawTools'
-import type { ToolName } from './DrawTools'
+import type { Measure, ToolName } from './DrawTools'
 import { Inspector, recordName } from './Inspector'
 import { ItemPlacer } from './ItemPlacer'
 import { LotPanel } from './LotPanel'
@@ -56,6 +56,12 @@ type Drag = {
   node: 'a' | 'b' | null
 }
 
+/** A press with a drawing tool: a release where it began is a click, a drag past the threshold draws. */
+type ToolPress = { pointerId: number; x: number; y: number; dragging: boolean; ground: Point | null; hit: PickHit | null; free: boolean }
+
+/** How many recent steps the history list offers to undo back to. */
+const HISTORY_STEPS = 10
+
 const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [], paths: [] }
 const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
 /** Openings and wall items: they slide along their wall. */
@@ -80,6 +86,13 @@ export class BuildEditor {
   readonly lot: LotPanel
   private drag: Drag | null = null
   private clickCandidate: { x: number; y: number } | null = null
+  private toolPress: ToolPress | null = null
+  private measure: Measure | null = null
+  private readonly measureLabel: HTMLElement
+  private readonly guideLayer: SVGSVGElement
+  private readonly historyButton: HTMLButtonElement
+  private readonly historyList: HTMLElement
+  private readonly applyFloorButton: HTMLButtonElement
   private pendingSelect = new Map<number, string>()
   private created = new Map<number, number>()
   private planCache: Plan | null = null
@@ -101,7 +114,13 @@ export class BuildEditor {
     this.toolStatus = document.getElementById('tool-status') as HTMLElement
     this.roomLayer = document.getElementById('room-labels') as HTMLElement
     this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
-    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window'), deck: button('tool-deck'), path: button('tool-path') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), garage: button('tool-garage'), window: button('tool-window'), deck: button('tool-deck'), path: button('tool-path') }
+    this.measureLabel = document.getElementById('measure') as HTMLElement
+    this.guideLayer = document.getElementById('guides') as unknown as SVGSVGElement
+    this.historyButton = button('btn-history')
+    this.historyList = document.getElementById('history-list') as HTMLElement
+    this.applyFloorButton = button('btn-apply-floor')
+    this.applyFloorButton.addEventListener('click', () => this.applyOutsideToFloor())
     this.levelSelect = document.getElementById('level') as HTMLSelectElement
     this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
@@ -113,6 +132,10 @@ export class BuildEditor {
       announce: (text) => this.hooks.announce(text),
       status: (text) => this.setToolStatus(text),
       select: (id) => this.select(id),
+      measure: (measure) => {
+        this.measure = measure
+      },
+      inRoom: (level, point) => this.engine.ceiling(level, point[0], point[1]) !== null,
     })
 
     this.placer = new ItemPlacer({
@@ -168,6 +191,19 @@ export class BuildEditor {
     button('btn-duplicate').addEventListener('click', () => this.duplicate())
     button('btn-delete').addEventListener('click', () => this.deleteSelection())
     button('btn-rotate').addEventListener('click', () => this.rotate(ROTATE_STEP))
+    this.historyButton.addEventListener('click', () => this.toggleHistory())
+    this.historyList.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.toggleHistory(false)
+        this.historyButton.focus()
+      }
+    })
+    document.addEventListener('pointerdown', (event) => {
+      if (this.historyList.hidden) return
+      const target = event.target as Node
+      if (!this.historyList.contains(target) && !this.historyButton.contains(target)) this.toggleHistory(false)
+    })
     button('btn-deselect').addEventListener('click', () => this.select(0))
     for (const [name, element] of Object.entries(this.toolButtons)) element.addEventListener('click', () => this.setTool(name as ToolName))
 
@@ -194,6 +230,54 @@ export class BuildEditor {
   private refreshHistory() {
     this.buttons.undo.disabled = !this.doc.canUndo && !this.placer.active
     this.buttons.redo.disabled = !this.doc.canRedo && !this.placer.active
+    this.historyButton.disabled = !this.doc.canUndo
+    if (!this.doc.canUndo) this.toggleHistory(false)
+    else if (!this.historyList.hidden) this.fillHistory()
+  }
+
+  /** Opens or closes the list of recent steps; choosing one undoes back to just before it. */
+  toggleHistory(open = this.historyList.hidden) {
+    if (open && !this.doc.canUndo) open = false
+    this.historyList.hidden = !open
+    this.historyButton.setAttribute('aria-expanded', String(open))
+    if (!open) return
+    this.fillHistory()
+    ;(this.historyList.querySelector('button') as HTMLButtonElement | null)?.focus()
+  }
+
+  private fillHistory() {
+    const steps = this.engine.history(HISTORY_STEPS)
+    const items = steps.map((label, index) => {
+      const item = document.createElement('li')
+      const choose = document.createElement('button')
+      choose.type = 'button'
+      const count = index + 1
+      choose.innerHTML = ''
+      const name = document.createElement('span')
+      name.textContent = label
+      const meta = document.createElement('small')
+      meta.textContent = count === 1 ? 'last step' : `${count} steps back`
+      choose.append(name, meta)
+      choose.title = `Undo ${count === 1 ? 'this step' : `the last ${count} steps`}, back to before "${label}"`
+      choose.addEventListener('click', () => this.undoSteps(count))
+      item.append(choose)
+      return item
+    })
+    this.historyList.replaceChildren(...items)
+  }
+
+  /** Undoes the last `count` steps (any kind: walls, openings, grading…), up to HISTORY_STEPS. */
+  undoSteps(count: number) {
+    this.toggleHistory(false)
+    this.stopPlacing()
+    if (this.drag || this.tools.drawing || this.lot.busy) this.settle()
+    let done = 0
+    for (let step = 0; step < Math.min(count, HISTORY_STEPS); step++) {
+      this.engine.undo()
+      done++
+    }
+    this.engine.flush()
+    this.hooks.announce(done === 1 ? 'Undone 1 step.' : `Undone ${done} steps.`)
   }
 
   onObject(object: ObjectRecord) {
@@ -203,6 +287,8 @@ export class BuildEditor {
     if (isPath(object)) this.tools.pathSettings = settingsOf(object)
     this.buttons.rotate.disabled = !turns(object)
     this.buttons.rotate.textContent = onWall(object) && !isOpening(object) ? 'Other side' : 'Rotate 15°'
+    this.buttons.rotate.hidden = !turns(object)
+    this.applyFloorButton.hidden = object.kind !== ObjectKind.Wall
     this.inspector.show(object)
   }
 
@@ -252,6 +338,7 @@ export class BuildEditor {
 
   /** Ends a drag, a drawing preview or an item preview, leaving the lot panel's own edits alone. */
   private settleOthers() {
+    this.dropToolPress()
     this.cancelDrag()
     this.tools.cancel()
     if (this.placer.cancel()) {
@@ -287,6 +374,7 @@ export class BuildEditor {
   /** Switching tools stops grading, except when a brush itself drops the drawing tool. */
   setTool(tool: ToolName, options: { keepGrading?: boolean } = {}) {
     if (!options.keepGrading) this.lot.setMode(null)
+    this.dropToolPress()
     this.cancelDrag()
     if (this.placer.cancel()) {
       this.canvas.style.cursor = ''
@@ -322,8 +410,41 @@ export class BuildEditor {
     this.toolStatus.hidden = text === ''
   }
 
+  /** Draws the live measurement and alignment guides of the drawing tool over the view. */
+  private updateMeasure() {
+    const measure = this.tools.active ? this.measure : null
+    const width = this.canvas.clientWidth
+    const height = this.canvas.clientHeight
+    const lines: string[] = []
+    let label: [number, number] | null = null
+    if (measure) {
+      const matrix = this.engine.viewProjection()
+      const y = levelElevation(this.level) + 0.02
+      const screen = (point: Point) => projectToScreen(matrix, point[0], y, point[1], width, height)
+      label = measure.text ? screen(measure.at) : null
+      const tip = screen(measure.at)
+      for (const guide of measure.guides ?? []) {
+        const from = screen(guide)
+        // The guide runs from the corner it lines up with to the point being drawn (the end of the wall, not its middle).
+        const end = measure.from ? screen([2 * measure.at[0] - measure.from[0], 2 * measure.at[1] - measure.from[1]]) : tip
+        if (from && end) lines.push(`<line x1="${from[0].toFixed(1)}" y1="${from[1].toFixed(1)}" x2="${end[0].toFixed(1)}" y2="${end[1].toFixed(1)}" /><circle cx="${from[0].toFixed(1)}" cy="${from[1].toFixed(1)}" r="4" />`)
+      }
+    }
+    const markup = lines.join('')
+    if (this.guideLayer.dataset.markup !== markup) {
+      this.guideLayer.innerHTML = markup
+      this.guideLayer.dataset.markup = markup
+    }
+    this.measureLabel.hidden = !label
+    if (label && measure) {
+      if (this.measureLabel.textContent !== measure.text) this.measureLabel.textContent = measure.text
+      this.measureLabel.style.transform = `translate(${label[0].toFixed(1)}px, ${label[1].toFixed(1)}px) translate(-50%, -140%)`
+    }
+  }
+
   /** Places the room-area labels over the view; call once a frame. */
   updateOverlay() {
+    this.updateMeasure()
     if (this.roomsRevision !== this.doc.revision) {
       this.rooms = this.engine.rooms()
       this.roomsRevision = this.doc.revision
@@ -344,6 +465,13 @@ export class BuildEditor {
       label.hidden = !at
       if (at) label.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -50%)`
     })
+  }
+
+  /** Forgets a press of a drawing tool, so its release places nothing (after Escape, Undo or a tool change). */
+  private dropToolPress() {
+    if (!this.toolPress) return
+    this.releasePointer(this.toolPress.pointerId)
+    this.toolPress = null
   }
 
   cancelDrag(): boolean {
@@ -414,6 +542,16 @@ export class BuildEditor {
       this.canvas.setPointerCapture(event.pointerId)
       this.strokeScreen = [event.clientX, event.clientY]
       this.lot.begin(event, ground)
+      return
+    }
+    // Touch keeps tap-to-place, so one finger still orbits and two still pinch while a drawing tool is on.
+    if (this.tools.active && this.tools.draggable && !this.placer.active && event.pointerType !== 'touch') {
+      // Drawing tools take the left button for themselves: a drag draws instead of orbiting (Ctrl-drag or the middle button orbits).
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      this.canvas.focus({ preventScroll: true })
+      this.canvas.setPointerCapture(event.pointerId)
+      this.toolPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, ground: this.toolPoint(event), hit: this.toolPick(event), free: event.altKey }
       return
     }
     if (this.tools.active || this.placer.active) {
@@ -497,6 +635,16 @@ export class BuildEditor {
       this.lot.hover(this.groundAt(event))
       return
     }
+    const press = this.toolPress
+    if (press && event.pointerId === press.pointerId) {
+      if (!press.dragging) {
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) return
+        press.dragging = true
+        this.tools.dragStart(press.ground, press.free, press.hit)
+      }
+      this.tools.hover(this.toolPoint(event), event.altKey, this.toolPick(event))
+      return
+    }
     const drag = this.drag
     if (!drag) {
       if (this.placer.active && event.buttons === 0) this.placer.hover(this.placerInput(event))
@@ -524,7 +672,8 @@ export class BuildEditor {
   }
 
     private toolPick(event: PointerEvent): PickHit | null {
-    return this.tools.tool === 'door' || this.tools.tool === 'window' || this.tools.tool === 'deck' ? this.pickAt(event) : null
+    const tool = this.tools.tool
+    return tool === 'door' || tool === 'garage' || tool === 'window' || tool === 'deck' ? this.pickAt(event) : null
   }
 
   private applyDrag(drag: Drag, point: Point, free: boolean) {
@@ -590,6 +739,14 @@ export class BuildEditor {
       this.releasePointer(event.pointerId)
       return
     }
+    const press = this.toolPress
+    if (press && event.pointerId === press.pointerId) {
+      this.toolPress = null
+      this.releasePointer(press.pointerId)
+      if (press.dragging) this.tools.dragEnd(this.toolPoint(event), event.altKey, this.toolPick(event))
+      else this.tools.click(this.toolPoint(event), event.altKey, this.toolPick(event))
+      return
+    }
     const drag = this.drag
     if (drag && event.pointerId === drag.pointerId) {
       this.releasePointer(drag.pointerId)
@@ -626,6 +783,10 @@ export class BuildEditor {
       return
     }
     if (this.drag && event.pointerId === this.drag.pointerId) this.cancelDrag()
+    if (this.toolPress && event.pointerId === this.toolPress.pointerId) {
+      this.toolPress = null
+      this.tools.cancel()
+    }
   }
 
   private onCanvasKey = (event: KeyboardEvent) => {
@@ -639,6 +800,7 @@ export class BuildEditor {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopImmediatePropagation()
+      this.dropToolPress()
       if (this.cancelDrag()) return
       if (this.lot.cancelStroke()) return
       if (this.lot.grading) {
@@ -727,7 +889,7 @@ export class BuildEditor {
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window', k: 'deck', p: 'path' }
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', g: 'garage', n: 'window', k: 'deck', p: 'path' }
     if (key === 'r' && !mod && !event.altKey && this.placer.active) {
       event.preventDefault()
       this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -767,7 +929,7 @@ export class BuildEditor {
     } else if (key in tools) {
       event.preventDefault()
       this.setTool(tools[key])
-      this.hooks.announce(`${this.toolButtons[tools[key]].textContent} tool.`)
+      this.hooks.announce(`${this.toolButtons[tools[key]].dataset.name ?? tools[key]} tool.`)
     } else if (event.key === 'PageUp' || event.key === 'PageDown') {
       event.preventDefault()
       this.setLevel(this.level + (event.key === 'PageUp' ? 1 : -1))
@@ -883,6 +1045,25 @@ export class BuildEditor {
     this.engine.commit()
     this.engine.flush()
     this.hooks.announce(`Changed the whole path, ${chain.length + 1} segments.`)
+  }
+
+  /** Gives every wall on the selected wall's floor its outside finish and brick or stone below, as one undo step. */
+  applyOutsideToFloor() {
+    const selection = this.selection
+    if (!selection || selection.kind !== ObjectKind.Wall) return
+    this.settle()
+    const walls = this.plan().walls.filter((wall) => wall.level === selection.level && wall.id !== selection.id)
+    if (!walls.length) {
+      this.hooks.announce('This is the only wall on this floor.')
+      return
+    }
+    this.engine.begin()
+    for (const wall of walls) {
+      this.engine.update({ ...copyRecord(wall), finish: selection.finish, style: selection.style, overhang: Math.min(selection.overhang, wall.size[1]) })
+    }
+    this.engine.commit()
+    this.engine.flush()
+    this.hooks.announce(`The outside look went on ${walls.length + 1} walls on this floor.`)
   }
 
   duplicate() {

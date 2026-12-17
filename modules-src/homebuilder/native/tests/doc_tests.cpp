@@ -155,7 +155,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":6") != std::string::npos);
+  CHECK(json.find("\"schema\":7") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -745,6 +745,10 @@ TEST_CASE("ear clipping covers a concave polygon exactly") {
 }
 
 TEST_CASE("a full document of the largest records of any kind fits the byte limit") {
+  uint32_t longestFinish = 0;
+  for (uint32_t f = 0; f < finishCount(); ++f) {
+    if (finishKey(f).size() > finishKey(longestFinish).size()) longestFinish = f;
+  }
   for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
     Document document;
     document.name = std::string(kMaxNameBytes, '"');
@@ -755,8 +759,11 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
       Object object;
       if (kind == ObjectKind::Wall || i == 0) {
         object = wall({-199.876543f, -199.876543f}, {199.123457f, 199.123457f}, 0.123457f, 7.876543f, kMaxLevel);
+        object.overhang = 6.876543f;
+        object.style = longestFinish;
       } else if (kind == ObjectKind::Door) {
-        object = opening(ObjectKind::Window, hostId, 100.123457f, 5.876543f, 3.876543f, 3.876543f);
+        object = opening(ObjectKind::Door, hostId, 100.123457f, 3.876543f, 3.876543f, 3.876543f);
+        object.style = static_cast<uint32_t>(DoorStyle::GarageCarriage);
       } else if (kind == ObjectKind::Roof) {
         object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
         object.yawDegrees = 359.876543f;
@@ -789,8 +796,8 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
       }
       object.id = hostId - static_cast<ObjectId>(i);
       object.name = std::string(kMaxNameBytes, '"');
-      object.finish = finishCount() - 1;
-      object.finish2 = finishCount() - 1;
+      object.finish = longestFinish;
+      object.finish2 = longestFinish;
       document.objects.push_back(object);
     }
     fillTerrain(document.lot);
@@ -2561,4 +2568,76 @@ TEST_CASE("a path is created, edited and undone like any other object") {
   CHECK(editor.document().find(id)->pitch == doctest::Approx(0.0f));
   CHECK(editor.undo());
   CHECK(editor.document().find(id) == nullptr);
+}
+
+TEST_CASE("walls keep a wainscot and openings keep their style through JSON, and the geometry uses them") {
+  Document document;
+  Object outer = wall({0.0f, 0.0f}, {6.0f, 0.0f});
+  outer.id = 1;
+  outer.finish = defaultFinish("siding-white");
+  outer.style = defaultFinish("brick-grey");
+  outer.overhang = 1.0f;
+  Object garage = opening(ObjectKind::Door, 1, 3.0f, 2.6f, 2.2f);
+  garage.id = 2;
+  garage.style = static_cast<uint32_t>(DoorStyle::GarageRaised);
+  Object window = opening(ObjectKind::Window, 1, 1.0f, 0.8f, 1.0f, 1.0f);
+  window.id = 3;
+  window.style = static_cast<uint32_t>(WindowStyle::Colonial);
+  document.objects = {outer, garage, window};
+  document.nextId = 4;
+  CHECK(validate(document).clean());
+  const std::string json = toJson(document);
+  CHECK(json.find("\"wainscot\":{\"finish\":\"brick-grey\",\"height\":1") != std::string::npos);
+  CHECK(json.find("\"style\":\"garage-raised\"") != std::string::npos);
+  CHECK(json.find("\"style\":\"colonial\"") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(toJson(loaded) == json);
+  CHECK(loaded.objects[0].style == defaultFinish("brick-grey"));
+  CHECK(loaded.objects[1].style == static_cast<uint32_t>(DoorStyle::GarageRaised));
+
+  const hb::arch::Model model = hb::arch::build(loaded);
+  bool brick = false;
+  size_t garageVertices = 0;
+  for (const auto& part : model.parts) {
+    if (part.owner == 1 && part.finish == defaultFinish("brick-grey")) brick = true;
+    if (part.owner == 2 && (part.variants & hb::arch::VariantFull)) garageVertices += part.mesh.vertices.size();
+  }
+  CHECK(brick);
+  CHECK(garageVertices > 200);
+
+  Object bad = outer;
+  bad.overhang = 50.0f;
+  bad.style = 100000;
+  sanitize(bad, document.lot);
+  CHECK(bad.overhang == 0.0f);
+  CHECK(bad.style == 0);
+  Object tall = outer;
+  tall.overhang = 50.0f;
+  sanitize(tall, document.lot);
+  CHECK(tall.overhang == doctest::Approx(tall.size.y));
+  Object odd = garage;
+  odd.style = kDoorStyleCount;
+  sanitize(odd, document.lot);
+  CHECK(odd.style == 0);
+}
+
+TEST_CASE("the history names the latest steps, newest first") {
+  Editor editor;
+  const ObjectId first = editor.create(wall({0.0f, 0.0f}, {4.0f, 0.0f}));
+  editor.create(opening(ObjectKind::Window, first, 2.0f, 1.0f, 1.0f, 1.0f));
+  Object moved = *editor.document().find(first);
+  moved.a += glm::vec2(0.0f, 1.0f);
+  moved.b += glm::vec2(0.0f, 1.0f);
+  editor.update(moved);
+  Object recoloured = *editor.document().find(first);
+  recoloured.finish = defaultFinish("siding-navy");
+  editor.update(recoloured);
+  const std::vector<std::string> history = editor.history(10);
+  REQUIRE(history.size() == 4);
+  CHECK(history[0] == "Change wall");
+  CHECK(history[1] == "Move wall");
+  CHECK(history[2] == "Add window");
+  CHECK(history[3] == "Add wall");
+  CHECK(editor.history(2).size() == 2);
 }

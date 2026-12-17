@@ -16,6 +16,12 @@ namespace hb::doc {
 
 namespace {
 
+/** A photographic set worn in another colour: its light and shade kept, its own hue replaced by the finish colour. */
+constexpr Material recoloured(Material material) {
+  material.recolour = true;
+  return material;
+}
+
 constexpr FinishInfo kFinishes[] = {
   {"drywall-white", "Drywall, white", {{0.86f, 0.85f, 0.82f}, 0.9f, 0.0f, SurfaceClass::Matte, "plaster"}},
   {"brick-red", "Brick, red", {{0.55f, 0.25f, 0.18f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"}},
@@ -44,6 +50,33 @@ constexpr FinishInfo kFinishes[] = {
   {"gravel", "Gravel", {{0.5f, 0.48f, 0.45f}, 1.0f, 0.0f, SurfaceClass::Matte, "gravel"}},
   {"flagstone", "Flagstone", {{0.5f, 0.48f, 0.45f}, 0.9f, 0.0f, SurfaceClass::Matte, "flagstone"}},
   {"concrete-light", "Concrete, light broom", {{0.68f, 0.67f, 0.64f}, 0.95f, 0.0f, SurfaceClass::Matte, "concrete"}},
+  {"brick-grey", "Brick, grey", recoloured({{0.42f, 0.42f, 0.43f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-light", "Brick, light grey", recoloured({{0.66f, 0.65f, 0.63f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-white", "Brick, white", recoloured({{0.84f, 0.83f, 0.8f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-buff", "Brick, buff", recoloured({{0.72f, 0.62f, 0.47f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-tan", "Brick, tan", recoloured({{0.58f, 0.43f, 0.3f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-charcoal", "Brick, charcoal", recoloured({{0.2f, 0.2f, 0.21f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"brick-brown", "Brick, chocolate brown", recoloured({{0.32f, 0.21f, 0.15f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick"})},
+  {"stone-grey", "Stone, grey fieldstone", recoloured({{0.48f, 0.47f, 0.45f}, 0.95f, 0.0f, SurfaceClass::Matte, "flagstone"})},
+  {"stone-buff", "Stone, buff ledgestone", recoloured({{0.66f, 0.58f, 0.46f}, 0.95f, 0.0f, SurfaceClass::Matte, "flagstone"})},
+  {"siding-white", "Lap siding, white", {{0.85f, 0.85f, 0.83f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-cream", "Lap siding, cream", {{0.8f, 0.75f, 0.62f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-tan", "Lap siding, tan", {{0.6f, 0.52f, 0.41f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-sage", "Lap siding, sage", {{0.45f, 0.52f, 0.43f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-blue", "Lap siding, slate blue", {{0.36f, 0.44f, 0.52f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-navy", "Lap siding, navy", {{0.16f, 0.21f, 0.31f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-charcoal", "Lap siding, charcoal", {{0.19f, 0.2f, 0.21f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-red", "Lap siding, barn red", {{0.45f, 0.14f, 0.11f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"paint-black", "Painted, black", {{0.04f, 0.04f, 0.045f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-red", "Painted, deep red", {{0.4f, 0.07f, 0.06f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-navy", "Painted, navy", {{0.1f, 0.15f, 0.27f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-green", "Painted, forest green", {{0.12f, 0.26f, 0.17f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-grey", "Painted, dove grey", {{0.56f, 0.57f, 0.57f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-almond", "Painted, almond", {{0.8f, 0.74f, 0.63f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"wood-walnut", "Wood, walnut stain", {{0.27f, 0.17f, 0.1f}, 0.6f, 0.0f, SurfaceClass::Glossy, "decking"}},
+  {"wood-cedar", "Wood, natural cedar", {{0.6f, 0.38f, 0.22f}, 0.8f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"metal-black", "Metal, black aluminium", {{0.05f, 0.05f, 0.055f}, 0.4f, 1.0f, SurfaceClass::Glossy, "steel"}},
+  {"metal-bronze", "Metal, dark bronze", {{0.2f, 0.14f, 0.09f}, 0.4f, 1.0f, SurfaceClass::Glossy, "steel"}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -209,6 +242,26 @@ constexpr std::string_view kPathEdgings[] = {"none", "border", "curb"};
 
 std::string_view pathEdgingKey(uint32_t edging) { return kPathEdgings[edging < kPathEdgingCount ? edging : 0]; }
 
+namespace {
+constexpr std::string_view kDoorStyles[] = {"flush", "panel", "half-glass", "full-glass", "french", "sliding", "dutch", "barn",
+  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed"};
+constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning"};
+static_assert(sizeof(kDoorStyles) / sizeof(kDoorStyles[0]) == kDoorStyleCount);
+static_assert(sizeof(kWindowStyles) / sizeof(kWindowStyles[0]) == kWindowStyleCount);
+
+uint32_t openingStyleFromKey(ObjectKind kind, std::string_view key) {
+  const bool door = kind == ObjectKind::Door;
+  const uint32_t count = door ? kDoorStyleCount : kWindowStyleCount;
+  for (uint32_t i = 0; i < count; ++i) {
+    if ((door ? kDoorStyles[i] : kWindowStyles[i]) == key) return i;
+  }
+  return 0;
+}
+}
+
+std::string_view doorStyleKey(uint32_t style) { return kDoorStyles[style < kDoorStyleCount ? style : 0]; }
+std::string_view windowStyleKey(uint32_t style) { return kWindowStyles[style < kWindowStyleCount ? style : 0]; }
+
 std::string_view deckSideKey(DeckSide side) { return kDeckSides[static_cast<uint32_t>(side) < kDeckSideCount ? static_cast<uint32_t>(side) : 0]; }
 
 std::optional<DeckSide> deckSideFromKey(std::string_view key) {
@@ -268,6 +321,9 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       }
       clean.size.y = clampMm(object.size.y, kMinWallHeight, kMaxWallHeight);
       clean.thickness = clampMm(object.thickness, kMinThickness, kMaxThickness);
+      clean.overhang = clampMm(object.overhang, 0.0f, std::min(kMaxWainscot, clean.size.y));
+      clean.style = clean.overhang > 0.0f && object.style < kFinishCount ? object.style : 0;
+      if (clean.overhang > 0.0f && object.style >= kFinishCount) clean.overhang = 0.0f;
       break;
     }
     case ObjectKind::Door:
@@ -277,6 +333,7 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.position.y = clampMm(object.position.y, 0.0f, kMaxSill);
       clean.size.x = clampMm(object.size.x, kMinOpening, kMaxOpeningWidth);
       clean.size.y = clampMm(object.size.y, kMinOpening, kMaxOpeningHeight);
+      clean.style = object.style < (object.kind == ObjectKind::Door ? kDoorStyleCount : kWindowStyleCount) ? object.style : 0;
       break;
     }
     case ObjectKind::Roof: {
@@ -533,6 +590,12 @@ std::string toJson(const Document& document) {
         yyjson_mut_obj_add_real(doc, item, "thickness", object.thickness);
         writeFinish(doc, item, "finish", object.finish);
         writeFinish(doc, item, "inside", object.finish2);
+        if (object.overhang > 0.0f) {
+          yyjson_mut_val* wainscot = yyjson_mut_obj(doc);
+          writeFinish(doc, wainscot, "finish", object.style);
+          yyjson_mut_obj_add_real(doc, wainscot, "height", object.overhang);
+          yyjson_mut_obj_add_val(doc, item, "wainscot", wainscot);
+        }
         break;
       case ObjectKind::Door:
       case ObjectKind::Window:
@@ -542,6 +605,10 @@ std::string toJson(const Document& document) {
         yyjson_mut_obj_add_real(doc, item, "width", object.size.x);
         yyjson_mut_obj_add_real(doc, item, "height", object.size.y);
         writeFinish(doc, item, "finish", object.finish);
+        if (object.style != 0) {
+          const std::string_view style = object.kind == ObjectKind::Door ? doorStyleKey(object.style) : windowStyleKey(object.style);
+          yyjson_mut_obj_add_strn(doc, item, "style", style.data(), style.size());
+        }
         break;
       case ObjectKind::Roof: {
         yyjson_mut_obj_add_uint(doc, item, "level", object.level);
@@ -761,6 +828,15 @@ LoadResult fromJson(std::string_view json, Document& out) {
           object.thickness = number("thickness", 0.15);
           object.finish = finishOf("finish", defaultFinish("siding-grey"));
           object.finish2 = finishOf("inside", defaultFinish("drywall-white"));
+          if (yyjson_val* wainscot = yyjson_obj_get(item, "wainscot"); wainscot && yyjson_is_obj(wainscot)) {
+            yyjson_val* key = yyjson_obj_get(wainscot, "finish");
+            const auto found = key && yyjson_is_str(key) ? finishFromKey(std::string_view(yyjson_get_str(key), yyjson_get_len(key))) : std::nullopt;
+            const float height = static_cast<float>(numberOr(yyjson_obj_get(wainscot, "height"), 0));
+            if (found && std::isfinite(height) && height > 0.0f) {
+              object.style = *found;
+              object.overhang = height;
+            }
+          }
           break;
         case ObjectKind::Door:
         case ObjectKind::Window: {
@@ -769,6 +845,9 @@ LoadResult fromJson(std::string_view json, Document& out) {
           object.position = {number("offset", 0), number("sill", 0), 0.0f};
           object.size = {number("width", 0.9), number("height", 2.1), 0.0f};
           object.finish = finishOf("finish", defaultFinish("trim-white"));
+          if (yyjson_val* style = yyjson_obj_get(item, "style"); style && yyjson_is_str(style)) {
+            object.style = openingStyleFromKey(object.kind, std::string_view(yyjson_get_str(style), yyjson_get_len(style)));
+          }
           break;
         }
         case ObjectKind::Roof: {

@@ -26,4 +26,47 @@ export const finishes = [
   { key: 'gravel', label: 'Gravel' },
   { key: 'flagstone', label: 'Flagstone' },
   { key: 'concrete-light', label: 'Concrete, light broom' },
+  { key: 'brick-grey', label: 'Brick, grey' },
+  { key: 'brick-light', label: 'Brick, light grey' },
+  { key: 'brick-white', label: 'Brick, white' },
+  { key: 'brick-buff', label: 'Brick, buff' },
+  { key: 'brick-tan', label: 'Brick, tan' },
+  { key: 'brick-charcoal', label: 'Brick, charcoal' },
+  { key: 'brick-brown', label: 'Brick, chocolate brown' },
+  { key: 'stone-grey', label: 'Stone, grey fieldstone' },
+  { key: 'stone-buff', label: 'Stone, buff ledgestone' },
+  { key: 'siding-white', label: 'Lap siding, white' },
+  { key: 'siding-cream', label: 'Lap siding, cream' },
+  { key: 'siding-tan', label: 'Lap siding, tan' },
+  { key: 'siding-sage', label: 'Lap siding, sage' },
+  { key: 'siding-blue', label: 'Lap siding, slate blue' },
+  { key: 'siding-navy', label: 'Lap siding, navy' },
+  { key: 'siding-charcoal', label: 'Lap siding, charcoal' },
+  { key: 'siding-red', label: 'Lap siding, barn red' },
+  { key: 'paint-black', label: 'Painted, black' },
+  { key: 'paint-red', label: 'Painted, deep red' },
+  { key: 'paint-navy', label: 'Painted, navy' },
+  { key: 'paint-green', label: 'Painted, forest green' },
+  { key: 'paint-grey', label: 'Painted, dove grey' },
+  { key: 'paint-almond', label: 'Painted, almond' },
+  { key: 'wood-walnut', label: 'Wood, walnut stain' },
+  { key: 'wood-cedar', label: 'Wood, natural cedar' },
+  { key: 'metal-black', label: 'Metal, black aluminium' },
+  { key: 'metal-bronze', label: 'Metal, dark bronze' },
 ] as const
+
+export type FinishKey = (typeof finishes)[number]['key']
+
+export const finishIndexOf = (key: FinishKey) => finishes.findIndex((finish) => finish.key === key)
+
+/** The finishes that suit each surface, so every list offers what that part is really made of. */
+export const finishGroups = {
+  exterior: ['siding-grey', 'siding-white', 'siding-cream', 'siding-tan', 'siding-sage', 'siding-blue', 'siding-navy', 'siding-charcoal', 'siding-red', 'brick-red', 'brick-grey', 'brick-light', 'brick-white', 'brick-buff', 'brick-tan', 'brick-charcoal', 'brick-brown', 'stone-grey', 'stone-buff', 'stucco-cream', 'concrete', 'wood-cedar', 'paint-sage', 'drywall-white'],
+  wainscot: ['brick-red', 'brick-grey', 'brick-light', 'brick-white', 'brick-buff', 'brick-tan', 'brick-charcoal', 'brick-brown', 'stone-grey', 'stone-buff', 'concrete', 'stucco-cream'],
+  interior: ['drywall-white', 'paint-sage', 'paint-grey', 'paint-almond', 'tile-white', 'wood-oak', 'brick-red', 'brick-white', 'brick-grey', 'concrete', 'stucco-cream', 'siding-white'],
+  door: ['wood-oak', 'wood-walnut', 'wood-cedar', 'trim-white', 'paint-black', 'paint-red', 'paint-navy', 'paint-green', 'paint-grey', 'paint-almond', 'paint-sage', 'metal-steel', 'metal-black', 'metal-bronze'],
+  garage: ['trim-white', 'paint-almond', 'paint-grey', 'paint-black', 'paint-navy', 'paint-green', 'paint-red', 'wood-cedar', 'wood-walnut', 'wood-oak', 'metal-steel', 'metal-black', 'metal-bronze'],
+  frame: ['trim-white', 'paint-almond', 'paint-black', 'paint-grey', 'metal-black', 'metal-bronze', 'metal-steel', 'wood-oak', 'wood-walnut'],
+} as const satisfies Record<string, readonly FinishKey[]>
+
+export type FinishGroup = keyof typeof finishGroups

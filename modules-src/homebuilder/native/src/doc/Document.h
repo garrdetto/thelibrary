@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 6;
+constexpr uint32_t kSchemaVersion = 7;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -80,6 +80,20 @@ constexpr uint32_t kDeckStairLights = 1u << 5;
 constexpr uint32_t kDeckStyleMask = kDeckRailingMask | kDeckPostLights | kDeckStairLights;
 /** Deck stairs: model is 0 for none or the side + 1. */
 constexpr uint32_t kNoStairs = 0;
+/** Door styles (a door's style): entry doors, patio doors, then garage doors (wide, from the ground, no handle at hand height). */
+enum class DoorStyle : uint32_t {
+  Flush = 0, Panel = 1, HalfGlass = 2, FullGlass = 3, French = 4, Sliding = 5, Dutch = 6, Barn = 7,
+  GarageRaised = 8, GarageCarriage = 9, GarageFlush = 10, GarageGlass = 11, GarageRibbed = 12
+};
+constexpr uint32_t kDoorStyleCount = 13;
+constexpr uint32_t kFirstGarageStyle = 8;
+/** Window styles (a window's style). */
+enum class WindowStyle : uint32_t {
+  Standard = 0, Picture = 1, DoubleHung = 2, Colonial = 3, Casement = 4, Sliding = 5, Prairie = 6, Transom = 7, Awning = 8
+};
+constexpr uint32_t kWindowStyleCount = 9;
+/** How high a wall's outside wainscot (brick or stone below the siding) may reach. */
+constexpr float kMaxWainscot = kMaxWallHeight;
 enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3 };
 constexpr uint32_t kRoofStyleCount = 4;
 
@@ -88,9 +102,10 @@ constexpr uint32_t kRoofStyleCount = 4;
  * compare equal and a document reloads exactly.
  *
  * - Block: position (footprint centre at its base), yawDegrees, size, finish.
- * - Wall: centreline a → b on `level`, size.y height, thickness, finish (exterior faces), finish2 (interior faces).
+ * - Wall: centreline a → b on `level`, size.y height, thickness, finish (exterior faces), finish2 (interior faces), and an
+ *   optional wainscot on the exterior faces: overhang its height above the wall's base (0 for none), style its finish.
  * - Door, Window: host wall, position.x offset of the opening's centre from the wall's start, position.y sill,
- *   size.x width, size.y height, finish (door leaf, or window frame).
+ *   size.x width, size.y height, finish (door leaf, or window frame), style (DoorStyle or WindowStyle).
  * - Roof: position (footprint centre at eave height), yawDegrees, size.x length along the ridge, size.z span,
  *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends).
  * - Item: model (catalog index, doc/Catalog.h), size (width, height, depth in metres), level, and either free (host 0: position
@@ -140,6 +155,8 @@ std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
 std::string_view deckSideKey(DeckSide side);
 std::string_view pathEdgingKey(uint32_t edging);
+std::string_view doorStyleKey(uint32_t style);
+std::string_view windowStyleKey(uint32_t style);
 std::optional<DeckSide> deckSideFromKey(std::string_view key);
 
 // The lot's ground: a height grid (empty while the lot is flat) that eases back to level past the lot's edge.

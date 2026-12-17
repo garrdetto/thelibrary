@@ -35,6 +35,9 @@ struct Edit {
 
 enum class EditStatus : uint32_t { Ok = 0, NotFound = 1, Rejected = 2, NoTransaction = 3, Busy = 4, Full = 5 };
 
+/** What an edit did, in a few words, from its changes. */
+std::string describeEdit(const Edit& edit);
+
 class Editor {
 public:
   static constexpr size_t kMaxHistory = 200;
@@ -63,6 +66,8 @@ public:
   bool canRedo() const { return !redo_.empty() && !transaction_; }
   size_t undoDepth() const { return undo_.size(); }
   size_t redoDepth() const { return redo_.size(); }
+  /** Plain descriptions of the most recent undo steps, newest first ("Add wall", "Move door", "Grade the ground"). */
+  std::vector<std::string> history(size_t count) const;
 
   void replace(Document document);
   void setName(std::string name);
