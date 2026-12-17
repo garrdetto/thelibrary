@@ -63,7 +63,7 @@ export function detailTexture(scene: Scene): DynamicTexture {
   return tex
 }
 
-export function buildGround(ctx: EngineContext, terrain: Terrain): Mesh {
+export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = false): Mesh {
   const { scene } = ctx
   const n = GRID + 1
   const positions = new Float32Array(n * n * 3)
@@ -106,7 +106,17 @@ export function buildGround(ctx: EngineContext, terrain: Terrain): Mesh {
       c = mixColor(c, mud, smoothstep(0.6, -0.2, h) * marshWeight(angle))
       c = mixColor(c, lakebed, smoothstep(-0.2, -2.5, h))
       const lin = c
-      const shade = 0.85 + varN * 0.3
+      let shade = 0.85 + varN * 0.3
+      if (lakeLook) {
+        // Bake concave ground shadows and a damp, irregular strand into vertex colors.
+        const left = i > 0 ? k - 1 : k
+        const right = i < GRID ? k + 1 : k
+        const back = j > 0 ? k - n : k
+        const front = j < GRID ? k + n : k
+        const rise = (terrain.heights[left] + terrain.heights[right] + terrain.heights[back] + terrain.heights[front] - 4 * h) / CELL
+        const wet = (1 - smoothstep(0, 0.45 + 0.4 * varN, h)) * smoothstep(-1, 0, h)
+        shade *= (1 - 0.18 * smoothstep(0.05, 0.8, rise)) * (1 - 0.28 * wet)
+      }
       colors[k * 4] = lin[0] * shade
       colors[k * 4 + 1] = lin[1] * shade
       colors[k * 4 + 2] = lin[2] * shade
@@ -151,14 +161,14 @@ export function buildGround(ctx: EngineContext, terrain: Terrain): Mesh {
   return ground
 }
 
-export function buildSky(ctx: EngineContext): { mesh: Mesh; material: ShaderMaterial } {
+export function buildSky(ctx: EngineContext, lakeLook = false): { mesh: Mesh; material: ShaderMaterial } {
   const { scene } = ctx
   const mesh = CreateSphere('sky', { diameter: 2000, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene)
   const material = new ShaderMaterial('sky-mat', scene, 'rrSky', {
     attributes: ['position'],
     uniforms: ['worldViewProjection', 'sunDir', 'moonDir', 'night', 'glow', 'time'],
     shaderLanguage: ctx.engine.isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
-    defines: ctx.engine.useReverseDepthBuffer ? ['#define REVERSE_DEPTH'] : [],
+    defines: [...(ctx.engine.useReverseDepthBuffer ? ['#define REVERSE_DEPTH'] : []), ...(lakeLook ? ['#define RR_LAKE'] : [])],
   })
   material.setVector3('sunDir', ctx.sunDirection.scale(-1))
   material.setVector3('moonDir', ctx.sunDirection.clone())
@@ -177,7 +187,7 @@ export function buildSky(ctx: EngineContext): { mesh: Mesh; material: ShaderMate
   return { mesh, material }
 }
 
-export function buildWater(ctx: EngineContext, terrain: Terrain): { mesh: Mesh; material: ShaderMaterial } {
+export function buildWater(ctx: EngineContext, terrain: Terrain, lakeLook = false): { mesh: Mesh; material: ShaderMaterial } {
   const { scene } = ctx
   const n = GRID + 1
   const bytes = new Uint8Array(n * n * 4)
@@ -196,6 +206,7 @@ export function buildWater(ctx: EngineContext, terrain: Terrain): { mesh: Mesh; 
   const material = new ShaderMaterial('water-mat', scene, 'rrWater', {
     attributes: ['position'],
     uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor'],
+    defines: lakeLook ? ['#define RR_LAKE'] : [],
     samplers: ['depthMap'],
     needAlphaBlending: true,
     shaderLanguage: ctx.engine.isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,

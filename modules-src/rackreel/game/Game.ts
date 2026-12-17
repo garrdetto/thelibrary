@@ -65,7 +65,7 @@ import { Minimap } from '../ui/Minimap'
 import type { MapMarker } from '../ui/Minimap'
 import { Online, fetchLobbies } from './Online'
 import type { PlayerState } from './Online'
-import { LobbyBrowser, PauseMenu, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity } from '../ui/PauseMenu'
+import { LobbyBrowser, PauseMenu, RESOLUTION_CAPS, qualityOverride, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity } from '../ui/PauseMenu'
 import type { DetailSwitch } from '../ui/PauseMenu'
 import { formatValue as fmtValue } from '../systems/LootTableManager'
 import type { CabinSpot } from '../world/Cabin'
@@ -463,6 +463,8 @@ export class Game {
 
   async start(): Promise<void> {
     this.ctx = await createEngineSetup(this.canvas, this.options.shadowMapSize, this.options.reverseDepth === true && this.options.shadows === false)
+    const lakeLook = !this.options.terrain && !this.options.site
+    if (lakeLook) this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? loadGraphics().quality])
     const perfMode = perfModeFromSearch(location.search)
     if (perfMode !== 'off') {
       const ctx = this.ctx
@@ -472,9 +474,9 @@ export class Game {
     this.hud.setLoading(0.05, 'Carving the lake basin…')
     await nextFrame()
     this.terrain = this.options.terrain ?? new Terrain()
-    this.ground = buildGround(this.ctx, this.terrain)
-    this.skyMat = buildSky(this.ctx).material
-    this.waterMat = buildWater(this.ctx, this.terrain).material
+    this.ground = buildGround(this.ctx, this.terrain, lakeLook)
+    this.skyMat = buildSky(this.ctx, lakeLook).material
+    this.waterMat = buildWater(this.ctx, this.terrain, lakeLook).material
     this.lighting = new Lighting(this.ctx, this.skyMat, this.waterMat, this.clock, this.options.look)
     buildHighway(this.ctx, this.terrain)
     this.shading = new FoliageShading(this.ctx)
@@ -963,10 +965,13 @@ export class Game {
       },
       controls: () => this.ext?.controls?.() ?? [],
       detail: this.ext?.detail,
-      graphics: () => ({ shadows: this.ctx.shadowLayers.enabled }),
+      graphics: () => ({ ...loadGraphics(), shadows: this.ctx.shadowLayers.enabled }),
       graphicsLocked: () => this.options.shadows === false,
       setGraphics: (g) => {
         if (this.options.shadows === false) return
+        if (!this.options.terrain && !this.options.site && g.quality !== loadGraphics().quality) {
+          this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? g.quality])
+        }
         this.ctx.shadowLayers.setEnabled(g.shadows)
         this.foliage.forceShadowRefresh()
         saveGraphics(g)
