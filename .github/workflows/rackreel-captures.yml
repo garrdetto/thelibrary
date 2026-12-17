@@ -30,6 +30,7 @@ jobs:
           import {chromium} from 'playwright'
           const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
           const page=await browser.newPage({viewport:{width:1600,height:900}})
+          page.on('response',r=>{if(r.status()>=400)console.log('Missing',r.url())})
           page.on('pageerror',e=>console.log(e.message))
           page.on('console',m=>{if(m.type()==='error'||m.text().startsWith('shadow state'))console.log(m.text().slice(0,220))})
           await page.addInitScript(()=>localStorage.setItem('tl-rackreel-graphics',JSON.stringify({quality:'high',shadows:true})))
@@ -40,7 +41,7 @@ jobs:
             await page.click('#start-btn')
             await page.waitForFunction(()=>window.__rackreel.playing)
             await page.evaluate(()=>window.__rackreel.ctx.engine.stopRenderLoop())
-            for(const name of ['Dock','Cabin','Lakeshore','Sunset','Boat','Woods','Rigging','Beach','Low']){
+            for(const name of ['Dock','Cabin','Lakeshore','Sunset','Boat','Woods','Rigging','Beach','Angler','Low']){
               console.log('Framing',name)
               await page.evaluate(async name=>{
                 const game=window.__rackreel
@@ -56,9 +57,10 @@ jobs:
                   return p
                 }
                 const views={
+                  Angler:[at(span+1,1.55,1.6),at(span-2,0,1.66),15],
                   Low:[at(span-13,0,3.1),at(span,1,1.15),14],
-                  Beach:[at(span-16,7,1.25),at(span-13,1,0.4),15],
-                  Rigging:[at(span-4,0.5,2.3),at(span-1,2.7,0.65),14],
+                  Beach:[at(span-16,7,2.7),at(span-13,1,0.28),15],
+                  Rigging:[at(span-4.7,0.35,3.55),at(span-1.6,2.75,0.52),14],
                   Dock:[at(span-13,0,3.1),at(span,1,1.15),14],
                   Cabin:[at(19,4,4.2),at(0,0,2.1),14],
                   Lakeshore:[at(span+15,11,9),at(8,0,1.6),15],
@@ -67,7 +69,7 @@ jobs:
                   Woods:[at(14,-2,2.5),at(23,-8,1.2),13]
                 }
                 const [eye,target,hour]=views[name]
-                if(['Dock','Sunset','Boat','Rigging','Beach','Low'].includes(name)){
+                if(['Dock','Sunset','Boat','Rigging','Beach','Angler','Low'].includes(name)){
                   foot.copyFrom(dockEnd.subtract(forward.scale(2)))
                   foot.y=0.58
                 }else{

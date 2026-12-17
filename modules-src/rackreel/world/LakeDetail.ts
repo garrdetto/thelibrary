@@ -18,14 +18,14 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
   meadowBlades(models.get('grass')!.parts.get('blades')!.mesh)
   const cabin = models.get('cabin')!
   const scene = cabin.parts.values().next().value!.mesh.getScene()
-  // Preserve the boat's baked vertex paint, vary vinyl panels and soften the harsh white trim.
-  const hullFinish = new StandardMaterial('rr-marine-paint', scene)
-  hullFinish.backFaceCulling = false
-  hullFinish.twoSidedLighting = true
-  hullFinish.specularColor.set(0.046, 0.046, 0.044)
-  hullFinish.specularPower = 54
-  hullFinish.ambientColor.set(0.44, 0.46, 0.5)
+  // Keep each part's baked colour atlas, including the instruments and hull markings.
   for (const { mesh, pivot } of models.get('boat')!.parts.values()) {
+    const finish = mesh.material
+    if (finish instanceof StandardMaterial && finish.diffuseTexture) {
+      finish.specularColor.set(0.032, 0.032, 0.031)
+      finish.specularPower = 54
+      finish.ambientColor.set(0.46, 0.47, 0.5)
+    }
     const p = mesh.getVerticesData('position')!
     const c = mesh.getVerticesData('color')!
     for (let i = 0, j = 0; i < p.length; i += 3, j += 4) {
@@ -42,7 +42,6 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
       }
     }
     mesh.setVerticesData('color', c)
-    mesh.material = hullFinish
   }
   const timber = woodMaterial(scene, 'rr-cabin-grain', false, [1, 0.99, 0.96], 57)
   timber.bumpTexture!.level = 0.48
