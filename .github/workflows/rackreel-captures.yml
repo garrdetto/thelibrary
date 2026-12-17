@@ -7,7 +7,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,8 @@ jobs:
           const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
           const page=await browser.newPage({viewport:{width:1600,height:900}})
           page.on('pageerror',e=>console.log(e.message))
-          page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,220))})
+          page.on('console',m=>{if(m.type()==='error'||m.text().startsWith('shadow state'))console.log(m.text().slice(0,220))})
+          await page.addInitScript(()=>localStorage.setItem('tl-rackreel-graphics',JSON.stringify({quality:'high',shadows:true})))
           try {
             await page.goto('http://127.0.0.1:8000/modules/rackreel.html?gpu=webgl&res=900&hour=13')
             await page.waitForSelector('#start-btn',{timeout:240000})
@@ -39,7 +40,7 @@ jobs:
             await page.click('#start-btn')
             await page.waitForFunction(()=>window.__rackreel.playing)
             await page.evaluate(()=>window.__rackreel.ctx.engine.stopRenderLoop())
-            for(const name of ['Dock','Cabin','Lakeshore','Sunset','Boat','Woods']){
+            for(const name of ['Dock','Cabin','Lakeshore','Sunset','Boat','Woods','Rigging','Beach','Low']){
               console.log('Framing',name)
               await page.evaluate(async name=>{
                 const game=window.__rackreel
@@ -55,6 +56,9 @@ jobs:
                   return p
                 }
                 const views={
+                  Low:[at(span-13,0,3.1),at(span,1,1.15),14],
+                  Beach:[at(span-16,7,1.25),at(span-13,1,0.4),15],
+                  Rigging:[at(span-4,0.5,2.3),at(span-1,2.7,0.65),14],
                   Dock:[at(span-13,0,3.1),at(span,1,1.15),14],
                   Cabin:[at(19,4,4.2),at(0,0,2.1),14],
                   Lakeshore:[at(span+15,11,9),at(8,0,1.6),15],
@@ -63,12 +67,14 @@ jobs:
                   Woods:[at(14,-2,2.5),at(23,-8,1.2),13]
                 }
                 const [eye,target,hour]=views[name]
-                if(['Dock','Sunset','Boat'].includes(name)){
+                if(['Dock','Sunset','Boat','Rigging','Beach','Low'].includes(name)){
                   foot.copyFrom(dockEnd.subtract(forward.scale(2)))
                   foot.y=0.58
                 }else{
                   foot.copyFrom(at(11,0,0))
                 }
+                if(name==='Low'){ctx.shadowLayers.setEnabled(false);game.setVegetationDetail('low')}
+                console.log('shadow state',ctx.shadowLayers.enabled)
                 game.clock.set(hour)
                 game.lighting.update(true)
                 game.cameraShot={eye,target}

@@ -123,6 +123,13 @@ uniform sampler2D depthMap;
 uniform vec3 lampPos;
 uniform vec3 lampDir;
 uniform vec3 lampColor;
+#ifdef RR_LAKE
+uniform vec4 pierFrame;
+uniform float pierHalf;
+uniform vec3 hullCenter;
+uniform float hullYaw;
+uniform float hullVisible;
+#endif
 ${skyFunctions}
 vec2 waveGrad(vec2 p) {
   vec2 g = vec2(0.0);
@@ -180,6 +187,31 @@ void main() {
   float mspec = (pow(max(dot(R, moonDir), 0.0), 380.0) * 4.0 + pow(max(dot(R, moonDir), 0.0), 28.0) * 0.07) * night * smoothstep(-0.02, 0.06, moonDir.y);
   vec3 col = mix(body, refl, fres) + vec3(1.0, 0.86, 0.66) * spec + vec3(0.72, 0.8, 0.95) * mspec;
 #ifdef RR_LAKE
+  // Approximate short reflected silhouettes by intersecting the reflected
+  // wave ray with the pier deck and the local boat's waterline footprint.
+  vec2 pierOffset = vWorld.xz - pierFrame.xy;
+  if (dot(pierOffset, pierOffset) < 225.0) {
+    vec2 axis = pierFrame.zw;
+    vec2 lateral = vec2(axis.y, -axis.x);
+    vec2 probe = pierOffset + R.xz * (0.5 / max(0.15, R.y));
+    float edgeDist = max(abs(dot(probe, lateral)) - 0.95, abs(dot(probe, axis)) - pierHalf);
+    float pierShade = max(abs(dot(pierOffset, lateral)) - 0.94, abs(dot(pierOffset, axis)) - pierHalf);
+    col = mix(col, vec3(0.13, 0.103, 0.074) * (1.0 - night * 0.84), (1.0 - smoothstep(-0.1, 0.18, edgeDist)) * (0.32 + 0.5 * fres));
+    col *= 0.42 + 0.58 * smoothstep(-0.1, 0.6, pierShade);
+  }
+  vec2 offsetHull = vWorld.xz - hullCenter.xz;
+  if (dot(offsetHull, offsetHull) < 49.0 && hullVisible > 0.5) {
+    vec2 bow = vec2(sin(hullYaw), cos(hullYaw));
+    vec2 beam = vec2(bow.y, -bow.x);
+    vec2 contact = vec2(dot(offsetHull, beam), dot(offsetHull, bow));
+    vec2 hit = contact + vec2(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
+    float taper = smoothstep(0.6, 3.0, hit.y);
+    float rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
+    float red = (1.0 - smoothstep(-0.06, 0.12, rim)) * (0.42 + 0.5 * fres);
+    col = mix(col, vec3(0.31, 0.045, 0.035) * (1.0 - night * 0.9), red);
+    float gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
+    col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
+  }
   if (depth < 0.32) {
     float froth = smoothstep(0.52, 0.77, vnoise(vWorld.xz * 3.1 + time * 0.24));
     float edge = 1.0 - smoothstep(0.02, 0.27, depth);
@@ -337,6 +369,13 @@ var depthMap: texture_2d<f32>;
 uniform lampPos: vec3f;
 uniform lampDir: vec3f;
 uniform lampColor: vec3f;
+#ifdef RR_LAKE
+uniform pierFrame: vec4f;
+uniform pierHalf: f32;
+uniform hullCenter: vec3f;
+uniform hullYaw: f32;
+uniform hullVisible: f32;
+#endif
 ${skyFunctionsWgsl}
 fn waveGrad(p: vec2f) -> vec2f {
   var g = vec2f(0.0);
@@ -396,6 +435,31 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let mspec = (pow(moonGlint, 380.0) * 4.0 + pow(moonGlint, 28.0) * 0.07) * uniforms.night * smoothstep(-0.02, 0.06, uniforms.moonDir.y);
   var col = mix(body, refl, fres) + vec3f(1.0, 0.86, 0.66) * spec + vec3f(0.72, 0.8, 0.95) * mspec;
 #ifdef RR_LAKE
+  // Approximate short reflected silhouettes by intersecting the reflected
+  // wave ray with the pier deck and the local boat's waterline footprint.
+  let pierOffset = at.xz - uniforms.pierFrame.xy;
+  if (dot(pierOffset, pierOffset) < 225.0) {
+    let axis = uniforms.pierFrame.zw;
+    let lateral = vec2f(axis.y, -axis.x);
+    let probe = pierOffset + R.xz * (0.5 / max(0.15, R.y));
+    let edgeDist = max(abs(dot(probe, lateral)) - 0.95, abs(dot(probe, axis)) - uniforms.pierHalf);
+    let pierShade = max(abs(dot(pierOffset, lateral)) - 0.94, abs(dot(pierOffset, axis)) - uniforms.pierHalf);
+    col = mix(col, vec3f(0.13, 0.103, 0.074) * (1.0 - uniforms.night * 0.84), (1.0 - smoothstep(-0.1, 0.18, edgeDist)) * (0.32 + 0.5 * fres));
+    col *= 0.42 + 0.58 * smoothstep(-0.1, 0.6, pierShade);
+  }
+  let offsetHull = at.xz - uniforms.hullCenter.xz;
+  if (dot(offsetHull, offsetHull) < 49.0 && uniforms.hullVisible > 0.5) {
+    let bow = vec2f(sin(uniforms.hullYaw), cos(uniforms.hullYaw));
+    let beam = vec2f(bow.y, -bow.x);
+    let contact = vec2f(dot(offsetHull, beam), dot(offsetHull, bow));
+    let hit = contact + vec2f(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
+    let taper = smoothstep(0.6, 3.0, hit.y);
+    let rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
+    let red = (1.0 - smoothstep(-0.06, 0.12, rim)) * (0.42 + 0.5 * fres);
+    col = mix(col, vec3f(0.31, 0.045, 0.035) * (1.0 - uniforms.night * 0.9), red);
+    let gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
+    col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
+  }
   if (depth < 0.32) {
     let froth = smoothstep(0.52, 0.77, vnoise(at.xz * 3.1 + uniforms.time * 0.24));
     let edge = 1.0 - smoothstep(0.02, 0.27, depth);
