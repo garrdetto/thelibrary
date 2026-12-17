@@ -527,6 +527,18 @@ test('paths: the file shape, plan records, engine limits, presets, joins and smo
   const [before, after] = smoothBends([[0, 0], [5, 0], [5, 5]])
   assert.ok(Math.abs(before + 2.5 * Math.tan(Math.PI / 8)) < 2e-3)
   assert.equal(after, before)
+  // An uneven chain is smooth at every corner: the arc arriving and the arc leaving head the same way there.
+  const chain: [number, number][] = [[0, 0], [4, 0], [4, 4], [4, 8]]
+  const chainBends = smoothBends(chain)
+  for (let k = 1; k + 1 < chain.length; k++) {
+    const arriving = projectOnPath({ ...defaultPath(presetSettings(pathPresets[0]), chain[k - 1], chain[k]), pitch: chainBends[k - 1] }, chain[k]).tangent
+    const leaving = projectOnPath({ ...defaultPath(presetSettings(pathPresets[0]), chain[k], chain[k + 1]), pitch: chainBends[k] }, chain[k]).tangent
+    assert.ok(Math.abs(Math.atan2(arriving[0] * leaving[1] - arriving[1] * leaving[0], arriving[0] * leaving[0] + arriving[1] * leaving[1])) < 0.01, `corner ${k}`)
+  }
+  // A half circle bulges to the side its sign says.
+  const semicircle = defaultPath(presetSettings(pathPresets[0]), [0, 0], [8, 0])
+  assert.deepEqual(projectOnPath({ ...semicircle, pitch: 4 }, [4, 9]).point.map((v) => Math.round(v * 1e6) / 1e6), [4, 4])
+  assert.deepEqual(projectOnPath({ ...semicircle, pitch: -4 }, [4, -9]).point.map((v) => Math.round(v * 1e6) / 1e6), [4, -4])
   // A bend never exceeds a half circle.
   for (const bend of smoothBends([[0, 0], [1, 0], [1, 0.01], [0, 0.02]])) assert.ok(Math.abs(bend) <= 0.5 + 1e-9)
 })

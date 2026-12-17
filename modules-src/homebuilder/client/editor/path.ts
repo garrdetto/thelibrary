@@ -100,32 +100,29 @@ export type PathSnap = { point: Point; kind: 'free' | 'grid' | 'end' | 'edge' | 
 export function projectOnPath(path: ObjectRecord, point: Point): { point: Point; t: number; tangent: Point; distance: number } {
   const chord: Point = [path.b[0] - path.a[0], path.b[1] - path.a[1]]
   const length = Math.hypot(chord[0], chord[1])
+  const along: Point = length > 1e-9 ? [chord[0] / length, chord[1] / length] : [1, 0]
+  const left: Point = [-along[1], along[0]]
+  const middle: Point = [(path.a[0] + path.b[0]) / 2, (path.a[1] + path.b[1]) / 2]
+  const world = (x: number, y: number): Point => [middle[0] + along[0] * x + left[0] * y, middle[1] + along[1] * x + left[1] * y]
+  const offset: Point = [point[0] - middle[0], point[1] - middle[1]]
+  const x = offset[0] * along[0] + offset[1] * along[1]
+  const y = offset[0] * left[0] + offset[1] * left[1]
   const bend = Math.max(-length / 2, Math.min(length / 2, path.pitch))
   if (length < 1e-4 || Math.abs(bend) < 1e-3) {
-    const l2 = Math.max(length * length, 1e-12)
-    const t = ((point[0] - path.a[0]) * chord[0] + (point[1] - path.a[1]) * chord[1]) / l2
-    const clamped = Math.max(0, Math.min(1, t))
-    const on: Point = [path.a[0] + chord[0] * clamped, path.a[1] + chord[1] * clamped]
-    return { point: on, t, tangent: length > 1e-9 ? [chord[0] / length, chord[1] / length] : [1, 0], distance: distance(point, on) }
+    const t = length > 1e-9 ? x / length + 0.5 : 0
+    const on = world((Math.max(0, Math.min(1, t)) - 0.5) * length, 0)
+    return { point: on, t, tangent: along, distance: distance(point, on) }
   }
   const sag = Math.abs(bend)
-  const normal: Point = [-chord[1] / length, chord[0] / length]
+  const sign = bend > 0 ? 1 : -1
   const radius = ((length * length) / 4 + sag * sag) / (2 * sag)
-  const side = bend > 0 ? 1 : -1
-  const centre: Point = [(path.a[0] + path.b[0]) / 2 - normal[0] * side * (radius - sag), (path.a[1] + path.b[1]) / 2 - normal[1] * side * (radius - sag)]
-  const start: Point = [path.a[0] - centre[0], path.a[1] - centre[1]]
   const sweep = 2 * Math.asin(Math.min(1, length / (2 * radius)))
-  const rotate = (v: Point, angle: number): Point => [v[0] * Math.cos(angle) - v[1] * Math.sin(angle), v[0] * Math.sin(angle) + v[1] * Math.cos(angle)]
-  const end: Point = [path.b[0] - centre[0], path.b[1] - centre[1]]
-  const turn = distance(rotate(start, sweep), end) <= distance(rotate(start, -sweep), end) ? 1 : -1
-  const v: Point = [point[0] - centre[0], point[1] - centre[1]]
-  let angle = Math.atan2(start[0] * v[1] - start[1] * v[0], start[0] * v[0] + start[1] * v[1]) * turn
-  if (angle < 0) angle += 2 * Math.PI
-  if (angle > sweep + (2 * Math.PI - sweep) / 2) angle -= 2 * Math.PI
-  const t = angle / sweep
-  const along = rotate(start, turn * sweep * Math.max(0, Math.min(1, t)))
-  const on: Point = [centre[0] + along[0], centre[1] + along[1]]
-  const tangent: Point = [(-along[1] * turn) / radius, (along[0] * turn) / radius]
+  const up = sign * y + (radius - sag)
+  const t = Math.atan2(x, up) / sweep + 0.5
+  const angle = (Math.max(0, Math.min(1, t)) - 0.5) * sweep
+  const half = Math.sin(angle / 2)
+  const on = world(radius * Math.sin(angle), sign * (sag - 2 * radius * half * half))
+  const tangent: Point = [along[0] * Math.cos(angle) - left[0] * sign * Math.sin(angle), along[1] * Math.cos(angle) - left[1] * sign * Math.sin(angle)]
   return { point: on, t, tangent, distance: distance(point, on) }
 }
 
@@ -151,7 +148,7 @@ export function snapPathPoint(plan: Plan, raw: Point, options: { from?: Point; f
     if (near.t < 0 || near.t > 1) continue
     const half = path.thickness / 2
     const gap = Math.abs(near.distance - half)
-    if (near.distance > half + reach || (edge && gap >= edge.gap)) continue
+    if (gap > reach || (edge && gap >= edge.gap)) continue
     const left: Point = [-near.tangent[1], near.tangent[0]]
     const side = (raw[0] - near.point[0]) * left[0] + (raw[1] - near.point[1]) * left[1] >= 0 ? 1 : -1
     edge = { point: [round(near.point[0] + left[0] * side * half), round(near.point[1] + left[1] * side * half)], gap }
@@ -179,30 +176,21 @@ const unit = (from: Point, to: Point): Point => {
 const turnAngle = (from: Point, to: Point) => Math.atan2(from[0] * to[1] - from[1] * to[0], from[0] * to[0] + from[1] * to[1])
 
 /**
- * Bends for a chain of points that make it one smooth curve: each segment is the circular arc whose ends best match the
- * direction of travel through its corners (the average of the segments either side). Straight chains get no bend.
+ * Bends for a chain of points that make it one smooth curve. Each segment is a circular arc that leaves its start turned
+ * `h` to the left of its chord and arrives turned `h` to the right, so the chain is smooth at a corner when the turns
+ * either side add up to the corner's turn: h[k-1] + h[k] = turn(chord[k] → chord[k-1]). That leaves one free turn, chosen
+ * to make the arcs as shallow as possible overall. A turn past a half circle is held there (the curve then has a corner).
  */
 export function smoothBends(points: Point[]): number[] {
-  const tangents: (Point | null)[] = points.map((point, index) => {
-    if (index === 0 || index === points.length - 1) return null
-    const before = unit(points[index - 1], point)
-    const after = unit(point, points[index + 1])
-    const sum: Point = [before[0] + after[0], before[1] + after[1]]
-    const length = Math.hypot(sum[0], sum[1])
-    return length > 1e-6 ? [sum[0] / length, sum[1] / length] : null
+  const count = points.length - 1
+  if (count < 1) return []
+  const chords = points.slice(1).map((point, k) => unit(points[k], point))
+  const base = [0]
+  for (let k = 1; k < count; k++) base.push(turnAngle(chords[k], chords[k - 1]) - base[k - 1])
+  const sign = (k: number) => (k % 2 === 0 ? 1 : -1)
+  const first = -base.reduce((sum, value, k) => sum + value * sign(k), 0) / count
+  return base.map((value, k) => {
+    const half = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, value + sign(k) * first))
+    return round((distance(points[k], points[k + 1]) / 2) * Math.tan(half / 2))
   })
-  const bends: number[] = []
-  for (let k = 0; k + 1 < points.length; k++) {
-    const chord = unit(points[k], points[k + 1])
-    const turns: number[] = []
-    const start = tangents[k]
-    const end = tangents[k + 1]
-    // An arc leaves its start turned `half` to the left of its chord and arrives turned `half` to the right.
-    if (start) turns.push(turnAngle(chord, start))
-    if (end) turns.push(turnAngle(end, chord))
-    const half = turns.length ? turns.reduce((sum, value) => sum + value, 0) / turns.length : 0
-    const clamped = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, half))
-    bends.push(round((distance(points[k], points[k + 1]) / 2) * Math.tan(clamped / 2)))
-  }
-  return bends
 }

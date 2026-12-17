@@ -16,79 +16,83 @@ namespace {
 
 constexpr float kJoin = 0.02f;
 
-glm::vec2 rotate(glm::vec2 v, float angle) {
-  const float c = std::cos(angle);
-  const float s = std::sin(angle);
-  return {v.x * c - v.y * s, v.x * s + v.y * c};
-}
-
 glm::vec2 leftOf(glm::vec2 t) { return {-t.y, t.x}; }
 
-float cross(glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; }
-
-/** A path's centreline: a straight run from a to b, or the circular arc through them that bulges `bend` to the chord's left. */
+/**
+ * A path's centreline: a straight run from a to b, or the circular arc through them that bulges `bend` to the chord's left.
+ * Worked in doubles in the chord's own frame (x along a → b from its middle, y to its left), so a shallow bend on a long
+ * path, whose circle is huge, keeps its shape, and the bend's sign alone says which way it bulges (a half circle too).
+ */
 struct Arc {
   bool straight = true;
-  glm::vec2 a{0.0f};
-  glm::vec2 b{0.0f};
-  glm::vec2 centre{0.0f};
-  glm::vec2 start{0.0f};
-  float radius = 0.0f;
-  float sweep = 0.0f;
-  float turn = 1.0f;
+  glm::dvec2 a{0.0};
+  glm::dvec2 b{0.0};
+  glm::dvec2 middle{0.0};
+  glm::dvec2 along{1.0, 0.0};
+  glm::dvec2 left{0.0, 1.0};
+  double sag = 0.0;
+  double sign = 1.0;
+  double radius = 0.0;
+  double sweep = 0.0;
   float length = 0.0f;
 
+  /** The angle round the circle, from the bulge's middle, at t (0 at a, 1 at b). */
+  double angleAt(double t) const { return (t - 0.5) * sweep; }
+
   glm::vec2 at(float t) const {
-    if (straight) return a + (b - a) * t;
-    return centre + rotate(start, turn * sweep * t);
+    if (straight) return glm::vec2(a + (b - a) * static_cast<double>(t));
+    const double angle = angleAt(t);
+    const double half = std::sin(0.5 * angle);
+    const double x = radius * std::sin(angle);
+    const double y = sign * (sag - 2.0 * radius * half * half);
+    return glm::vec2(middle + along * x + left * y);
   }
   glm::vec2 tangent(float t) const {
-    if (straight) {
-      const glm::vec2 chord = b - a;
-      const float l = glm::length(chord);
-      return l > 1e-6f ? chord / l : glm::vec2(1.0f, 0.0f);
-    }
-    return glm::normalize(leftOf(rotate(start, turn * sweep * t)) * turn);
+    if (straight) return glm::vec2(along);
+    const double angle = angleAt(t);
+    return glm::normalize(glm::vec2(along * std::cos(angle) - left * (sign * std::sin(angle))));
   }
 };
 
 Arc arcOf(const Object& path) {
   Arc arc;
-  arc.a = path.a;
-  arc.b = path.b;
-  const glm::vec2 chord = path.b - path.a;
-  const float length = glm::length(chord);
-  arc.length = length;
-  const float bend = std::clamp(path.pitch, -0.5f * length, 0.5f * length);
-  if (length < 1e-4f || std::abs(bend) < 1e-3f) return arc;
-  const float sag = std::abs(bend);
-  const glm::vec2 normal = leftOf(chord / length);
+  arc.a = glm::dvec2(path.a);
+  arc.b = glm::dvec2(path.b);
+  const glm::dvec2 chord = arc.b - arc.a;
+  const double length = glm::length(chord);
+  arc.length = static_cast<float>(length);
+  if (length > 1e-9) {
+    arc.along = chord / length;
+    arc.left = {-arc.along.y, arc.along.x};
+  }
+  arc.middle = 0.5 * (arc.a + arc.b);
+  const double bend = std::clamp(static_cast<double>(path.pitch), -0.5 * length, 0.5 * length);
+  if (length < 1e-4 || std::abs(bend) < 1e-3) return arc;
   arc.straight = false;
-  arc.radius = (0.25f * length * length + sag * sag) / (2.0f * sag);
-  arc.centre = (path.a + path.b) * 0.5f - normal * (bend > 0.0f ? 1.0f : -1.0f) * (arc.radius - sag);
-  arc.start = path.a - arc.centre;
-  arc.sweep = 2.0f * std::asin(std::min(1.0f, length / (2.0f * arc.radius)));
-  const glm::vec2 end = path.b - arc.centre;
-  arc.turn = glm::length(rotate(arc.start, arc.sweep) - end) <= glm::length(rotate(arc.start, -arc.sweep) - end) ? 1.0f : -1.0f;
-  arc.length = arc.radius * arc.sweep;
+  arc.sag = std::abs(bend);
+  arc.sign = bend > 0.0 ? 1.0 : -1.0;
+  arc.radius = (0.25 * length * length + arc.sag * arc.sag) / (2.0 * arc.sag);
+  arc.sweep = 2.0 * std::asin(std::min(1.0, length / (2.0 * arc.radius)));
+  arc.length = static_cast<float>(arc.radius * arc.sweep);
   return arc;
 }
 
 /** Where along the path a point projects (0 at a, 1 at b; outside 0..1 past the ends), and how far it is from the centreline. */
 std::pair<float, float> project(const Arc& arc, glm::vec2 point) {
+  const glm::dvec2 offset = glm::dvec2(point) - arc.middle;
+  const double x = glm::dot(offset, arc.along);
+  const double y = glm::dot(offset, arc.left);
   if (arc.straight) {
-    const glm::vec2 chord = arc.b - arc.a;
-    const float l2 = glm::dot(chord, chord);
-    const float t = l2 > 1e-12f ? glm::dot(point - arc.a, chord) / l2 : 0.0f;
-    return {t, glm::length(point - (arc.a + chord * t))};
+    const double length = glm::length(arc.b - arc.a);
+    const double t = length > 1e-9 ? x / length + 0.5 : 0.0;
+    const double clamped = std::clamp(t, 0.0, 1.0);
+    return {static_cast<float>(t), static_cast<float>(std::hypot(x - (clamped - 0.5) * length, y))};
   }
-  const glm::vec2 v = point - arc.centre;
-  float angle = std::atan2(cross(arc.start, v), glm::dot(arc.start, v)) * arc.turn;
-  // Angles past the end run on toward 2π; split the gap so points behind the start come out negative.
-  const float gap = glm::two_pi<float>() - arc.sweep;
-  if (angle < 0.0f) angle += glm::two_pi<float>();
-  if (angle > arc.sweep + 0.5f * gap) angle -= glm::two_pi<float>();
-  return {angle / arc.sweep, std::abs(glm::length(v) - arc.radius)};
+  // From the circle's centre, which lies `radius - sag` behind the chord on the side away from the bulge.
+  const double up = arc.sign * y + (arc.radius - arc.sag);
+  const double angle = std::atan2(x, up);
+  const double t = angle / arc.sweep + 0.5;
+  return {static_cast<float>(t), static_cast<float>(std::abs(std::hypot(x, up) - arc.radius))};
 }
 
 glm::vec3 groundNormal(const doc::Lot& lot, glm::vec2 p) {
@@ -154,11 +158,11 @@ float maxBend(float length, float width) {
   return minRadius - std::sqrt(std::max(0.0f, minRadius * minRadius - half * half));
 }
 
-Centreline centreline(const Object& path, float step) {
+Centreline centreline(const Object& path, float step, int maxSegments) {
   const Arc arc = arcOf(path);
   int count = std::max(1, static_cast<int>(std::ceil(arc.length / std::max(step, 0.01f))));
-  if (!arc.straight) count = std::max(count, static_cast<int>(std::ceil(arc.sweep / kMaxTurn)));
-  count = std::min(count, 4096);
+  if (!arc.straight) count = std::max(count, static_cast<int>(std::ceil(arc.sweep / static_cast<double>(kMaxTurn))));
+  count = std::clamp(count, 1, std::max(1, maxSegments));
   Centreline line;
   line.length = arc.length;
   line.points.reserve(count + 1);
@@ -223,7 +227,7 @@ Geometry build(const Object& path, const Context& context, const doc::Lot& lot, 
   Geometry geometry;
   const float width = path.thickness;
   const float half = 0.5f * width;
-  const Centreline line = centreline(path, coarse ? 2.0f : kStep);
+  const Centreline line = centreline(path, coarse ? 2.0f : kStep, coarse ? kCoarseSegments : 4096);
   const auto top = [&](glm::vec2 p) { return surfaceHeight(lot, path.finish, p); };
   const auto bottom = [&](glm::vec2 p) { return doc::groundHeight(lot, p) - kSkirt; };
 

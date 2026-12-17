@@ -570,6 +570,7 @@ Built by `vite.modules.ts` like the other modules; the wasm is committed in `mod
 - `client/capture/Capture.ts` — 4K readback → unpadded RGBA → PNG, decoded again to verify its size.
 - `native/src/doc/Document.*`, `Editor.*`, `Pick.*`, `Finishes.h` — the editable project document (blocks, walls, doors, windows, roofs; schema, validation, JSON via yyjson), transactional edits with undo/redo, dirty tracking, opening refit and cascade delete, CPU picking; no GPU code, unit-tested in `native/tests/`.
 - `native/src/doc/Arch.*`, `Polygon.*`, `native/src/render/MeshData.h` — wall joins, openings, rooms from wall loops, floors, roofs as meshes in three wall heights; polygon helpers.
+- `native/src/doc/Terrain.*`, `Deck.*`, `Path.*` — lot grading and lawn; decks (boards, framing, posts, guards, stairs, lights); paths and driveways (arcs on the graded ground, round joins, borders and curbs, geometry budget). Client side: `client/editor/LotPanel.ts`, `deck.ts`, `path.ts` (presets, smooth chains, snapping).
 - `native/CMakeLists.txt`, `native/CMakePresets.json`, `native/cmake/Dependencies.cmake`, `native/cmake/Shaders.cmake` — build, pins, WGSL embedding.
 - `native/src/core/Ring.*`, `native/src/core/Protocol.h` — command/event record buffers and their types.
 - `native/src/gpu/Device.*` — adapter, device, optional features, canvas surface and configuration.

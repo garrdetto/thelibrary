@@ -785,7 +785,7 @@ export class BuildEditor {
 
   undo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
+    if (this.drag || this.tools.drawing || this.lot.busy) this.settle()
     this.engine.undo()
     this.engine.flush()
     this.hooks.announce('Undone.')
@@ -793,7 +793,7 @@ export class BuildEditor {
 
   redo() {
     if (this.stopPlacing()) return
-    if (this.drag || this.tools.busy || this.lot.busy) this.settle()
+    if (this.drag || this.tools.drawing || this.lot.busy) this.settle()
     this.engine.redo()
     this.engine.flush()
     this.hooks.announce('Redone.')

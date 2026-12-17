@@ -2407,6 +2407,38 @@ TEST_CASE("a bent path runs on a circular arc from a to b, bulging to the left b
   CHECK_FALSE(hb::path::covers(bent, {-1.0f, 0.0f}));
 }
 
+TEST_CASE("a half-circle bend bulges to the side its sign says, and a shallow bend on a long path keeps its shape") {
+  for (const float bend : {4.0f, -4.0f}) {
+    const Object half = pathFrom({0.0f, 0.0f}, {8.0f, 0.0f}, 2.0f, bend);
+    CHECK(hb::path::distanceToCentreline(half, {4.0f, bend}) < 1e-4f);
+    CHECK(hb::path::covers(half, {4.0f, bend}));
+    CHECK_FALSE(hb::path::covers(half, {4.0f, -bend}));
+  }
+  // A 400 m path 1 mm off straight: its circle is 20 km across, and every point stays within a millimetre of where it should be.
+  const Object shallow = pathFrom({-200.0f, 1.0f}, {200.0f, 1.0f}, 2.0f, 0.002f);
+  const hb::path::Centreline line = hb::path::centreline(shallow, 2.0f);
+  for (size_t i = 0; i < line.points.size(); ++i) {
+    const double x = line.points[i].x;
+    const double radius = (200.0 * 200.0 + 0.002 * 0.002) / (2.0 * 0.002);
+    const double expected = 1.0 + 0.002 - radius + std::sqrt(radius * radius - x * x);
+    CHECK(std::abs(line.points[i].y - expected) < 1e-3);
+  }
+  CHECK(hb::path::covers(shallow, {0.0f, 1.5f}));
+  CHECK(hb::path::distanceToCentreline(shallow, {0.0f, 1.002f}) < 1e-3f);
+}
+
+TEST_CASE("a coarse path costs a bounded number of vertices however long and bent it is") {
+  Lot lot;
+  lot.width = 400.0f;
+  lot.depth = 400.0f;
+  const Object longest = pathFrom({-200.0f, -200.0f}, {200.0f, 200.0f}, 12.0f, 282.0f, PathEdging::Curb);
+  const hb::path::Geometry geometry = hb::path::build(longest, {}, lot, true);
+  size_t vertices = 0;
+  for (const auto& entry : geometry.meshes) vertices += entry.second.vertices.size();
+  CHECK(vertices > 0);
+  CHECK(vertices <= hb::path::kMaxCoarseVertices);
+}
+
 TEST_CASE("paving lies just above the graded ground everywhere, and its sides reach into it") {
   const Lot lot = gradedLot();
   const Object drive = pathFrom({-12.0f, -6.0f}, {8.0f, 5.0f}, 4.0f, 3.0f, PathEdging::Curb);

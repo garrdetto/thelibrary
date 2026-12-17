@@ -27,6 +27,10 @@ constexpr float kCurbWidth = 0.15f;
 constexpr float kCurbHeight = 0.1f;
 // Detailed path geometry for the whole document stops here; paths past it are drawn coarse and without edging.
 constexpr size_t kMaxPathVertices = 1500000;
+// A coarse path has at most this many segments along it, so paths past the budget cost a bounded amount each.
+constexpr int kCoarseSegments = 16;
+// The most vertices a coarse path can have (the doc tests hold build() to it).
+constexpr size_t kMaxCoarseVertices = 256;
 // A path with more neighbours than this draws no edging (each edging piece is tested against every neighbour).
 constexpr size_t kMaxNeighbours = 48;
 
@@ -36,7 +40,7 @@ struct Centreline {
   std::vector<glm::vec2> tangents;
   float length = 0.0f;
 };
-Centreline centreline(const doc::Object& path, float step);
+Centreline centreline(const doc::Object& path, float step, int maxSegments = 4096);
 
 /** The largest bend a path of this length and width may take: a half circle, and never so tight that its inside folds. */
 float maxBend(float length, float width);
