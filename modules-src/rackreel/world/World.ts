@@ -36,8 +36,8 @@ function mixColor(a: readonly number[], b: readonly number[], t: number): number
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
 
-export function detailTexture(scene: Scene): DynamicTexture {
-  const size = 256
+export function detailTexture(scene: Scene, lakeLook = false): DynamicTexture {
+  const size = lakeLook ? 512 : 256
   const tex = new DynamicTexture('ground-detail', { width: size, height: size }, scene, true)
   const ctx = tex.getContext() as CanvasRenderingContext2D
   const img = ctx.createImageData(size, size)
@@ -46,12 +46,13 @@ export function detailTexture(scene: Scene): DynamicTexture {
       const u = x / size
       const v = y / size
       const n = (fbm(u * 16, v * 16, 4, 77) + fbm(u * 64, v * 64, 2, 91) * 0.5) * 0.5
-      const tiled = n
+      const grain = lakeLook ? fbm(u * 191, v * 191, 2, 113) : 0
+      const tiled = lakeLook ? 1.38 * n + grain * 0.53 : n
       const g = Math.max(0, Math.min(255, Math.round((0.86 + tiled * 0.36) * 210)))
       const i = (y * size + x) * 4
       img.data[i] = g
-      img.data[i + 1] = g
-      img.data[i + 2] = g
+      img.data[i + 1] = g * (1 - grain * 0.06)
+      img.data[i + 2] = g * (1 - grain * 0.14)
       img.data[i + 3] = 255
     }
   }
@@ -115,6 +116,7 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
         const front = j < GRID ? k + n : k
         const rise = (terrain.heights[left] + terrain.heights[right] + terrain.heights[back] + terrain.heights[front] - 4 * h) / CELL
         const wet = (1 - smoothstep(0, 0.45 + 0.4 * varN, h)) * smoothstep(-1, 0, h)
+        shade *= 1 - forest * 0.15 + (varN - 0.5) * 0.19
         shade *= (1 - 0.18 * smoothstep(0.05, 0.8, rise)) * (1 - 0.28 * wet)
       }
       colors[k * 4] = lin[0] * shade
@@ -149,7 +151,7 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
   const ground = new Mesh('terrain', scene)
   data.applyToMesh(ground, false)
   const mat = new StandardMaterial('terrain-mat', scene)
-  mat.diffuseTexture = detailTexture(scene)
+  mat.diffuseTexture = detailTexture(scene, lakeLook)
   mat.specularColor = new Color3(0.02, 0.02, 0.02)
   mat.ambientColor = new Color3(0.4, 0.4, 0.4)
   mat.freeze()
