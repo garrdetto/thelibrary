@@ -10,10 +10,12 @@ import type { SkinnedTemplate } from '../core/SkinnedModel'
 import type { Foliage } from './Foliage'
 import { hash } from './FoliagePlacement'
 import { smoothstep } from './Terrain'
+import { microBump } from './MicroBump'
 import { woodMaterial } from './Surfaces'
 
 /** Work on the original templates once, before any instances or grass LODs are made. */
 export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: SkinnedTemplate): void {
+  meadowBlades(models.get('grass')!.parts.get('blades')!.mesh)
   const cabin = models.get('cabin')!
   const scene = cabin.parts.values().next().value!.mesh.getScene()
   const timber = woodMaterial(scene, 'rr-cabin-grain', false, [1, 0.99, 0.96], 57)
@@ -30,8 +32,8 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
       const y = p[i + 1] + pivot.y
       const z = p[i + 2] + pivot.z
       // Continuous wrap around the log corners. Bend the grain at each course.
-      uv[2 * j] = (x + z) / 3.6 + 0.04 * Math.sin(y * 23)
-      uv[2 * j + 1] = y / 1.25 + z * 0.13 + 0.018 * Math.sin(x * 2 + z)
+      uv[2 * j] = (x + z) / 2.6 + 0.04 * Math.sin(y * 23)
+      uv[2 * j + 1] = y / 0.68 + z * 0.27 + 0.018 * Math.sin(x * 2 + z)
       const gain = 1.18 - 0.36 * (1 - smoothstep(0.05, 0.85, y))
       for (let k = 0; k < 3; k++) c[4 * j + k] *= gain
     }
@@ -67,7 +69,17 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
   }
 
   // Soft occlusion in folds and under overhangs travels with the skinned vertices.
-  for (const { mesh } of hunter.parts) {
+  for (const { mesh, name, material } of hunter.parts) {
+    if (name === 'upper' || name === 'lower') {
+      const fabric = hunter.material(material)
+      if (fabric instanceof StandardMaterial && !fabric.bumpTexture) {
+        const weave = microBump(scene, 'weave').clone()
+        weave.uScale = weave.vScale = 48
+        weave.level = 0.21
+        fabric.bumpTexture = weave
+        fabric.onDisposeObservable.addOnce(() => weave.dispose())
+      }
+    }
     const n = mesh.getVerticesData('normal')
     if (!n) continue
     const c = new Float32Array(n.length / 3 * 4)
@@ -147,12 +159,27 @@ export function fitStandingSeams(ground: Mesh, cabin: Cabin): void {
   const width = cabin.layout.halfW * 2 + 1
   const pieces: Mesh[] = []
   for (const side of [-1, 1]) {
+    const panel = CreateBox('panel', { width, height: 0.023, depth: run / Math.cos(pitch) }, scene)
+    panel.position.set(0, 4.089, side * run / 2)
+    panel.rotation.x = side * pitch
+    pieces.push(panel)
     for (let i = 1; i < 22; i++) {
       const rib = CreateBox('rib', { width: 0.035, height: 0.065, depth: run / Math.cos(pitch) }, scene)
-      rib.position.set(width * (i / 22 - 0.5), 4.085, side * run / 2)
+      rib.position.set(width * (i / 22 - 0.5), 4.125, side * run / 2)
       rib.rotation.x = side * pitch
       pieces.push(rib)
     }
+  }
+  const porchAngle = Math.atan2(0.42, 2)
+  const porch = CreateBox('porch-panel', { width: width - 0.4, height: 0.025, depth: 2.05 / Math.cos(porchAngle) }, scene)
+  porch.position.set(0, 2.97, run + 1)
+  porch.rotation.x = porchAngle
+  pieces.push(porch)
+  for (let i = 1; i < 22; i++) {
+    const seam = CreateBox('porch-rib', { width: 0.034, height: 0.045, depth: 2.05 / Math.cos(porchAngle) }, scene)
+    seam.position.set(width * (i / 22 - 0.5), 2.997, run + 1)
+    seam.rotation.x = porchAngle
+    pieces.push(seam)
   }
   const cap = CreateBox('ridge', { width: width + 0.05, height: 0.12, depth: 0.21 }, scene)
   cap.position.y = 5.13
@@ -163,10 +190,48 @@ export function fitStandingSeams(ground: Mesh, cabin: Cabin): void {
   roof.isPickable = false
   roof.receiveShadows = true
   const finish = new StandardMaterial('seam-finish', scene)
-  finish.diffuseColor.set(0.15, 0.19, 0.16)
+  finish.diffuseColor.set(0.24, 0.31, 0.28)
+  finish.ambientColor.set(0.38, 0.41, 0.4)
   finish.specularColor.set(0.16, 0.17, 0.15)
   finish.specularPower = 32
   roof.material = finish
   roof.freezeWorldMatrix()
-  roof.addLODLevel(95, null)
+  roof.addLODLevel(155, null)
+}
+
+/** Twenty tapered blades with a bent tip. Three triangles per blade, shared by every chunk. */
+function meadowBlades(mesh: Mesh): void {
+  const positions: number[] = []
+  const normals: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  for (let b = 0; b < 20; b++) {
+    const angle = b * 2.39996
+    const radius = Math.sqrt(hash(b, 0, 11)) * 0.17
+    const baseX = Math.cos(angle) * radius
+    const baseZ = Math.sin(angle) * radius
+    const yaw = angle + hash(b, 0, 12) - 0.5
+    const x = Math.cos(yaw)
+    const z = Math.sin(yaw)
+    const height = 0.19 + hash(b, 0, 13) * 0.35
+    const lean = 0.06 + hash(b, 0, 14) * 0.15
+    const width = 0.009 + hash(b, 0, 15) * 0.008
+    const straw = hash(b, 0, 16)
+    const start = positions.length / 3
+    for (let i = 0; i < 5; i++) {
+      const t = i < 2 ? 0 : i < 4 ? 0.58 : 1
+      const edge = (i % 2 ? 1 : -1) * width * (1 - t * t)
+      positions.push(baseX + x * lean * t * t - z * edge, height * t, baseZ + z * lean * t * t + x * edge)
+      const slope = 2 * lean * t / height
+      const inv = 1 / Math.hypot(1, slope)
+      normals.push(-x * inv, slope * inv, -z * inv)
+      colors.push(0.24 + (0.36 + 0.23 * straw) * t, 0.31 + 0.39 * t, 0.13 + 0.22 * t, 1)
+    }
+    for (const offset of [0, 1, 2, 2, 1, 3, 2, 3, 4]) indices.push(start + offset)
+  }
+  mesh.setVerticesData('position', new Float32Array(positions))
+  mesh.setVerticesData('normal', new Float32Array(normals))
+  mesh.setVerticesData('color', new Float32Array(colors))
+  mesh.setIndices(new Uint16Array(indices))
+  mesh.refreshBoundingInfo()
 }
