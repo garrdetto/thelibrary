@@ -1,5 +1,7 @@
 #include "doc/Editor.h"
 
+#include "doc/Deck.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
@@ -104,7 +106,7 @@ ObjectId Editor::create(Object object, EditStatus* status) {
   object.id = allocateId(document_, &refitRemoved_);
   record(object.id, std::nullopt, object);
   put(object.id, object);
-  if (transaction_ && object.isHosted()) refitBase_[object.id] = object;
+  if (transaction_ && object.onWall()) refitBase_[object.id] = object;
   // Leave the cursor on a free id, so a saved document reloads with the same cursor (validate keeps a free one).
   document_.nextId = object.id >= kMaxObjectId ? 1 : object.id + 1;
   document_.nextId = allocateId(document_, &refitRemoved_);
@@ -126,7 +128,7 @@ EditStatus Editor::update(const Object& requested) {
   record(next.id, before, next);
   put(next.id, next);
   forgetRefit(next.id);
-  if (next.isHosted()) refitBase_[next.id] = next;
+  if (next.onWall()) refitBase_[next.id] = next;
   if (next.kind == ObjectKind::Wall) refitHosted(next.id);
   autoCommit(started);
   return EditStatus::Ok;
@@ -138,6 +140,8 @@ EditStatus Editor::remove(ObjectId id) {
   const bool started = autoBegin("Delete");
   markStructural();
   if (current->kind == ObjectKind::Wall) {
+    // Removing objects moves the others in memory: keep the wall by value.
+    const Object wall = *current;
     std::vector<ObjectId> hosted;
     for (const Object& object : document_.objects) {
       if (object.isHosted() && object.host == id) hosted.push_back(object.id);
@@ -146,6 +150,19 @@ EditStatus Editor::remove(ObjectId id) {
       record(opening, *document_.find(opening), std::nullopt);
       put(opening, std::nullopt);
       forgetRefit(opening);
+    }
+    // Decks attached to it stay where they stand, free.
+    std::vector<ObjectId> decks;
+    for (const Object& object : document_.objects) {
+      if (object.kind == ObjectKind::Deck && object.host == id) decks.push_back(object.id);
+    }
+    for (const ObjectId deckId : decks) {
+      const Object before = *document_.find(deckId);
+      Object after = deck::detached(before, wall);
+      sanitize(after, document_.lot);
+      record(deckId, before, after);
+      put(deckId, after);
+      forgetRefit(deckId);
     }
     // Whatever a refit took off this wall goes with it for good.
     std::vector<ObjectId> waiting;
@@ -166,7 +183,7 @@ EditStatus Editor::remove(ObjectId id) {
 void Editor::refitHosted(ObjectId wall) {
   std::vector<ObjectId> hosted;
   for (const Object& object : document_.objects) {
-    if (object.isHosted() && object.host == wall) hosted.push_back(object.id);
+    if (object.onWall() && object.host == wall) hosted.push_back(object.id);
   }
   for (const ObjectId id : refitRemoved_) {
     const auto base = refitBase_.find(id);

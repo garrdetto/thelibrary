@@ -295,6 +295,32 @@
      "detail": "sets/lawn/4096/detail.avif"
     }
    }
+  },
+  {
+   "key": "decking",
+   "label": "Decking grain",
+   "metres": 1.2,
+   "tint": "paint",
+   "height": 0.0008,
+   "average": [
+    0.39788,
+    0.23141,
+    0.10941
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/decking/1024/albedo.avif",
+     "detail": "sets/decking/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/decking/2048/albedo.avif",
+     "detail": "sets/decking/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/decking/4096/albedo.avif",
+     "detail": "sets/decking/4096/detail.avif"
+    }
+   }
   }
  ],
  "skies": [
@@ -2163,6 +2189,12 @@
   "sets/concrete/2048/detail.avif": "78bc0da38184ae04",
   "sets/concrete/4096/albedo.avif": "5660f662334621e4",
   "sets/concrete/4096/detail.avif": "79491f6da343642d",
+  "sets/decking/1024/albedo.avif": "67636d5f981881a5",
+  "sets/decking/1024/detail.avif": "980dfa2e6e2ffd66",
+  "sets/decking/2048/albedo.avif": "070cc89dd70c7c57",
+  "sets/decking/2048/detail.avif": "bc393147d8f8c1f7",
+  "sets/decking/4096/albedo.avif": "dce3236032f515ec",
+  "sets/decking/4096/detail.avif": "a0149be981e27fd2",
   "sets/lawn/1024/albedo.avif": "bf579f0384fbcfaf",
   "sets/lawn/1024/detail.avif": "87fff3c8c5e5d73b",
   "sets/lawn/2048/albedo.avif": "7cc372316326318a",

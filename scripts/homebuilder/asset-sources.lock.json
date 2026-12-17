@@ -413,5 +413,10 @@
  "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/GothicBed_01/GothicBed_01_2k.gltf": "035406a8a44c6b8eb0f2ff0a0d828ffaff09885e2e520908e7be37c05999077f",
  "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/GothicBed_01/GothicBed_01_arm_2k.jpg": "fc4bbdba4e14fd30d519c45bf942a4c7ab8446476a642bfe3bbc3f770cd35458",
  "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/GothicBed_01/GothicBed_01_diff_2k.jpg": "3a5c824295c49c9a7e8404781e12f0e3a969bd0dad245211e099c113ac006716",
- "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/GothicBed_01/GothicBed_01_nor_gl_2k.jpg": "48c73272b35683c5eed9c50cebce96a21cdcae4c895fa8053d1e0460f5ca3f31"
+ "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/GothicBed_01/GothicBed_01_nor_gl_2k.jpg": "48c73272b35683c5eed9c50cebce96a21cdcae4c895fa8053d1e0460f5ca3f31",
+ "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/teak_veneer/teak_veneer_diff_4k.png": "8ddf0ced3e964ef8b64590973a60ee044a7d2016abea223e04b6a720a5ae1791",
+ "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/teak_veneer/teak_veneer_nor_dx_4k.png": "4d9e950f973bf0e136fb8d1afd17871220fa5d5d4407ca53d4c9c39a35313e2d",
+ "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/teak_veneer/teak_veneer_rough_4k.png": "8e8eb193691297675155de6a4e8e21791bc4efe0eac884b1bb9f12bf4735b9ec",
+ "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/teak_veneer/teak_veneer_ao_4k.png": "5a7f0a93a02196d15d8afc68f5e44610083d569672895f17c20bce6247970a32",
+ "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/teak_veneer/teak_veneer_disp_4k.png": "8b169415d9275933706d348d23a75f3da5d00b0d05c0fe15b81955fe26482bc8"
 }

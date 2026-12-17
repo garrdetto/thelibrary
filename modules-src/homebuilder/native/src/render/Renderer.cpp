@@ -875,6 +875,27 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   frame.mow = glm::vec4(static_cast<float>(lawn.pattern), lawn.stripe, glm::radians(lawn.angle), lawn.length);
   frame.overlay = scene.groundOverlay();
   frame.sky = sky;
+  {
+    // The lamps of the decks in view nearest the camera, lit by a dusk sensor: off while the sun is well up.
+    const std::vector<arch::Lamp>& lamps = scene.arch().lamps;
+    std::vector<uint32_t> order;
+    order.reserve(lamps.size());
+    for (uint32_t i = 0; i < lamps.size(); ++i) {
+      if (scene.shownDecks().count(lamps[i].owner)) order.push_back(i);
+    }
+    const glm::vec3 eye = camera.position();
+    const auto distance = [&](uint32_t i) { return glm::distance(lamps[i].position, eye); };
+    if (order.size() > kMaxLamps) {
+      std::partial_sort(order.begin(), order.begin() + kMaxLamps, order.end(), [&](uint32_t a, uint32_t b) { return distance(a) < distance(b); });
+      order.resize(kMaxLamps);
+    }
+    const float on = 1.0f - glm::smoothstep(0.06f, 0.26f, sunDirection.y);
+    for (size_t i = 0; i < order.size(); ++i) {
+      const arch::Lamp& lamp = lamps[order[i]];
+      frame.lamps[i] = {glm::vec4(lamp.position, lamp.range), glm::vec4(lamp.colour * lamp.intensity, 0.0f)};
+    }
+    frame.lampState = glm::vec4(on > 0.0f ? static_cast<float>(order.size()) : 0.0f, on, 0.0f, 0.0f);
+  }
   gpu.GetQueue().WriteBuffer(frameBuffer_, 0, &frame, sizeof(frame));
 
   std::array<uint8_t, kCascadeStride * (kMaxCascades + 1)> cascadeData{};

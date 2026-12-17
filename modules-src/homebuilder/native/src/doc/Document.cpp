@@ -30,6 +30,12 @@ constexpr FinishInfo kFinishes[] = {
   {"floor-maple", "Floor, maple", {{0.66f, 0.5f, 0.34f}, 0.55f, 0.0f, SurfaceClass::Glossy, "maple"}},
   {"stucco-cream", "Stucco, cream", {{0.78f, 0.72f, 0.6f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
   {"shingle-brown", "Shingles, weathered brown", {{0.3f, 0.23f, 0.18f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"}},
+  {"deck-cedar", "Decking, cedar", {{0.56f, 0.34f, 0.21f}, 0.8f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"deck-teak", "Decking, teak oil", {{0.5f, 0.35f, 0.2f}, 0.6f, 0.0f, SurfaceClass::Glossy, "decking"}},
+  {"deck-ipe", "Decking, ipe", {{0.3f, 0.18f, 0.11f}, 0.65f, 0.0f, SurfaceClass::Glossy, "decking"}},
+  {"deck-grey", "Decking, weathered grey", {{0.47f, 0.45f, 0.42f}, 0.9f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"deck-composite", "Decking, composite brown", {{0.36f, 0.27f, 0.2f}, 0.75f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"lumber-treated", "Lumber, pressure-treated", {{0.46f, 0.42f, 0.31f}, 0.95f, 0.0f, SurfaceClass::Matte, "decking"}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -50,6 +56,15 @@ float clampTracked(float value, float lo, float hi, bool& changed) {
 
 double numberOr(yyjson_val* value, double fallback) {
   return value && yyjson_is_num(value) ? yyjson_get_num(value) : fallback;
+}
+
+/** An object's host from JSON: absent is no host; present, it must be a whole id in range, or the record is invalid. */
+std::optional<ObjectId> hostOf(yyjson_val* value) {
+  if (!value) return kNoObject;
+  if (!yyjson_is_num(value)) return std::nullopt;
+  const double host = yyjson_get_num(value);
+  if (!(host >= 1 && host <= kMaxObjectId && host == std::floor(host))) return std::nullopt;
+  return static_cast<ObjectId>(host);
 }
 
 glm::vec3 vec3Or(yyjson_val* value, glm::vec3 fallback) {
@@ -147,6 +162,7 @@ std::string_view kindKey(ObjectKind kind) {
     case ObjectKind::Window: return "window";
     case ObjectKind::Roof: return "roof";
     case ObjectKind::Item: return "item";
+    case ObjectKind::Deck: return "deck";
     case ObjectKind::Block: break;
   }
   return "block";
@@ -157,7 +173,7 @@ namespace {
 constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
-  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item}) {
+  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck}) {
     if (kindKey(kind) == key) return kind;
   }
   return std::nullopt;
@@ -174,6 +190,19 @@ uint32_t roofStyleFromKey(std::string_view key) {
 
 std::string_view roofStyleKey(uint32_t style) { return kRoofStyles[style < kRoofStyleCount ? style : 0]; }
 
+namespace {
+constexpr std::string_view kDeckSides[] = {"front", "left", "right", "back"};
+}
+
+std::string_view deckSideKey(DeckSide side) { return kDeckSides[static_cast<uint32_t>(side) < kDeckSideCount ? static_cast<uint32_t>(side) : 0]; }
+
+std::optional<DeckSide> deckSideFromKey(std::string_view key) {
+  for (uint32_t i = 0; i < kDeckSideCount; ++i) {
+    if (kDeckSides[i] == key) return static_cast<DeckSide>(i);
+  }
+  return std::nullopt;
+}
+
 uint32_t defaultFinish(std::string_view key) { return finishFromKey(key).value_or(0); }
 
 float normalizeYaw(float degrees) {
@@ -189,7 +218,7 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
   const float halfW = lot.width * 0.5f;
   const float halfD = lot.depth * 0.5f;
   bool unused = false;
-  if (static_cast<uint32_t>(object.kind) < static_cast<uint32_t>(ObjectKind::Block) || static_cast<uint32_t>(object.kind) > static_cast<uint32_t>(ObjectKind::Item)) {
+  if (static_cast<uint32_t>(object.kind) < static_cast<uint32_t>(ObjectKind::Block) || static_cast<uint32_t>(object.kind) > kLastKind) {
     object.kind = ObjectKind::Block;
   }
   if (object.finish >= kFinishCount) object.finish = 0;
@@ -274,6 +303,39 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       }
       break;
     }
+    case ObjectKind::Deck: {
+      clean.finish2 = object.finish2;
+      clean.size.x = clampMm(object.size.x, kMinDeckSide, kMaxDeckWidth);
+      clean.size.z = clampMm(object.size.z, kMinDeckSide, kMaxDeckDepth);
+      clean.position.y = clampMm(object.position.y, kMinDeckElevation, kMaxDeckElevation);
+      float angle = std::isfinite(object.pitch) ? std::fmod(object.pitch, 180.0f) : 0.0f;
+      if (angle < 0.0f) angle += 180.0f;
+      clean.pitch = mm(angle);
+      if (clean.pitch >= 180.0f) clean.pitch = 0.0f;
+      clean.style = object.style & kDeckStyleMask;
+      clean.model = object.model <= kDeckSideCount ? object.model : kNoStairs;
+      // The back of a deck on a wall is the wall: no stairs there.
+      if (object.host != kNoObject && clean.model == static_cast<uint32_t>(DeckSide::Back) + 1) clean.model = kNoStairs;
+      if (clean.model != kNoStairs) {
+        const auto side = static_cast<DeckSide>(clean.model - 1);
+        const float sideLength = side == DeckSide::Front || side == DeckSide::Back ? clean.size.x : clean.size.z;
+        clean.a.y = clampMm(object.a.y, kMinStairWidth, std::min(kMaxStairWidth, sideLength));
+        const float reach = std::max(0.0f, (sideLength - clean.a.y) * 0.5f);
+        clean.a.x = clampMm(object.a.x, -reach, reach);
+      }
+      if (object.host != kNoObject) {
+        clean.host = object.host;
+        clean.level = std::min(object.level, kMaxLevel);
+        clean.position.x = clampMm(object.position.x, 0.0f, 2.0f * kMaxLot);
+        clean.position.z = object.position.z < 0.0f ? -1.0f : 1.0f;
+      } else {
+        clean.position.x = clampMm(object.position.x, -halfW - kDeckReach, halfW + kDeckReach);
+        clean.position.z = clampMm(object.position.z, -halfD - kDeckReach, halfD + kDeckReach);
+        clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
+        if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
+      }
+      break;
+    }
   }
   object = std::move(clean);
   if (!(object == before)) note(report, "Object " + std::to_string(object.id) + " had out-of-range values and was corrected.");
@@ -282,6 +344,17 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
 bool fitToDocument(Object& object, const Document& document) {
   // Wall models only ever hang on a wall; floor and ceiling models are never hosted.
   if (object.kind == ObjectKind::Item && (model(object.model).mount == ModelMount::Wall) != (object.host != kNoObject)) return false;
+  if (object.kind == ObjectKind::Deck && object.host != kNoObject) {
+    // An attached deck keeps the middle of its ledger on its wall, and stands on the wall's level.
+    const Object* host = document.find(object.host);
+    if (!host || host->kind != ObjectKind::Wall) return false;
+    object.level = host->level;
+    // Whole millimetres within the wall: an offset already on the wall is only rounded (so it never drifts on reload),
+    // and one past the wall's end takes the last whole millimetre on it.
+    const float room = std::floor(static_cast<double>(host->length()) * 1000.0 + 1e-6) / 1000.0;
+    object.position.x = std::isfinite(object.position.x) ? std::clamp(mm(object.position.x), 0.0f, room) : 0.0f;
+    return true;
+  }
   if (!object.isHosted()) return true;
   const Object* host = document.find(object.host);
   if (!host || host->kind != ObjectKind::Wall) return false;
@@ -470,6 +543,42 @@ std::string toJson(const Document& document) {
         writeVec3(doc, item, "size", object.size);
         break;
       }
+      case ObjectKind::Deck: {
+        if (object.host != kNoObject) {
+          yyjson_mut_obj_add_uint(doc, item, "host", object.host);
+          yyjson_mut_obj_add_real(doc, item, "offset", object.position.x);
+          yyjson_mut_obj_add_int(doc, item, "side", object.position.z < 0.0f ? -1 : 1);
+        } else {
+          writeVec2(doc, item, "position", {object.position.x, object.position.z});
+          yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        }
+        yyjson_mut_obj_add_real(doc, item, "elevation", object.position.y);
+        yyjson_mut_obj_add_real(doc, item, "width", object.size.x);
+        yyjson_mut_obj_add_real(doc, item, "depth", object.size.z);
+        yyjson_mut_obj_add_real(doc, item, "boards", object.pitch);
+        yyjson_mut_val* railings = yyjson_mut_arr(doc);
+        for (uint32_t side = 0; side < kDeckSideCount; ++side) {
+          if (!(object.style & (1u << side))) continue;
+          const std::string_view key = deckSideKey(static_cast<DeckSide>(side));
+          yyjson_mut_arr_add_strn(doc, railings, key.data(), key.size());
+        }
+        yyjson_mut_obj_add_val(doc, item, "railings", railings);
+        if (object.model != kNoStairs) {
+          yyjson_mut_val* stairs = yyjson_mut_obj(doc);
+          const std::string_view key = deckSideKey(static_cast<DeckSide>(object.model - 1));
+          yyjson_mut_obj_add_strn(doc, stairs, "side", key.data(), key.size());
+          yyjson_mut_obj_add_real(doc, stairs, "offset", object.a.x);
+          yyjson_mut_obj_add_real(doc, stairs, "width", object.a.y);
+          yyjson_mut_obj_add_val(doc, item, "stairs", stairs);
+        }
+        yyjson_mut_val* lights = yyjson_mut_arr(doc);
+        if (object.style & kDeckPostLights) yyjson_mut_arr_add_str(doc, lights, "posts");
+        if (object.style & kDeckStairLights) yyjson_mut_arr_add_str(doc, lights, "stairs");
+        yyjson_mut_obj_add_val(doc, item, "lights", lights);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "railing", object.finish2);
+        break;
+      }
     }
     yyjson_mut_arr_append(objects, item);
   }
@@ -644,8 +753,13 @@ LoadResult fromJson(std::string_view json, Document& out) {
           }
           object.model = *index;
           object.size = vec3Or(yyjson_obj_get(item, "size"), model(*index).size);
-          const double host = numberOr(yyjson_obj_get(item, "host"), 0);
-          object.host = host >= 1 && host <= kMaxObjectId && host == std::floor(host) ? static_cast<ObjectId>(host) : kNoObject;
+          // A record that names a host must name a valid one: a bad host drops the record, never turns it into a free one.
+          const std::optional<ObjectId> host = hostOf(yyjson_obj_get(item, "host"));
+          if (!host) {
+            skipped++;
+            continue;
+          }
+          object.host = *host;
           if (object.host != kNoObject) {
             object.position = {number("offset", 0), number("elevation", 0), number("side", 1) < 0 ? -1.0f : 1.0f};
           } else {
@@ -653,6 +767,56 @@ LoadResult fromJson(std::string_view json, Document& out) {
             object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
             object.yawDegrees = number("yaw", 0);
           }
+          break;
+        }
+        case ObjectKind::Deck: {
+          // A record that names a host must name a valid one: a bad host drops the record, never turns it into a free one.
+          const std::optional<ObjectId> host = hostOf(yyjson_obj_get(item, "host"));
+          if (!host) {
+            skipped++;
+            continue;
+          }
+          object.host = *host;
+          if (object.host != kNoObject) {
+            object.position = {number("offset", 0), 0.0f, number("side", 1) < 0 ? -1.0f : 1.0f};
+          } else {
+            const glm::vec2 centre = vec2Or(yyjson_obj_get(item, "position"), glm::vec2(0.0f));
+            object.position = {centre.x, 0.0f, centre.y};
+            object.yawDegrees = number("yaw", 0);
+          }
+          object.position.y = number("elevation", 0.6);
+          object.size = {number("width", 4), 0.0f, number("depth", 3)};
+          object.pitch = number("boards", 0);
+          object.style = 0;
+          const auto sideOf = [](yyjson_val* value) -> std::optional<DeckSide> {
+            if (!value || !yyjson_is_str(value)) return std::nullopt;
+            return deckSideFromKey(std::string_view(yyjson_get_str(value), yyjson_get_len(value)));
+          };
+          if (yyjson_val* railings = yyjson_obj_get(item, "railings"); railings && yyjson_is_arr(railings)) {
+            size_t i = 0, n = 0;
+            yyjson_val* entry = nullptr;
+            yyjson_arr_foreach(railings, i, n, entry) {
+              if (const auto side = sideOf(entry)) object.style |= 1u << static_cast<uint32_t>(*side);
+            }
+          }
+          if (yyjson_val* lights = yyjson_obj_get(item, "lights"); lights && yyjson_is_arr(lights)) {
+            size_t i = 0, n = 0;
+            yyjson_val* entry = nullptr;
+            yyjson_arr_foreach(lights, i, n, entry) {
+              if (!yyjson_is_str(entry)) continue;
+              const std::string_view key(yyjson_get_str(entry), yyjson_get_len(entry));
+              if (key == "posts") object.style |= kDeckPostLights;
+              if (key == "stairs") object.style |= kDeckStairLights;
+            }
+          }
+          if (yyjson_val* stairs = yyjson_obj_get(item, "stairs"); stairs && yyjson_is_obj(stairs)) {
+            if (const auto side = sideOf(yyjson_obj_get(stairs, "side"))) {
+              object.model = static_cast<uint32_t>(*side) + 1;
+              object.a = {static_cast<float>(numberOr(yyjson_obj_get(stairs, "offset"), 0)), static_cast<float>(numberOr(yyjson_obj_get(stairs, "width"), 1.2))};
+            }
+          }
+          object.finish = finishOf("finish", defaultFinish("deck-cedar"));
+          object.finish2 = finishOf("railing", defaultFinish("trim-white"));
           break;
         }
       }

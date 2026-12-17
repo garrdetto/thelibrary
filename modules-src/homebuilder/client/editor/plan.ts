@@ -19,6 +19,7 @@ export type Plan = {
   openings: ObjectRecord[]
   blocks: ObjectRecord[]
   items: ObjectRecord[]
+  decks: ObjectRecord[]
 }
 
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle'
@@ -102,6 +103,34 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
       }
       return { ...record, id, model, size: size as [number, number, number], level: num(raw.level), position: triple(raw.position), yaw: num(raw.yaw) }
     }
+    case 'deck': {
+      const record = emptyRecord(ObjectKind.Deck)
+      const sides = ['front', 'left', 'right', 'back']
+      const railings = Array.isArray(raw.railings) ? raw.railings : []
+      const lights = Array.isArray(raw.lights) ? raw.lights : []
+      let style = 0
+      for (const side of railings) if (sides.includes(side as string)) style |= 1 << sides.indexOf(side as string)
+      if (lights.includes('posts')) style |= 1 << 4
+      if (lights.includes('stairs')) style |= 1 << 5
+      const stairs = raw.stairs && typeof raw.stairs === 'object' ? (raw.stairs as Record<string, unknown>) : null
+      const stairSide = stairs ? sides.indexOf(stairs.side as string) : -1
+      const common = {
+        ...record,
+        id,
+        size: [num(raw.width, 4), 0, num(raw.depth, 3)] as [number, number, number],
+        pitch: num(raw.boards),
+        style,
+        model: stairSide >= 0 ? stairSide + 1 : 0,
+        a: stairs && stairSide >= 0 ? pair([stairs.offset, stairs.width]) : ([0, 0] as Point),
+        finish: finishIndex(raw.finish, 'deck-cedar'),
+        finish2: finishIndex(raw.railing, 'trim-white'),
+      }
+      if (raw.host !== undefined) {
+        return { ...common, host: num(raw.host), position: [num(raw.offset), num(raw.elevation, 0.45), num(raw.side, 1) < 0 ? -1 : 1] }
+      }
+      const centre = pair(raw.position)
+      return { ...common, position: [centre[0], num(raw.elevation, 0.45), centre[1]], yaw: num(raw.yaw) }
+    }
     default:
       return null
   }
@@ -124,6 +153,7 @@ export function parsePlan(json: string): Plan | null {
     openings: records.filter((record) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window),
     blocks: records.filter((record) => record.kind === ObjectKind.Block),
     items: records.filter((record) => record.kind === ObjectKind.Item),
+    decks: records.filter((record) => record.kind === ObjectKind.Deck),
   }
 }
 

@@ -13,4 +13,10 @@ export const finishes = [
   { key: 'floor-maple', label: 'Floor, maple' },
   { key: 'stucco-cream', label: 'Stucco, cream' },
   { key: 'shingle-brown', label: 'Shingles, weathered brown' },
+  { key: 'deck-cedar', label: 'Decking, cedar' },
+  { key: 'deck-teak', label: 'Decking, teak oil' },
+  { key: 'deck-ipe', label: 'Decking, ipe' },
+  { key: 'deck-grey', label: 'Decking, weathered grey' },
+  { key: 'deck-composite', label: 'Decking, composite brown' },
+  { key: 'lumber-treated', label: 'Lumber, pressure-treated' },
 ] as const
