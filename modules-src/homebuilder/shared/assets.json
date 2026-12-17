@@ -321,6 +321,136 @@
      "detail": "sets/decking/4096/detail.avif"
     }
    }
+  },
+  {
+   "key": "asphalt",
+   "label": "Asphalt",
+   "metres": 2.1,
+   "tint": "texture",
+   "height": 0.002,
+   "average": [
+    0.0591,
+    0.06071,
+    0.06132
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/asphalt/1024/albedo.avif",
+     "detail": "sets/asphalt/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/asphalt/2048/albedo.avif",
+     "detail": "sets/asphalt/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/asphalt/4096/albedo.avif",
+     "detail": "sets/asphalt/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "brick-pavers",
+   "label": "Brick pavers",
+   "metres": 1.8,
+   "tint": "texture",
+   "height": 0.006,
+   "average": [
+    0.15275,
+    0.05482,
+    0.03575
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/brick-pavers/1024/albedo.avif",
+     "detail": "sets/brick-pavers/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/brick-pavers/2048/albedo.avif",
+     "detail": "sets/brick-pavers/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/brick-pavers/4096/albedo.avif",
+     "detail": "sets/brick-pavers/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "concrete-pavers",
+   "label": "Interlocking concrete pavers",
+   "metres": 1.8,
+   "tint": "paint",
+   "height": 0.006,
+   "average": [
+    0.13091,
+    0.08269,
+    0.04982
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/concrete-pavers/1024/albedo.avif",
+     "detail": "sets/concrete-pavers/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/concrete-pavers/2048/albedo.avif",
+     "detail": "sets/concrete-pavers/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/concrete-pavers/4096/albedo.avif",
+     "detail": "sets/concrete-pavers/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "gravel",
+   "label": "Gravel",
+   "metres": 2,
+   "tint": "texture",
+   "height": 0.015,
+   "average": [
+    0.42244,
+    0.40518,
+    0.35465
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/gravel/1024/albedo.avif",
+     "detail": "sets/gravel/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/gravel/2048/albedo.avif",
+     "detail": "sets/gravel/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/gravel/4096/albedo.avif",
+     "detail": "sets/gravel/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "flagstone",
+   "label": "Flagstone path",
+   "metres": 1.8,
+   "tint": "texture",
+   "height": 0.01,
+   "average": [
+    0.11324,
+    0.09853,
+    0.07888
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/flagstone/1024/albedo.avif",
+     "detail": "sets/flagstone/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/flagstone/2048/albedo.avif",
+     "detail": "sets/flagstone/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/flagstone/4096/albedo.avif",
+     "detail": "sets/flagstone/4096/detail.avif"
+    }
+   }
   }
  ],
  "skies": [
@@ -2177,24 +2307,54 @@
   "models/wall-sconce/2048/1-albedo.avif": "c99600c97c098f5d",
   "models/wall-sconce/2048/1-detail.avif": "8efbdfc4bd1510d1",
   "models/wall-sconce/mesh.bin": "fbcf646315064ed7",
+  "sets/asphalt/1024/albedo.avif": "4ae70f27d93d95da",
+  "sets/asphalt/1024/detail.avif": "bd4f73b669e1c4b4",
+  "sets/asphalt/2048/albedo.avif": "5d4d6a94b0bee35d",
+  "sets/asphalt/2048/detail.avif": "dd9c75130651d4c6",
+  "sets/asphalt/4096/albedo.avif": "e702ef820c12466a",
+  "sets/asphalt/4096/detail.avif": "5c6cf105eb81bc18",
   "sets/brick/1024/albedo.avif": "e6f565d232b1f8da",
   "sets/brick/1024/detail.avif": "535a856a21e3c213",
   "sets/brick/2048/albedo.avif": "d05bccae2f29abc7",
   "sets/brick/2048/detail.avif": "288453f79f55c68f",
   "sets/brick/4096/albedo.avif": "40c8ab6467e980c5",
   "sets/brick/4096/detail.avif": "7aa1720aecc10584",
+  "sets/brick-pavers/1024/albedo.avif": "8e7dd0f3f50749a1",
+  "sets/brick-pavers/1024/detail.avif": "7c781da185fd78a4",
+  "sets/brick-pavers/2048/albedo.avif": "7997673e0ff82c95",
+  "sets/brick-pavers/2048/detail.avif": "0b61fe562b5922e4",
+  "sets/brick-pavers/4096/albedo.avif": "7531ce10990a0758",
+  "sets/brick-pavers/4096/detail.avif": "76cd753b6e2e217e",
   "sets/concrete/1024/albedo.avif": "8ad7f1f1502544dc",
   "sets/concrete/1024/detail.avif": "03989ed08e7f6071",
   "sets/concrete/2048/albedo.avif": "baba19fa3850c4fc",
   "sets/concrete/2048/detail.avif": "78bc0da38184ae04",
   "sets/concrete/4096/albedo.avif": "5660f662334621e4",
   "sets/concrete/4096/detail.avif": "79491f6da343642d",
+  "sets/concrete-pavers/1024/albedo.avif": "bd846f50d58a1ce2",
+  "sets/concrete-pavers/1024/detail.avif": "4735d36f7ac447ac",
+  "sets/concrete-pavers/2048/albedo.avif": "794cd37342402043",
+  "sets/concrete-pavers/2048/detail.avif": "87020a66ad381af8",
+  "sets/concrete-pavers/4096/albedo.avif": "2315668ef7928952",
+  "sets/concrete-pavers/4096/detail.avif": "13d97921b991bf1d",
   "sets/decking/1024/albedo.avif": "67636d5f981881a5",
   "sets/decking/1024/detail.avif": "980dfa2e6e2ffd66",
   "sets/decking/2048/albedo.avif": "070cc89dd70c7c57",
   "sets/decking/2048/detail.avif": "bc393147d8f8c1f7",
   "sets/decking/4096/albedo.avif": "dce3236032f515ec",
   "sets/decking/4096/detail.avif": "a0149be981e27fd2",
+  "sets/flagstone/1024/albedo.avif": "79bbfa86070b4caa",
+  "sets/flagstone/1024/detail.avif": "47766713bb0c3d3f",
+  "sets/flagstone/2048/albedo.avif": "d5fb2e193ddc0090",
+  "sets/flagstone/2048/detail.avif": "0d4adaaa6eb91c26",
+  "sets/flagstone/4096/albedo.avif": "af8f85e5a26ddbdd",
+  "sets/flagstone/4096/detail.avif": "ea62386379012fcc",
+  "sets/gravel/1024/albedo.avif": "950ded8c06790e2c",
+  "sets/gravel/1024/detail.avif": "fdc4b4edd533d567",
+  "sets/gravel/2048/albedo.avif": "692aa2f8deb1f8b2",
+  "sets/gravel/2048/detail.avif": "6902a1dd2879c7b2",
+  "sets/gravel/4096/albedo.avif": "c5ec02e3442bff98",
+  "sets/gravel/4096/detail.avif": "9f2837cbd4610b6b",
   "sets/lawn/1024/albedo.avif": "bf579f0384fbcfaf",
   "sets/lawn/1024/detail.avif": "87fff3c8c5e5d73b",
   "sets/lawn/2048/albedo.avif": "7cc372316326318a",

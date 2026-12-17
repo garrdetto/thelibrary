@@ -20,6 +20,7 @@ export type Plan = {
   blocks: ObjectRecord[]
   items: ObjectRecord[]
   decks: ObjectRecord[]
+  paths: ObjectRecord[]
 }
 
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle'
@@ -131,6 +132,21 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
       const centre = pair(raw.position)
       return { ...common, position: [centre[0], num(raw.elevation, 0.45), centre[1]], yaw: num(raw.yaw) }
     }
+    case 'path': {
+      const record = emptyRecord(ObjectKind.Path)
+      const edgings = ['none', 'border', 'curb']
+      return {
+        ...record,
+        id,
+        a: pair(raw.a),
+        b: pair(raw.b),
+        thickness: num(raw.width, 1.2),
+        pitch: num(raw.bend),
+        style: Math.max(0, edgings.indexOf(raw.edging as string)),
+        finish: finishIndex(raw.finish, 'concrete-light'),
+        finish2: finishIndex(raw.edge, 'pavers-brick'),
+      }
+    }
     default:
       return null
   }
@@ -154,6 +170,7 @@ export function parsePlan(json: string): Plan | null {
     blocks: records.filter((record) => record.kind === ObjectKind.Block),
     items: records.filter((record) => record.kind === ObjectKind.Item),
     decks: records.filter((record) => record.kind === ObjectKind.Deck),
+    paths: records.filter((record) => record.kind === ObjectKind.Path),
   }
 }
 

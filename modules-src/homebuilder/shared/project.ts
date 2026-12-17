@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 5
+export const PROJECT_SCHEMA_VERSION = 6
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -113,6 +113,18 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     return (all(free) && none(attached)) || (all(attached) && none(free))
   }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).')
     .refine((deck) => deck.host === undefined || deck.stairs?.side !== 'back', 'A deck on a wall has no stairs at its back, which is the wall.'),
+  // Driveways, walks and patios: a straight or arched centreline on the ground, with paving and an edging.
+  z.object({
+    id: objectId,
+    kind: z.literal('path'),
+    a: vec2,
+    b: vec2,
+    width: finite,
+    bend: finite,
+    finish,
+    edging: z.enum(['none', 'border', 'curb']),
+    edge: finish,
+  }),
 ])
 
 export type ProjectObject = z.infer<typeof projectObjectSchema>

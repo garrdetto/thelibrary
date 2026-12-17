@@ -2,10 +2,12 @@ import type { Engine } from '../wasm/Engine'
 import { ObjectKind, PickKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
 import { freeDeck, ledgerDeck, wallSide } from './deck'
+import { defaultPath, defaultPathSettings, smoothBends, snapPathPoint } from './path'
+import type { PathSettings, PathSnap } from './path'
 import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'window' | 'deck'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'window' | 'deck' | 'path'
 
 type DeckStart = { kind: 'free'; corner: Point } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
 
@@ -37,7 +39,10 @@ const toolHints: Record<ToolName, string> = {
   door: 'Door: click a wall to put a door in it.',
   window: 'Window: click a wall to put a window in it.',
   deck: 'Deck: click the face of a wall to start a deck on a ledger there, or open ground for a free-standing one; click again for the far corner. Escape stops.',
+  path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
 }
+
+const pathSnapNames: Record<PathSnap['kind'], string> = { free: 'no snap', grid: 'grid', end: 'path end', edge: 'edge of a path', angle: 'angle' }
 
 /**
  * Drawing tools. Each wall segment or room is one edit: the preview is an open engine transaction that the
@@ -50,6 +55,12 @@ export class DrawTools {
   private corner: Point | null = null
   private deckStart: DeckStart | null = null
   private preview: ObjectRecord[] = []
+  /** The path being drawn: its corners so far and the segments already placed (as committed). */
+  private pathPoints: Point[] = []
+  private pathPlaced: ObjectRecord[] = []
+  /** New paths are made of this (the last path chosen or a preset), and run as smooth curves when `curved`. */
+  pathSettings: PathSettings = defaultPathSettings()
+  curved = false
 
   constructor(private readonly host: ToolHost) {}
 
@@ -64,7 +75,7 @@ export class DrawTools {
 
   /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
   get drawing() {
-    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null
+    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
   }
 
   setTool(tool: ToolName) {
@@ -75,8 +86,10 @@ export class DrawTools {
 
   /** Drops the preview and any half-drawn chain. Returns whether there was one. */
   cancel(): boolean {
-    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null
+    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
     this.dropPreview()
+    this.pathPoints = []
+    this.pathPlaced = []
     this.chainStart = null
     this.segmentStart = null
     this.corner = null
@@ -87,10 +100,22 @@ export class DrawTools {
 
   /** Ends a wall chain, keeping what is already placed. */
   finish(): boolean {
+    if (this.tool === 'path' && this.pathPoints.length) {
+      const count = this.pathPlaced.length
+      this.cancel()
+      this.host.announce(count ? `Path finished, ${count} ${count === 1 ? 'segment' : 'segments'}.` : 'Path stopped.')
+      return true
+    }
     if (this.tool !== 'wall' || this.segmentStart === null) return false
     this.cancel()
     this.host.announce('Walls finished.')
     return true
+  }
+
+  /** Switches new path segments between straight runs and one smooth curve through the corners. */
+  toggleCurve() {
+    this.curved = !this.curved
+    this.host.announce(this.curved ? 'Curved paths: the path bends smoothly through each corner.' : 'Straight paths: each segment runs straight between corners.')
   }
 
   hover(ground: Point | null, free: boolean, hit: PickHit | null) {
@@ -98,6 +123,7 @@ export class DrawTools {
     else if (this.tool === 'room') this.hoverRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'window') this.hoverOpening(ground, hit)
     else if (this.tool === 'deck') this.hoverDeck(ground, free, hit)
+    else if (this.tool === 'path') this.hoverPath(ground, free)
   }
 
   click(ground: Point | null, free: boolean, hit: PickHit | null) {
@@ -105,6 +131,7 @@ export class DrawTools {
     else if (this.tool === 'room') this.clickRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'window') this.clickOpening(ground, hit)
     else if (this.tool === 'deck') this.clickDeck(ground, free, hit)
+    else if (this.tool === 'path') this.clickPath(ground, free)
   }
 
   private dropPreview() {
@@ -329,5 +356,64 @@ export class DrawTools {
     this.host.status(toolHints.deck)
     this.host.select(placed[0].id)
     this.host.announce(`Deck added, ${this.describeDeck(placed[0])}${start.kind === 'ledger' ? `, on a ledger on wall #${start.wall.id}` : ''}.`)
+  }
+
+  private pathSnap(ground: Point, free: boolean) {
+    const from = this.pathPoints.length ? this.pathPoints[this.pathPoints.length - 1] : undefined
+    return snapPathPoint(this.host.plan(), ground, { from, free, exclude: this.excluded() })
+  }
+
+  /** The chain with its next corner at `point`: the new segment, and the placed ones with the bends that make one curve. */
+  private pathChainTo(point: Point): { next: ObjectRecord; placed: ObjectRecord[] } {
+    const points = [...this.pathPoints, point]
+    const bends = this.curved ? smoothBends(points) : points.slice(1).map(() => 0)
+    const last = points.length - 2
+    return {
+      next: defaultPath(this.pathSettings, [...points[last]] as Point, [...point] as Point, bends[last]),
+      placed: this.pathPlaced.map((record, index) => ({ ...copyRecord(record), pitch: this.curved ? bends[index] : record.pitch })),
+    }
+  }
+
+  private hoverPath(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const snap = this.pathSnap(ground, free)
+    const start = this.pathPoints[this.pathPoints.length - 1]
+    if (!start) {
+      this.host.status(`${toolHints.path} (${pathSnapNames[snap.kind]})`)
+      return
+    }
+    const length = distance(start, snap.point)
+    if (length < MIN_WALL) return
+    const chain = this.pathChainTo(snap.point)
+    if (!this.showPreview([chain.next])) return
+    // Earlier segments re-bend inside the same preview, so Escape puts them back too.
+    for (const record of chain.placed) this.host.engine.update(record)
+    this.host.engine.flush()
+    this.host.status(`Path ${length.toFixed(2)} m, ${this.pathSettings.width} m wide (${pathSnapNames[snap.kind]}${this.curved ? ', curved' : ''}). Click to place, Enter to finish, Escape to stop.`)
+  }
+
+  private clickPath(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const snap = this.pathSnap(ground, free)
+    const start = this.pathPoints[this.pathPoints.length - 1]
+    if (!start) {
+      this.pathPoints = [snap.point]
+      this.host.status('Click where the path turns or ends. Enter or double-click finishes, Escape stops.')
+      return
+    }
+    if (distance(start, snap.point) < MIN_WALL) return
+    this.hoverPath(ground, free)
+    const chain = this.pathChainTo(snap.point)
+    const placed = this.commitPreview()
+    if (!placed.length) return
+    this.pathPlaced = [...chain.placed, { ...chain.next, id: placed[0].id }]
+    this.pathPoints = [...this.pathPoints, snap.point]
+    const length = distance(start, snap.point)
+    if (distance(snap.point, this.pathPoints[0]) <= JOIN_TOLERANCE) {
+      this.cancel()
+      this.host.announce(`Path added, ${length.toFixed(2)} m. The path closes a loop.`)
+      return
+    }
+    this.host.announce(`Path added, ${length.toFixed(2)} m.`)
   }
 }

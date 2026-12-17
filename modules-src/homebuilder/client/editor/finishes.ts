@@ -19,4 +19,11 @@ export const finishes = [
   { key: 'deck-grey', label: 'Decking, weathered grey' },
   { key: 'deck-composite', label: 'Decking, composite brown' },
   { key: 'lumber-treated', label: 'Lumber, pressure-treated' },
+  { key: 'asphalt', label: 'Asphalt' },
+  { key: 'pavers-brick', label: 'Pavers, red brick' },
+  { key: 'pavers-grey', label: 'Pavers, grey concrete' },
+  { key: 'pavers-sand', label: 'Pavers, sandstone buff' },
+  { key: 'gravel', label: 'Gravel' },
+  { key: 'flagstone', label: 'Flagstone' },
+  { key: 'concrete-light', label: 'Concrete, light broom' },
 ] as const

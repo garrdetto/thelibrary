@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 5;
+constexpr uint32_t kSchemaVersion = 6;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -60,8 +60,15 @@ constexpr float kMaxStairWidth = 4.0f;
 // reaches, so a deck whose wall is deleted keeps its place.
 constexpr float kDeckReach = 0.5f * kMaxThickness + 0.5f * kMaxDeckDepth;
 
-enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7 };
-constexpr uint32_t kLastKind = 7;
+enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7, Path = 8 };
+constexpr uint32_t kLastKind = 8;
+
+/** A path's edging (style): none, a flush border inside the paving's edge, or a raised curb outside it. */
+enum class PathEdging : uint32_t { None = 0, Border = 1, Curb = 2 };
+constexpr uint32_t kPathEdgingCount = 3;
+constexpr float kMinPathWidth = 0.3f;
+constexpr float kMaxPathWidth = 12.0f;
+constexpr float kMinPathLength = 0.1f;
 
 /** A deck's sides, in its own frame: front is +z (away from the house when attached), right is +x. */
 enum class DeckSide : uint32_t { Front = 0, Left = 1, Right = 2, Back = 3 };
@@ -95,6 +102,9 @@ constexpr uint32_t kRoofStyleCount = 4;
  *   either free (host 0: position x and z the centre, yawDegrees) or attached by its ledger to a wall (host: position.x the
  *   offset of the ledger's middle along the wall, position.z ±1 for the side it stands out from; level is the wall's).
  *   An attached deck moves with its wall and stands free where it was when the wall is deleted. See doc/Deck.h.
+ * - Path (driveways, walks, patios): centreline a → b on the lot (always on the ground), thickness its width, pitch its bend (the
+ *   signed distance the middle of a circular arc bulges to the left of a → b; 0 is straight), finish (paving), style the edging
+ *   (PathEdging), finish2 (the edging's finish). It follows the graded ground; paths whose ends meet join round. See doc/Path.h.
  */
 struct Object {
   ObjectId id = kNoObject;
@@ -129,6 +139,7 @@ float levelElevation(uint32_t level);
 std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
 std::string_view deckSideKey(DeckSide side);
+std::string_view pathEdgingKey(uint32_t edging);
 std::optional<DeckSide> deckSideFromKey(std::string_view key);
 
 // The lot's ground: a height grid (empty while the lot is flat) that eases back to level past the lot's edge.

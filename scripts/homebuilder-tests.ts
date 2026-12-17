@@ -14,6 +14,7 @@ import {
   OBJECT_RECORD_BYTES,
   ObjectKind,
   PROTOCOL_VERSION,
+  PathEdging,
   PickKind,
   RoofStyle,
   WallView,
@@ -35,6 +36,7 @@ import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } 
 import { ceilingHeight, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
 import { DECK_LIMITS, GUARD_HEIGHT, freeDeck, ledgerDeck, ledgerHeight, wallSide } from '../modules-src/homebuilder/client/editor/deck'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
+import { PATH_WIDTH, defaultPath, maxBend, pathChain, pathEndsAt, pathPresets, presetOf, presetSettings, projectOnPath, smoothBends, snapPathPoint } from '../modules-src/homebuilder/client/editor/path'
 import {
   MAX_NAME_BYTES,
   MAX_OBJECTS,
@@ -456,4 +458,87 @@ test('decks: the file shape, plan records, engine limits and the ledger tool', (
   const low = freeDeck([0, 0], [-3, 2])
   assert.equal(low.style & DeckStyle.Railings, 0)
   assert.deepEqual(low.position, [-1.5, 0.45, 1])
+})
+
+test('paths: the file shape, plan records, engine limits, presets, joins and smooth curves', () => {
+  const header = native('src/doc/Document.h')
+  const constant = (name: string) => Number(header.match(new RegExp(`${name} = ([\\d.]+)`))?.[1])
+  assert.equal(constant('kMinPathWidth'), PATH_WIDTH.min)
+  assert.equal(constant('kMaxPathWidth'), PATH_WIDTH.max)
+  assert.deepEqual(cppEnum(header, 'PathEdging'), { ...PathEdging })
+
+  const drive = { id: 1, kind: 'path', a: [-12, -10], b: [-2, -4], width: 3.6, bend: 2.5, finish: 'asphalt', edging: 'curb', edge: 'concrete-light' }
+  const walk = { id: 2, kind: 'path', a: [-2, -4], b: [3, -4], width: 1.2, bend: 0, finish: 'flagstone', edging: 'none', edge: 'concrete' }
+  assert.ok(projectObjectSchema.safeParse(drive).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...drive, edging: 'fence' }).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...drive, bend: undefined }).success)
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [drive, walk, { ...walk, id: 3, a: [10, 10], b: [12, 10] }] }))!
+  assert.equal(plan.paths.length, 3)
+  const [first] = plan.paths
+  assert.equal(first.kind, ObjectKind.Path)
+  assert.deepEqual(first.a, [-12, -10])
+  assert.equal(first.thickness, 3.6)
+  assert.equal(first.pitch, 2.5)
+  assert.equal(first.style, PathEdging.Curb)
+  assert.equal(first.finish, finishes.findIndex((finish) => finish.key === 'asphalt'))
+  assert.equal(first.finish2, finishes.findIndex((finish) => finish.key === 'concrete-light'))
+
+  // Joined ends move together, and a change to one segment's paving reaches the whole joined path.
+  assert.deepEqual(pathEndsAt(plan, [-2, -4]).map((end) => `${end.id}${end.end}`).sort(), ['1b', '2a'])
+  assert.deepEqual(pathChain(plan, 2).map((path) => path.id).sort(), [1, 2])
+  assert.deepEqual(pathChain(plan, 3).map((path) => path.id), [3])
+  assert.deepEqual(snapPathPoint(plan, [-2.1, -3.9]), { point: [-2, -4], kind: 'end' })
+  assert.equal(snapPathPoint(plan, [5.02, 5.01]).kind, 'grid')
+  // Near another path's side, a new path starts on its edge: on the near side, half its width from the centreline.
+  const walkEdge = snapPathPoint(plan, [0.5, -3.5])
+  assert.equal(walkEdge.kind, 'edge')
+  assert.deepEqual(walkEdge.point, [0.5, -3.4])
+  // On an arc the edge is measured from the arc, as the engine draws it: the bulge of a bent segment's middle.
+  const arc = defaultPath(presetSettings(pathPresets[0]), [0, 0], [8, 0], 2)
+  const middle = projectOnPath(arc, [4, 5])
+  assert.ok(Math.abs(middle.point[0] - 4) < 1e-9 && Math.abs(middle.point[1] - 2) < 1e-9)
+  assert.ok(Math.abs(middle.t - 0.5) < 1e-9)
+  assert.ok(Math.abs(middle.tangent[0] - 1) < 1e-9 && Math.abs(middle.tangent[1]) < 1e-9)
+  assert.ok(projectOnPath(arc, [-3, 0]).t < 0)
+
+  // Every preset uses real finishes and limits, and a path made from one is recognised as it.
+  for (const preset of pathPresets) {
+    for (const key of [preset.finish, preset.edge]) assert.ok(finishes.some((finish) => finish.key === key), key)
+    assert.ok(preset.width >= PATH_WIDTH.min && preset.width <= PATH_WIDTH.max)
+  }
+  const fromPreset = defaultPath(presetSettings(pathPresets[3]), [0, 0], [5, 0])
+  assert.equal(presetOf(fromPreset), 3)
+  assert.equal(presetOf({ ...fromPreset, thickness: 2.2 }), -1)
+
+  // The engine's bend limit: a half circle, tighter for a short, wide segment so its inside never folds.
+  const bendLimit = native('src/doc/Path.cpp').match(/float maxBend\(float length, float width\) \{[\s\S]*?\n\}/)?.[0] ?? ''
+  assert.ok(bendLimit.includes('minRadius - std::sqrt'))
+  assert.equal(maxBend(8, 2), 4)
+  assert.ok(Math.abs(maxBend(2, 6) - (3 - Math.sqrt(8))) < 1e-9)
+
+  // Smooth curves: a straight chain stays straight, a symmetric bend gets mirrored arcs that turn the same way.
+  assert.deepEqual(smoothBends([[0, 0], [5, 0], [10, 0]]), [0, 0])
+  // Up to a peak and down again: both arcs bulge outward, to the left of their chords, by the same amount.
+  const [left, right] = smoothBends([[0, 0], [5, 5], [10, 0]])
+  assert.ok(left > 0 && right > 0)
+  assert.equal(left, right)
+  // A left quarter turn through one corner: the path passes the corner heading at 45°, so the arcs swing out to the right
+  // before it and leave the corner 45° off each chord.
+  const [before, after] = smoothBends([[0, 0], [5, 0], [5, 5]])
+  assert.ok(Math.abs(before + 2.5 * Math.tan(Math.PI / 8)) < 2e-3)
+  assert.equal(after, before)
+  // An uneven chain is smooth at every corner: the arc arriving and the arc leaving head the same way there.
+  const chain: [number, number][] = [[0, 0], [4, 0], [4, 4], [4, 8]]
+  const chainBends = smoothBends(chain)
+  for (let k = 1; k + 1 < chain.length; k++) {
+    const arriving = projectOnPath({ ...defaultPath(presetSettings(pathPresets[0]), chain[k - 1], chain[k]), pitch: chainBends[k - 1] }, chain[k]).tangent
+    const leaving = projectOnPath({ ...defaultPath(presetSettings(pathPresets[0]), chain[k], chain[k + 1]), pitch: chainBends[k] }, chain[k]).tangent
+    assert.ok(Math.abs(Math.atan2(arriving[0] * leaving[1] - arriving[1] * leaving[0], arriving[0] * leaving[0] + arriving[1] * leaving[1])) < 0.01, `corner ${k}`)
+  }
+  // A half circle bulges to the side its sign says.
+  const semicircle = defaultPath(presetSettings(pathPresets[0]), [0, 0], [8, 0])
+  assert.deepEqual(projectOnPath({ ...semicircle, pitch: 4 }, [4, 9]).point.map((v) => Math.round(v * 1e6) / 1e6), [4, 4])
+  assert.deepEqual(projectOnPath({ ...semicircle, pitch: -4 }, [4, -9]).point.map((v) => Math.round(v * 1e6) / 1e6), [4, -4])
+  // A bend never exceeds a half circle.
+  for (const bend of smoothBends([[0, 0], [1, 0], [1, 0.01], [0, 0.02]])) assert.ok(Math.abs(bend) <= 0.5 + 1e-9)
 })
