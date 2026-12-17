@@ -18,8 +18,35 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
   meadowBlades(models.get('grass')!.parts.get('blades')!.mesh)
   const cabin = models.get('cabin')!
   const scene = cabin.parts.values().next().value!.mesh.getScene()
+  // Preserve the boat's baked vertex paint, vary vinyl panels and soften the harsh white trim.
+  const hullFinish = new StandardMaterial('rr-marine-paint', scene)
+  hullFinish.backFaceCulling = false
+  hullFinish.twoSidedLighting = true
+  hullFinish.specularColor.set(0.046, 0.046, 0.044)
+  hullFinish.specularPower = 54
+  hullFinish.ambientColor.set(0.44, 0.46, 0.5)
+  for (const { mesh, pivot } of models.get('boat')!.parts.values()) {
+    const p = mesh.getVerticesData('position')!
+    const c = mesh.getVerticesData('color')!
+    for (let i = 0, j = 0; i < p.length; i += 3, j += 4) {
+      const x = Math.abs(p[i] + pivot.x), y = p[i + 1] + pivot.y, z = p[i + 2] + pivot.z
+      if (c[j] > c[j + 1] * 2) {
+        c[j] *= 0.84 + 0.13 * smoothstep(0.26, 0.72, y)
+        c[j + 1] *= 0.78
+      } else if (y > 0.55 && c[j] > 0.51 && x < 0.84) {
+        const edge = Math.abs(x - (z < -0.55 && z > -1.4 ? 0.55 : 0))
+        const trim = smoothstep(0.105, 0.17, edge)
+        c[j] *= 0.86 - trim * 0.47
+        c[j + 1] *= 0.88 - trim * 0.46
+        c[j + 2] *= 0.9 - trim * 0.43
+      }
+    }
+    mesh.setVerticesData('color', c)
+    mesh.material = hullFinish
+  }
   const timber = woodMaterial(scene, 'rr-cabin-grain', false, [1, 0.99, 0.96], 57)
   timber.bumpTexture!.level = 0.48
+  timber.specularColor.set(0, 0, 0)
   timber.backFaceCulling = false
   timber.twoSidedLighting = true
   timber.ambientColor.set(0.55, 0.49, 0.42)
@@ -82,9 +109,16 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
     }
     const n = mesh.getVerticesData('normal')
     if (!n) continue
+    const positions = mesh.getVerticesData('position')!
     const c = new Float32Array(n.length / 3 * 4)
     for (let i = 0, j = 0; i < n.length; i += 3, j += 4) {
-      const shade = 0.76 + 0.24 * smoothstep(-0.85, 0.45, n[i + 1])
+      let shade = 0.72 + 0.28 * smoothstep(-0.85, 0.45, n[i + 1])
+      if (name === 'upper' || name === 'lower') {
+        // Sample broad fabric creases in bind space so their highlights follow the skeleton.
+        const x = positions[i], y = positions[i + 1], z = positions[i + 2]
+        const fold = Math.sin(y * 69 + 2.4 * Math.sin(10 * x + 7 * z) + 0.8 * Math.sin(y * 35 + 14 * z))
+        shade *= 0.99 - 0.16 * smoothstep(0.22, 1, fold) * (1 - 0.65 * Math.abs(n[i + 1]))
+      }
       c[j] = shade
       c[j + 1] = shade
       c[j + 2] = 0.93 * shade + 0.07
@@ -192,7 +226,7 @@ export function fitStandingSeams(ground: Mesh, cabin: Cabin): void {
   const finish = new StandardMaterial('seam-finish', scene)
   finish.diffuseColor.set(0.24, 0.31, 0.28)
   finish.ambientColor.set(0.38, 0.41, 0.4)
-  finish.specularColor.set(0.16, 0.17, 0.15)
+  finish.specularColor.set(0, 0, 0)
   finish.specularPower = 32
   roof.material = finish
   roof.freezeWorldMatrix()

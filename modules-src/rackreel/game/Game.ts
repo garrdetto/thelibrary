@@ -3,7 +3,7 @@ import { PointLight } from '@babylonjs/core/Lights/pointLight'
 import type { Material } from '@babylonjs/core/Materials/material'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { findLaunch, planHomeStunt, setLakeShape } from '../systems/BowRoutes'
 import { Ray } from '@babylonjs/core/Culling/ray'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -78,6 +78,7 @@ import type { RemoteBoat } from './Online'
 import { Bowfishing } from './Bowfishing'
 import { BOWBOAT, deckHeight } from './BowBoat'
 import { Clock, DAYLIGHT_HOUR, hourFromSearch } from '../systems/TimeOfDay'
+import { dressLakefront } from '../world/Lakefront'
 import { bakeClearing, finishLakeModels, fitStandingSeams } from '../world/LakeDetail'
 import { Lighting, type LightingLook } from '../world/Lighting'
 import type { ControlRow } from '../ui/Controls'
@@ -288,6 +289,7 @@ export class Game {
   private readonly audio = new Audio()
   private readonly hud = new Hud()
   private skyMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
+  private lakefront: Mesh[] = []
   private waterMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private avatar!: Avatar
   private rodRig!: ModelRig
@@ -519,7 +521,7 @@ export class Game {
     const site = this.options.site
     const landmarks = site ? siteLandmarks(site, this.terrain) : own
     if (site) setLakeShape({ center: site.lake.center, radius: site.lake.radius })
-    buildDock(this.ctx, landmarks)
+    const pier = buildDock(this.ctx, landmarks)
     const inland = new Vector3(-Math.sin(own.spawnHeading), 0, -Math.cos(own.spawnHeading))
     this.cabin = new Cabin(this.terrain, own.spawn.add(inland.scale(cabinLayout.garage ? 22 : 18)), own.spawnHeading, cabinLayout)
     this.stands = site ? site.stands.map((c) => standSiteAt(this.terrain, c.kind, c)) : findStandSites(this.terrain, landmarks.spawn, [this.cabin.root, landmarks.dock.start, landmarks.utv])
@@ -530,7 +532,7 @@ export class Game {
     if (lakeLook) {
       fitStandingSeams(this.ground, this.cabin)
       bakeClearing(this.ground, this.foliage, this.cabin.root, landmarks.dock.start)
-      this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
+
     }
     for (const st of this.stands) {
       const r = st.kind === 'blind' ? 1.3 : 0.45
@@ -550,6 +552,13 @@ export class Game {
     const bought = this.options.ridesBought === true
     this.utvVehicle = this.vehicles.add('ATV', instantiate(this.models.get('utv')!, null, scene, reg), bought ? own.utv : garaged?.position ?? landmarks.utv, garaged?.heading ?? landmarks.utvHeading)
     this.boat = this.vehicles.add('BOAT', instantiate(this.models.get('boat')!, null, scene, reg), bought ? own.boat : landmarks.boat, landmarks.boatHeading)
+    if (lakeLook) {
+      const length = Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z)
+      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root)
+      this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
+      this.waterMat.setFloat('pierHalf', length / 2)
+      this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
+    }
     this.headlights = new Headlights(scene, this.utvVehicle.root)
     const side = new Vector3(Math.cos(landmarks.utvHeading), 0, -Math.sin(landmarks.utvHeading))
     this.quadSpot.copyFrom(landmarks.utv).addInPlace(side.scale(4.5))
@@ -795,6 +804,10 @@ export class Game {
   private setVegetationDetail(quality: keyof typeof RESOLUTION_CAPS): void {
     const ranges = { low: 0.62, medium: 0.76, high: 0.9, ultra: 1 }
     this.foliage.grass.setRange(ranges[quality])
+    for (const mesh of this.lakefront) {
+      const level = mesh.getLODLevels()[0]
+      if (level) level.distanceOrScreenCoverage = (mesh.name === 'boat-rigging' ? 52 : 96) * ranges[quality]
+    }
   }
 
   private buildCabin(reg: (m: AbstractMesh) => void): void {
@@ -1940,6 +1953,12 @@ export class Game {
     this.waterMat.setFloat('time', this.time)
     this.waterMat.setVector3('cameraPos', this.ctx.camera.globalPosition)
     if (this.playing) this.update(dt)
+    if (this.lakefront.length) {
+      const boat = this.boat
+      this.waterMat.setVector3('hullCenter', boat.root.position)
+      this.waterMat.setFloat('hullYaw', boat.heading)
+      this.waterMat.setFloat('hullVisible', boat.root.isEnabled() ? 1 : 0)
+    }
     this.ctx.scene.render()
   }
 

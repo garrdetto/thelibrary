@@ -152,7 +152,7 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
   data.applyToMesh(ground, false)
   const mat = new StandardMaterial('terrain-mat', scene)
   mat.diffuseTexture = detailTexture(scene, lakeLook)
-  mat.specularColor = new Color3(0.02, 0.02, 0.02)
+  mat.specularColor = lakeLook ? Color3.Black() : new Color3(0.02, 0.02, 0.02)
   mat.ambientColor = new Color3(0.4, 0.4, 0.4)
   mat.freeze()
   ground.material = mat
@@ -207,7 +207,7 @@ export function buildWater(ctx: EngineContext, terrain: Terrain, lakeLook = fals
   mesh.position.set(LAKE_CENTER.x + 40, 0, LAKE_CENTER.z + 60)
   const material = new ShaderMaterial('water-mat', scene, 'rrWater', {
     attributes: ['position'],
-    uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor'],
+    uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor', ...(lakeLook ? ['pierFrame', 'pierHalf', 'hullCenter', 'hullYaw', 'hullVisible'] : [])],
     defines: lakeLook ? ['#define RR_LAKE'] : [],
     samplers: ['depthMap'],
     needAlphaBlending: true,
