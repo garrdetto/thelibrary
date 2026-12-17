@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Download, FileCode2, Plus, Save, Sparkles, Trash2, Wand2 } from 'lucide-react'
 import { setVba } from '@/lib/excel/edits'
 import { exportModule, validModuleName } from '@/lib/excel/vba'
+import { highlightLine, lintVba, outline } from '@/lib/excel/vba-tools'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import type { Workbench } from './useWorkbench'
 
@@ -17,9 +18,17 @@ export function downloadText(fileName: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
-export function CodeEditor({ value, onChange, label, onSave }: { value: string; onChange: (value: string) => void; label: string; onSave?: () => void }) {
+export function CodeEditor({ value, onChange, label, onSave, jumpTo }: { value: string; onChange: (value: string) => void; label: string; onSave?: () => void; jumpTo?: { line: number; nonce: number } | null }) {
   const area = useRef<HTMLTextAreaElement>(null)
-  const lines = value.split('\n').length
+  const lines = value.split('\n')
+  useEffect(() => {
+    const element = area.current
+    if (!element || !jumpTo) return
+    const offset = lines.slice(0, jumpTo.line - 1).reduce((sum, line) => sum + line.length + 1, 0)
+    element.focus()
+    element.setSelectionRange(offset, offset)
+    element.closest('.xw-code-wrap')?.scrollTo({ top: Math.max(0, (jumpTo.line - 4) * 20.15) })
+  }, [jumpTo])
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); onSave?.(); return }
     if (event.key !== 'Tab') return
@@ -31,9 +40,12 @@ export function CodeEditor({ value, onChange, label, onSave }: { value: string; 
     requestAnimationFrame(() => { element.selectionStart = element.selectionEnd = start + 4 })
   }
   return <div className="xw-code-wrap">
-    <div className="xw-gutter" aria-hidden>{Array.from({ length: lines }, (_, index) => index + 1).join('\n')}</div>
-    <textarea ref={area} className="xw-code" value={value} spellCheck={false} aria-label={label} onChange={event => onChange(event.target.value)} onKeyDown={onKey}
-      style={{ height: `${Math.max(420, lines * 20.2 + 24)}px` }}/>
+    <div className="xw-gutter" aria-hidden>{lines.map((_, index) => index + 1).join('\n')}</div>
+    <div className="xw-code-stack">
+      <pre className="xw-code-paint" aria-hidden>{lines.map((line, index) => <span key={index}>{highlightLine(line).map((span, at) => span.kind === 'plain' ? span.text : <span key={at} className={`vb-${span.kind}`}>{span.text}</span>)}{'\n'}</span>)}</pre>
+      <textarea ref={area} className="xw-code" value={value} spellCheck={false} aria-label={label} onChange={event => onChange(event.target.value)} onKeyDown={onKey}
+        style={{ height: `${Math.max(420, lines.length * 20.15 + 24)}px` }}/>
+    </div>
   </div>
 }
 
@@ -44,6 +56,9 @@ export function MacrosPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) 
   const module = project?.modules.find(item => item.name === chosen) ?? null
   const [draft, setDraft] = useState(module?.code.replace(/\r\n/g, '\n') ?? '')
   const [newName, setNewName] = useState('')
+  const [jump, setJump] = useState<{ line: number; nonce: number } | null>(null)
+  const procedures = useMemo(() => outline(draft), [draft])
+  const issues = useMemo(() => lintVba(draft), [draft])
   useEffect(() => { setDraft(module?.code.replace(/\r\n/g, '\n') ?? '') }, [module])
   if (!project) {
     return <div className="xw-main">
@@ -86,7 +101,15 @@ export function MacrosPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) 
           <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={save} disabled={!changed}><Save size={15}/> Save module</button>
         </span>
       </div>
-      <CodeEditor value={draft} onChange={setDraft} label={`Code of ${module.name}`} onSave={save}/>
+      <div className="xw-macro">
+        <CodeEditor value={draft} onChange={setDraft} label={`Code of ${module.name}`} onSave={save} jumpTo={jump}/>
+        <aside className="xw-macro-side">
+          <h4>Procedures <span className="xw-count">{procedures.length}</span></h4>
+          <ul className="xw-list">{procedures.map(proc => <li key={`${proc.name}${proc.line}`}><button type="button" className="xw-link xw-mono" onClick={() => setJump({ line: proc.line, nonce: Date.now() })}>{proc.name}</button> <span className="xw-muted">{proc.kind}{proc.scope === 'Private' ? ' · private' : ''}</span></li>)}{!procedures.length && <li className="xw-muted">None yet.</li>}</ul>
+          <h4>Checks <span className="xw-count">{issues.length}</span></h4>
+          <ul className="xw-list">{issues.slice(0, 60).map((issue, index) => <li key={index} className={`xw-issue${issue.level === 'error' ? ' is-error' : ''}`} style={issue.level === 'info' ? { color: 'var(--lib-muted)' } : undefined}><button type="button" className="xw-link" onClick={() => setJump({ line: issue.line, nonce: Date.now() })}>Line {issue.line}</button>: {issue.message}</li>)}{!issues.length && <li className="xw-muted">No problems found.</li>}</ul>
+        </aside>
+      </div>
       <p className="xw-muted">Saving rewrites this module in the file and clears Excel’s compiled cache, so Excel recompiles the macros from this code the next time the file opens. Ctrl+S saves the module; Tab indents.</p>
     </> : <p className="xw-muted">Pick a module.</p>}
   </div>

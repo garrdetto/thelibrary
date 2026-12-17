@@ -6,6 +6,7 @@ import { areaName, parseSqref } from '@/lib/excel/refs'
 import { findSheet, type CfRule } from '@/lib/excel/workbook'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import { RuleSwatch } from './RuleSwatch'
+import { RuleTools, SaveRuleButton, useRuleLibrary } from './RuleLibrary'
 import { selectionArea } from './CellPanel'
 import type { Workbench } from './useWorkbench'
 
@@ -39,7 +40,7 @@ function textRuleFormula(type: string, text: string, anchor: string) {
   return ''
 }
 
-function RuleRow({ bench, rule, index, total, checked, onCheck }: { bench: Workbench; rule: CfRule; index: number; total: number; checked: boolean; onCheck: (on: boolean) => void }) {
+function RuleRow({ bench, rule, index, total, checked, onCheck, library }: { bench: Workbench; rule: CfRule; index: number; total: number; checked: boolean; onCheck: (on: boolean) => void; library: ReturnType<typeof useRuleLibrary> }) {
   const [sqref, setSqref] = useState(rule.sqref)
   const [formulas, setFormulas] = useState(rule.formulas)
   useEffect(() => { setSqref(rule.sqref); setFormulas(rule.formulas) }, [rule])
@@ -57,6 +58,7 @@ function RuleRow({ bench, rule, index, total, checked, onCheck }: { bench: Workb
         <label className="xw-check"><input type="checkbox" checked={rule.stopIfTrue} onChange={event => save({ stopIfTrue: event.target.checked }, 'Changed Stop if true')}/> Stop if true</label>
         <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" disabled={index === 0} onClick={() => bench.apply('Raised a rule', current => moveRule(current, rule.id, -1))} aria-label="Higher priority"><ArrowUp size={15}/></button>
         <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" disabled={index === total - 1} onClick={() => bench.apply('Lowered a rule', current => moveRule(current, rule.id, 1))} aria-label="Lower priority"><ArrowDown size={15}/></button>
+        <SaveRuleButton bench={bench} rule={rule} library={library}/>
         <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => bench.apply('Deleted a rule', current => deleteRules(current, [rule.id]))} aria-label="Delete rule"><Trash2 size={15}/></button>
       </span>
     </div>
@@ -86,6 +88,7 @@ export function RulesPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) {
   const [sheetName, setSheetName] = useState(bench.selection?.sheet ?? workbook.sheets[0]?.name ?? '')
   const sheet = findSheet(workbook, sheetName) ?? workbook.sheets[0]
   const [checked, setChecked] = useState<Set<string>>(new Set())
+  const library = useRuleLibrary()
   const [query, setQuery] = useState('')
   const selected = bench.selection && bench.selection.sheet === sheet?.name ? areaName(selectionArea(bench.selection)) : 'A1'
   const [form, setForm] = useState({ sqref: selected, type: 'expression' as RuleInput['type'], operator: 'greaterThan', value: '', value2: '', fill: '#FFC7CE', font: '#9C0006', bold: false, italic: false, first: true })
@@ -149,13 +152,14 @@ export function RulesPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) {
         <button type="submit" className="adm-btn adm-btn-primary xw-btn-sm" style={{ marginLeft: 'auto' }}><Plus size={15}/> Add rule</button>
       </div>
     </form>
+    <RuleTools bench={bench} sheet={sheet.name} checked={[...checked].filter(id => sheet.cf.some(rule => rule.id === id))} library={library}/>
     <div className="xw-row">
       <strong>{rules.length} rule{rules.length === 1 ? '' : 's'} on {sheet.name}</strong>
       {sheet.x14Rules > 0 && <span className="xw-muted">plus {sheet.x14Rules} Excel 2010+ rule{sheet.x14Rules === 1 ? '' : 's'} (kept as they are)</span>}
       {checked.size > 0 && <button type="button" className="adm-btn adm-btn-danger xw-btn-sm" style={{ marginLeft: 'auto' }} onClick={() => { bench.apply(`Deleted ${checked.size} rules`, current => deleteRules(current, [...checked])); setChecked(new Set()) }}><Trash2 size={15}/> Delete {checked.size} selected</button>}
     </div>
     {!rules.length && <p className="xw-muted">No conditional formats on this sheet yet.</p>}
-    {shown.slice(0, 300).map(rule => <RuleRow key={rule.id} bench={bench} rule={rule} index={rules.indexOf(rule)} total={rules.length} checked={checked.has(rule.id)} onCheck={on => setChecked(current => { const next = new Set(current); if (on) next.add(rule.id); else next.delete(rule.id); return next })}/>)}
+    {shown.slice(0, 300).map(rule => <RuleRow key={rule.id} bench={bench} rule={rule} index={rules.indexOf(rule)} total={rules.length} library={library} checked={checked.has(rule.id)} onCheck={on => setChecked(current => { const next = new Set(current); if (on) next.add(rule.id); else next.delete(rule.id); return next })}/>)}
     {shown.length > 300 && <p className="xw-muted">Showing the first 300 rules. Merge fragments or filter to see the rest.</p>}
   </div>
 }

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Pencil, Plus, Replace, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowRightLeft, Pencil, Plus, Replace, Search, Sparkles, Trash2 } from 'lucide-react'
+import { applyLookupConversion, previewLookupConversion, type LookupStyle } from '@/lib/excel/refactor'
 import { applyReplace, previewReplace, renameSheet, setNames, validName, validSheetName, type ReplaceOptions } from '@/lib/excel/edits'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import type { Workbench } from './useWorkbench'
+import { NameSuggestions, ValidationsEditor } from './ValidationsEditor'
 
 type Ask = (task: ExcelTask, focus: ExcelFocus, instruction?: string) => void
 
-export function NamesPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) {
+export function NamesPanel({ bench, onAsk, onDeleteName }: { bench: Workbench; onAsk: Ask; onDeleteName: (name: string, scope: string | null) => void }) {
   const workbook = bench.workbook!
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -46,16 +48,14 @@ export function NamesPanel({ bench, onAsk }: { bench: Workbench; onAsk: Ask }) {
             : <span className="xw-mono">={name.refersTo}</span>}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" aria-label={`Edit ${name.name}`} onClick={() => { setEditing(key(name)); setDraft(`=${name.refersTo}`) }}><Pencil size={15}/></button>
-            <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" aria-label={`Delete ${name.name}`} onClick={() => bench.apply(`Deleted the name ${name.name}`, current => setNames(current, { remove: [{ name: name.name, scope: name.scope }] }))}><Trash2 size={15}/></button>
+            <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" aria-label={`Delete ${name.name}`} onClick={() => onDeleteName(name.name, name.scope)}><Trash2 size={15}/></button>
           </td>
         </tr>)}</tbody>
       </table>
       {!names.length && <p className="xw-muted" style={{ padding: 12 }}>No names{query ? ' match' : ' yet'}.</p>}
     </div>
-    {workbook.sheets.some(sheet => sheet.validations.length) && <div className="xw-card">
-      <h3>Drop-downs and validation</h3>
-      <ul className="xw-list">{workbook.sheets.flatMap(sheet => sheet.validations.map((validation, index) => <li key={`${sheet.name}${index}`} className="xw-mono">{sheet.name}!{validation.sqref}: {validation.type}{validation.operator ? ` ${validation.operator}` : ''} {validation.formulas.map(formula => `=${formula}`).join(' , ')}</li>))}</ul>
-    </div>}
+    <NameSuggestions bench={bench}/>
+    <ValidationsEditor bench={bench}/>
   </div>
 }
 
@@ -65,6 +65,8 @@ export function ReplacePanel({ bench }: { bench: Workbench }) {
   const [from, setFrom] = useState(workbook.sheets[0]?.name ?? '')
   const [to, setTo] = useState('')
   const hits = useMemo(() => options.find ? previewReplace(workbook, options, 500) : [], [workbook, options])
+  const [lookupStyle, setLookupStyle] = useState<LookupStyle>('xlookup')
+  const lookups = useMemo(() => previewLookupConversion(workbook, lookupStyle), [workbook, lookupStyle])
   const total = useMemo(() => options.find ? previewReplace(workbook, options, 100_000).length : 0, [workbook, options])
   const toggleSheet = (name: string) => setOptions(current => {
     const all = workbook.sheets.map(sheet => sheet.name)
@@ -109,6 +111,17 @@ export function ReplacePanel({ bench }: { bench: Workbench }) {
         <span className="xw-status"><Search size={15}/> {options.find ? `${total.toLocaleString()} change${total === 1 ? '' : 's'}` : 'Type something to find'}</span>
         <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" style={{ marginLeft: 'auto' }} disabled={!total} onClick={() => bench.apply(`Replaced ${total} formula${total === 1 ? '' : 's'}`, current => applyReplace(current, options))}><Replace size={15}/> Replace all</button>
       </div>
+    </div>
+    <div className="xw-card">
+      <h3 className="xw-row"><ArrowRightLeft size={16}/> Convert VLOOKUP and HLOOKUP</h3>
+      <p className="xw-muted">Rewrites lookups whose table is a plain range and whose column number is fixed, keeping exact and approximate matching the same. XLOOKUP needs Excel 2021 or Microsoft 365; INDEX with MATCH works in every version.</p>
+      <div className="xw-row" style={{ marginTop: 8 }}>
+        <label className="xw-check"><input type="radio" name="lookup-style" checked={lookupStyle === 'xlookup'} onChange={() => setLookupStyle('xlookup')}/> XLOOKUP</label>
+        <label className="xw-check"><input type="radio" name="lookup-style" checked={lookupStyle === 'index-match'} onChange={() => setLookupStyle('index-match')}/> INDEX + MATCH</label>
+        <span className="xw-muted">{lookups.length} formula{lookups.length === 1 ? '' : 's'} can be converted</span>
+        <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" style={{ marginLeft: 'auto' }} disabled={!lookups.length} onClick={() => bench.apply(`Converted ${lookups.length} lookup${lookups.length === 1 ? '' : 's'}`, current => applyLookupConversion(current, lookups))}>Convert all</button>
+      </div>
+      {lookups.length > 0 && <div className="xw-table-wrap" style={{ marginTop: 8, maxHeight: 260 }}><table className="xw-table xw-diff"><tbody>{lookups.slice(0, 200).map(item => <tr key={`${item.sheet}!${item.at}`}><td>{item.sheet}!{item.at}</td><td className="xw-mono"><del>={item.before}</del><br/><ins>={item.after}</ins></td></tr>)}</tbody></table></div>}
     </div>
     {hits.length > 0 && <div className="xw-table-wrap">
       <table className="xw-table xw-diff">

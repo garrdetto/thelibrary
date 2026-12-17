@@ -9,7 +9,14 @@ import { pcHostOnlineWindowMs, pcJobLost, type PcHostReport } from '../../lib/pc
 
 const EXCEL_JOB_TTL_MS = 30 * 60_000
 const cancelSchema = z.object({ action: z.literal('cancel'), id: z.string().uuid() }).strict()
-const postSchema = z.discriminatedUnion('action', [askSchema, cancelSchema])
+const LIBRARY_KEY = 'excel-rule-library'
+const style = z.object({ fill: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(), font: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(), bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(), strike: z.boolean().optional() }).strict()
+const templateSchema = z.object({
+  id: z.string().uuid(), name: z.string().trim().min(1).max(80), type: z.string().max(40), operator: z.string().max(40).nullable(), formulas: z.array(z.string().max(8_192)).max(3),
+  text: z.string().max(255).nullable(), stopIfTrue: z.boolean(), anchor: z.string().max(16), extras: z.string().max(4_000).refine(value => !value || /^<(colorScale|dataBar|iconSet)\b/.test(value)), style,
+}).strict()
+const librarySchema = z.object({ action: z.literal('library'), templates: z.array(templateSchema).max(200) }).strict()
+const postSchema = z.discriminatedUnion('action', [askSchema, cancelSchema, librarySchema])
 
 type ExcelRow = { id: string; status: string; engine: string; error: string | null; research: string | null; created_at: number; started_at: number | null; heartbeat_at: number | null }
 
@@ -68,7 +75,7 @@ async function askSite(env: Env, ask: z.infer<typeof askSchema>): Promise<ExcelA
  * and nothing is stored. PC answers (Claude Code or ChatGPT on the owner's PC) wait in `pc_image_jobs` (kind `excel`)
  * only until the page reads them, and are deleted then or after 30 minutes.
  * POST `{ action: 'ask', engine, task, instruction, focus, outline }` → `{ answer }` or `{ job }`; POST `{ action: 'cancel', id }`;
- * GET `?job=<id>` → `{ status, answer?, error?, online }`.
+ * GET `?job=<id>` → `{ status, answer?, error?, online }`. GET `?library=1` / POST `{ action: 'library', templates }`: saved conditional-format rule styles (formulas and colours only), D1 `library_settings` key `excel-rule-library`.
  */
 export async function excelAssist(request: Request, env: Env) {
   const site = request.headers.get('sec-fetch-site')
@@ -77,6 +84,11 @@ export async function excelAssist(request: Request, env: Env) {
   if (!user.isAdmin) throw new HttpError(403, 'Administrator access required.')
   const url = new URL(request.url)
   if (request.method === 'GET') {
+    if (url.searchParams.get('library')) {
+      const row = await env.DB.prepare('SELECT value FROM library_settings WHERE key = ?').bind(LIBRARY_KEY).first<{ value: string }>().catch(() => null)
+      const parsed = z.array(templateSchema).safeParse(parseStored(row?.value, []))
+      return json({ templates: parsed.success ? parsed.data : [] })
+    }
     if (!url.searchParams.get('status')) {
       const id = url.searchParams.get('job') ?? ''
       if (!z.string().uuid().safeParse(id).success) return json({ error: 'Not found.' }, 404)
@@ -96,6 +108,10 @@ export async function excelAssist(request: Request, env: Env) {
   const parsed = postSchema.safeParse(await readJson(request, 1_500_000))
   if (!parsed.success) return json({ error: 'That request could not be read. Try a smaller selection.' }, 400)
   const input = parsed.data
+  if (input.action === 'library') {
+    await env.DB.prepare('INSERT INTO library_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(LIBRARY_KEY, JSON.stringify(input.templates), Date.now()).run()
+    return json({ templates: input.templates })
+  }
   if (input.action === 'cancel') {
     if (!user.isOwner) throw new HttpError(403, 'Only the owner can use their PC.')
     await ensurePcTables(env)
