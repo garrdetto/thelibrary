@@ -3,6 +3,7 @@ import { ObjectKind, PickFlags, PickKind, WallView, copyRecord, emptyRecord } fr
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
 import { deckOnWall, isDeck } from './deck'
+import { isPath, pathChain, pathEndsAt, settingsOf, snapPathPoint } from './path'
 import { DrawTools } from './DrawTools'
 import type { ToolName } from './DrawTools'
 import { Inspector, recordName } from './Inspector'
@@ -55,7 +56,7 @@ type Drag = {
   node: 'a' | 'b' | null
 }
 
-const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [] }
+const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [], paths: [] }
 const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
 /** Openings and wall items: they slide along their wall. */
 const isHosted = (record: ObjectRecord) => isOpening(record) || (record.kind === ObjectKind.Item && record.host !== 0)
@@ -96,14 +97,11 @@ export class BuildEditor {
   constructor(private readonly engine: Engine, private readonly canvas: HTMLCanvasElement, private readonly hooks: EditorHooks) {
     const button = (id: string) => document.getElementById(id) as HTMLButtonElement
     this.inspectorPanel = document.getElementById('inspector') as HTMLElement
-    this.inspector = new Inspector(document.getElementById('inspector-fields') as HTMLElement, document.getElementById('inspector-title') as HTMLElement, (record) => {
-      this.engine.update(record)
-      this.engine.flush()
-    })
+    this.inspector = new Inspector(document.getElementById('inspector-fields') as HTMLElement, document.getElementById('inspector-title') as HTMLElement, (record) => this.applyInspector(record))
     this.toolStatus = document.getElementById('tool-status') as HTMLElement
     this.roomLayer = document.getElementById('room-labels') as HTMLElement
     this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
-    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window'), deck: button('tool-deck') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), window: button('tool-window'), deck: button('tool-deck'), path: button('tool-path') }
     this.levelSelect = document.getElementById('level') as HTMLSelectElement
     this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
@@ -201,6 +199,8 @@ export class BuildEditor {
   onObject(object: ObjectRecord) {
     if (object.id !== this.doc.selected) return
     this.selection = object
+    // The next path drawn is made like the last one chosen.
+    if (isPath(object)) this.tools.pathSettings = settingsOf(object)
     this.buttons.rotate.disabled = !turns(object)
     this.buttons.rotate.textContent = onWall(object) && !isOpening(object) ? 'Other side' : 'Rotate 15°'
     this.inspector.show(object)
@@ -449,6 +449,15 @@ export class BuildEditor {
       const ends: WallEnd[] = node ? endsAt(plan, object.level, object[node]) : [...endsAt(plan, object.level, object.a), ...endsAt(plan, object.level, object.b)]
       moves = this.collectMoves(plan, ends)
       if (!moves.some((move) => move.record.id === object.id)) moves.push({ record: copyRecord(object), ends: node ? [node] : ['a', 'b'] })
+    } else if (isPath(object)) {
+      // Paths are dragged on the ground where they were grabbed; near an end, that end (and the ends joined to it) moves.
+      plane = hit.point[1]
+      const grabbed: Point = [hit.point[0], hit.point[2]]
+      const reach = Math.min(Math.max(NODE_REACH, object.thickness / 2), wallLength(object) / 3)
+      node = distance(grabbed, object.a) <= reach ? 'a' : distance(grabbed, object.b) <= reach ? 'b' : null
+      const ends = node ? pathEndsAt(plan, object[node]) : [...pathEndsAt(plan, object.a), ...pathEndsAt(plan, object.b)]
+      moves = this.collectMoves(plan, ends)
+      if (!moves.some((move) => move.record.id === object.id)) moves.push({ record: copyRecord(object), ends: node ? [node] : ['a', 'b'] })
     } else if (isHosted(object)) {
       const host = plan.walls.find((wall) => wall.id === object.host)
       if (!host) return null
@@ -467,7 +476,7 @@ export class BuildEditor {
   private collectMoves(plan: Plan, ends: WallEnd[]): Move[] {
     const byId = new Map<number, Move>()
     for (const end of ends) {
-      const record = plan.walls.find((wall) => wall.id === end.id)
+      const record = plan.records.find((candidate) => candidate.id === end.id)
       if (!record) continue
       const move = byId.get(end.id) ?? { record: copyRecord(record), ends: [] }
       if (!move.ends.includes(end.end)) move.ends.push(end.end)
@@ -491,7 +500,7 @@ export class BuildEditor {
     const drag = this.drag
     if (!drag) {
       if (this.placer.active && event.buttons === 0) this.placer.hover(this.placerInput(event))
-      else if (this.tools.active && event.buttons === 0) this.tools.hover(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
+      else if (this.tools.active && event.buttons === 0) this.tools.hover(this.toolPoint(event), event.altKey, this.toolPick(event))
       return
     }
     if (event.pointerId !== drag.pointerId) return
@@ -505,21 +514,29 @@ export class BuildEditor {
     this.applyDrag(drag, point, event.altKey)
   }
 
-  private toolPick(event: PointerEvent): PickHit | null {
+  /** Where a drawing tool points: paths lie on the graded ground, everything else on the active floor's plane. */
+  private toolPoint(event: PointerEvent): Point | null {
+    if (this.tools.tool === 'path') {
+      const ground = this.groundAt(event)
+      return ground ? [ground.x, ground.z] : null
+    }
+    return this.planeAt(event, levelElevation(this.level))
+  }
+
+    private toolPick(event: PointerEvent): PickHit | null {
     return this.tools.tool === 'door' || this.tools.tool === 'window' || this.tools.tool === 'deck' ? this.pickAt(event) : null
   }
 
   private applyDrag(drag: Drag, point: Point, free: boolean) {
     const original = drag.original
     const plan = this.plan()
-    if (original.kind === ObjectKind.Wall) {
+    if (original.kind === ObjectKind.Wall || isPath(original)) {
       let delta: Point
       if (drag.node) {
         const corner = original[drag.node]
-        const target = snapPoint(plan, original.level, [corner[0] + point[0] - drag.start[0], corner[1] + point[1] - drag.start[1]], {
-          free,
-          exclude: drag.moves.map((move) => move.record.id),
-        }).point
+        const raw: Point = [corner[0] + point[0] - drag.start[0], corner[1] + point[1] - drag.start[1]]
+        const exclude = drag.moves.map((move) => move.record.id)
+        const target = isPath(original) ? snapPathPoint(plan, raw, { free, exclude }).point : snapPoint(plan, original.level, raw, { free, exclude }).point
         delta = [target[0] - corner[0], target[1] - corner[1]]
       } else {
         delta = [point[0] - drag.start[0], point[1] - drag.start[1]]
@@ -596,7 +613,7 @@ export class BuildEditor {
     }
     if (this.tools.active) {
       this.canvas.focus({ preventScroll: true })
-      this.tools.click(this.planeAt(event, levelElevation(this.level)), event.altKey, this.toolPick(event))
+      this.tools.click(this.toolPoint(event), event.altKey, this.toolPick(event))
       return
     }
     if (this.doc.selected !== 0) this.select(0)
@@ -674,7 +691,13 @@ export class BuildEditor {
   }
 
   private nudge(selection: ObjectRecord, delta: Point) {
-    if (selection.kind === ObjectKind.Wall) {
+    if (isPath(selection)) {
+      const plan = this.plan()
+      const moves = this.collectMoves(plan, [...pathEndsAt(plan, selection.a), ...pathEndsAt(plan, selection.b)])
+      this.engine.begin()
+      this.moveWalls(moves, delta)
+      this.engine.commit()
+    } else if (selection.kind === ObjectKind.Wall) {
       const plan = this.plan()
       const moves = this.collectMoves(plan, [...endsAt(plan, selection.level, selection.a), ...endsAt(plan, selection.level, selection.b)])
       this.engine.begin()
@@ -704,7 +727,7 @@ export class BuildEditor {
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window', k: 'deck' }
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', n: 'window', k: 'deck', p: 'path' }
     if (key === 'r' && !mod && !event.altKey && this.placer.active) {
       event.preventDefault()
       this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -735,6 +758,9 @@ export class BuildEditor {
     } else if (key === 'l') {
       event.preventDefault()
       this.lot.show(!this.lot.open)
+    } else if (key === 'c' && this.tools.tool === 'path') {
+      event.preventDefault()
+      this.tools.toggleCurve()
     } else if (key === 'r' && this.selection) {
       event.preventDefault()
       this.rotate(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -836,13 +862,36 @@ export class BuildEditor {
     return null
   }
 
+  /** Applies an inspector change. A path's width, paving and edging apply to every path joined to it, as one step. */
+  private applyInspector(record: ObjectRecord) {
+    const before = this.selection
+    if (!isPath(record) || !before || before.id !== record.id) {
+      this.engine.update(record)
+      this.engine.flush()
+      return
+    }
+    const shared = before.thickness !== record.thickness || before.finish !== record.finish || before.finish2 !== record.finish2 || before.style !== record.style
+    const chain = shared ? pathChain(this.plan(), record.id).filter((other) => other.id !== record.id) : []
+    if (!chain.length) {
+      this.engine.update(record)
+      this.engine.flush()
+      return
+    }
+    this.engine.begin()
+    this.engine.update(record)
+    for (const other of chain) this.engine.update({ ...copyRecord(other), thickness: record.thickness, finish: record.finish, finish2: record.finish2, style: record.style })
+    this.engine.commit()
+    this.engine.flush()
+    this.hooks.announce(`Changed the whole path, ${chain.length + 1} segments.`)
+  }
+
   duplicate() {
     const selection = this.selection
     if (!selection) return
     this.settle()
     const copy = copyRecord(selection)
     copy.id = 0
-    if (selection.kind === ObjectKind.Wall) {
+    if (selection.kind === ObjectKind.Wall || isPath(selection)) {
       copy.a = [round(selection.a[0] + 1), round(selection.a[1] + 1)]
       copy.b = [round(selection.b[0] + 1), round(selection.b[1] + 1)]
     } else if (onWall(selection)) {
@@ -877,7 +926,7 @@ export class BuildEditor {
     const selection = this.selection
     if (!selection) return
     if (!turns(selection)) {
-      this.hooks.announce(isOpening(selection) ? 'Doors and windows turn with their wall.' : 'Turn walls by dragging their ends.')
+      this.hooks.announce(isOpening(selection) ? 'Doors and windows turn with their wall.' : `Turn ${isPath(selection) ? 'paths' : 'walls'} by dragging their ends.`)
       return
     }
     if (onWall(selection)) {

@@ -107,8 +107,10 @@ void Scene::syncLot(const doc::Document& document) {
   groundRange_ = doc::groundRange(document.lot);
   groundVersion_++;
   updateDig(document);
-  // Deck posts and stairs reach down to the ground: regrading moves them.
-  if (terrainChanged && std::any_of(document.objects.begin(), document.objects.end(), [](const doc::Object& object) { return object.kind == doc::ObjectKind::Deck; })) {
+  // Deck posts and stairs reach down to the ground, and paths lie on it: regrading moves them.
+  if (terrainChanged && std::any_of(document.objects.begin(), document.objects.end(), [](const doc::Object& object) {
+        return object.kind == doc::ObjectKind::Deck || object.kind == doc::ObjectKind::Path;
+      })) {
     rebuildArch(document);
   }
 }

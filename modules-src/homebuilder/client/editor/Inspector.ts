@@ -2,6 +2,7 @@ import { DeckSide, DeckStyle, ObjectKind, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
 import { finishes } from './finishes'
+import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
 import { round, wallLength } from './plan'
 
 type NumberField = {
@@ -40,6 +41,7 @@ const kindNames: Record<number, string> = {
   [ObjectKind.Roof]: 'Roof',
   [ObjectKind.Item]: 'Item',
   [ObjectKind.Deck]: 'Deck',
+  [ObjectKind.Path]: 'Path',
 }
 
 export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
@@ -175,7 +177,62 @@ const deckFields = (onWall: boolean): Field[] => [
   finish('Railings and fascia', 'finish2'),
 ]
 
+const pathFields: Field[] = [
+  {
+    type: 'choice',
+    label: 'Preset',
+    options: [{ value: -1, label: 'Custom' }, ...pathPresets.map((preset, index) => ({ value: index, label: preset.label }))],
+    get: (record) => presetOf(record),
+    set: (record, value) => {
+      const preset = pathPresets[value]
+      if (!preset) return
+      const settings = presetSettings(preset)
+      record.thickness = settings.width
+      record.finish = settings.finish
+      record.style = settings.edging
+      record.finish2 = settings.edge
+    },
+  },
+  {
+    type: 'number',
+    label: 'Width (m)',
+    step: 0.1,
+    min: PATH_WIDTH.min,
+    max: PATH_WIDTH.max,
+    get: (record) => record.thickness,
+    set: (record, value) => {
+      record.thickness = value
+    },
+  },
+  {
+    type: 'number',
+    label: 'Curve (m)',
+    step: 0.1,
+    get: (record) => record.pitch,
+    set: (record, value) => {
+      record.pitch = value
+    },
+  },
+  wallLengthField,
+  finish('Paving', 'finish'),
+  {
+    type: 'choice',
+    label: 'Edging',
+    options: [
+      { value: 0, label: 'None' },
+      { value: 1, label: 'Flush border' },
+      { value: 2, label: 'Raised curb' },
+    ],
+    get: (record) => record.style,
+    set: (record, value) => {
+      record.style = value
+    },
+  },
+  finish('Edging finish', 'finish2'),
+]
+
 const fieldsByKind: Record<string, Field[]> = {
+  [ObjectKind.Path]: pathFields,
   [ObjectKind.Item]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), axis('Above floor (m)', 'position', 1, 0.05, 0, 20), yaw, ...itemSize],
   [ITEM_ON_WALL]: [
     axis('From wall start (m)', 'position', 0, 0.05, 0),

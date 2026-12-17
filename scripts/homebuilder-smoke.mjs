@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 5 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 6 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -1000,6 +1000,41 @@ try {
   const deckDoc = await page.evaluate(() => window.__hb.serialize())
   const deckReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, deckDoc)
   check('A document with a deck reloads exactly', deckReload === deckDoc, `${deckDoc.length} bytes`)
+
+  // Paths: the Path tool draws a pathJoined, curved run on the ground; the inspector's preset changes the whole run as one step.
+  await page.evaluate(() => { window.__hb.engine.setCamera({ yaw: 0, pitch: 1.2, distance: 26, target: [0, 0, 6] }); window.__hb.engine.flush() })
+  await page.waitForTimeout(300)
+  await canvas.focus()
+  await page.keyboard.press('p')
+  check('P picks the path tool', await waitFor((st) => st.tool === 'path', 2000, 'path tool').catch(() => false))
+  await page.keyboard.press('c')
+  const pathsBefore = (await plan()).length
+  await clickWorld(-8, 0, 6)
+  await clickWorld(-2, 0, 9)
+  await clickWorld(4, 0, 6)
+  await page.keyboard.press('Enter')
+  await waitFor((st) => st.objectCount === pathsBefore + 2, 5000, 'path segments')
+  const pathRun = (await plan()).filter((object) => object.kind === 'path')
+  const pathJoined = pathRun.length === 2 && Math.hypot(pathRun[0].b[0] - pathRun[1].a[0], pathRun[0].b[1] - pathRun[1].a[1]) < 0.02
+  check('The path tool draws pathJoined segments where clicked', pathJoined && Math.abs(pathRun[0].a[0] + 8) < 0.1 && Math.abs(pathRun[1].b[0] - 4) < 0.1, JSON.stringify(pathRun))
+  check('With curves on, the segments bend into one smooth curve', pathRun.length === 2 && pathRun[0].bend > 0.3 && pathRun[1].bend > 0.3, JSON.stringify(pathRun.map((path) => path.bend)))
+  await page.keyboard.press('Escape')
+  await page.evaluate((id) => window.__hb.editor.select(id), pathRun[0].id)
+  await waitFor((st) => st.selected === pathRun[0].id, 2000, 'path selected')
+  const pathFields = await page.evaluate(() => [...document.querySelectorAll('#inspector [data-label]')].map((element) => element.dataset.label))
+  check('The inspector shows the path\'s preset, width, curve, paving and edging', ['Preset', 'Width (m)', 'Curve (m)', 'Paving', 'Edging'].every((label) => pathFields.includes(label)), pathFields.join(', '))
+  await page.selectOption('#inspector select[data-label="Preset"]', { label: 'Driveway, asphalt with concrete curbs' })
+  await page.waitForTimeout(300)
+  const pathDrive = (await plan()).filter((object) => object.kind === 'path')
+  check('A preset changes every pathJoined segment', pathDrive.every((path) => path.width === 3.6 && path.finish === 'asphalt' && path.edging === 'curb'), JSON.stringify(pathDrive))
+  await page.screenshot({ path: join(outDir, '13-path.png') })
+  await page.evaluate(() => window.__hb.editor.undo())
+  await page.waitForTimeout(200)
+  const pathUndone = (await plan()).filter((object) => object.kind === 'path')
+  check('Undo puts the whole run back in one step', pathUndone.every((path) => path.width === 1.2 && path.finish === 'concrete-light'), JSON.stringify(pathUndone.map((path) => path.width)))
+  const pathDoc = await page.evaluate(() => window.__hb.serialize())
+  const pathReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, pathDoc)
+  check('A document with paths reloads exactly', pathReload === pathDoc, `${pathDoc.length} bytes`)
 
   if (withAccount) {
     // One stable local QA account, created on first use with a random password kept in the git-ignored

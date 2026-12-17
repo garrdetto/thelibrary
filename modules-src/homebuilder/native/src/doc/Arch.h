@@ -20,7 +20,7 @@ enum Variant : uint32_t {
   VariantAll = VariantFull | VariantLow | VariantBase,
 };
 
-enum class Role : uint32_t { Wall = 0, Opening = 1, Floor = 2, Ceiling = 3, Roof = 4, Deck = 5 };
+enum class Role : uint32_t { Wall = 0, Opening = 1, Floor = 2, Ceiling = 3, Roof = 4, Deck = 5, Path = 6 };
 
 constexpr float kLowCut = 1.0f;
 constexpr float kBaseCut = 0.08f;

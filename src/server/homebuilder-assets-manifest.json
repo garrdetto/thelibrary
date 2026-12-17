@@ -909,6 +909,30 @@
    "sha": "fbcf646315064ed7c5a8efee305f8a848420459e409f7aade8b3122fd691e113",
    "size": 334056
   },
+  "sets/asphalt/1024/albedo.avif": {
+   "sha": "4ae70f27d93d95dabc6c90a7d2775348297be22a174864413b82391b3f24ffa9",
+   "size": 366540
+  },
+  "sets/asphalt/1024/detail.avif": {
+   "sha": "bd4f73b669e1c4b4677f9b7a85851f7b70d8b6090d6667926b859055da9990e4",
+   "size": 654139
+  },
+  "sets/asphalt/2048/albedo.avif": {
+   "sha": "5d4d6a94b0bee35d2fb48f43eb80fdaaeb5f3f493defbd86b0307b929768619d",
+   "size": 1744995
+  },
+  "sets/asphalt/2048/detail.avif": {
+   "sha": "dd9c75130651d4c6522b970d5c6d9b7d85e24b4df5d0b1d167d8f068d0cdc871",
+   "size": 4063264
+  },
+  "sets/asphalt/4096/albedo.avif": {
+   "sha": "e702ef820c12466a258ff4d18cb59a634dd7dc10eac205de1b6652588b3caace",
+   "size": 6145884
+  },
+  "sets/asphalt/4096/detail.avif": {
+   "sha": "5c6cf105eb81bc187f9161a5014ae359b66485513200c766f512fa893af69561",
+   "size": 18189432
+  },
   "sets/brick/1024/albedo.avif": {
    "sha": "e6f565d232b1f8da25b60cef3c2b22426c8cc110950ee642387312b4e72b6500",
    "size": 357740
@@ -932,6 +956,30 @@
   "sets/brick/4096/detail.avif": {
    "sha": "7aa1720aecc105843855bbf6525782a58f9d28fe3064297bbfb2a850b7598976",
    "size": 10351907
+  },
+  "sets/brick-pavers/1024/albedo.avif": {
+   "sha": "8e7dd0f3f50749a1021daf2a7a4d7b7909736e01fa5c710ffcdf2a244f434ed0",
+   "size": 73029
+  },
+  "sets/brick-pavers/1024/detail.avif": {
+   "sha": "7c781da185fd78a4f5a896be7be1a9a4a71546a35848e353c343f102bdb1d61b",
+   "size": 161009
+  },
+  "sets/brick-pavers/2048/albedo.avif": {
+   "sha": "7997673e0ff82c959c8d6b03cc95b96a003b18f55b4624874a01aa1b0d571d27",
+   "size": 213927
+  },
+  "sets/brick-pavers/2048/detail.avif": {
+   "sha": "0b61fe562b5922e406637065321147560011d365da4eeac80dcc08a29dfc47bc",
+   "size": 770986
+  },
+  "sets/brick-pavers/4096/albedo.avif": {
+   "sha": "7531ce10990a0758907ead59f8720df389e6edce0d1aeb323faaba8ca2762cdc",
+   "size": 693718
+  },
+  "sets/brick-pavers/4096/detail.avif": {
+   "sha": "76cd753b6e2e217e4e967d751b3f901962d5da6ab463783c11abf79d546e9f74",
+   "size": 2281459
   },
   "sets/concrete/1024/albedo.avif": {
    "sha": "8ad7f1f1502544dc3f284b219c153a41c9b7d06d1025045d3a90b7388d5f0ba7",
@@ -957,6 +1005,30 @@
    "sha": "79491f6da343642d4167b95d76dfd7c7dae866e7d731e8c0ade0777621a7e0a3",
    "size": 9883354
   },
+  "sets/concrete-pavers/1024/albedo.avif": {
+   "sha": "bd846f50d58a1ce24cb5938ee34295554014935814edd2d3a6f6f4327ccaa243",
+   "size": 189759
+  },
+  "sets/concrete-pavers/1024/detail.avif": {
+   "sha": "4735d36f7ac447ac1eae323a13d5dcb9d8b032d8216946c71f2c9aa54d6fd57e",
+   "size": 904588
+  },
+  "sets/concrete-pavers/2048/albedo.avif": {
+   "sha": "794cd373424020430460677eed3e3c61af805ba7d6d28c0b224d80d68dc59005",
+   "size": 784382
+  },
+  "sets/concrete-pavers/2048/detail.avif": {
+   "sha": "87020a66ad381af8ee5d1fb9ee9f92ae6176c0e8c03001b4f412312036f75c85",
+   "size": 3211427
+  },
+  "sets/concrete-pavers/4096/albedo.avif": {
+   "sha": "2315668ef7928952beaf5f19594e1f701e7de2630d5178bbfd622e2bc3c3e113",
+   "size": 2900751
+  },
+  "sets/concrete-pavers/4096/detail.avif": {
+   "sha": "13d97921b991bf1d8bdd989d5abe2261fc8d51efb58afebbb8e39b58809216eb",
+   "size": 9032473
+  },
   "sets/decking/1024/albedo.avif": {
    "sha": "67636d5f981881a502bb5c6d76ed2feeedf64807ffa895945f9eaa9e7c0cfcbe",
    "size": 172997
@@ -980,6 +1052,54 @@
   "sets/decking/4096/detail.avif": {
    "sha": "a0149be981e27fd233f4f63811eb508db529c77f059bc75568cd5fe2ae2d346a",
    "size": 6150446
+  },
+  "sets/flagstone/1024/albedo.avif": {
+   "sha": "79bbfa86070b4caaafa3fe1e97ecc0cef5a7e3033d803188a1a1f305974cfdeb",
+   "size": 276900
+  },
+  "sets/flagstone/1024/detail.avif": {
+   "sha": "47766713bb0c3d3fa50b8a56c0cd23d98da76188d903784f35bdd4106e2556e2",
+   "size": 711835
+  },
+  "sets/flagstone/2048/albedo.avif": {
+   "sha": "d5fb2e193ddc0090170b4dabd749c7cbb91600313169fdfdac73127d82983a1a",
+   "size": 1195156
+  },
+  "sets/flagstone/2048/detail.avif": {
+   "sha": "0d4adaaa6eb91c2613184b474d593ee36fff68f890065b36abab534164127c83",
+   "size": 3338403
+  },
+  "sets/flagstone/4096/albedo.avif": {
+   "sha": "af8f85e5a26ddbddbd7c050bb691eac729c8a5ad41b722090794663fd789df00",
+   "size": 5036805
+  },
+  "sets/flagstone/4096/detail.avif": {
+   "sha": "ea62386379012fccce4c0421f0cfb85bf5632a0a9b75d61fc737ddc1f698de52",
+   "size": 13253937
+  },
+  "sets/gravel/1024/albedo.avif": {
+   "sha": "950ded8c06790e2c0025a25050a7ae32d65d7dadd3fc50b2463283f87fbcbc82",
+   "size": 716543
+  },
+  "sets/gravel/1024/detail.avif": {
+   "sha": "fdc4b4edd533d567481c1958a9327a1b2fdcf4b7806d9861747a98dd1f12cf8e",
+   "size": 1583567
+  },
+  "sets/gravel/2048/albedo.avif": {
+   "sha": "692aa2f8deb1f8b2eb08457ce26df95aeacb9d4b9f9469fa4e01a788b31ca3a6",
+   "size": 2307176
+  },
+  "sets/gravel/2048/detail.avif": {
+   "sha": "6902a1dd2879c7b202776fce6f5c540b72726304d7650621f33ecc677aee027d",
+   "size": 5641208
+  },
+  "sets/gravel/4096/albedo.avif": {
+   "sha": "c5ec02e3442bff98ec33ca330d26e285df2999509b6565805bc0e9557b9e9b16",
+   "size": 6969714
+  },
+  "sets/gravel/4096/detail.avif": {
+   "sha": "9f2837cbd4610b6bfbd32c0fcb1a1719bebd50e80a8e97ca32078a0de7d2be80",
+   "size": 19655647
   },
   "sets/lawn/1024/albedo.avif": {
    "sha": "bf579f0384fbcfafe581293657ed5b7f837728c0dfeba55f0fc5b3551dfae751",

@@ -10,6 +10,7 @@
 
 #include "doc/Catalog.h"
 #include "doc/Finishes.h"
+#include "doc/Path.h"
 
 namespace hb::doc {
 
@@ -36,6 +37,13 @@ constexpr FinishInfo kFinishes[] = {
   {"deck-grey", "Decking, weathered grey", {{0.47f, 0.45f, 0.42f}, 0.9f, 0.0f, SurfaceClass::Matte, "decking"}},
   {"deck-composite", "Decking, composite brown", {{0.36f, 0.27f, 0.2f}, 0.75f, 0.0f, SurfaceClass::Matte, "decking"}},
   {"lumber-treated", "Lumber, pressure-treated", {{0.46f, 0.42f, 0.31f}, 0.95f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"asphalt", "Asphalt", {{0.1f, 0.1f, 0.1f}, 0.9f, 0.0f, SurfaceClass::Matte, "asphalt"}},
+  {"pavers-brick", "Pavers, red brick", {{0.5f, 0.26f, 0.2f}, 0.9f, 0.0f, SurfaceClass::Matte, "brick-pavers"}},
+  {"pavers-grey", "Pavers, grey concrete", {{0.58f, 0.57f, 0.55f}, 0.9f, 0.0f, SurfaceClass::Matte, "concrete-pavers"}},
+  {"pavers-sand", "Pavers, sandstone buff", {{0.74f, 0.64f, 0.5f}, 0.9f, 0.0f, SurfaceClass::Matte, "concrete-pavers"}},
+  {"gravel", "Gravel", {{0.5f, 0.48f, 0.45f}, 1.0f, 0.0f, SurfaceClass::Matte, "gravel"}},
+  {"flagstone", "Flagstone", {{0.5f, 0.48f, 0.45f}, 0.9f, 0.0f, SurfaceClass::Matte, "flagstone"}},
+  {"concrete-light", "Concrete, light broom", {{0.68f, 0.67f, 0.64f}, 0.95f, 0.0f, SurfaceClass::Matte, "concrete"}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -163,6 +171,7 @@ std::string_view kindKey(ObjectKind kind) {
     case ObjectKind::Roof: return "roof";
     case ObjectKind::Item: return "item";
     case ObjectKind::Deck: return "deck";
+    case ObjectKind::Path: return "path";
     case ObjectKind::Block: break;
   }
   return "block";
@@ -173,7 +182,7 @@ namespace {
 constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
-  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck}) {
+  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
     if (kindKey(kind) == key) return kind;
   }
   return std::nullopt;
@@ -193,6 +202,12 @@ std::string_view roofStyleKey(uint32_t style) { return kRoofStyles[style < kRoof
 namespace {
 constexpr std::string_view kDeckSides[] = {"front", "left", "right", "back"};
 }
+
+namespace {
+constexpr std::string_view kPathEdgings[] = {"none", "border", "curb"};
+}
+
+std::string_view pathEdgingKey(uint32_t edging) { return kPathEdgings[edging < kPathEdgingCount ? edging : 0]; }
 
 std::string_view deckSideKey(DeckSide side) { return kDeckSides[static_cast<uint32_t>(side) < kDeckSideCount ? static_cast<uint32_t>(side) : 0]; }
 
@@ -301,6 +316,21 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
         clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
         if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
       }
+      break;
+    }
+    case ObjectKind::Path: {
+      clean.finish2 = object.finish2;
+      clean.a = {clampMm(object.a.x, -halfW, halfW), clampMm(object.a.y, -halfD, halfD)};
+      clean.b = {clampMm(object.b.x, -halfW, halfW), clampMm(object.b.y, -halfD, halfD)};
+      if (glm::length(clean.b - clean.a) < kMinPathLength) {
+        const float step = kMinPathLength;
+        clean.b = {clean.a.x + step <= halfW ? mm(clean.a.x + step) : mm(clean.a.x - step), clean.a.y};
+      }
+      clean.thickness = clampMm(object.thickness, kMinPathWidth, kMaxPathWidth);
+      // Whole millimetres inside the limit, so a bend already in range is never moved by rounding.
+      const float limit = std::floor(static_cast<double>(path::maxBend(glm::length(clean.b - clean.a), clean.thickness)) * 1000.0 + 1e-6) / 1000.0;
+      clean.pitch = std::isfinite(object.pitch) ? std::clamp(mm(object.pitch), -limit, limit) : 0.0f;
+      clean.style = object.style < kPathEdgingCount ? object.style : 0;
       break;
     }
     case ObjectKind::Deck: {
@@ -543,6 +573,17 @@ std::string toJson(const Document& document) {
         writeVec3(doc, item, "size", object.size);
         break;
       }
+      case ObjectKind::Path: {
+        writeVec2(doc, item, "a", object.a);
+        writeVec2(doc, item, "b", object.b);
+        yyjson_mut_obj_add_real(doc, item, "width", object.thickness);
+        yyjson_mut_obj_add_real(doc, item, "bend", object.pitch);
+        writeFinish(doc, item, "finish", object.finish);
+        const std::string_view edging = pathEdgingKey(object.style);
+        yyjson_mut_obj_add_strn(doc, item, "edging", edging.data(), edging.size());
+        writeFinish(doc, item, "edge", object.finish2);
+        break;
+      }
       case ObjectKind::Deck: {
         if (object.host != kNoObject) {
           yyjson_mut_obj_add_uint(doc, item, "host", object.host);
@@ -767,6 +808,22 @@ LoadResult fromJson(std::string_view json, Document& out) {
             object.position = vec3Or(yyjson_obj_get(item, "position"), object.position);
             object.yawDegrees = number("yaw", 0);
           }
+          break;
+        }
+        case ObjectKind::Path: {
+          object.a = vec2Or(yyjson_obj_get(item, "a"), object.a);
+          object.b = vec2Or(yyjson_obj_get(item, "b"), object.b);
+          object.thickness = number("width", 1.2);
+          object.pitch = number("bend", 0);
+          object.style = 0;
+          if (yyjson_val* edging = yyjson_obj_get(item, "edging"); edging && yyjson_is_str(edging)) {
+            const std::string_view key(yyjson_get_str(edging), yyjson_get_len(edging));
+            for (uint32_t i = 0; i < kPathEdgingCount; ++i) {
+              if (kPathEdgings[i] == key) object.style = i;
+            }
+          }
+          object.finish = finishOf("finish", defaultFinish("concrete-light"));
+          object.finish2 = finishOf("edge", defaultFinish("pavers-brick"));
           break;
         }
         case ObjectKind::Deck: {

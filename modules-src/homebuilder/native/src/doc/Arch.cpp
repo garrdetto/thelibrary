@@ -10,6 +10,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "doc/Deck.h"
+#include "doc/Path.h"
 #include "doc/Polygon.h"
 
 namespace hb::arch {
@@ -732,6 +733,35 @@ void buildDeck(Model& model, const Object& deck, const Document& document, size_
   for (const deck::Light& light : geometry.lights) model.lamps.push_back({deck.id, light.position, light.colour, light.intensity, light.range});
 }
 
+void buildPaths(Model& model, const Document& document) {
+  std::vector<const Object*> paths;
+  for (const Object& object : document.objects) {
+    if (object.kind == ObjectKind::Path) paths.push_back(&object);
+  }
+  // Paths are built in document order until their detailed geometry reaches the budget; the rest are drawn coarse.
+  size_t vertices = 0;
+  for (const Object* path : paths) {
+    const path::Context context = path::context(*path, paths);
+    path::Geometry geometry = path::build(*path, context, document.lot, vertices >= path::kMaxPathVertices);
+    size_t count = 0;
+    for (const auto& entry : geometry.meshes) count += entry.second.vertices.size();
+    if (vertices + count > path::kMaxPathVertices && vertices < path::kMaxPathVertices) {
+      vertices = path::kMaxPathVertices;
+      geometry = path::build(*path, context, document.lot, true);
+    } else {
+      vertices += count;
+    }
+    for (auto& [finish, mesh] : geometry.meshes) {
+      Part part;
+      part.owner = path->id;
+      part.role = Role::Path;
+      part.finish = finish;
+      part.mesh = std::move(mesh);
+      model.parts.push_back(std::move(part));
+    }
+  }
+}
+
 Model build(const Document& document) {
   Model model;
   for (uint32_t level = 0; level <= doc::kMaxLevel; ++level) {
@@ -787,6 +817,7 @@ Model build(const Document& document) {
     if (object.kind == ObjectKind::Roof) buildRoof(model, object);
     if (object.kind == ObjectKind::Deck) buildDeck(model, object, document, deckVertices);
   }
+  buildPaths(model, document);
   return model;
 }
 

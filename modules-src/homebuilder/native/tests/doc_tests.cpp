@@ -15,6 +15,7 @@
 #include "doc/Deck.h"
 #include "doc/Document.h"
 #include "doc/Editor.h"
+#include "doc/Path.h"
 #include "doc/Pick.h"
 #include "doc/Polygon.h"
 #include "doc/Terrain.h"
@@ -154,7 +155,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":5") != std::string::npos);
+  CHECK(json.find("\"schema\":6") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -744,7 +745,7 @@ TEST_CASE("ear clipping covers a concave polygon exactly") {
 }
 
 TEST_CASE("a full document of the largest records of any kind fits the byte limit") {
-  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck}) {
+  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
     Document document;
     document.name = std::string(kMaxNameBytes, '"');
     document.nextId = 4294967294u;
@@ -760,6 +761,14 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
         object.yawDegrees = 359.876543f;
         object.level = kMaxLevel;
+      } else if (kind == ObjectKind::Path) {
+        object.kind = ObjectKind::Path;
+        object.size = glm::vec3(0.0f);
+        object.a = {-199.876543f, -199.876543f};
+        object.b = {199.123457f, 198.123457f};
+        object.thickness = 11.876543f;
+        object.pitch = -199.876543f;
+        object.style = static_cast<uint32_t>(PathEdging::Border);
       } else if (kind == ObjectKind::Deck) {
         object.kind = ObjectKind::Deck;
         object.host = hostId;
@@ -2285,4 +2294,239 @@ TEST_CASE("decks past the document's geometry budget are drawn as plain slabs, s
   CHECK(vertices <= hb::deck::kMaxDeckVertices + 400 * 24);
   // Every deck is still drawn.
   CHECK(owners.size() == 400);
+}
+
+namespace {
+
+Object pathFrom(glm::vec2 a, glm::vec2 b, float width, float bend = 0.0f, PathEdging edging = PathEdging::None) {
+  Object object;
+  object.kind = ObjectKind::Path;
+  object.size = glm::vec3(0.0f);
+  object.a = a;
+  object.b = b;
+  object.thickness = width;
+  object.pitch = bend;
+  object.style = static_cast<uint32_t>(edging);
+  object.finish = defaultFinish("asphalt");
+  object.finish2 = defaultFinish("pavers-brick");
+  return object;
+}
+
+Lot gradedLot() {
+  Lot lot;
+  GradeStroke slope;
+  slope.mode = GradeMode::Slope;
+  slope.from = {-10.0f, 0.0f};
+  slope.to = {10.0f, 0.0f};
+  slope.fromHeight = 0.0f;
+  slope.toHeight = 1.5f;
+  slope.radius = 20.0f;
+  REQUIRE(grade(lot, slope));
+  GradeStroke bump;
+  bump.mode = GradeMode::Raise;
+  bump.to = {2.0f, 3.0f};
+  bump.radius = 3.0f;
+  bump.strength = 1.0f;
+  REQUIRE(grade(lot, bump));
+  return lot;
+}
+
+}
+
+TEST_CASE("paths save and reload exactly, straight or curved, with their edging") {
+  Document document;
+  Object drive = pathFrom({-12.0f, -10.0f}, {-2.0f, -4.0f}, 3.6f, 2.5f, PathEdging::Curb);
+  drive.id = 1;
+  Object walk = pathFrom({-2.0f, -4.0f}, {3.0f, -4.0f}, 1.2f, 0.0f, PathEdging::Border);
+  walk.id = 2;
+  walk.finish = defaultFinish("flagstone");
+  walk.finish2 = defaultFinish("concrete");
+  document.objects = {drive, walk};
+  document.nextId = 3;
+  const ValidationReport report = validate(document);
+  for (const std::string& note : report.notes) INFO(note);
+  CHECK_MESSAGE(report.clean(), (report.notes.empty() ? std::string() : report.notes[0]));
+  const std::string json = toJson(document);
+  CHECK(json.find("\"kind\":\"path\"") != std::string::npos);
+  CHECK(json.find("\"edging\":\"curb\"") != std::string::npos);
+  CHECK(json.find("\"bend\":2.5") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.objects == document.objects);
+  CHECK(toJson(loaded) == json);
+}
+
+TEST_CASE("path values are clamped: inside the lot, a sane width, and a bend that never folds; sanitizing twice changes nothing") {
+  Lot lot;
+  Object wild = pathFrom({-100.0f, 3.0f}, {100.0f, 3.0f}, 40.0f, 500.0f);
+  wild.style = 9;
+  wild.level = 2;
+  sanitize(wild, lot);
+  CHECK(wild.a.x == doctest::Approx(-15.0f));
+  CHECK(wild.b.x == doctest::Approx(15.0f));
+  CHECK(wild.thickness == doctest::Approx(kMaxPathWidth));
+  CHECK(wild.pitch <= hb::path::maxBend(30.0f, kMaxPathWidth) + 1e-4f);
+  CHECK(wild.style == 0);
+  CHECK(wild.level == 0);
+  // A short, wide segment may only bend until its inside edge would meet itself.
+  Object tight = pathFrom({0.0f, 0.0f}, {2.0f, 0.0f}, 6.0f, -1.0f);
+  sanitize(tight, lot);
+  const float limit = hb::path::maxBend(2.0f, 6.0f);
+  CHECK(limit < 1.0f);
+  CHECK(tight.pitch == doctest::Approx(-std::floor(limit * 1000.0f) / 1000.0f));
+  Object again = tight;
+  ValidationReport report;
+  sanitize(again, lot, &report);
+  CHECK(again == tight);
+  CHECK(report.clean());
+  Object stub = pathFrom({1.0f, 1.0f}, {1.0f, 1.0f}, 1.0f);
+  sanitize(stub, lot);
+  CHECK(glm::length(stub.b - stub.a) >= kMinPathLength - 1e-4f);
+}
+
+TEST_CASE("a bent path runs on a circular arc from a to b, bulging to the left by its bend") {
+  const Object bent = pathFrom({0.0f, 0.0f}, {8.0f, 0.0f}, 2.0f, 2.0f);
+  const hb::path::Centreline line = hb::path::centreline(bent, 0.25f);
+  REQUIRE(line.points.size() > 10);
+  CHECK(glm::length(line.points.front() - bent.a) < 1e-5f);
+  CHECK(glm::length(line.points.back() - bent.b) < 1e-5f);
+  // The left of a → b along +x is +z here (y in plan), so the middle bulges to z = +2.
+  const glm::vec2 middle = line.points[line.points.size() / 2];
+  CHECK(middle.x == doctest::Approx(4.0f).epsilon(0.01));
+  CHECK(middle.y == doctest::Approx(2.0f).epsilon(0.01));
+  for (size_t i = 0; i < line.points.size(); ++i) {
+    CHECK(glm::length(line.tangents[i]) == doctest::Approx(1.0f));
+    CHECK(hb::path::distanceToCentreline(bent, line.points[i]) < 1e-3f);
+  }
+  // Radius (16/4 + 4) / 4 = 2 + ... : every point is the same distance from the centre.
+  const float radius = (16.0f + 4.0f) / 4.0f;
+  const glm::vec2 centre(4.0f, 2.0f - radius);
+  for (const glm::vec2& p : line.points) CHECK(glm::length(p - centre) == doctest::Approx(radius).epsilon(0.001));
+  CHECK(hb::path::covers(bent, {4.0f, 1.5f}));
+  CHECK_FALSE(hb::path::covers(bent, {4.0f, 0.0f}));
+  CHECK_FALSE(hb::path::covers(bent, {-1.0f, 0.0f}));
+}
+
+TEST_CASE("paving lies just above the graded ground everywhere, and its sides reach into it") {
+  const Lot lot = gradedLot();
+  const Object drive = pathFrom({-12.0f, -6.0f}, {8.0f, 5.0f}, 4.0f, 3.0f, PathEdging::Curb);
+  const hb::path::Context none;
+  const hb::path::Geometry geometry = hb::path::build(drive, none, lot);
+  REQUIRE(geometry.meshes.size() == 2);
+  const hb::MeshData& paving = geometry.meshes[0].second;
+  REQUIRE(!paving.empty());
+  size_t onTop = 0;
+  for (const Vertex& v : paving.vertices) {
+    const glm::vec2 p(v.position.x, v.position.z);
+    const float ground = groundHeight(lot, p);
+    CHECK(v.position.y >= ground - hb::path::kSkirt - 1e-4f);
+    CHECK(v.position.y <= hb::path::surfaceHeight(lot, drive.finish, p) + 1e-4f);
+    if (v.normal.y > 0.5f) {
+      CHECK(v.position.y == doctest::Approx(hb::path::surfaceHeight(lot, drive.finish, p)).epsilon(1e-4));
+      onTop++;
+    }
+  }
+  CHECK(onTop > 100);
+  // Between the vertices the top stays above the ground: sample the middle of every upward triangle.
+  for (size_t i = 0; i + 2 < paving.indices.size(); i += 3) {
+    const Vertex& a = paving.vertices[paving.indices[i]];
+    const Vertex& b = paving.vertices[paving.indices[i + 1]];
+    const Vertex& c = paving.vertices[paving.indices[i + 2]];
+    const glm::vec3 face = glm::cross(b.position - a.position, c.position - a.position);
+    if (face.y <= 0.0f) continue;
+    const glm::vec3 middle = (a.position + b.position + c.position) / 3.0f;
+    CHECK(middle.y > groundHeight(lot, {middle.x, middle.z}) + 0.005f);
+  }
+  // The curb stands above the paving.
+  const hb::MeshData& curb = geometry.meshes[1].second;
+  CHECK(geometry.meshes[1].first == drive.finish2);
+  float highest = -1e9f;
+  for (const Vertex& v : curb.vertices) highest = std::max(highest, v.position.y - hb::path::surfaceHeight(lot, drive.finish, {v.position.x, v.position.z}));
+  CHECK(highest == doctest::Approx(hb::path::kCurbHeight).epsilon(0.01));
+}
+
+TEST_CASE("joined path ends meet round, and the lower-numbered path draws the edging around the joint") {
+  Object first = pathFrom({-6.0f, 0.0f}, {0.0f, 0.0f}, 2.0f, 0.0f, PathEdging::Border);
+  first.id = 4;
+  Object second = pathFrom({0.0f, 0.0f}, {0.0f, 6.0f}, 2.0f, 0.0f, PathEdging::Border);
+  second.id = 9;
+  const std::vector<const Object*> paths = {&first, &second};
+  const hb::path::Context a = hb::path::context(first, paths);
+  const hb::path::Context b = hb::path::context(second, paths);
+  CHECK_FALSE(a.joinedA);
+  CHECK(a.joinedB);
+  CHECK(a.rimB);
+  CHECK(b.joinedA);
+  CHECK_FALSE(b.rimA);
+  CHECK_FALSE(b.joinedB);
+  // The outer corner of the turn (behind the first path's end, away from the second) is paved by the round join.
+  const Lot lot;
+  const hb::path::Geometry geometry = hb::path::build(first, a, lot);
+  bool reachesCorner = false;
+  for (const Vertex& v : geometry.meshes[0].second.vertices) {
+    if (v.normal.y > 0.5f && v.position.x > 0.9f && v.position.z < -0.1f) reachesCorner = true;
+  }
+  CHECK(reachesCorner);
+  // The round join stays off the second path's paving: nothing of the first lies past its end on the second's side.
+  for (const Vertex& v : geometry.meshes[0].second.vertices) {
+    CHECK_FALSE((v.position.x > 0.35f && v.position.z > 0.35f));
+  }
+  // No edging lies on the other path's paving.
+  REQUIRE(geometry.meshes.size() == 2);
+  const hb::MeshData& border = geometry.meshes[1].second;
+  for (size_t i = 0; i + 2 < border.indices.size(); i += 3) {
+    const glm::vec3 middle = (border.vertices[border.indices[i]].position + border.vertices[border.indices[i + 1]].position +
+                              border.vertices[border.indices[i + 2]].position) / 3.0f;
+    CHECK_FALSE(hb::path::covers(second, {middle.x, middle.z}, 0.08f));
+  }
+}
+
+TEST_CASE("paths are built into the model, rebuilt as the ground is graded, and kept within the geometry budget") {
+  Document document;
+  Object walk = pathFrom({-5.0f, 2.0f}, {5.0f, 2.0f}, 1.2f);
+  walk.id = 1;
+  document.objects.push_back(walk);
+  document.nextId = 2;
+  const hb::arch::Model flat = hb::arch::build(document);
+  REQUIRE(std::any_of(flat.parts.begin(), flat.parts.end(), [](const hb::arch::Part& part) { return part.role == hb::arch::Role::Path && part.owner == 1; }));
+  document.lot = gradedLot();
+  const hb::arch::Model graded = hb::arch::build(document);
+  float flatTop = -1e9f, gradedTop = -1e9f;
+  for (const auto& part : flat.parts) flatTop = std::max(flatTop, meshTop(part.mesh));
+  for (const auto& part : graded.parts) gradedTop = std::max(gradedTop, meshTop(part.mesh));
+  CHECK(gradedTop > flatTop + 0.3f);
+
+  Document crowded;
+  for (uint32_t i = 0; i < 300; ++i) {
+    const float shift = static_cast<float>(i % 100) * 0.08f;
+    Object big = pathFrom({-15.0f, -12.0f + shift}, {15.0f, 12.0f - shift}, kMaxPathWidth, 0.0f, PathEdging::Curb);
+    big.id = i + 1;
+    crowded.objects.push_back(big);
+  }
+  crowded.nextId = 301;
+  validate(crowded);
+  const hb::arch::Model model = hb::arch::build(crowded);
+  size_t vertices = 0;
+  std::unordered_set<ObjectId> owners;
+  for (const hb::arch::Part& part : model.parts) {
+    vertices += part.mesh.vertices.size();
+    owners.insert(part.owner);
+  }
+  CHECK(vertices <= hb::path::kMaxPathVertices + 300 * 200);
+  CHECK(owners.size() == 300);
+}
+
+TEST_CASE("a path is created, edited and undone like any other object") {
+  Editor editor;
+  const ObjectId id = editor.create(pathFrom({-3.0f, 0.0f}, {3.0f, 0.0f}, 1.5f));
+  REQUIRE(id != kNoObject);
+  Object changed = *editor.document().find(id);
+  changed.pitch = 1.0f;
+  changed.style = static_cast<uint32_t>(PathEdging::Curb);
+  CHECK(editor.update(changed) == EditStatus::Ok);
+  CHECK(editor.document().find(id)->pitch == doctest::Approx(1.0f));
+  CHECK(editor.undo());
+  CHECK(editor.document().find(id)->pitch == doctest::Approx(0.0f));
+  CHECK(editor.undo());
+  CHECK(editor.document().find(id) == nullptr);
 }

@@ -26,6 +26,7 @@ add_library(hb_doc STATIC
   src/doc/Catalog.cpp
   src/doc/Terrain.cpp
   src/doc/Deck.cpp
+  src/doc/Path.cpp
 )
 target_include_directories(hb_doc PUBLIC src)
 target_link_libraries(hb_doc PUBLIC glm::glm yyjson)
