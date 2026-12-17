@@ -1,5 +1,6 @@
 
 import * as THREE from 'three';
+import { contactField, floodlights, lightRoad, plume, spruce, surfaceHistory, wallFinish } from './race-detail.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -736,11 +737,12 @@ TEX.wall=canvasTex(1024,128,(g,w,h)=>{
   g.fillStyle='rgba(0,0,0,.25)';for(let i=0;i<40;i++)g.fillRect(Math.random()*w,h-12-Math.random()*16,40+Math.random()*90,2+Math.random()*4);
   g.fillStyle='rgba(40,40,45,.55)';for(let i=0;i<=8;i++)g.fillRect(i*w/8-1,0,2,h);
   for(let i=0;i<120;i++){g.fillStyle=`rgba(${Math.random()<0.5?'20,20,20':'200,60,40'},${0.05+Math.random()*0.12})`;g.fillRect(Math.random()*w,20+Math.random()*(h-30),20+Math.random()*120,1+Math.random()*3);}
+  wallFinish(g,w,h);
 },true);
-TEX.fence=canvasTex(64,64,(g,w,h)=>{g.strokeStyle='rgba(200,205,210,.95)';g.lineWidth=2;g.beginPath();g.moveTo(0,0);g.lineTo(w,h);g.moveTo(w,0);g.lineTo(0,h);g.stroke();},true);
-TEX.fence.repeat.set(1,5);
+TEX.fence=canvasTex(64,64,(g,w,h)=>{g.strokeStyle='rgba(200,205,210,.95)';g.lineWidth=2.6;g.beginPath();g.moveTo(0,0);g.lineTo(w,h);g.moveTo(w,0);g.lineTo(0,h);g.stroke();},true);
+TEX.fence.repeat.set(3,15);
 TEX.checker=canvasTex(256,32,(g)=>{for(let i=0;i<16;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#111':'#f4f4f4';g.fillRect(i*16,j*16,16,16);}});
-const smokeTex=canvasTex(64,64,(g)=>{const gr=g.createRadialGradient(32,32,2,32,32,30);gr.addColorStop(0,'rgba(255,255,255,.9)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);});
+const smokeTex=canvasTex(128,128,plume);
 const glowTex=canvasTex(64,64,(g)=>{const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,255,240,1)');gr.addColorStop(0.3,'rgba(255,250,220,.5)');gr.addColorStop(1,'rgba(255,250,220,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);});
 const tireSideTex=canvasTex(128,128,(g)=>{
   g.fillStyle='#161616';g.fillRect(0,0,128,128);g.fillStyle='#202020';g.beginPath();g.arc(64,64,62,0,TAU);g.fill();
@@ -838,7 +840,9 @@ const ptY=(lat,yf)=>s=>{const c=center(s);return [c.x+c.nx*lat,yf(s),c.z+c.nz*la
 const wallTop=s=>heightAt(s,HW)+1.25;
 const SEG=720, DS=THREE.DoubleSide;
 const lineMat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-addMesh(ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across'),new THREE.MeshStandardMaterial({map:TEX.asphalt,roughnessMap:TEX.asphaltRough,roughness:1,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.8,0.8),envMapIntensity:0.6}));
+const roadGeometry=ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across');
+const setRoadLighting=LAB?null:lightRoad(roadGeometry,P);
+const roadMesh=addMesh(roadGeometry,new THREE.MeshStandardMaterial({vertexColors:!LAB,map:TEX.asphalt,roughnessMap:TEX.asphaltRough,roughness:1,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.8,0.8),envMapIntensity:0.6}));
 const DELLS_EDGE=TRACK.theme==='dells'?dellsApron({addMesh,ribbon,center,heightAt,P,L,TURN,HW,AP,TEX}):null,INNER=DELLS_EDGE?DELLS_EDGE.straights:[[0,P]];
 if(!DELLS_EDGE)addMesh(ribbon(pt(-HW-AP),pt(-HW),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,normalMap:TEX.concreteNormal,normalScale:new THREE.Vector2(0.5,0.5),roughness:.9}));
 {const ym=lineMat(0xf2c200);for(const [a,b] of INNER)addMesh(ribbon(pt(-HW+0.15,0.015),pt(-HW+0.45,0.015),a,b,Math.ceil((b-a)/(P/SEG)),10,'across'),ym);}
@@ -998,6 +1002,7 @@ drawPylon([]);
 const treeParts=[];
 let DELLS_TREES=null,DELLS_TREES_FAILED=false,treeCount=0;
 if(DELLS)loadDellsWoods().then(t=>{DELLS_TREES=t;if(READY)buildTrees(treeCount);}).catch(e=>{console.warn('Dells woods unavailable',e);DELLS_TREES_FAILED=true;if(READY)buildTrees(treeCount);});
+let spruceMap;
 function buildTrees(n){
   if(PARK)n=0;treeCount=n;
   treeParts.forEach(m=>{scene.remove(m);if(!m.userData.woods){m.geometry.dispose();m.material.dispose();}});treeParts.length=0;
@@ -1005,11 +1010,14 @@ function buildTrees(n){
     if(DELLS_TREES)for(const m of plantDellsWoods({scene,trees:DELLS_TREES,b:{L,TURN,P,HW},ground:(s,lat)=>DELLS_SET.ground(s,lat),clear:(s,lat)=>!DELLS_SET.inPits(s,lat),quality})){m.userData.woods=true;treeParts.push(m);}
     return;
   }
-  const foliage=mergeGeometries([new THREE.ConeGeometry(3.2,7,8).translate(0,6,0),new THREE.ConeGeometry(2.5,5.5,8).translate(0,9,0),new THREE.ConeGeometry(1.7,4,8).translate(0,11.6,0)]);
-  const F=new THREE.InstancedMesh(foliage,new THREE.MeshStandardMaterial({roughness:.9,flatShading:true}),n),T=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3,0.45,3,6).translate(0,1.5,0),new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1}),n);
+  if(!n)return;
+  spruceMap??=canvasTex(256,512,spruce);
+  const foliage=mergeGeometries([0,Math.PI/3,-Math.PI/3].map(angle=>
+    new THREE.PlaneGeometry(7.6,13.6).translate(0,6.8,0).rotateY(angle)));
+  const F=new THREE.InstancedMesh(foliage,new THREE.MeshStandardMaterial({roughness:1,map:spruceMap,alphaTest:.36,side:DS}),n),T=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3,0.45,3,6).translate(0,1.5,0),new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1}),n);
   const r=rng(99),col=new THREE.Color();
   for(let i=0;i<n;i++){const s=r()*P,lat=backLat+(DELLS?28:16)+r()*150,c=center(s),sc=0.7+r()*0.9,gy=DELLS_SET?DELLS_SET.ground(s,lat)-0.3:0;_o.position.set(c.x+c.nx*lat,gy,c.z+c.nz*lat);_o.rotation.set(0,r()*TAU,0);_o.scale.set(sc,sc*(0.8+r()*0.5),sc);if(DELLS_SET&&DELLS_SET.inPits(s,lat))_o.scale.set(0.001,0.001,0.001);_o.updateMatrix();
-    F.setMatrixAt(i,_o.matrix);T.setMatrixAt(i,_o.matrix);F.setColorAt(i,col.setHSL(0.25+r()*0.08,0.45+r()*0.2,0.18+r()*0.12));}
+    F.setMatrixAt(i,_o.matrix);T.setMatrixAt(i,_o.matrix);F.setColorAt(i,col.setHSL(0.215+r()*0.09,0.34+r()*0.19,0.26+r()*0.23));}
   for(const m of [F,T]){m.castShadow=true;m.frustumCulled=false;scene.add(m);treeParts.push(m);}
 }
 if(DELLS){
@@ -1021,7 +1029,8 @@ if(DELLS){
  for(let i=0;i<p.count;i++){const y=p.getY(i);if(y>-80){const a=Math.atan2(p.getZ(i),p.getX(i));p.setY(i,-80+(y+80)*(0.25+0.5*Math.abs(Math.sin(a*3)*Math.cos(a*7+1))+0.25*Math.sin(a*13)**2));}}
  g.computeVertexNormals();const hills=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x4f6b4a,roughness:1,side:THREE.BackSide}));hills.position.y=70;scene.add(hills);}
 // light towers
-const towers=[],towerHeadMat=new THREE.MeshStandardMaterial({color:0x222222,emissive:0xffffff,emissiveIntensity:0.15});
+const lenses=canvasTex(512,256,floodlights);
+const towers=[],towerHeadMat=new THREE.MeshStandardMaterial({map:lenses,emissiveMap:lenses,color:0x777b80,emissive:0xffffff,emissiveIntensity:0.15});
 {const poleMat=new THREE.MeshStandardMaterial({color:0x777d85,metalness:.6,roughness:.4});
  for(let i=0;i<10;i++){
   const s=i*P/10+8,c=center(s),sw=s>P+STAND0?s-P:s,lat=DELLS?backLat-0.8:PARK&&(sw<STAND0||sw>STAND1)?HW+5:backLat+5,x=c.x+c.nx*lat,z=c.z+c.nz*lat;
@@ -1041,7 +1050,16 @@ const flagMat=new THREE.MeshBasicMaterial({color:0xffcc00,side:DS});
  const flag=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.0),flagMat);flag.position.set(bx-c.nx*2.2,fy+6.4,bz-c.nz*2.2);flag.rotation.y=Math.PI/2;scene.add(flag);}
 
 const BATCH=new URLSearchParams(location.search).get('batch')!=='0';
-if(BATCH)batchStatic(scene,[sky,skyDay,clouds]);
+if(BATCH)batchStatic(scene,[sky,skyDay,clouds,roadMesh]);
+const updateContacts=LAB?null:contactField(scene,canvasTex);
+if(!LAB){
+  const low=quality==='low';
+  const map=canvasTex(low?256:512,low?2048:4096,(g,w,h)=>surfaceHistory(g,w,h,W,P,grooveLat,DIRT));
+  const patina=addMesh(ribbon(pt(-HW,.004),pt(HW,.004),0,P,SEG,P,'across'),
+    new THREE.MeshStandardMaterial({map,roughness:1,transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  patina.renderOrder=-1;
+}
 let parkScenery=null;
 
 await bootStep('setting up the infield',0.68);
@@ -1113,7 +1131,7 @@ function updSparks(dt){
 }
 const SMN=100,smoke=[];let smI=0;
 for(let i=0;i<SMN;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeTex,transparent:true,depthWrite:false,opacity:0}));s.visible=false;scene.add(s);smoke.push({s,life:0,max:1,vx:0,vy:0,vz:0,size:1,op:0.4});}
-function spawnSmoke(x,y,z,vx,vz,dark,size,tint){const p=smoke[smI];smI=(smI+1)%SMN;p.s.position.set(x,y,z);p.vx=vx*0.3+(Math.random()-0.5);p.vz=vz*0.3+(Math.random()-0.5);p.vy=0.8+Math.random();p.life=p.max=1.1+Math.random()*0.8;p.size=size;p.op=dark?0.55:0.38;p.s.material.color.set(tint??(dark?0x2a2a2a:0xdadada));p.s.visible=true;}
+function spawnSmoke(x,y,z,vx,vz,dark,size,tint){const p=smoke[smI];smI=(smI+1)%SMN;p.s.position.set(x,y,z);p.vx=vx*0.3+(Math.random()-0.5);p.vz=vz*0.3+(Math.random()-0.5);p.vy=0.8+Math.random();p.life=p.max=1.1+Math.random()*0.8;p.size=size;p.op=dark?0.55:0.38;p.s.material.rotation=smI*2.4;p.s.material.color.set(tint??(dark?0x2a2a2a:0xdadada));p.s.visible=true;}
 function updSmoke(dt){for(const p of smoke){if(p.life<=0){p.s.visible=false;continue;}p.life-=dt;const k=1-p.life/p.max;p.s.position.x+=p.vx*dt;p.s.position.y+=p.vy*dt;p.s.position.z+=p.vz*dt;const sc=p.size*(1+k*3);p.s.scale.set(sc,sc,1);p.s.material.opacity=p.op*(1-k);}}
 
 // ===================== LIVERIES =====================
@@ -2012,7 +2030,7 @@ function setNight(n){
   hemi.intensity=n?0.4:DAY.hemiInt;hemi.color.set(n?0x8899cc:DAY.hemiSky);hemi.groundColor.set(n?0x402f1a:DAY.hemiGround);
   sun.intensity=n?1.7:DAY.sunInt;sun.color.set(n?0xeef3ff:DAY.sunColor);if(n)SUN_OFF.set(10,130,5);else SUN_OFF.set(...DAY.sunDir);
   skyDay.material.uniforms.sunPosition.value.copy(SUN_OFF).normalize();clouds.material.color.set(DAY.cloudTint);clouds.material.opacity=DAY.cloudOpacity;
-  towerHeadMat.emissiveIntensity=n?4:0.15;towers.forEach(t=>t.visible=n);ENVK=n?0.12:DAY.paintEnv;if(GROOVE_MAT)GROOVE_MAT.roughness=DIRT?0.95:n?0.8:0.55;glassMat.emissiveIntensity=n?0.6:0;if(prisonInfield)prisonInfield.setNight(n);if(parkScenery)parkScenery.setNight(n);
+  setRoadLighting?.(n);towerHeadMat.emissiveIntensity=n?5:0.07;towers.forEach(t=>t.visible=n);ENVK=n?0.12:DAY.paintEnv;if(GROOVE_MAT)GROOVE_MAT.roughness=DIRT?0.95:n?0.8:0.55;glassMat.emissiveIntensity=n?0.6:0;if(prisonInfield)prisonInfield.setNight(n);if(parkScenery)parkScenery.setNight(n);
   bloom.enabled=n;bloom.strength=0.25;bloom.threshold=0.85;scene.fog.near=n?1500:DAY.fogNear;scene.fog.far=n?3800:DAY.fogFar;
   const upd=c=>c&&c.m.paints.forEach(m=>{if(m.userData.r0==null){m.userData.r0=m.roughness;m.userData.cc0=m.clearcoat||0;}m.envMap=envTex;m.envMapIntensity=ENVK;m.roughness=n?Math.max(0.5,m.userData.r0):m.userData.r0;m.clearcoat=n?m.userData.cc0*0.3:m.userData.cc0;m.needsUpdate=true;});cars.forEach(upd);upd(menuCar);renderer.toneMappingExposure=n?.7:DAY.exposure;
 }
@@ -2151,6 +2169,7 @@ function frame(now){
   if(LABT){if(LABT.replaying())LABT.replayFrame(dt);LABT.hud(dt);}
   aiPracticeFrame();
   cars.forEach(c=>carVisual(c,dt));if(menuCar&&menuCar.m.root.visible)carVisual(menuCar,dt);
+  updateContacts?.(cars,menuCar);
   updSparks(dt);updSmoke(dt);updCamera(dt);audioUpdate();netTick(dt);
   if(mode==='race'||mode==='paused'){spotter(dt);hudT+=dt;if(hudT>0.1){hudT=0;hudUpdate();}speedHud();}
   if(simOn){pylonT+=dt;if(pylonT>0.5){pylonT=0;drawPylon(standings());}}

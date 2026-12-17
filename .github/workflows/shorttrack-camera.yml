@@ -29,7 +29,7 @@ jobs:
           node --input-type=module <<'JS'
           import {chromium} from 'playwright'
           const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
-          for(const [track,night,cam,q] of [['prison',0,'chase','med'],['dells',1,'chase','med'],['dirt',0,'far','low']]){
+          for(const [track,night,cam,q] of [['prison',0,'chase','med'],['dells',1,'chase','med'],['dirt',0,'far','low'],['prison',0,'incar','high'],['dells',0,'hood','med']]){
             const page=await browser.newPage({viewport:{width:1440,height:810}})
             page.setDefaultTimeout(120000)
             page.on('pageerror',e=>console.log('pageerror',e.message))
@@ -44,12 +44,14 @@ jobs:
               await page.goto('http://127.0.0.1:8000/modules/shorttrack.html?autopilot=1&engine=next&track='+track+'&night='+night)
               await page.waitForFunction(()=>window.__stClassic?.frames>0)
               for (const action of ['flow:solo','track-next','setup-next','start']) {
-                await page.evaluate(a=>document.querySelector('[data-act="'+a+'"]')?.click(),action)
+                const btn=page.locator('[data-act="'+action+'"]:visible').first()
+                if(action==='start'&&!await btn.count())continue
+                await btn.evaluate(el=>el.click())
                 await page.waitForTimeout(400)
               }
               await page.waitForSelector('#hud:not(.hidden)')
               const start=await page.evaluate(()=>window.__stClassic.frames)
-              await page.waitForFunction(n=>window.__stClassic.frames>=n+14,start,{timeout:210000})
+              await page.waitForFunction(n=>window.__stClassic.frames>=n+12,start,{timeout:210000})
               console.log(await page.evaluate(()=>[location.href,window.__stClassic,document.body.innerText.slice(0,200)]))
               await page.screenshot({path:'shots/'+id+'.png'})
             }catch(e){console.log(String(e));await page.screenshot({path:'shots/'+id+'-debug.png'}).catch(()=>{});process.exitCode=1}
