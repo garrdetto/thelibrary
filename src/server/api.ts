@@ -54,6 +54,7 @@ import { axiomRadar } from './routes/axiom-radar'
 import { axiomBot } from './routes/axiom-bot'
 import { axiomHost } from './routes/axiom-host'
 import { pcImages } from './routes/pc-images'
+import { excelAssist } from './routes/excel-assist'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 import { genealogy, genealogyFlag } from './routes/genealogy'
@@ -133,6 +134,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/admin/axiom/host': axiomHost,
   '/api/admin/axiom/host/sync': axiomHost,
   '/api/admin/axiom/host/command': axiomHost,
+  '/api/excel-assist': excelAssist,
   '/api/pc-images': pcImages,
   '/api/pc-images/sync': pcImages,
 }
