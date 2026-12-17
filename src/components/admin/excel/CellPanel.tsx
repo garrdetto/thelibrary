@@ -4,7 +4,9 @@ import { dependents, precedents, rulesAt } from '@/lib/excel/analyze'
 import { minifyFormula, patternKey, prettyFormula } from '@/lib/excel/formula'
 import { fillFormula, setFormulas } from '@/lib/excel/edits'
 import { areaName, cellName, compressAreas } from '@/lib/excel/refs'
-import { findSheet, getCell } from '@/lib/excel/workbook'
+import { findSheet, getCell, type Workbook } from '@/lib/excel/workbook'
+import { callAt, checkFormula, completions, matchingBracket, type AssistContext, type Completion } from '@/lib/excel/assist'
+import { spills } from '@/lib/excel/functions'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import type { Selection, Workbench } from './useWorkbench'
 import { RuleSwatch } from './RuleSwatch'
@@ -21,7 +23,15 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
   const cell = sheet && selection ? getCell(sheet, selection.row, selection.col) : null
   const original = cell?.formula !== null && cell?.formula !== undefined ? `=${cell.formula}` : ''
   const [draft, setDraft] = useState(original)
+  const [caret, setCaret] = useState(0)
+  const [pick, setPick] = useState(0)
+  const [hideSuggest, setHideSuggest] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const context = useMemo(() => assistContext(workbook), [workbook])
+  const suggestions = useMemo(() => hideSuggest || !draft.startsWith('=') ? null : completions(draft, caret, context), [draft, caret, context, hideSuggest])
+  const hint = useMemo(() => draft.startsWith('=') ? callAt(draft, caret) : null, [draft, caret])
+  const issues = useMemo(() => draft.trim().startsWith('=') && draft.trim() !== original.trim() ? checkFormula(draft, context) : [], [draft, original, context])
+  const brackets = useMemo(() => matchingBracket(draft, caret), [draft, caret])
   useEffect(() => { setDraft(original) }, [original, selection?.sheet, selection?.row, selection?.col])
   useEffect(() => { if (editRequest) input.current?.focus() }, [editRequest])
   if (!workbook || !selection || !sheet) return null
@@ -32,10 +42,20 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
   const changed = draft.trim() !== original.trim()
   const valueOnly = cell && cell.formula === null && cell.value !== null
 
+  const accept = (item: Completion) => {
+    if (!suggestions) return
+    const next = draft.slice(0, suggestions.start) + item.insert + draft.slice(caret)
+    const position = suggestions.start + item.insert.length
+    setDraft(next)
+    setPick(0)
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(position, position); setCaret(position) })
+  }
   const apply = () => {
     const text = draft.trim()
     if (!text) return
     if (!text.startsWith('=')) { bench.setMessage({ tone: 'error', text: 'Start a formula with =. Typed values are not changed here; only formulas are.' }); return }
+    const blocking = issues.find(issue => issue.level === 'error')
+    if (blocking) { bench.setMessage({ tone: 'error', text: `Fix this first: ${blocking.message}` }); return }
     bench.apply(`Set ${sheet.name}!${cellName(selection.row, selection.col)}`, current => setFormulas(current, sheet.name, [{ row: selection.row, col: selection.col, formula: text }]))
   }
   const fill = () => {
@@ -57,11 +77,30 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
     <div className="xw-addr" aria-label="Selected cell">{address}</div>
     <textarea ref={input} className="xw-ftext" value={draft} rows={Math.min(10, Math.max(1, draft.split('\n').length))} spellCheck={false} aria-label={`Formula in ${address}`}
       placeholder={valueOnly ? 'This cell holds a typed value. Type a formula starting with = to replace it.' : 'Type a formula starting with =, or ask the AI to write one'} disabled={Boolean(inArray)}
-      onChange={event => setDraft(event.target.value)}
+      onChange={event => { setDraft(event.target.value); setCaret(event.target.selectionStart); setHideSuggest(false); setPick(0) }}
+      onSelect={event => setCaret(event.currentTarget.selectionStart)}
+      onBlur={() => setTimeout(() => setHideSuggest(true), 150)}
+      onFocus={() => setHideSuggest(false)}
+      role="combobox" aria-expanded={Boolean(suggestions)} aria-autocomplete="list" aria-controls="xw-suggest"
       onKeyDown={event => {
+        if (suggestions && !event.ctrlKey) {
+          if (event.key === 'ArrowDown') { event.preventDefault(); setPick(value => (value + 1) % suggestions.items.length); return }
+          if (event.key === 'ArrowUp') { event.preventDefault(); setPick(value => (value - 1 + suggestions.items.length) % suggestions.items.length); return }
+          if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); accept(suggestions.items[Math.min(pick, suggestions.items.length - 1)]); return }
+          if (event.key === 'Escape') { event.preventDefault(); setHideSuggest(true); return }
+        }
         if (event.key === 'Enter' && !event.shiftKey && !event.altKey) { event.preventDefault(); if (event.ctrlKey && multi) fill(); else apply() }
         if (event.key === 'Escape') { event.preventDefault(); setDraft(original) }
       }}/>
+    {(suggestions || hint || issues.length > 0 || brackets) && <div className="xw-assist">
+      {suggestions && <ul id="xw-suggest" className="xw-suggest" role="listbox" aria-label="Suggestions">{suggestions.items.map((item, index) => <li key={`${item.kind}${item.label}`} role="option" aria-selected={index === pick} className={index === pick ? 'is-picked' : ''} onMouseDown={event => { event.preventDefault(); accept(item) }}>
+        <strong className="xw-mono">{item.label}</strong><span className="xw-kind">{item.kind}</span>{item.detail && <small>{item.detail}</small>}
+      </li>)}</ul>}
+      {hint?.fn && <p className="xw-hint xw-mono"><strong>{hint.fn.name}</strong>({hint.fn.args.split(', ').map((arg, index) => <span key={index}>{index ? ', ' : ''}{index === hint.arg || (arg.includes('…') && hint.arg >= index) ? <b className="xw-arg">{arg}</b> : arg}</span>)}){hint.fn.about && <span className="xw-muted"> · {hint.fn.about}</span>}</p>}
+      {brackets && <p className="xw-hint xw-mono" aria-label="Matching brackets">{draft.slice(Math.max(0, brackets[0] - 30), brackets[0])}<mark>(</mark>{draft.slice(brackets[0] + 1, brackets[1]).length > 80 ? `${draft.slice(brackets[0] + 1, brackets[0] + 60)} … ${draft.slice(brackets[1] - 20, brackets[1])}` : draft.slice(brackets[0] + 1, brackets[1])}<mark>)</mark></p>}
+      {issues.map((issue, index) => <p key={index} className={issue.level === 'error' ? 'xw-issue is-error' : 'xw-issue'}>{issue.level === 'error' ? '✖' : '⚠'} {issue.message}</p>)}
+      {draft.startsWith('=') && spills(draft.slice(1)) && <p className="xw-issue">ⓘ This spills: it fills the cells below or beside it in Excel, which must be empty.</p>}
+    </div>}
     <div className="xw-factions">
       {inArray && <span className="xw-muted">Part of the array formula in {cell?.arrayRef}; edit its first cell.</span>}
       <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={apply} disabled={!changed || !draft.trim()}>Apply <kbd>Enter</kbd></button>
@@ -73,6 +112,10 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
       <button type="button" className="adm-btn xw-btn-sm" onClick={() => onAsk(cell?.formula || multi ? 'optimize' : 'write', focus)}><Wand2 size={15}/> {cell?.formula || multi ? 'Improve' : 'Write one'}</button>
     </div>
   </div>
+}
+
+export function assistContext(workbook: Workbook | null): AssistContext {
+  return { sheets: workbook?.sheets.map(sheet => sheet.name) ?? [], names: workbook?.names.map(name => name.name) ?? [], tables: workbook?.sheets.flatMap(sheet => sheet.tables) ?? [] }
 }
 
 function rangePatterns(bench: Workbench, area: { r1: number; c1: number; r2: number; c2: number }) {

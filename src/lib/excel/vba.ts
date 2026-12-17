@@ -206,7 +206,7 @@ export function readVbaProject(bytes: Uint8Array, path = 'xl/vbaProject.bin'): V
   return { path, codePage, modules, bytes }
 }
 
-export type VbaChange = { kind: 'update'; name: string; code: string } | { kind: 'add'; name: string; code: string } | { kind: 'remove'; name: string }
+export type VbaChange = { kind: 'update'; name: string; code: string } | { kind: 'add'; name: string; code: string } | { kind: 'remove'; name: string; force?: boolean }
 
 export const validModuleName = (name: string) => /^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(name)
 
@@ -270,13 +270,13 @@ export function writeVbaProject(project: VbaProject, changes: VbaChange[]): Uint
     }
     if (!existing) throw new Error(`There is no module named ${change.name}.`)
     const kind = project.modules.find(module => module.name.toLowerCase() === change.name.toLowerCase())?.kind
-    if (kind === 'document') throw new Error(`${change.name} belongs to a sheet or the workbook and can't be removed; clear its code instead.`)
+    if (kind === 'document' && !change.force) throw new Error(`${change.name} belongs to a sheet or the workbook and can't be removed; clear its code instead.`)
     records = [...records.slice(0, existing.first), ...records.slice(existing.last + 1)]
     const count = records.find(record => record.id === 0x000f)
     if (count) { const value = Math.max(0, u16(count.data, 0) - 1); count.data = new Uint8Array([value & 0xff, value >> 8]) }
     const found = entryPath(cfb, `VBA/${existing.stream}`)
     if (found) CFB.utils.cfb_del(cfb, found.full)
-    projectStream = projectStream.split('\r\n').filter(line => !new RegExp(`^(Module|Class)=${existing.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i').test(line)).join('\r\n')
+    projectStream = projectStream.split('\r\n').filter(line => !new RegExp(`^(Module|Class|Document)=${existing.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/&H[0-9A-F]+)?$`, 'i').test(line)).join('\r\n')
     if (wm) wm = removeWmEntry(wm, existing.name, codePage)
   }
   dirEntry.entry.content = compress(writeDir(records)) as unknown as CFB.CFB$Blob

@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from 'fflate'
 import { patternKey, renameSheetInFormula, shiftFormula } from './formula'
+import { spills, toDisplay, toStored } from './functions'
 import { anchorOf, cellName, compressAreas, parseCell, parseSqref, sqrefText, type Area } from './refs'
 import { applySplices, child, childrenOf, documentElement, escapeText, escapeXml, localName, openTag, parseXml, setAttr, type Splice, type XmlNode } from './xml'
 import { findSheet, partText, readRels, readWorkbook, relsPath, type CfRule, type Parts, type Sheet, type Workbook } from './workbook'
@@ -23,10 +24,10 @@ function cloneParts(parts: Parts) {
 }
 
 export function stripFormulaPrefix(formula: string) {
-  return formula.trim().replace(/^=/, '')
+  return toStored(formula.trim().replace(/^=/, ''))
 }
 
-function markRecalc(parts: Parts, workbook: Workbook) {
+export function markRecalc(parts: Parts, workbook: Workbook) {
   let xml = partText(parts, workbook.workbookPath) ?? ''
   const root = documentElement(xml)
   const calc = child(root, 'calcPr')
@@ -47,9 +48,39 @@ function markRecalc(parts: Parts, workbook: Workbook) {
   parts.set('[Content_Types].xml', types.replace(new RegExp(`<Override\\b[^>]*PartName="/${chain.path.replace(/[.]/g, '\\.')}"[^>]*/>`), ''))
 }
 
-function cellXml(node: XmlNode | null, ref: string, formula: string) {
+function cellXml(node: XmlNode | null, ref: string, formula: string, dynamic: number | null = null) {
   const style = node?.attrs.s
+  if (dynamic !== null && spills(formula)) return `<c r="${ref}"${style ? ` s="${escapeXml(style)}"` : ''} cm="${dynamic}"><f t="array" ref="${ref}">${escapeText(formula)}</f></c>`
   return `<c r="${ref}"${style ? ` s="${escapeXml(style)}"` : ''}><f>${escapeText(formula)}</f></c>`
+}
+
+const dynamicMetadata = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>'
+
+/** The cell-metadata index Excel uses to mark a spilling (dynamic array) formula, adding xl/metadata.xml when the file has none. Null when the file's metadata can't take one. */
+export function ensureDynamicMetadata(parts: Parts, workbook: Workbook): number | null {
+  const rels = readRels(parts, workbook.workbookPath)
+  const existing = rels.find(rel => rel.type === 'sheetMetadata')
+  if (existing) {
+    const xml = partText(parts, existing.path) ?? ''
+    const root = documentElement(xml)
+    const types = childrenOf(child(root, 'metadataTypes'), 'metadataType')
+    const typeIndex = types.findIndex(node => node.attrs.name === 'XLDAPR') + 1
+    if (!typeIndex) return null
+    const cellBlocks = childrenOf(child(root, 'cellMetadata'), 'bk')
+    const blockIndex = cellBlocks.findIndex(bk => childrenOf(bk, 'rc').some(rc => Number(rc.attrs.t) === typeIndex)) + 1
+    return blockIndex || null
+  }
+  parts.set('xl/metadata.xml', dynamicMetadata)
+  const relsFile = relsPath(workbook.workbookPath)
+  const relXml = partText(parts, relsFile) ?? ''
+  const used = new Set([...relXml.matchAll(/Id="([^"]+)"/g)].map(match => match[1]))
+  let id = 1
+  while (used.has(`rId${id}`)) id++
+  const target = workbook.workbookPath.startsWith('xl/') ? 'metadata.xml' : '/xl/metadata.xml'
+  parts.set(relsFile, relXml.replace('</Relationships>', `<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="${target}"/></Relationships>`))
+  const types = partText(parts, '[Content_Types].xml') ?? ''
+  if (!types.includes('/xl/metadata.xml')) parts.set('[Content_Types].xml', types.replace('</Types>', '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/></Types>'))
+  return 1
 }
 
 function withoutFormula(source: string, node: XmlNode) {
@@ -62,7 +93,7 @@ function withoutFormula(source: string, node: XmlNode) {
 
 function explicitShared(source: string, node: XmlNode, formula: string) {
   const f = child(node, 'f')!
-  return source.slice(node.start, f.start) + `<f>${escapeText(formula)}</f>` + source.slice(f.end, node.end)
+  return source.slice(node.start, f.start) + `<f>${escapeText(toStored(formula))}</f>` + source.slice(f.end, node.end)
 }
 
 export function setFormulas(workbook: Workbook, sheetName: string, changes: FormulaChange[]): Parts {
@@ -74,6 +105,7 @@ export function setFormulas(workbook: Workbook, sheetName: string, changes: Form
   const data = child(root, 'sheetData')
   if (!data) throw new Error(`${sheetName} has no cell data.`)
   const wanted = new Map(changes.map(change => [`${change.row}:${change.col}`, change]))
+  const dynamic = changes.some(change => change.formula !== null && spills(stripFormulaPrefix(change.formula))) ? ensureDynamicMetadata(parts, workbook) : null
   for (const change of changes) {
     const existing = sheet.cells.get(`${change.row}:${change.col}`)
     const inArray = sheet.formulaCells.find(cell => cell.arrayRef && cell !== existing && parseSqref(cell.arrayRef).some(area => change.row >= area.r1 && change.row <= area.r2 && change.col >= area.c1 && change.col <= area.c2))
@@ -99,7 +131,7 @@ export function setFormulas(workbook: Workbook, sheetName: string, changes: Form
       const model = sheet.cells.get(key)
       if (change) {
         handled.add(key)
-        const text = change.formula === null ? withoutFormula(xml, node) : cellXml(node, node.attrs.r ?? cellName(position.row, position.col), stripFormulaPrefix(change.formula))
+        const text = change.formula === null ? withoutFormula(xml, node) : cellXml(node, node.attrs.r ?? cellName(position.row, position.col), stripFormulaPrefix(change.formula), dynamic)
         splices.push({ start: node.start, end: node.end, text })
         continue
       }
@@ -118,14 +150,14 @@ export function setFormulas(workbook: Workbook, sheetName: string, changes: Form
     items.sort((a, b) => a.col - b.col)
     const row = rowsSeen.get(rowNumber)
     if (!row) {
-      newRows.push({ row: rowNumber, text: `<row r="${rowNumber}">${items.map(item => cellXml(null, cellName(item.row, item.col), stripFormulaPrefix(item.formula!))).join('')}</row>` })
+      newRows.push({ row: rowNumber, text: `<row r="${rowNumber}">${items.map(item => cellXml(null, cellName(item.row, item.col), stripFormulaPrefix(item.formula!), dynamic)).join('')}</row>` })
       continue
     }
     const cellNodes = row.children.filter(node => localName(node.name) === 'c')
     for (const item of items) {
       const after = cellNodes.find(node => (parseCell(node.attrs.r ?? '')?.col ?? 0) > item.col)
       const at = after ? after.start : row.innerStart === row.end ? row.end : row.innerEnd
-      const text = cellXml(null, cellName(item.row, item.col), stripFormulaPrefix(item.formula!))
+      const text = cellXml(null, cellName(item.row, item.col), stripFormulaPrefix(item.formula!), dynamic)
       if (row.innerStart === row.end) {
         const tag = xml.slice(row.start, row.end)
         splices.push({ start: row.start, end: row.end, text: `${setAttr(tag.replace(/\/>$/, '>'), 'spans', null)}${text}</row>` })
@@ -230,7 +262,18 @@ export function replacer(options: ReplaceOptions) {
   const source = options.regex ? options.find : options.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   let pattern: RegExp
   try { pattern = new RegExp(source, options.matchCase ? 'g' : 'gi') } catch { return null }
-  return (text: string) => text.replace(pattern, options.regex ? options.replace : options.replace.replace(/\$/g, '$$$$'))
+  const replacement = options.regex ? options.replace : options.replace.replace(/\$/g, '$$$$')
+  return (text: string) => text.replace(pattern, replacement)
+}
+
+function storedReplacer(options: ReplaceOptions) {
+  const transform = replacer(options)
+  if (!transform) return null
+  return (stored: string) => {
+    const shown = toDisplay(stored)
+    const next = transform(shown)
+    return next === shown ? stored : toStored(next)
+  }
 }
 
 export function previewReplace(workbook: Workbook, options: ReplaceOptions, limit = 2_000): ReplaceHit[] {
@@ -258,6 +301,7 @@ export function previewReplace(workbook: Workbook, options: ReplaceOptions, limi
 
 export function applyReplace(workbook: Workbook, options: ReplaceOptions): Parts {
   const transform = replacer(options)
+  const rawTransform = storedReplacer(options)!
   if (!transform) throw new Error('That search pattern is not valid.')
   let current = workbook
   for (const sheet of workbook.sheets) {
@@ -267,8 +311,8 @@ export function applyReplace(workbook: Workbook, options: ReplaceOptions): Parts
     const target = findSheet(current, sheet.name)!
     let xml = partText(current.parts, target.path) ?? ''
     const before = xml
-    if (options.rules) xml = xml.replace(/<conditionalFormatting\b[\s\S]*?<\/conditionalFormatting>/g, block => rewriteElements(block, ['formula'], transform))
-    if (options.validations) xml = xml.replace(/<dataValidations\b[\s\S]*?<\/dataValidations>/g, block => rewriteElements(block, ['formula1', 'formula2'], transform))
+    if (options.rules) xml = xml.replace(/<conditionalFormatting\b[\s\S]*?<\/conditionalFormatting>/g, block => rewriteElements(block, ['formula'], rawTransform))
+    if (options.validations) xml = xml.replace(/<dataValidations\b[\s\S]*?<\/dataValidations>/g, block => rewriteElements(block, ['formula1', 'formula2'], rawTransform))
     if (xml !== before) { const parts = cloneParts(current.parts); parts.set(target.path, xml); current = readWorkbook(parts, current.fileName, current) }
   }
   if (options.names) {
@@ -278,7 +322,7 @@ export function applyReplace(workbook: Workbook, options: ReplaceOptions): Parts
       const scope = /localSheetId="(\d+)"/.exec(attrs)
       const scopeName = scope ? current.sheets[Number(scope[1])]?.name : null
       if (options.sheets && scopeName && !options.sheets.includes(scopeName)) return whole
-      return rewriteElements(whole, ['definedName'], transform)
+      return rewriteElements(whole, ['definedName'], rawTransform)
     })
     if (next !== xml) { parts.set(current.workbookPath, next); current = readWorkbook(parts, current.fileName, current) }
   }
@@ -343,6 +387,14 @@ function writeRules(parts: Parts, sheet: Sheet, rules: CfRule[]) {
     next = insertBefore(xml, root, worksheetTail, text)
   }
   parts.set(sheet.path, next)
+}
+
+export function writeRuleList(parts: Parts, sheet: Sheet, rules: CfRule[]) {
+  writeRules(parts, sheet, renumber(rules))
+}
+
+export function readWorkbookFrom(parts: Parts, previous: Workbook) {
+  return readWorkbook(parts, previous.fileName, previous)
 }
 
 function renumber(rules: CfRule[]) {

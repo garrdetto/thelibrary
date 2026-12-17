@@ -1,8 +1,10 @@
 import { unzipSync } from 'fflate'
 import { shiftFormula } from './formula'
+import { toDisplay } from './functions'
 import { cellName, parseCell, parseSqref, type Area } from './refs'
 import { child, childrenOf, deepText, documentElement, localName, type XmlNode } from './xml'
 import { readVbaProject, type VbaProject } from './vba'
+import { colorOf, fillColor, formatNumber, readCellXfs, readTheme, type CellXf } from './styles'
 
 export type Parts = Map<string, string | Uint8Array>
 export type CellValue = string | number | boolean | null
@@ -41,7 +43,7 @@ export type CfRule = {
   raw: string
 }
 
-export type Validation = { sqref: string; areas: Area[]; type: string; operator: string | null; formulas: string[]; prompt: string | null }
+export type Validation = { sqref: string; areas: Area[]; type: string; operator: string | null; formulas: string[]; prompt: string | null; attrs: Record<string, string> }
 
 export type Sheet = {
   name: string
@@ -76,6 +78,8 @@ export type Workbook = {
   sharedStrings: string[]
   dateStyles: Set<number>
   percentStyles: Set<number>
+  theme: string[]
+  xfs: CellXf[]
   date1904: boolean
   externalBooks: Map<string, string>
   vba: VbaProject | null
@@ -134,13 +138,7 @@ export function readRels(parts: Parts, part: string): Relationship[] {
   }))
 }
 
-function argb(node: XmlNode | undefined) {
-  const rgb = node?.attrs.rgb
-  if (!rgb || !/^[0-9a-fA-F]{6,8}$/.test(rgb)) return null
-  return `#${rgb.slice(-6).toUpperCase()}`
-}
-
-function readStyles(xml: string | null) {
+function readStyles(xml: string | null, theme: string[] = []) {
   const dxfs: Dxf[] = []
   const dateStyles = new Set<number>()
   const percentStyles = new Set<number>()
@@ -157,10 +155,9 @@ function readStyles(xml: string | null) {
   })
   for (const dxf of childrenOf(child(root, 'dxfs'), 'dxf')) {
     const font = child(dxf, 'font')
-    const pattern = child(child(dxf, 'fill'), 'patternFill')
-    const fill = argb(child(pattern, 'bgColor')) ?? argb(child(pattern, 'fgColor'))
+    const fill = fillColor(child(dxf, 'fill'), theme, true)
     dxfs.push({
-      fill, font: argb(child(font, 'color')),
+      fill, font: colorOf(child(font, 'color'), theme),
       bold: Boolean(child(font, 'b')) && child(font, 'b')?.attrs.val !== '0',
       italic: Boolean(child(font, 'i')) && child(font, 'i')?.attrs.val !== '0',
       underline: Boolean(child(font, 'u')),
@@ -220,10 +217,10 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
         const kind = f.attrs.t
         if (kind === 'shared' && f.attrs.si !== undefined) {
           cell.sharedSi = Number(f.attrs.si)
-          if (f.text) { cell.formula = f.text; cell.sharedMaster = true; masters.set(cell.sharedSi, { formula: f.text, row: cell.row, col: cell.col }) }
+          if (f.text) { cell.formula = toDisplay(f.text); cell.sharedMaster = true; masters.set(cell.sharedSi, { formula: f.text, row: cell.row, col: cell.col }) }
           else pendingShared.push(cell)
         } else {
-          cell.formula = f.text
+          cell.formula = toDisplay(f.text)
           if (kind === 'array') cell.arrayRef = f.attrs.ref ?? cell.ref
         }
         formulaCells.push(cell)
@@ -234,7 +231,7 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
   }
   for (const cell of pendingShared) {
     const master = masters.get(cell.sharedSi ?? -1)
-    cell.formula = master ? shiftFormula(master.formula, cell.row - master.row, cell.col - master.col) : ''
+    cell.formula = master ? toDisplay(shiftFormula(master.formula, cell.row - master.row, cell.col - master.col)) : ''
   }
   const cf: CfRule[] = []
   childrenOf(root, 'conditionalFormatting').forEach((block, blockIndex) => {
@@ -245,15 +242,15 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
         sheet: meta.name, block: blockIndex, index, sqref, areas: parseSqref(sqref),
         type: rule.attrs.type ?? '', operator: rule.attrs.operator ?? null, priority: Number(rule.attrs.priority ?? 0),
         dxfId: rule.attrs.dxfId !== undefined ? Number(rule.attrs.dxfId) : null, stopIfTrue: rule.attrs.stopIfTrue === '1' || rule.attrs.stopIfTrue === 'true',
-        formulas: childrenOf(rule, 'formula').map(node => node.text), text: rule.attrs.text ?? null, attrs: rule.attrs,
+        formulas: childrenOf(rule, 'formula').map(node => toDisplay(node.text)), text: rule.attrs.text ?? null, attrs: rule.attrs,
         hasExt: Boolean(child(rule, 'extLst')), raw: xml.slice(rule.start, rule.end),
       })
     })
   })
   const validations = childrenOf(child(root, 'dataValidations'), 'dataValidation').map(node => ({
     sqref: node.attrs.sqref ?? '', areas: parseSqref(node.attrs.sqref ?? ''), type: node.attrs.type ?? 'any', operator: node.attrs.operator ?? null,
-    formulas: [child(node, 'formula1')?.text, child(node, 'formula2')?.text].filter((value): value is string => value !== undefined),
-    prompt: node.attrs.prompt ?? null,
+    formulas: [child(node, 'formula1')?.text, child(node, 'formula2')?.text].filter((value): value is string => value !== undefined).map(toDisplay),
+    prompt: node.attrs.prompt ?? null, attrs: node.attrs,
   }))
   const ext = child(root, 'extLst')
   const x14Rules = ext ? (xml.slice(ext.start, ext.end).match(/<x14:cfRule\b/g) ?? []).length : 0
@@ -287,7 +284,11 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
   const stylesPath = rels.find(rel => rel.type === 'styles')?.path ?? ''
   const stringsSame = Boolean(previous && previous.parts.get(stringsPath) === parts.get(stringsPath))
   const sharedStrings = previous && stringsSame ? previous.sharedStrings : readSharedStrings(partText(parts, stringsPath))
-  const styles = previous && previous.parts.get(stylesPath) === parts.get(stylesPath) ? { dxfs: previous.dxfs, dateStyles: previous.dateStyles, percentStyles: previous.percentStyles } : readStyles(partText(parts, stylesPath))
+  const themePath = rels.find(rel => rel.type === 'theme')?.path ?? ''
+  const sameStyles = Boolean(previous && previous.parts.get(stylesPath) === parts.get(stylesPath) && previous.parts.get(themePath) === parts.get(themePath))
+  const theme = sameStyles && previous ? previous.theme : readTheme(partText(parts, themePath))
+  const styles = sameStyles && previous ? { dxfs: previous.dxfs, dateStyles: previous.dateStyles, percentStyles: previous.percentStyles } : readStyles(partText(parts, stylesPath), theme)
+  const xfs = sameStyles && previous ? previous.xfs : readCellXfs(partText(parts, stylesPath), theme)
   const sheets: Sheet[] = []
   childrenOf(child(root, 'sheets'), 'sheet').forEach((node, index) => {
     const rId = node.attrs['r:id'] ?? Object.entries(node.attrs).find(([key]) => key.endsWith(':id'))?.[1] ?? ''
@@ -308,7 +309,7 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
   })
   const names: DefinedName[] = childrenOf(child(root, 'definedNames'), 'definedName').map(node => {
     const localSheetId = node.attrs.localSheetId !== undefined ? Number(node.attrs.localSheetId) : null
-    return { name: node.attrs.name ?? '', localSheetId, scope: null, refersTo: node.text, hidden: node.attrs.hidden === '1' }
+    return { name: node.attrs.name ?? '', localSheetId, scope: null, refersTo: toDisplay(node.text), hidden: node.attrs.hidden === '1' }
   })
   const externalBooks = new Map<string, string>()
   rels.filter(rel => rel.type === 'externalLink').forEach((rel, index) => {
@@ -325,7 +326,7 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
   }
   const contentTypes = partText(parts, '[Content_Types].xml') ?? ''
   const workbook: Workbook = {
-    fileName, parts, workbookPath, sheets, names, dxfs: styles.dxfs, sharedStrings, dateStyles: styles.dateStyles, percentStyles: styles.percentStyles,
+    fileName, parts, workbookPath, sheets, names, dxfs: styles.dxfs, sharedStrings, dateStyles: styles.dateStyles, percentStyles: styles.percentStyles, theme, xfs,
     date1904: ['1', 'true'].includes(child(root, 'workbookPr')?.attrs.date1904 ?? ''), externalBooks, vba, vbaError,
     macroEnabled: /macroEnabled/i.test(contentTypes), hasCalcChain: rels.some(rel => rel.type === 'calcChain'), warnings,
   }
@@ -344,17 +345,16 @@ export function getCell(sheet: Sheet, row: number, col: number) {
 export function displayValue(workbook: Workbook, cell: Cell | null) {
   if (!cell || cell.value === null) return ''
   if (typeof cell.value === 'boolean') return cell.value ? 'TRUE' : 'FALSE'
-  if (typeof cell.value === 'number') {
-    if (workbook.dateStyles.has(cell.s) && cell.value > 0 && cell.value < 2_958_466) {
-      const epoch = workbook.date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)
-      const date = new Date(epoch + Math.round(cell.value * 86_400_000))
-      const day = date.toISOString().slice(0, 10)
-      return cell.value % 1 ? `${day} ${date.toISOString().slice(11, 16)}` : day
-    }
-    if (workbook.percentStyles.has(cell.s)) return `${+(cell.value * 100).toPrecision(10)}%`
-    return Math.abs(cell.value) >= 1e15 || (Math.abs(cell.value) < 1e-6 && cell.value !== 0) ? cell.value.toExponential(4) : String(+cell.value.toPrecision(12))
-  }
+  if (typeof cell.value === 'number') return formatValue(workbook, cell.value, cell.s)
   return cell.value
+}
+
+export function formatValue(workbook: Workbook, value: number, style: number) {
+  const code = workbook.xfs[style]?.numFmt
+  if (code) return formatNumber(value, code, workbook.date1904)
+  if (workbook.dateStyles.has(style)) return formatNumber(value, 'yyyy-mm-dd', workbook.date1904)
+  if (workbook.percentStyles.has(style)) return formatNumber(value, '0.00%', workbook.date1904)
+  return formatNumber(value, 'General', workbook.date1904)
 }
 
 export function findSheet(workbook: Workbook, name: string) {

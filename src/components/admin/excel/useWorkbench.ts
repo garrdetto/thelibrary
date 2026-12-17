@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { analyze, type Analysis } from '@/lib/excel/analyze'
-import { openWorkbook, readWorkbook, type Parts, type Workbook } from '@/lib/excel/workbook'
+import { readWorkbook, type Parts, type Workbook } from '@/lib/excel/workbook'
+import { openInWorker } from './openInWorker'
 import { saveWorkbook } from '@/lib/excel/edits'
 
 export type Selection = { sheet: string; row: number; col: number; endRow: number; endCol: number }
@@ -34,7 +35,7 @@ export function useWorkbench() {
     setBusy('Opening the workbook…')
     await new Promise(resolve => setTimeout(resolve, 20))
     try {
-      const opened = openWorkbook(new Uint8Array(await file.arrayBuffer()), file.name)
+      const opened = await openInWorker(await file.arrayBuffer(), file.name)
       handle.current = fileHandle
       setWorkbook(opened)
       setSavedParts(opened.parts)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Download, LoaderCircle, MapPin, Send, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { excelEngineLabels, excelEngines, excelTaskLabels, excelTasks, type ExcelAnswer, type ExcelEngine, type ExcelFocus, type ExcelSuggestion, type ExcelTask } from '@/lib/excel/ai'
 import { buildOutline } from '@/lib/excel/outline'
+import { DEFAULT_OLLAMA, askLocal, listLocalModels } from '@/lib/excel/ollama'
 import { addRule, fillFormula, setFormulas, setNames, setVba } from '@/lib/excel/edits'
 import { areaName, parseArea, parseCell } from '@/lib/excel/refs'
 import { findSheet, getCell } from '@/lib/excel/workbook'
@@ -15,6 +16,10 @@ type PcStatus = { owner: boolean; online: boolean; ready: string[]; needsUpdate?
 const POLL_MS = 3000
 const WAIT_LIMIT_MS = 12 * 60_000
 const ENGINE_KEY = 'tl-excel-engine'
+const LOCAL_KEY = 'tl-excel-local'
+type Engine = ExcelEngine | 'local'
+const LOCAL_LABEL = { label: 'Offline: local AI on this computer', hint: 'Ollama running on this computer. The request goes straight from this page to it, so nothing at all leaves your machine.', pc: false }
+const label = (engine: Engine) => engine === 'local' ? LOCAL_LABEL : excelEngineLabels[engine]
 
 function describe(focus: ExcelFocus) {
   if (focus.kind === 'cell') return `Cell ${focus.sheet}!${focus.cell}${focus.formula ? ` (=${focus.formula.slice(0, 80)}${focus.formula.length > 80 ? '…' : ''})` : ' (no formula yet)'}`
@@ -24,14 +29,33 @@ function describe(focus: ExcelFocus) {
   return 'The whole workbook'
 }
 
-function readStored(): ExcelEngine | null {
-  try { const value = localStorage.getItem(ENGINE_KEY); return (excelEngines as readonly string[]).includes(value ?? '') ? value as ExcelEngine : null } catch { return null }
+function readStored(): Engine | null {
+  try { const value = localStorage.getItem(ENGINE_KEY); return value === 'local' || (excelEngines as readonly string[]).includes(value ?? '') ? value as Engine : null } catch { return null }
+}
+
+function readLocal(): { endpoint: string; model: string } {
+  try { const parsed = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '{}') as { endpoint?: string; model?: string }; return { endpoint: parsed.endpoint || DEFAULT_OLLAMA, model: parsed.model || '' } } catch { return { endpoint: DEFAULT_OLLAMA, model: '' } }
 }
 
 export function AiPanel({ bench, focus: contextFocus, request }: { bench: Workbench; focus: ExcelFocus; request: AskRequest | null }) {
   const workbook = bench.workbook!
   const [status, setStatus] = useState<PcStatus | null>(null)
-  const [engine, setEngine] = useState<ExcelEngine>(() => readStored() ?? 'gemini')
+  const [engine, setEngine] = useState<Engine>(() => readStored() ?? 'gemini')
+  const [local, setLocal] = useState(readLocal)
+  const [models, setModels] = useState<string[]>([])
+  const [localError, setLocalError] = useState('')
+  const abort = useRef<AbortController | null>(null)
+  const findModels = useCallback(async (endpoint: string) => {
+    setLocalError('')
+    try {
+      const found = await listLocalModels(endpoint, window.location.origin)
+      setModels(found)
+      if (!found.length) setLocalError('Ollama is running but has no models. Install one, for example: ollama pull qwen2.5-coder:14b')
+      setLocal(current => current.model && found.includes(current.model) ? current : { ...current, model: found.find(name => /coder|qwen|llama|mistral|gemma/i.test(name)) ?? found[0] ?? '' })
+    } catch (failure) { setModels([]); setLocalError(failure instanceof Error ? failure.message : 'Ollama could not be reached.') }
+  }, [])
+  useEffect(() => { if (engine === 'local') void findModels(local.endpoint) }, [engine])
+  useEffect(() => { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(local)) } catch {} }, [local])
   const [task, setTask] = useState<ExcelTask>('explain')
   const [instruction, setInstruction] = useState('')
   const [focus, setFocus] = useState<ExcelFocus>(contextFocus)
@@ -66,12 +90,20 @@ export function AiPanel({ bench, focus: contextFocus, request }: { bench: Workbe
   }, [workbook, focus, engine, task, instruction, includeCode])
   const sent = useMemo(() => JSON.stringify(payload), [payload])
 
-  const run = useCallback(async (body: typeof payload) => {
+  const run = useCallback(async (body: Omit<typeof payload, 'engine'> & { engine: Engine }) => {
     stopped.current = false
     setError('')
     setAnswer(null)
     setApplied(new Set())
     setPhase({ state: 'asking' })
+    if (body.engine === 'local') {
+      if (!local.model) { setError('Pick a local model first.'); setPhase({ state: 'idle' }); return }
+      abort.current = new AbortController()
+      try { setAnswer(await askLocal(local.endpoint, local.model, body, window.location.origin, abort.current.signal)) }
+      catch (failure) { if (!(failure instanceof DOMException && failure.name === 'AbortError')) setError(failure instanceof Error ? failure.message : 'The local AI could not answer.') }
+      finally { setPhase({ state: 'idle' }); abort.current = null }
+      return
+    }
     try {
       const response = await fetch('/api/excel-assist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const result = await response.json().catch(() => ({ error: 'The assistant could not be reached.' })) as { error?: string; answer?: ExcelAnswer; job?: string; online?: boolean }
@@ -87,14 +119,14 @@ export function AiPanel({ bench, focus: contextFocus, request }: { bench: Workbe
         const state = await poll.json().catch(() => ({})) as { status?: string; answer?: ExcelAnswer; error?: string; online?: boolean; busy?: boolean }
         if (state.status === 'done' && state.answer) { setAnswer(state.answer); setPhase({ state: 'idle' }); return }
         if (state.status === 'failed' || state.status === 'gone') throw new Error(state.error ?? 'Your PC could not answer.')
-        setPhase({ state: 'waiting', job: result.job, note: state.status === 'running' ? `${excelEngineLabels[body.engine].label.replace(' on my PC', '')} is thinking on your PC…` : state.online === false ? 'Waiting for your PC to come online…' : state.busy ? 'Your PC is finishing another job first…' : 'Waiting for your PC to pick it up…' })
+        setPhase({ state: 'waiting', job: result.job, note: state.status === 'running' ? `${label(body.engine).label.replace(' on my PC', '')} is thinking on your PC…` : state.online === false ? 'Waiting for your PC to come online…' : state.busy ? 'Your PC is finishing another job first…' : 'Waiting for your PC to pick it up…' })
       }
       if (!stopped.current) throw new Error('Your PC did not answer within 12 minutes.')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The assistant could not answer.')
       setPhase({ state: 'idle' })
     }
-  }, [])
+  }, [local])
 
   useEffect(() => {
     if (!request || request.nonce === lastNonce.current) return
@@ -109,6 +141,7 @@ export function AiPanel({ bench, focus: contextFocus, request }: { bench: Workbe
 
   const cancel = async () => {
     stopped.current = true
+    abort.current?.abort()
     const job = phase.job
     setPhase({ state: 'idle' })
     if (job) await fetch('/api/excel-assist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', id: job }) }).catch(() => {})
@@ -156,19 +189,29 @@ export function AiPanel({ bench, focus: contextFocus, request }: { bench: Workbe
     if (sheet && area) bench.setSelection({ sheet: sheet.name, row: area.r1, col: area.c1, endRow: area.r2, endCol: area.c2 })
   }
 
-  const ready = (choice: ExcelEngine) => !excelEngineLabels[choice].pc || Boolean(status?.owner && status.ready.includes(choice))
+  const ready = (choice: Engine) => choice === 'local' ? Boolean(local.model) : !excelEngineLabels[choice].pc || Boolean(status?.owner && status.ready.includes(choice))
   const busy = phase.state !== 'idle'
 
   return <aside className="xw-card xw-ai" aria-label="AI assistant">
     <h3 className="xw-row"><Sparkles size={17}/> AI assistant</h3>
     <p className="xw-note"><ShieldCheck size={15}/> Sends formulas, rules, names and macro code only. Cell values never leave this page.</p>
     <label className="xw-field">Engine
-      <select className="xw-select" value={engine} onChange={event => { const value = event.target.value as ExcelEngine; setEngine(value); try { localStorage.setItem(ENGINE_KEY, value) } catch {} }}>
+      <select className="xw-select" value={engine} onChange={event => { const value = event.target.value as Engine; setEngine(value); try { localStorage.setItem(ENGINE_KEY, value) } catch {} }}>
         {excelEngines.filter(choice => !excelEngineLabels[choice].pc || status?.owner).map(choice => <option key={choice} value={choice}>{excelEngineLabels[choice].label}{ready(choice) ? '' : ' (not ready)'}</option>)}
+        <option value="local">{LOCAL_LABEL.label}</option>
       </select>
     </label>
-    <p className="xw-muted">{excelEngineLabels[engine].hint}</p>
-    {excelEngineLabels[engine].pc && status && <p className="xw-status"><span className={`xw-dot ${status.online && ready(engine) ? 'is-good' : 'is-bad'}`}/>{!status.online ? 'Your PC is offline; questions wait until it checks in.' : status.needsUpdate ? `Your PC bridge (${status.version ?? 'old'}) needs updating to 1.4.0 to answer Excel questions.` : ready(engine) ? 'Your PC is ready.' : engine === 'claude' ? 'Claude Code was not found on your PC.' : 'Codex is not signed in on your PC.'}</p>}
+    <p className="xw-muted">{label(engine).hint}</p>
+    {engine === 'local' && <div className="xw-field">
+      <div className="xw-row">
+        <input className="xw-input is-mono" value={local.endpoint} onChange={event => setLocal({ ...local, endpoint: event.target.value })} aria-label="Ollama address" style={{ flex: 1 }}/>
+        <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => void findModels(local.endpoint)}>Connect</button>
+      </div>
+      {models.length > 0 && <select className="xw-select" value={local.model} onChange={event => setLocal({ ...local, model: event.target.value })} aria-label="Local model">{models.map(name => <option key={name}>{name}</option>)}</select>}
+      {localError && <p className="xw-error" style={{ fontSize: 13.5 }}>{localError}</p>}
+      <details className="xw-sent"><summary>Set up offline AI</summary><p className="xw-muted">1. Install Ollama from ollama.com. 2. Pull a model, for example <code>ollama pull qwen2.5-coder:14b</code> (or a smaller one such as <code>qwen2.5-coder:7b</code>). 3. Let this site talk to it: set the environment variable <code>OLLAMA_ORIGINS={typeof window === 'undefined' ? '' : window.location.origin}</code> and restart Ollama. 4. Click Connect. If the browser asks to let this site reach apps on your device, allow it.</p></details>
+    </div>}
+    {engine !== 'local' && excelEngineLabels[engine].pc && status && <p className="xw-status"><span className={`xw-dot ${status.online && ready(engine) ? 'is-good' : 'is-bad'}`}/>{!status.online ? 'Your PC is offline; questions wait until it checks in.' : status.needsUpdate ? `Your PC bridge (${status.version ?? 'old'}) needs updating to 1.4.0 to answer Excel questions.` : ready(engine) ? 'Your PC is ready.' : engine === 'claude' ? 'Claude Code was not found on your PC.' : 'Codex is not signed in on your PC.'}</p>}
     <label className="xw-field">What to do
       <select className="xw-select" value={task} onChange={event => setTask(event.target.value as ExcelTask)}>{excelTasks.map(choice => <option key={choice} value={choice}>{excelTaskLabels[choice]}</option>)}</select>
     </label>

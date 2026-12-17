@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Activity, Braces, Code2, Download, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
+import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
 import { dependents, precedents, formulaPatterns } from '@/lib/excel/analyze'
 import { patternKey } from '@/lib/excel/formula'
 import { areaName, cellName } from '@/lib/excel/refs'
@@ -14,6 +14,10 @@ import { RulesPanel } from './RulesPanel'
 import { NamesPanel, ReplacePanel } from './ToolsPanels'
 import { MacrosPanel } from './MacrosPanel'
 import { AiPanel, type AskRequest } from './AiPanel'
+import { ImpactDialog, StructureBar, useImpact } from './StructureBar'
+import { ComparePanel } from './ComparePanel'
+import { downloadText } from './MacrosPanel'
+import { workbookDocument } from '@/lib/excel/document'
 import './excel.css'
 
 const tabs = [
@@ -25,6 +29,7 @@ const tabs = [
   { id: 'names', label: 'Names', icon: Tags },
   { id: 'macros', label: 'Macros', icon: Code2 },
   { id: 'replace', label: 'Rename & replace', icon: Replace },
+  { id: 'compare', label: 'Compare', icon: FileDiff },
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
@@ -35,11 +40,14 @@ export default function ExcelWorkbench() {
   const { workbook, selection } = bench
   const [tab, setTab] = useState<Tab>('sheet')
   const [showFormulas, setShowFormulas] = useState(false)
+  const [showStyles, setShowStyles] = useState(true)
+  const [showRules, setShowRules] = useState(true)
   const [showAi, setShowAi] = useState(true)
   const [over, setOver] = useState(false)
   const [editRequest, setEditRequest] = useState(0)
   const [ask, setAsk] = useState<AskRequest | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const impact = useImpact(bench)
 
   const open = useCallback(async () => {
     const picker = (window as PickerWindow).showOpenFilePicker
@@ -113,6 +121,20 @@ export default function ExcelWorkbench() {
     setAsk({ task, focus, instruction, nonce: Date.now() })
   }, [])
   const onGo = useCallback((sheetName: string, ref: string) => { if (goRef(bench, sheetName, ref)) setTab('sheet') }, [bench])
+  const exportDocument = (format: 'html' | 'md') => {
+    const current = bench.workbook
+    const result = bench.analysis()
+    if (!current || !result) return
+    const base = current.fileName.replace(/\.[^.]+$/, '')
+    const text = workbookDocument(current, result, format)
+    if (format === 'md') { downloadText(`${base} documentation.md`, text); return }
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/html' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${base} documentation.html`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
 
   if (!workbook) {
     return <div className="xw">
@@ -141,6 +163,14 @@ export default function ExcelWorkbench() {
       <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={bench.redo} disabled={!bench.canRedo} title="Redo (Ctrl+Y)"><Redo2 size={16}/> Redo</button>
       <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={bench.download} title="Download the edited workbook (Ctrl+S)"><Download size={16}/> Save a copy</button>
       {bench.canSaveOver && <button type="button" className="adm-btn xw-btn-sm" onClick={() => void bench.saveOver()} disabled={!bench.dirty}><Save size={16}/> Save over original</button>}
+      <details className="xw-menu">
+        <summary className="adm-btn adm-btn-ghost xw-btn-sm"><BookOpen size={16}/> Document</summary>
+        <div className="xw-menu-list" role="menu">
+          <button type="button" role="menuitem" onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; exportDocument('html') }}>Web page (.html, printable)</button>
+          <button type="button" role="menuitem" onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; exportDocument('md') }}>Markdown (.md)</button>
+          <p className="xw-muted">Sheets, links, formulas, rules, drop-downs, names and macros. No cell values.</p>
+        </div>
+      </details>
       <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setShowAi(value => !value)} aria-pressed={showAi}>{showAi ? <PanelRightClose size={16}/> : <PanelRightOpen size={16}/>} AI</button>
       <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={bench.close} aria-label="Close the workbook"><X size={16}/></button>
     </div>
@@ -161,15 +191,21 @@ export default function ExcelWorkbench() {
               {workbook.sheets.map(item => <button key={item.name} type="button" aria-pressed={item.name === sheet.name} className={item.state !== 'visible' ? 'is-hidden' : ''} title={item.state !== 'visible' ? 'Hidden sheet' : undefined}
                 onClick={() => bench.setSelection({ sheet: item.name, row: 1, col: 1, endRow: 1, endCol: 1 })}>{item.name}</button>)}
             </div>
-            <label className="xw-check"><input type="checkbox" checked={showFormulas} onChange={event => setShowFormulas(event.target.checked)}/> Show formulas</label>
+            <span className="xw-row">
+              <label className="xw-check"><input type="checkbox" checked={showStyles} onChange={event => setShowStyles(event.target.checked)}/> Cell formatting</label>
+              <label className="xw-check"><input type="checkbox" checked={showRules} onChange={event => setShowRules(event.target.checked)}/> Conditional formats</label>
+              <label className="xw-check"><input type="checkbox" checked={showFormulas} onChange={event => setShowFormulas(event.target.checked)}/> Show formulas</label>
+            </span>
           </div>
-          <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} showFormulas={showFormulas} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
+          <StructureBar bench={bench} confirm={impact.confirm}/>
+          <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
           <div className="xw-legend">
             <span><i style={{ background: 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3c9cff' }}/> Used by the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3ccf7a' }}/> Uses the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #f5b942' }}/> Breaks the pattern</span>
-            <span><i style={{ background: 'linear-gradient(225deg,#b27cff 30%,transparent 30%)' }}/> Has conditional formats</span>
+            <span><i style={{ background: 'linear-gradient(225deg,#b27cff 30%,transparent 30%)' }}/> {showRules ? 'Rule the browser can’t evaluate' : 'Has conditional formats'}</span>
+            <span><i style={{ borderBottom: '2px dotted var(--lib-accent)' }}/> <em>Recalculated here</em> after your edits</span>
           </div>
           <CellDetails bench={bench} onGo={onGo}/>
         </>}
@@ -177,11 +213,13 @@ export default function ExcelWorkbench() {
         {tab === 'formulas' && analysis && <FormulaMapPanel analysis={analysis} onGo={onGo} onAsk={onAsk}/>}
         {tab === 'links' && analysis && <LinksPanel bench={bench} analysis={analysis} onGo={onGo}/>}
         {tab === 'rules' && <RulesPanel bench={bench} onAsk={onAsk}/>}
-        {tab === 'names' && <NamesPanel bench={bench} onAsk={onAsk}/>}
+        {tab === 'names' && <NamesPanel bench={bench} onAsk={onAsk} onDeleteName={impact.deleteName}/>}
         {tab === 'macros' && <MacrosPanel bench={bench} onAsk={onAsk}/>}
         {tab === 'replace' && <ReplacePanel bench={bench}/>}
+        {tab === 'compare' && <ComparePanel bench={bench} onGo={onGo}/>}
       </div>
       {showAi && <AiPanel bench={bench} focus={contextFocus} request={ask}/>}
     </div>
+    <ImpactDialog pending={impact.pending} onClose={impact.close} onGo={onGo}/>
   </div>
 }
