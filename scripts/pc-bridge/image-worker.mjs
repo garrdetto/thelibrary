@@ -12,8 +12,9 @@ import {
 } from './image-job.mjs'
 import { PAINT_REFUSAL, briefPrompt, paintPrompt, parseBrief, squareUp } from './paint-job.mjs'
 import { codexSupportsResearch, contract, finalJson, genealogyArgs, parseResearchEvents, researchPrompt, researchTimeoutMs, sanitizeLocal } from './genealogy-job.mjs'
+import { claudeExcelResult, codexExcelResult, excelClaudeArgs, excelCodexArgs, excelPrompt, excelTimeoutMs } from './excel-job.mjs'
 
-const version = '1.3.1'
+const version = '1.4.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
 const home = join(localAppData, 'pc-bridge')
@@ -28,7 +29,7 @@ const antigravityApp = process.env.PC_BRIDGE_ANTIGRAVITY ?? join(process.env.USE
 const idleMs = 4_000
 const busyMs = 5_000
 const jobTimeoutMs = 8 * 60_000
-const codeFiles = ['image-worker.mjs', 'image-job.mjs', 'paint-job.mjs', 'genealogy-job.mjs', 'genealogy-contract.json'].map(name => join(root, 'scripts', 'pc-bridge', name))
+const codeFiles = ['image-worker.mjs', 'image-job.mjs', 'paint-job.mjs', 'genealogy-job.mjs', 'genealogy-contract.json', 'excel-job.mjs'].map(name => join(root, 'scripts', 'pc-bridge', name))
 const codeStamp = async () => (await Promise.all(codeFiles.map(file => stat(file).then(info => info.mtimeMs, () => 0)))).join(',')
 
 async function log(line) {
@@ -331,6 +332,40 @@ async function makeResearch(job, sync) {
   return { ...base, status: 'done', error: null, research }
 }
 
+/**
+ * An Excel workbench question: Claude Code (no tools) or Codex (read-only, no web search) answers from the workbook
+ * structure the site sent (formulas, rules, names, macro code; never cell values), in a folder deleted when it ends.
+ * Only the job id and engine are logged.
+ */
+async function makeExcel(job, sync) {
+  const base = { id: job.id, note: null, costUsd: null, images: [] }
+  const jobDir = join(home, 'jobs', job.id)
+  await mkdir(jobDir, { recursive: true })
+  await log(`starting excel ${job.id} (${job.engine})`)
+  const onTick = async () => (await sync({ wantJob: false })).keepGoing !== false
+  try {
+    if (job.engine === 'chatgpt') {
+      const entry = codexEntry()
+      if (!entry) return { ...base, status: 'failed', error: 'Codex is not installed on the PC (npm install -g @openai/codex, then codex login).' }
+      await writeFile(join(jobDir, 'schema.json'), JSON.stringify(job.excel?.schema ?? {}))
+      const result = await run(process.execPath, excelCodexArgs({ entry, jobDir }), { cwd: jobDir, input: excelPrompt(job), onTick, timeoutMs: excelTimeoutMs })
+      if (result.stopped === 'cancelled') { await log(`excel ${job.id} was cancelled on the site`); return null }
+      if (result.stopped === 'timeout') return { ...base, status: 'failed', error: 'ChatGPT took longer than 6 minutes, so the PC stopped it.' }
+      const read = codexExcelResult(result.stdout, result.stderr)
+      await log(`excel ${job.id} finished${read.error ? `: ${read.error}` : ''}`)
+      return read.answer ? { ...base, status: 'done', error: null, excel: read.answer } : { ...base, status: 'failed', error: read.error }
+    }
+    const result = await run(claudeCommand(), excelClaudeArgs({ model: claudeModel }), { cwd: jobDir, input: excelPrompt(job), env: { CLAUDE_CODE_ENTRYPOINT: 'pc-bridge' }, onTick, timeoutMs: excelTimeoutMs })
+    if (result.stopped === 'cancelled') { await log(`excel ${job.id} was cancelled on the site`); return null }
+    if (result.stopped === 'timeout') return { ...base, status: 'failed', error: 'Claude Code took longer than 6 minutes, so the PC stopped it.' }
+    const read = claudeExcelResult(result.stdout, result.stderr, result.code)
+    await log(`excel ${job.id} finished${read.error ? `: ${read.error}` : ''}`)
+    return read.answer ? { ...base, status: 'done', error: null, costUsd: read.costUsd, excel: read.answer } : { ...base, status: 'failed', costUsd: read.costUsd, error: read.error }
+  } finally {
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
@@ -341,6 +376,7 @@ async function main() {
     codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) ? 'chatgpt' : null,
     existsSync(languageServer()) && existsSync(join(homedir(), '.gemini', 'oauth_creds.json')) ? 'gemini' : null,
     codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json')) && codexSupportsResearch(state.codex) ? 'genealogy' : null,
+    state.claude || (codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json'))) ? 'excel' : null,
   ].filter(Boolean)
   await log(`image worker ${version} started (pid ${process.pid}, ${state.claude ?? 'Claude Code not found'}, engines: ${engines().join(', ') || 'none'}, site ${settings.origin})`)
 
@@ -365,7 +401,7 @@ async function main() {
       if (job) {
         state.busy = job.id
         let result = null
-        try { result = job.kind === 'genealogy' ? await makeResearch(job, sync) : job.kind === 'paint' ? await makePaint(job, state, sync) : await makePictures(job, state, settings, sync) }
+        try { result = job.kind === 'excel' ? await makeExcel(job, sync) : job.kind === 'genealogy' ? await makeResearch(job, sync) : job.kind === 'paint' ? await makePaint(job, state, sync) : await makePictures(job, state, settings, sync) }
         catch (error) { result = { id: job.id, status: 'failed', note: null, error: `The PC hit an error: ${String(error.message).slice(0, 300)}`, costUsd: null, images: [] }; await log(`${job.id} crashed: ${error.stack ?? error.message}`) }
         state.busy = null
         if (result) {
