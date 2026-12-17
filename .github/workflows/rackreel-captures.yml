@@ -1,0 +1,66 @@
+name: Rack Reel gameplay captures
+on:
+  push:
+    branches: [codex/rackreel-captures]
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - run: pnpm build
+      - name: Capture guest gameplay on the local build
+        run: |
+          mkdir shots
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory public >/tmp/server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright'
+          const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
+          const page=await browser.newPage({viewport:{width:1600,height:900}})
+          page.on('pageerror',e=>console.log(e.message))
+          page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,220))})
+          try {
+            await page.goto('http://127.0.0.1:8000/modules/rackreel.html?gpu=webgl&res=900&hour=13')
+            await page.waitForSelector('#start-btn',{timeout:240000})
+            await page.evaluate(()=>{window.__rackreel.makeCharacter=async()=>{}})
+            await page.click('#start-btn')
+            await page.waitForFunction(()=>window.__rackreel.playing)
+            for(const name of ['Trail','Cabin','Dock','Sunset']){
+              await page.evaluate(async name=>{
+                const game=window.__rackreel
+                const {foot,dockEnd,cabin,ctx}=game
+                const aim=p=>{ctx.camera.rotation.y=Math.atan2(p.x-foot.x,p.z-foot.z);ctx.camera.rotation.x=0.09}
+                if(name==='Cabin')aim(cabin.root)
+                if(name==='Dock'||name==='Sunset'){
+                  const direction=dockEnd.subtract(cabin.root)
+                  foot.copyFrom(dockEnd)
+                  foot.y=0.58
+                  aim(name==='Dock'?game.boat.root.position:dockEnd.add(direction))
+                  game.clock.set(name==='Dock'?15:17.6)
+                }
+                for(let i=0;i<28;i++)await new Promise(r=>requestAnimationFrame(r))
+              },name)
+              await page.screenshot({path:'shots/'+name+'.png',timeout:60000})
+            }
+          }catch(e){await page.screenshot({path:'shots/debug.png'});throw e}
+          finally{await browser.close()}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rackreel-gameplay
+          path: shots/*.png
+          retention-days: 7
