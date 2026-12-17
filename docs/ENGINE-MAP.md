@@ -909,6 +909,8 @@ A separate 4 × 4 km world (airport and helicopters to come) in a glossy realist
 - `modules-src/party/characters.js` — eight original characters and the SVG `avatar()` — `party.js`, contests.
 
 ### shorttrack — Short Track Showdown
+
+The shared scene in `render-three/main.js` uses `render-three/race-detail.js` for track wear, banked vehicle contact shadows, night illumination, smoke and generic track scenery.
 - `modules-src/shorttrack/index.html` — page shell: menus, HUD markup, styles — `vite.modules.ts` (→ `public/modules/shorttrack.html`).
 - `modules-src/shorttrack/index.ts` — entry; asks for the next renderer's chunk (`next/render/presenter`) and loads `render-three/main.js` alongside it (`?engine=next&scene=test` loads the `next/boot.ts` test scene instead) — `index.html`.
 - `modules-src/shorttrack/next/render/presenter.ts` — `?engine=next` (Phase 2): Babylon on the module's canvas (WebGPU, WebGL2 fallback, reload onto WebGL2 on device loss), HDR pipeline with ACES and bloom, pointer picking off (`skipPointer*Picking`, `detachControl`; input is the page's own), `setPixelRatio` in render pixels per CSS pixel (scaling level `1/ratio`, capped at 2), baked sky and its image-based light, sun shadow map culled to three's shadow box (casters under `SHADOW_SMALL` radius only within `SHADOW_DETAIL_RANGE` of the camera), fog, rear-view mirror redrawn every other frame without parts under `MIRROR_DETAIL` of their distance, `window.__stNext`; `CAL` holds the three-to-Babylon light calibration — `render-three/main.js` (which swaps its renderer, composer and bloom for stand-ins the presenter reads).
