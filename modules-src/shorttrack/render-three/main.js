@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { contactField, floodlights, lightRoad, plume, spruce, surfaceHistory, wallFinish } from './race-detail.js';
+import { contactField, floodlights, lightRoad, panelFinish, plume, spruce, surfaceHistory, wallFinish } from './race-detail.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1412,6 +1412,10 @@ function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);retu
       g.fillStyle=txt[i];g.font=`bold ${Math.round(0.02*pm)}px Arial`;g.fillText(['SPEED','TIRES','FUEL','BRAKE','PLUGS','OIL','GEARS','SHOCK'][i],cx,cy,0.055*pm);}
     g.fillStyle='rgba(255,255,255,.95)';g.font=`bold ${Math.round(0.055*pm)}px system-ui,sans-serif`;g.fillText(lv.name.toUpperCase(),u(0.15),vy(1.1),0.9*pm);
   }
+  if(!LAB&&!lv.pace&&!sk){
+    g.save();g.setTransform((left?-1:1)*pm,0,0,-pm,u(0),vy(0));
+    panelFinish(g,DIRT,left?78:92,2.8);g.restore();
+  }
   g.globalCompositeOperation='destination-out';
   for(const ax of [TM.DIM.FA,TM.DIM.RA]){g.beginPath();g.arc(u(ax),vy(TM.DIM.AY),(TM.DIM.AR+0.035)*pm,0,TAU);g.fill();}
   g.globalCompositeOperation='source-over';
@@ -1602,6 +1606,9 @@ function carLiveryTex(lv,size,glyphPx,o={}){
           g.translate(lx+sa*(pad+nw/2),by-sd*(pad+nh/2));g.scale(sa,sd);g.drawImage(cv,-nw/2,-nh/2,nw,nh);});}
     };
     g=g0;paint('base');
+    if(!LAB&&!lv.pace&&!sk&&!o.layers){
+      for(const name of ['L','R','B','F'])region(name,()=>panelFinish(g,DIRT,name.charCodeAt(0),name==='L'||name==='R'?2.7:1.1));
+    }
     g=gd;paint('decal');
     const wrap=plan||o.layers;
     const B=wrap?g0.getImageData(0,0,w,h):null,D=wrap?gd.getImageData(0,0,w,h):null;
@@ -1657,7 +1664,8 @@ function splitInterior(mesh){
 function buildStockCar(lv,o={}){
   const root=new THREE.Group(),body=new THREE.Group();root.add(body);
   const g=new THREE.Group();g.rotation.y=-Math.PI/2;g.scale.setScalar(TM_S);body.add(g);
-  const paint=LAB?new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:0.62,metalness:0.05,clearcoat:0.15,clearcoatRoughness:0.45}):new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:0.3,metalness:0.2,clearcoat:1,clearcoatRoughness:0.08});
+  const paint=new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:LAB?.62:DIRT?.52:.39,
+    metalness:LAB?.05:.15,clearcoat:.15,clearcoatRoughness:LAB?.45:.24});
   const interior=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85,metalness:0.2});
   const glass=new THREE.MeshPhysicalMaterial({color:0x3c4a54,roughness:0.04,metalness:0,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.38,depthWrite:false,side:THREE.DoubleSide});
   const lexan=new THREE.MeshPhysicalMaterial({color:0xe8eef2,roughness:0.04,metalness:0,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.2,depthWrite:false,side:THREE.DoubleSide});
@@ -1703,7 +1711,10 @@ function buildCar(lv,o={}){
   const bodyMesh=g.getObjectByName('Body'),bodyPaint=M.paint.clone();bodyPaint.vertexColors=true;bodyMesh.material=[bodyPaint,M.carbon];
   bodyMesh.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(bodyMesh.geometry.attributes.position.count*3).fill(1),3));
   const deck=splitDeck(bodyMesh,bodyPaint);if(deck)g.add(deck);
-  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:0.3,metalness:0.2,clearcoat:1,clearcoatRoughness:0.08,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+  if(!LAB)for(const finish of [bodyPaint,M.paint]){
+    finish.roughness=DIRT?.52:.39;finish.metalness=.15;finish.clearcoat=.15;finish.clearcoatRoughness=.24;
+  }
+  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:LAB?.3:DIRT?.52:.39,metalness:LAB?.2:.15,clearcoat:LAB?1:.15,clearcoatRoughness:LAB?.08:.24,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   const decals=[];
   for(const s of [-1,1]){const left=s<0;
     const geo=tmGrid(84,18,(a,b)=>{const x=TM_X1-a*TM_L;let y=TM_Y0+b*(TM_Y1-TM_Y0);const st=TM.station(x);y=Math.min(y,st.yt-0.012);y=Math.max(y,st.yb+0.012);

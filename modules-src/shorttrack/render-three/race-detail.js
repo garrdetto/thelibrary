@@ -198,7 +198,7 @@ export function contactField(scene, canvasTex) {
   return (cars,preview)=>{
     mesh.count = 0
     cars.forEach(add)
-    if (preview && !cars.includes(preview)) add(preview)
+    if (preview) add(preview)
     mesh.visible = mesh.count > 0
     mesh.instanceMatrix.needsUpdate = true
   }
@@ -234,4 +234,36 @@ export function lightRoad(road, lap) {
     }
     color.needsUpdate = true
   }
+}
+
+// In the panel's local coordinates, X runs forward and Y is height in metres.
+// Bake into the side and end panels, leaving race numbers on their own layer.
+export function panelFinish(g, dirt, seed, halfWidth) {
+  const r = random(seed)
+  g.save()
+  const film = g.createLinearGradient(0,.09,0,.64)
+  film.addColorStop(0,dirt ? '#8a5637ce' : '#13141686')
+  film.addColorStop(.41,dirt ? '#86573962' : '#27242622')
+  film.addColorStop(1,dirt ? '#80583700' : '#231f1c00')
+  g.fillStyle = film
+  g.fillRect(-halfWidth,0,halfWidth*2,.65)
+  for (let i=0;i<(dirt ? 830 : 225);i++) {
+    const x = (r()*2-1)*halfWidth, y = .115 + r()**2*.66
+    const size = .003 + r()**3*(dirt ? .021 : .011)
+    g.fillStyle = dirt ? (i%3 ? '#65381f82' : '#c99a608e') : '#19171870'
+    g.fillRect(x,y,size*(1+r()*1.8),size)
+  }
+  g.fillStyle = '#17181c6b'
+  g.fillRect(-halfWidth,.165,halfWidth*2,.009)
+  g.fillStyle = '#fff7eb61'
+  g.fillRect(-halfWidth,.174,halfWidth*2,.004)
+  for(let x=-halfWidth+.08;x<halfWidth;x+=.18) {
+    g.fillStyle = '#1e2023aa'
+    g.beginPath()
+    g.arc(x,.207,.012,0,Math.PI*2)
+    g.fill()
+    g.fillStyle = '#e5e8e8bb'
+    g.fillRect(x-.006,.206,.011,.008)
+  }
+  g.restore()
 }
