@@ -12,7 +12,8 @@
     { "key": "shingles", "label": "Asphalt shingles", "source": "polyhaven", "id": "grey_roof_01", "metres": 8, "tint": "paint", "height": 0.012 },
     { "key": "maple", "label": "Maple planks", "source": "polyhaven", "id": "laminate_floor_02", "metres": 1.7, "tint": "texture", "height": 0.001 },
     { "key": "stucco", "label": "Stucco", "source": "ambientcg", "id": "Plaster001", "metres": 2, "tint": "paint", "height": 0.004 },
-    { "key": "lawn", "label": "Lawn", "source": "ambientcg", "id": "Grass004", "metres": 1.4, "tint": "texture", "height": 0.01 }
+    { "key": "lawn", "label": "Lawn", "source": "ambientcg", "id": "Grass004", "metres": 1.4, "tint": "texture", "height": 0.01 },
+    { "key": "decking", "label": "Decking grain", "source": "polyhaven", "id": "teak_veneer", "metres": 1.2, "tint": "paint", "height": 0.0008 }
   ],
   "skies": [
     { "key": "partly-cloudy", "label": "Partly cloudy", "id": "pretoria_gardens" },

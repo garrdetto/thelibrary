@@ -36,6 +36,7 @@ struct SkyDefinition {
 class Renderer {
 public:
   static constexpr uint32_t kMaxCascades = 4;
+  static constexpr uint32_t kMaxLamps = 24;
   static constexpr uint32_t kMaxGrassTiles = 1024;
 
   bool create(const Device& device, const Scene& scene);
@@ -67,6 +68,11 @@ public:
   bool modelLoaded(uint32_t model) const { return model < modelLoaded_.size() && modelLoaded_[model]; }
 
 private:
+  struct LampUniform {
+    glm::vec4 position;
+    glm::vec4 colour;
+  };
+
   struct FrameUniforms {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
@@ -91,6 +97,8 @@ private:
     glm::vec4 mow;
     glm::vec4 overlay;
     SkyParams sky;
+    glm::vec4 lampState;
+    LampUniform lamps[kMaxLamps];
   };
 
   struct InstanceData {

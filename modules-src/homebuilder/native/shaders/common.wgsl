@@ -7,6 +7,12 @@ struct SkyParams {
   ground: vec4f,
 };
 
+// A point light: position and range, then colour times intensity.
+struct Lamp {
+  position: vec4f,
+  colour: vec4f,
+};
+
 struct Frame {
   viewProj: mat4x4f,
   invViewProj: mat4x4f,
@@ -31,6 +37,9 @@ struct Frame {
   mow: vec4f,
   overlay: vec4f,
   sky: SkyParams,
+  // x: how many lamps are lit this frame; y: how far on they are (a dusk sensor: off in daylight).
+  lampState: vec4f,
+  lamps: array<Lamp, 24>,
 };
 
 fn luminance(c: vec3f) -> f32 {

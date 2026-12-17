@@ -957,6 +957,30 @@
    "sha": "79491f6da343642d4167b95d76dfd7c7dae866e7d731e8c0ade0777621a7e0a3",
    "size": 9883354
   },
+  "sets/decking/1024/albedo.avif": {
+   "sha": "67636d5f981881a502bb5c6d76ed2feeedf64807ffa895945f9eaa9e7c0cfcbe",
+   "size": 172997
+  },
+  "sets/decking/1024/detail.avif": {
+   "sha": "980dfa2e6e2ffd66a97c4fed01af211769a026b1dcbfc2aee5d21f19e405fbb0",
+   "size": 301263
+  },
+  "sets/decking/2048/albedo.avif": {
+   "sha": "070cc89dd70c7c575cc8093c85fb4e8dd7f76610528e014571ca408df40f79bc",
+   "size": 646296
+  },
+  "sets/decking/2048/detail.avif": {
+   "sha": "bc393147d8f8c1f7d3191d0178025948ce9dde19cf2a74979da1dee5ce961328",
+   "size": 1561445
+  },
+  "sets/decking/4096/albedo.avif": {
+   "sha": "dce3236032f515ec3357f81bf046637eedd1fce9258f8c6533ebb1878d2ef197",
+   "size": 2263744
+  },
+  "sets/decking/4096/detail.avif": {
+   "sha": "a0149be981e27fd233f4f63811eb508db529c77f059bc75568cd5fe2ae2d346a",
+   "size": 6150446
+  },
   "sets/lawn/1024/albedo.avif": {
    "sha": "bf579f0384fbcfafe581293657ed5b7f837728c0dfeba55f0fc5b3551dfae751",
    "size": 1045080

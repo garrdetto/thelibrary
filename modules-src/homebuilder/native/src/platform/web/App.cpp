@@ -22,7 +22,7 @@ constexpr uint32_t kCaptureSamples = 16;
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
   object.id = record.id;
-  object.kind = record.kind >= 1 && record.kind <= 6 ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
+  object.kind = record.kind >= 1 && record.kind <= doc::kLastKind ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
   object.finish = record.finish;
   object.position = {record.position[0], record.position[1], record.position[2]};
   object.yawDegrees = record.yawDegrees;
@@ -143,8 +143,9 @@ void App::resize(uint32_t width, uint32_t height) {
 namespace {
 
 const char* refusal(uint32_t kind) {
-  return kind == static_cast<uint32_t>(doc::ObjectKind::Item) ? "That does not fit there: wall pieces need a wall long and tall enough for them."
-                                                               : "Doors and windows go in a wall.";
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Item)) return "That does not fit there: wall pieces need a wall long and tall enough for them.";
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Deck)) return "A deck's ledger goes on a wall.";
+  return "Doors and windows go in a wall.";
 }
 
 }

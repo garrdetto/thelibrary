@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 4;
+constexpr uint32_t kSchemaVersion = 5;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -49,8 +49,30 @@ constexpr float kMaxOverhang = 1.5f;
 constexpr float kMinRoofSide = 0.5f;
 constexpr float kMaxRoofSide = 120.0f;
 constexpr float kMaxItemElevation = 20.0f;
+constexpr float kMinDeckSide = 0.6f;
+constexpr float kMaxDeckWidth = 30.0f;
+constexpr float kMaxDeckDepth = 20.0f;
+constexpr float kMinDeckElevation = 0.05f;
+constexpr float kMaxDeckElevation = 6.0f;
+constexpr float kMinStairWidth = 0.6f;
+constexpr float kMaxStairWidth = 4.0f;
+// How far past the lot's edge a free deck's centre may stand: as far as a deck on the thickest wall at the lot's edge
+// reaches, so a deck whose wall is deleted keeps its place.
+constexpr float kDeckReach = 0.5f * kMaxThickness + 0.5f * kMaxDeckDepth;
 
-enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6 };
+enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7 };
+constexpr uint32_t kLastKind = 7;
+
+/** A deck's sides, in its own frame: front is +z (away from the house when attached), right is +x. */
+enum class DeckSide : uint32_t { Front = 0, Left = 1, Right = 2, Back = 3 };
+constexpr uint32_t kDeckSideCount = 4;
+/** Deck style bits: a railing along each side (bit = side), then the post-cap lights and the stair lights. */
+constexpr uint32_t kDeckRailingMask = 0xFu;
+constexpr uint32_t kDeckPostLights = 1u << 4;
+constexpr uint32_t kDeckStairLights = 1u << 5;
+constexpr uint32_t kDeckStyleMask = kDeckRailingMask | kDeckPostLights | kDeckStairLights;
+/** Deck stairs: model is 0 for none or the side + 1. */
+constexpr uint32_t kNoStairs = 0;
 enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3 };
 constexpr uint32_t kRoofStyleCount = 4;
 
@@ -67,6 +89,12 @@ constexpr uint32_t kRoofStyleCount = 4;
  * - Item: model (catalog index, doc/Catalog.h), size (width, height, depth in metres), level, and either free (host 0: position
  *   x and z on the lot, position.y above the level's floor, yawDegrees) or on a wall (host: position.x offset along it, position.y
  *   above the floor of the wall's level, position.z ±1 for the side). See placeItem.
+ * - Deck: position.y the walking surface's height above the datum, size.x width, size.z depth, pitch the boards' angle (degrees
+ *   from the deck's x axis), style (railings and lights, kDeckRailingMask…), model the stairs' side + 1 (kNoStairs for none),
+ *   a.x the stairs' offset from the middle of that side, a.y their width, finish (boards), finish2 (railings and fascia), and
+ *   either free (host 0: position x and z the centre, yawDegrees) or attached by its ledger to a wall (host: position.x the
+ *   offset of the ledger's middle along the wall, position.z ±1 for the side it stands out from; level is the wall's).
+ *   An attached deck moves with its wall and stands free where it was when the wall is deleted. See doc/Deck.h.
  */
 struct Object {
   ObjectId id = kNoObject;
@@ -91,6 +119,8 @@ struct Object {
   bool isOpening() const { return kind == ObjectKind::Door || kind == ObjectKind::Window; }
   /** Openings and wall-mounted items: they live on a wall, move with it and go when it is deleted. */
   bool isHosted() const { return isOpening() || (kind == ObjectKind::Item && host != kNoObject); }
+  /** Anything that rides on a wall and is refitted when the wall changes: hosted objects and decks attached by a ledger. */
+  bool onWall() const { return isHosted() || (kind == ObjectKind::Deck && host != kNoObject); }
   float length() const { return glm::length(b - a); }
   bool operator==(const Object& other) const;
 };
@@ -98,6 +128,8 @@ struct Object {
 float levelElevation(uint32_t level);
 std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
+std::string_view deckSideKey(DeckSide side);
+std::optional<DeckSide> deckSideFromKey(std::string_view key);
 
 // The lot's ground: a height grid (empty while the lot is flat) that eases back to level past the lot's edge.
 constexpr float kTerrainCell = 0.5f;

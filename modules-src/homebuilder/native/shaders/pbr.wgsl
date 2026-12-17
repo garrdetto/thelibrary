@@ -248,7 +248,13 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
     let t = normalize(vec3f(1.0, 0.0, 0.0) - geometric * geometric.x);
     basis = SurfaceFrame(t, -cross(geometric, t), geometric);
   }
-  let uvMetres = vec2f(dot(in.world, basis.t), dot(in.world, basis.v));
+  var uvMetres = vec2f(dot(in.world, basis.t), dot(in.world, basis.v));
+  // Deck parts carry their own UVs in metres along each board's grain (the frame's derivatives need uniform control flow).
+  let meshBasis = uvFrame(geometric, in.world, in.uv);
+  if (material.baseColor.w > 2.5) {
+    basis = meshBasis;
+    uvMetres = in.uv;
+  }
   let dxMetres = dpdx(uvMetres);
   let dyMetres = dpdy(uvMetres);
   let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
@@ -267,6 +273,28 @@ fn fs_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @locatio
   let v = normalize(frame.cameraPos.xyz - in.world);
   let surface = modelSurface(material, basis, in.uv, dx, dy);
   return vec4f(shade(in, material, geometric, surface, v), 1.0);
+}
+
+/** Deck lamps: small warm point lights with a smooth cut-off at their range (no shadows). */
+fn lampLight(world: vec3f, n: vec3f, v: vec3f, nDotV: f32, roughness: f32, f0: vec3f, f90: f32, diffuseColor: vec3f) -> vec3f {
+  var total = vec3f(0.0);
+  let count = min(u32(frame.lampState.x), 24u);
+  for (var i = 0u; i < count; i++) {
+    let lamp = frame.lamps[i];
+    let toLamp = lamp.position.xyz - world;
+    let d2 = max(dot(toLamp, toLamp), 1e-3);
+    let range = lamp.position.w;
+    let window = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
+    if (window <= 0.0) { continue; }
+    let l = toLamp * inverseSqrt(d2);
+    let nDotL = max(dot(n, l), 0.0);
+    if (nDotL <= 0.0) { continue; }
+    let h = normalize(v + l);
+    let fresnel = f0 + (vec3f(f90) - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    let specular = distributionGGX(max(dot(n, h), 0.0), roughness) * visibilitySmithGGXCorrelated(nDotV, nDotL, roughness) * fresnel;
+    total += (diffuseColor / PI * (vec3f(1.0) - fresnel) + specular) * lamp.colour.rgb * nDotL * window * window / d2;
+  }
+  return total * frame.lampState.y;
 }
 
 fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, v: vec3f) -> vec3f {
@@ -291,7 +319,7 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   let diffuse = diffuseColor / PI * (vec3f(1.0) - fresnel);
   let geometricNDotL = max(dot(geometric, l), 0.0);
   let shadow = cascadeShadow(in.world, geometric, geometricNDotL) * smoothstep(0.0, 0.08, geometricNDotL + 0.04);
-  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow;
+  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow + lampLight(in.world, n, v, nDotV, roughness, f0, f90, diffuseColor);
 
   let ssao = screenOcclusion(in.clip.xy);
   let occlusion = surface.occlusion * ssao;
@@ -311,7 +339,8 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor) * multiBounce(occlusion, diffuseColor);
   let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x;
 
-  var color = direct + ambient;
+  // Lamp lenses glow in their own colour once the dusk sensor turns the lamps on.
+  var color = direct + ambient + material.baseColor.rgb * material.tint.w * frame.lampState.y;
   if ((in.flags & FLAG_SELECTED) != 0u) {
     let rim = pow(1.0 - nDotV, 2.0);
     let tint = vec3f(1.0, 0.55, 0.15) * max(luminance(color), 0.25) * (1.6 + 2.5 * rim);

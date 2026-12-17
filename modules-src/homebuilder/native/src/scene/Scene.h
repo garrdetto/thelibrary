@@ -106,6 +106,8 @@ public:
   const MeshData& dynamicMesh(size_t index) const { return arch_.parts[index].mesh; }
   /** Items the current view leaves out (on a floor above, or on a wall that is cut down); picking skips them too. */
   const std::unordered_set<doc::ObjectId>& hiddenItems() const { return hiddenItems_; }
+  /** Decks the current view shows: only their lamps light the scene. */
+  const std::unordered_set<doc::ObjectId>& shownDecks() const { return shownDecks_; }
   /** How many items use each catalog model, indexed like doc::model. */
   const std::vector<uint32_t>& modelUse() const { return modelUse_; }
   void setSelected(doc::ObjectId id);
@@ -159,6 +161,8 @@ private:
   doc::ObjectId selected_ = doc::kNoObject;
   entt::entity ground_ = entt::null;
   uint32_t lawnMaterial_ = 0;
+  uint32_t deckFinishBase_ = 0;
+  uint32_t lampMaterial_ = 0;
   glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
   doc::Lawn lawn_;
   doc::Terrain terrain_;
@@ -179,6 +183,7 @@ private:
   uint32_t modelMaterialBase_ = 0;
   std::unordered_map<doc::ObjectId, ItemState> items_;
   std::unordered_set<doc::ObjectId> hiddenItems_;
+  std::unordered_set<doc::ObjectId> shownDecks_;
   std::vector<uint32_t> modelUse_;
   bool labVisible_ = false;
 
