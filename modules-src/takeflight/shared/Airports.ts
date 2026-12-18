@@ -206,9 +206,11 @@ export const ASHBY_REGIONAL = layout({ id: 'ashby', name: 'Ashby Regional', icao
 export const FENWICK_FREIGHT = layout({ id: 'fenwick', name: 'Fenwick Freight Field', icao: 'KFWK', kind: 'cargo', x: -25000, z: 37500, elevation: 208, heading: 40, length: 2700, width: 45, surface: 'asphalt', ils: [true, true], side: -1, apron: { width: 360, depth: 200 }, stands: 6 })
 export const CORRAN_COUNTY = layout({ id: 'corran', name: 'Corran County Airport', icao: 'KCRN', kind: 'midsize', x: -50000, z: -5000, elevation: 164, heading: 140, length: 2400, width: 45, surface: 'asphalt', ils: [true, true], side: 1, apron: { width: 300, depth: 160 }, stands: 8 })
 export const HALVARD_INTERNATIONAL = layout({ id: 'halvard', name: 'Halvard International', icao: 'KHLV', kind: 'hub', x: 60000, z: 45000, elevation: 172, heading: 120, length: 3600, width: 45, surface: 'asphalt', ils: [true, true], parallel: { offset: 400, length: 3000 }, side: 1, apron: { width: 480, depth: 260 }, stands: 10 })
+export const CALDER_CITY = layout({ id: 'caldercity', name: 'Calder City Airport', icao: 'KCDC', kind: 'midsize', x: 14000, z: 43500, elevation: 124, heading: 150, length: 2200, width: 45, surface: 'asphalt', ils: [true, true], side: 1, apron: { width: 240, depth: 140 }, stands: 6 })
+export const BRACKWATER_FIELD = layout({ id: 'brackwater', name: 'Brackwater Field', icao: 'KBRW', kind: 'ga', x: 10500, z: 83500, elevation: 181, heading: 110, length: 1400, width: 30, surface: 'asphalt', ils: [false, false], side: 1, apron: { width: 140, depth: 80 }, stands: 4 })
 export const CRAG_NOTCH = layout({ id: 'cragnotch', name: 'Crag Notch', icao: 'KCRG', kind: 'challenge', x: -14000, z: -44000, elevation: 1065, heading: 60, length: 900, width: 18, surface: 'asphalt', ils: [false, false], side: -1, apron: { width: 80, depth: 60 }, stands: 2 })
 
-export const AIRPORTS: readonly AirportSpec[] = [HARROW_FIELD, MILLBROOK_STRIP, ASHBY_REGIONAL, FENWICK_FREIGHT, CORRAN_COUNTY, HALVARD_INTERNATIONAL, CRAG_NOTCH]
+export const AIRPORTS: readonly AirportSpec[] = [HARROW_FIELD, MILLBROOK_STRIP, ASHBY_REGIONAL, FENWICK_FREIGHT, CORRAN_COUNTY, HALVARD_INTERNATIONAL, CRAG_NOTCH, CALDER_CITY, BRACKWATER_FIELD]
 
 /** Runway ends a pilot may land on (Crag Notch is one-way: land on 06, depart on 24). */
 const ONE_WAY: readonly (0 | 1)[] = [0]

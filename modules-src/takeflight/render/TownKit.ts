@@ -27,6 +27,9 @@ function matte(name: string, scene: Scene): PBRMaterial {
 export class TownKit {
   readonly building: PBRMaterial
   readonly street: PBRMaterial
+  /** Airport pavement: runway and taxiway asphalt, apron concrete (textured when the library loaded). */
+  readonly asphalt: PBRMaterial
+  readonly concrete: PBRMaterial
   readonly trees: PBRMaterial
   readonly lamp: StandardMaterial
   /** Conifer and broadleaf templates (disabled; towns clone them for thin instances). */
@@ -51,6 +54,23 @@ export class TownKit {
         }
       }
     }
+    this.asphalt = matte('takeflight-airport-asphalt', scene)
+    this.asphalt.albedoColor = new Color3(0.085, 0.087, 0.09)
+    this.concrete = matte('takeflight-airport-concrete', scene)
+    this.concrete.albedoColor = new Color3(0.2, 0.2, 0.19)
+    if (library) {
+      for (const [material, layer, plain] of [[this.asphalt, 0, new Color3(0.085, 0.087, 0.09)], [this.concrete, 1, new Color3(0.2, 0.2, 0.19)]] as const) {
+        const plugin = new BuildingSurfacePlugin(material, library, 'pave')
+        plugin.layer = layer
+        material.albedoColor = layer === 0 ? new Color3(0.82, 0.82, 0.84) : new Color3(0.95, 0.94, 0.9)
+        material.onError = (_effect, errors) => {
+          console.warn('Take Flight: pavement shading unavailable', errors)
+          plugin.disable()
+          material.albedoColor = plain.clone()
+        }
+      }
+    }
+    for (const material of [this.asphalt, this.concrete]) material.zOffset = -1
     this.trees = matte('takeflight-town-trees', scene)
     this.trees.environmentIntensity = 0.45
     this.treeTemplates = [buildConifer(scene, this.trees), buildBroadleaf(scene, this.trees)]
@@ -88,6 +108,8 @@ export class TownKit {
     for (const template of this.treeTemplates) template.dispose()
     this.building.dispose()
     this.street.dispose()
+    this.asphalt.dispose()
+    this.concrete.dispose()
     this.trees.dispose()
     this.lamp.dispose()
   }

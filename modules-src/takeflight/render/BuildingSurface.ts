@@ -13,6 +13,9 @@
  * TFSTREET (street ribbons with `tfStreet`: metres across, half width, metres along): asphalt with sidewalks and kerbs, edge
  * lines, and a dashed centre line on main streets.
  *
+ * TFPAVE (airport runways, taxiways and aprons): asphalt or concrete (`layer`) in world metres, a coarser second sample and a
+ * very large patch variation so long pavements do not repeat, and slab joints on concrete close up.
+ *
  * Matte except the glass, which keeps to about 15 % of a normal sheen (gloss rule). GLSL and WGSL are kept in step and every
  * texture read uses explicit gradients.
  */
@@ -89,7 +92,7 @@ vertexOutputs.vTfStreet = vertexInputs.${STREET_ATTRIBUTE};
 `
 
 const GLSL_FRAGMENT_DEFS = `
-#if defined(TFBUILD) || defined(TFSTREET)
+#if defined(TFBUILD) || defined(TFSTREET) || defined(TFPAVE)
 uniform highp sampler2DArray tfUrbanAlbedo;
 uniform highp sampler2DArray tfUrbanNormal;
 float tfHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -312,10 +315,30 @@ vec3 tfAdd = vec3(0.0);
   normalW = normalize(normalW + vec3(d.x, 0.0, -d.y) * 0.5);
 }
 #endif
+#ifdef TFPAVE
+{
+  vec2 xz = vPositionW.xz;
+  float layer = tfBuildParams.z;
+  vec2 uv = xz / 25.0;
+  vec2 gx = dFdx(uv);
+  vec2 gy = dFdy(uv);
+  vec4 a = textureGrad(tfUrbanAlbedo, vec3(uv, layer), gx, gy);
+  vec4 b = textureGrad(tfUrbanAlbedo, vec3(uv * 0.2, layer), gx * 0.2, gy * 0.2);
+  vec4 m = textureGrad(tfUrbanAlbedo, vec3(uv * 0.025, 3.0), gx * 0.025, gy * 0.025);
+  vec4 n = textureGrad(tfUrbanNormal, vec3(uv, layer), gx, gy);
+  vec3 c = pow(mix(a.rgb, b.rgb, 0.4), vec3(2.2));
+  c *= 0.78 + 0.5 * dot(m.rgb, vec3(0.333));
+  vec2 j = abs(fract(xz / 8.0) - 0.5);
+  c *= 1.0 - 0.22 * smoothstep(0.484, 0.496, max(j.x, j.y)) * step(0.5, layer) * (1.0 - smoothstep(150.0, 600.0, length(vEyePosition.xyz - vPositionW)));
+  surfaceAlbedo = c * surfaceAlbedo;
+  vec2 d = n.rg * 2.0 - 1.0;
+  normalW = normalize(normalW + vec3(d.x, 0.0, -d.y) * 0.35);
+}
+#endif
 `
 
 const WGSL_FRAGMENT_DEFS = `
-#if defined(TFBUILD) || defined(TFSTREET)
+#if defined(TFBUILD) || defined(TFSTREET) || defined(TFPAVE)
 var tfUrbanAlbedoSampler: sampler;
 var tfUrbanAlbedo: texture_2d_array<f32>;
 var tfUrbanNormalSampler: sampler;
@@ -547,6 +570,26 @@ var tfAdd = vec3f(0.0);
   normalW = normalize(normalW + vec3f(d.x, 0.0, -d.y) * 0.5);
 }
 #endif
+#ifdef TFPAVE
+{
+  let xz = fragmentInputs.vPositionW.xz;
+  let layer = i32(uniforms.tfBuildParams.z + 0.5);
+  let uv = xz / 25.0;
+  let gx = dpdx(uv);
+  let gy = dpdy(uv);
+  let a = textureSampleGrad(tfUrbanAlbedo, tfUrbanAlbedoSampler, uv, layer, gx, gy);
+  let b = textureSampleGrad(tfUrbanAlbedo, tfUrbanAlbedoSampler, uv * 0.2, layer, gx * 0.2, gy * 0.2);
+  let m = textureSampleGrad(tfUrbanAlbedo, tfUrbanAlbedoSampler, uv * 0.025, 3, gx * 0.025, gy * 0.025);
+  let n = textureSampleGrad(tfUrbanNormal, tfUrbanNormalSampler, uv, layer, gx, gy);
+  var c = pow(mix(a.rgb, b.rgb, 0.4), vec3f(2.2));
+  c = c * (0.78 + 0.5 * dot(m.rgb, vec3f(0.333)));
+  let j = abs(fract(xz / 8.0) - 0.5);
+  c = c * (1.0 - 0.22 * smoothstep(0.484, 0.496, max(j.x, j.y)) * step(0.5, uniforms.tfBuildParams.z) * (1.0 - smoothstep(150.0, 600.0, length(scene.vEyePosition.xyz - fragmentInputs.vPositionW))));
+  surfaceAlbedo = c * surfaceAlbedo;
+  let d = n.rg * 2.0 - 1.0;
+  normalW = normalize(normalW + vec3f(d.x, 0.0, -d.y) * 0.35);
+}
+#endif
 `
 
 const GLSL_COMPOSE = `
@@ -555,7 +598,7 @@ finalAmbient += tfAdd;
 #endif
 `
 
-export type SurfaceMode = 'building' | 'street'
+export type SurfaceMode = 'building' | 'street' | 'pave'
 
 export class BuildingSurfacePlugin extends MaterialPluginBase {
   /** 0 day .. 1 dark: how many windows glow. */
@@ -563,10 +606,12 @@ export class BuildingSurfacePlugin extends MaterialPluginBase {
   /** 0..1 daylight on the glass reflections. */
   daylight = 1
   sky: SkyColours = { horizon: [0.62, 0.7, 0.8], zenith: [0.25, 0.4, 0.65] }
+  /** Pave mode: the urban texture layer (0 asphalt, 1 concrete with slab joints). */
+  layer = 0
   private active = true
 
   constructor(material: Material, private readonly library: TextureLibrary, private readonly mode: SurfaceMode) {
-    super(material, 'BuildingSurface', 220, { TFBUILD: false, TFSTREET: false })
+    super(material, 'BuildingSurface', 220, { TFBUILD: false, TFSTREET: false, TFPAVE: false })
     this._enable(true)
   }
 
@@ -593,17 +638,19 @@ export class BuildingSurfacePlugin extends MaterialPluginBase {
   }
 
   private applies(mesh: AbstractMesh): boolean {
-    return this.active && mesh.isVerticesDataPresent(this.mode === 'building' ? BUILDING_ATTRIBUTE : STREET_ATTRIBUTE)
+    if (!this.active) return false
+    return this.mode === 'pave' || mesh.isVerticesDataPresent(this.mode === 'building' ? BUILDING_ATTRIBUTE : STREET_ATTRIBUTE)
   }
 
   override prepareDefines(defines: Record<string, unknown>, _scene: Scene, mesh: AbstractMesh): void {
     const on = this.applies(mesh)
     defines.TFBUILD = on && this.mode === 'building'
     defines.TFSTREET = on && this.mode === 'street'
+    defines.TFPAVE = on && this.mode === 'pave'
   }
 
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh): void {
-    if (this.applies(mesh)) attributes.push(this.mode === 'building' ? BUILDING_ATTRIBUTE : STREET_ATTRIBUTE)
+    if (this.applies(mesh) && this.mode !== 'pave') attributes.push(this.mode === 'building' ? BUILDING_ATTRIBUTE : STREET_ATTRIBUTE)
   }
 
   override getSamplers(samplers: string[]): void {
@@ -616,12 +663,12 @@ export class BuildingSurfacePlugin extends MaterialPluginBase {
       { name: 'tfSkyHorizon', size: 4, type: 'vec4' },
       { name: 'tfSkyZenith', size: 4, type: 'vec4' },
     ]
-    return shaderLanguage === ShaderLanguage.WGSL ? { ubo } : { ubo, fragment: '#if defined(TFBUILD) || defined(TFSTREET)\nuniform vec4 tfBuildParams;\nuniform vec4 tfSkyHorizon;\nuniform vec4 tfSkyZenith;\n#endif' }
+    return shaderLanguage === ShaderLanguage.WGSL ? { ubo } : { ubo, fragment: '#if defined(TFBUILD) || defined(TFSTREET) || defined(TFPAVE)\nuniform vec4 tfBuildParams;\nuniform vec4 tfSkyHorizon;\nuniform vec4 tfSkyZenith;\n#endif' }
   }
 
   override bindForSubMesh(ubo: UniformBuffer, _scene: Scene, _engine: Engine): void {
     if (!this.active) return
-    ubo.updateFloat4('tfBuildParams', this.night, this.daylight, 0, 0)
+    ubo.updateFloat4('tfBuildParams', this.night, this.daylight, this.layer, 0)
     const h = this.sky.horizon
     const z = this.sky.zenith
     ubo.updateFloat4('tfSkyHorizon', h[0], h[1], h[2], 1)

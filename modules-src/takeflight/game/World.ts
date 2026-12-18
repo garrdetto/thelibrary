@@ -136,7 +136,7 @@ export class World {
   }
 
   private build(airport: AirportSpec): AirportRenderer {
-    const renderer = new AirportRenderer(this.scene, airport, this.root)
+    const renderer = new AirportRenderer(this.scene, airport, this.root, this.kit)
     for (const mesh of renderer.root.getChildMeshes(false)) this.refresh(mesh)
     return renderer
   }
