@@ -16,6 +16,7 @@ import { RoadRenderer } from '../render/RoadRenderer'
 import { TownRenderer } from '../render/TownRenderer'
 import { allPlaces } from '../shared/Towns'
 import type { TextureLibrary } from '../render/TextureLibrary'
+import { TownKit } from '../render/TownKit'
 
 const REBASE_DISTANCE = 3000
 const ORIGIN_STEP = 1000
@@ -43,10 +44,12 @@ export class World {
   private readonly towns = new Map<string, TownRenderer>()
   private onRebaseListeners: (() => void)[] = []
   private readonly roads: RoadRenderer
+  readonly kit: TownKit
 
-  constructor(private readonly scene: Scene, private readonly library: TextureLibrary | null = null) {
+  constructor(private readonly scene: Scene, library: TextureLibrary | null = null) {
     this.root = new TransformNode('takeflight-world', scene)
     this.roads = new RoadRenderer(scene, this.root, (mesh) => this.refresh(mesh))
+    this.kit = new TownKit(scene, library)
   }
 
   get stats(): WorldStats {
@@ -113,13 +116,14 @@ export class World {
   /** Builds towns coming into range, releases those left behind, and lights their windows by `night`. */
   updateTowns(worldX: number, worldZ: number, night: number, force = false): void {
     this.roads.update(worldX, worldZ, force)
+    this.kit.update(night)
     for (const place of allPlaces()) {
       const dx = worldX - place.spec.x
       const dz = worldZ - place.spec.z
       const distance = Math.sqrt(dx * dx + dz * dz) - place.spec.radius
       let town = this.towns.get(place.spec.id)
       if (!town && distance < TOWN_LOAD) {
-        town = new TownRenderer(this.scene, place, this.root)
+        town = new TownRenderer(this.scene, place, this.root, this.kit)
         for (const mesh of town.root.getChildMeshes(false)) this.refresh(mesh)
         this.towns.set(place.spec.id, town)
       } else if (town && distance > TOWN_UNLOAD) {
@@ -145,5 +149,6 @@ export class World {
     this.towns.clear()
     this.roads.dispose()
     this.root.dispose(false, false)
+    this.kit.dispose()
   }
 }

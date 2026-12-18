@@ -33,7 +33,7 @@ import { liveryFor } from '../shared/Liveries'
 import type { CheckrideId } from '../shared/Career'
 import { RECORD_VERSION } from '../shared/FlightRecord'
 import type { RecordHeader } from '../shared/FlightRecord'
-import { TERRAIN } from '../shared/Terrain'
+import { TERRAIN, terrainHeight } from '../shared/Terrain'
 import { NO_ASSISTS } from '../sim/Assists'
 import { FOOT, FPM, SEA_LEVEL_PRESSURE } from '../sim/Atmosphere'
 import { runwayContact } from '../sim/Scoring'
@@ -254,7 +254,7 @@ export class Standalone {
       fly: (options) => this.startFlight({ ...this.menus.options, ...options }),
       view: (mode) => this.setView(mode),
       look: (from, to) => {
-        this.debugLook = from && to ? [from[0], from[1], from[2], to[0], to[1], to[2]] : null
+        this.debugLook = from && to ? [from[0], terrainHeight(from[0], from[2]) + from[1], from[2], to[0], terrainHeight(to[0], to[2]) + to[1], to[2]] : null
         if (this.debugLook) this.terrain.update(from![0], from![1], from![2], Infinity)
       },
       end: () => this.endFlight('pilot'),
