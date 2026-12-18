@@ -15,6 +15,7 @@ import { AirportRenderer } from '../render/AirportRenderer'
 import { RoadRenderer } from '../render/RoadRenderer'
 import { TownRenderer } from '../render/TownRenderer'
 import { allPlaces } from '../shared/Towns'
+import type { TextureLibrary } from '../render/TextureLibrary'
 
 const REBASE_DISTANCE = 3000
 const ORIGIN_STEP = 1000
@@ -43,7 +44,7 @@ export class World {
   private onRebaseListeners: (() => void)[] = []
   private readonly roads: RoadRenderer
 
-  constructor(private readonly scene: Scene) {
+  constructor(private readonly scene: Scene, private readonly library: TextureLibrary | null = null) {
     this.root = new TransformNode('takeflight-world', scene)
     this.roads = new RoadRenderer(scene, this.root, (mesh) => this.refresh(mesh))
   }

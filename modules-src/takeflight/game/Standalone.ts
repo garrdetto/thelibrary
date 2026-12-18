@@ -8,11 +8,8 @@
  * `pagehide`.
  */
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
-import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
+import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Scene } from '@babylonjs/core/scene'
 import { createEngine } from '../../rackreel/core/EngineBoot'
 import { attachResolution } from '../../rackreel/core/Resolution'
@@ -36,7 +33,7 @@ import { liveryFor } from '../shared/Liveries'
 import type { CheckrideId } from '../shared/Career'
 import { RECORD_VERSION } from '../shared/FlightRecord'
 import type { RecordHeader } from '../shared/FlightRecord'
-import { TERRAIN, WATER_LEVEL } from '../shared/Terrain'
+import { TERRAIN } from '../shared/Terrain'
 import { NO_ASSISTS } from '../sim/Assists'
 import { FOOT, FPM, SEA_LEVEL_PRESSURE } from '../sim/Atmosphere'
 import { runwayContact } from '../sim/Scoring'
@@ -54,6 +51,7 @@ import { Cockpit } from '../render/Cockpit'
 import { FLIGHT_QUALITY } from '../render/Quality'
 import type { QualityTier } from '../render/Quality'
 import { TerrainRenderer } from '../render/TerrainRenderer'
+import { TextureLibrary } from '../render/TextureLibrary'
 import { WeatherView } from '../render/WeatherView'
 import { AssetManager } from '../world/AssetManager'
 import { CareerPanel } from '../ui/CareerPanel'
@@ -127,7 +125,9 @@ export class Standalone {
   private readonly extras: HudExtras = { view: '', lights: false, parkingBrake: false, glidepath: null, ils: null }
   private weather!: WeatherView
   private towerAirport: AirportSpec = HARROW_FIELD
-  private water!: Mesh
+  private library: TextureLibrary | null = null
+  private waterClock = 0
+  private debugLook: [number, number, number, number, number, number] | null = null
   private visual!: AircraftVisual
   private cockpit!: Cockpit
   private resolution!: Resolution
@@ -247,12 +247,16 @@ export class Standalone {
   }
 
   /** Console and smoke-test hooks (`window.__takeflight`). */
-  get debug(): { sim: Simulation; session: FlightSession; fly(options?: Partial<FlightOptions>): void; view(mode: 'cockpit' | 'chase' | 'tower'): void; end(): void; replay(): void; phase: Phase; counts(): Record<string, number> } {
+  get debug(): { sim: Simulation; session: FlightSession; fly(options?: Partial<FlightOptions>): void; view(mode: 'cockpit' | 'chase' | 'tower'): void; look(from: [number, number, number] | null, to?: [number, number, number]): void; end(): void; replay(): void; phase: Phase; counts(): Record<string, number> } {
     return {
       sim: this.sim,
       session: this.session,
       fly: (options) => this.startFlight({ ...this.menus.options, ...options }),
       view: (mode) => this.setView(mode),
+      look: (from, to) => {
+        this.debugLook = from && to ? [from[0], from[1], from[2], to[0], to[1], to[2]] : null
+        if (this.debugLook) this.terrain.update(from![0], from![1], from![2], Infinity)
+      },
       end: () => this.endFlight('pilot'),
       replay: () => this.startReplay(),
       phase: this.phase,
@@ -283,15 +287,17 @@ export class Standalone {
     }
     this.taa = this.scope.track(new Taa(scene, this.cameras.camera))
     this.taa.setEnabled(quality.taa)
+    report(0.22, 'Mixing the paint…')
+    this.library = await TextureLibrary.load(scene, this.tier)
+    if (this.library) this.scope.defer(() => this.library?.dispose())
     report(0.3, 'Raising the hills…')
     this.weather = new WeatherView(scene, this.atmosphere, this.tier, this.backend === 'webgpu')
     this.scope.defer(() => this.weather.dispose())
-    this.world = new World(scene)
+    this.world = new World(scene, this.library)
     this.scope.defer(() => this.world.dispose())
-    this.terrain = this.scope.track(new TerrainRenderer(scene, quality, this.world.root))
+    this.terrain = this.scope.track(new TerrainRenderer(scene, quality, this.world.root, this.library))
     this.traffic = this.scope.track(new TrafficView(scene, this.assets, this.world.root))
     this.traffic.range = quality.trafficRange
-    this.water = this.buildWater()
     report(0.45, 'Painting the runway…')
     this.world.updateAirports(0, 0)
     report(0.6, 'Rolling the Wren out of the hangar…')
@@ -329,23 +335,6 @@ export class Standalone {
     this.menus.showStart()
   }
 
-  private buildWater(): Mesh {
-    const water = CreateGround('takeflight-water', { width: 1, height: 1, subdivisions: 1 }, this.scene)
-    const material = new PBRMaterial('takeflight-water', this.scene)
-    material.albedoColor = new Color3(0.02, 0.06, 0.08)
-    material.metallic = 0
-    material.roughness = 0.08
-    material.environmentIntensity = 0.9
-    water.material = material
-    water.isPickable = false
-    water.receiveShadows = true
-    water.position.y = WATER_LEVEL - 0.6
-    water.scaling.set(200000, 1, 200000)
-    this.scope.track(material)
-    this.scope.track(water)
-    return water
-  }
-
   private setTier(tier: QualityTier): void {
     if (tier === this.tier) return
     this.tier = tier
@@ -357,6 +346,7 @@ export class Standalone {
     this.resolution.setCap(quality.renderLines)
     this.traffic.range = quality.trafficRange
     this.terrain.setQuality(quality)
+    this.library?.setTier(tier)
     this.weather.setQuality(tier)
     this.cameras.camera.maxZ = quality.viewDistance * 1.25
     for (const mesh of this.visual.detailMeshes) this.atmosphere.addCaster(mesh)
@@ -715,6 +705,16 @@ export class Standalone {
     const zoom = this.input.wheel
     this.input.wheel = 0
     this.cameras.update(this.state, aircraft, lookYaw, lookPitch, zoom, dt)
+    const look = this.debugLook
+    if (look) {
+      if (this.world.follow(look[0], look[2], true)) {
+        this.cameras.originX = this.world.originX
+        this.cameras.originZ = this.world.originZ
+      }
+      const ox = this.world.originX
+      const oz = this.world.originZ
+      this.cameras.lookFrom(look[0] - ox, look[1], look[2] - oz, look[3] - ox, look[4], look[5] - oz)
+    }
     const pixels = this.cameras.pixelsFor(this.state, this.spec.wing.span, this.engine.getRenderHeight())
     this.visual.update(this.state, aircraft, pixels, this.lightsOn, dt)
     const eyeX = camera.position.x + this.world.originX
@@ -731,8 +731,8 @@ export class Standalone {
     this.eyeWorld.set(eyeX, camera.position.y, eyeZ)
     const airports = this.world.loadedAirports
     for (let i = 0; i < airports.length; i++) airports[i].update(this.eyeWorld, this.wind.x, this.wind.z, this.atmosphere.night)
-    this.water.position.x = Math.round(camera.position.x / 1000) * 1000
-    this.water.position.z = Math.round(camera.position.z / 1000) * 1000
+    this.waterClock += dt
+    this.terrain.animateWater(this.waterClock, Math.min(1, sim.env.wind.spec.speed / 14))
     this.cockpit.update(sim.applied, FLIGHT_QUALITY[this.tier].gaugeHz, dt)
     if (this.phase === 'flying' || this.phase === 'paused') {
       this.hud.update(aircraft, sim.applied, this.hudExtras(), dt)

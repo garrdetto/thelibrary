@@ -1,10 +1,13 @@
 /**
  * The region's terrain as a quadtree of tiles around the camera. Each frame the tree is walked from 16 km roots; a tile splits
  * while the camera is within `terrainSplit` times its size and stops at `minTile`. Every tile is a 33 × 33 grid with a skirt that
- * hides cracks against coarser neighbours, coloured per vertex (farmland patchwork, woods, rock, snow, shore) under one shared
- * matte material with a tiling detail texture. Tile data is built in `terrain.worker.ts` (synchronously while loading, and where
+ * hides cracks against coarser neighbours. With the texture library the shared matte material is textured by `GroundSplat.ts` from
+ * per-vertex layer weights (pasture, crop rows, ploughed soil, forest canopy, rock, snow, beaches, meadow); without it the vertex
+ * colours and a tiling detail texture stand in. Tiles that dip below `WATER_LEVEL` also get a water surface carrying the depth
+ * of the ground under it (`WaterSurface.ts`), so lakes show clear shallows, deep water and foam at the shore. Tile data is built in `terrain.worker.ts` (synchronously while loading, and where
  * workers are unavailable); until a tile is ready its nearest built ancestor stands in. Vertices geomorph toward their parent's
- * grid before the hand-over (`TerrainMorph.ts`), so LOD changes do not pop. Finest tiles also carry thin-instanced trees. Unused tiles are kept in a small cache and disposed
+ * grid before the hand-over (`TerrainMorph.ts`), so LOD changes do not pop. Finest tiles also carry thin-instanced conifers and broadleaf trees, each
+ * with its own size, lean and colour. Unused tiles are kept in a small cache and disposed
  * oldest first. Heights come from `shared/Terrain`, so the ground the wheels roll on is the ground you see.
  */
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
@@ -14,13 +17,17 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
+import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { hash2 } from '../sim/SimMath'
 import { REGION_HALF, WATER_LEVEL, WORLD_SEED, fieldShade, forestDensity, terrainHeight } from '../shared/Terrain'
-import { MORPH_ATTRIBUTE, TILE_INDICES, buildTileData } from './TerrainTile'
-import type { Rgb, TileData } from './TerrainTile'
+import { DEPTH_ATTRIBUTE, FIELD_ATTRIBUTE, GRID, MORPH_ATTRIBUTE, SPLAT_A, SPLAT_B, TILE_INDICES, buildTileData } from './TerrainTile'
+import type { TileData } from './TerrainTile'
+import { GroundSplatPlugin } from './GroundSplat'
+import { WaterSurfacePlugin } from './WaterSurface'
+import type { TextureLibrary } from './TextureLibrary'
 import { townWeight } from '../shared/Towns'
 import type { FlightQuality } from './Quality'
 import { TerrainMorphPlugin } from './TerrainMorph'
@@ -47,8 +54,8 @@ const largestFirst = (a: PendingTile, b: PendingTile) => b.size - a.size
 const CACHE_LIMIT = 420
 const MAX_INFLIGHT = 8
 const MAX_READY = 64
-const TREE_CELL = 22
-const MAX_TREES = 420
+const TREE_CELL = 15
+const MAX_TREES = 900
 
 interface Tile {
   key: number
@@ -56,7 +63,8 @@ interface Tile {
   z0: number
   size: number
   mesh: Mesh
-  trees: Mesh | null
+  water: Mesh | null
+  trees: Mesh[]
   lastUsed: number
   minY: number
   maxY: number
@@ -86,29 +94,79 @@ function detailTexture(scene: Scene): DynamicTexture {
   return texture
 }
 
-function buildTreeMesh(scene: Scene, material: PBRMaterial): Mesh {
-  const crown = CreateCylinder('takeflight-tree-crown', { height: 1, diameterTop: 0, diameterBottom: 1, tessellation: 6 }, scene)
-  crown.position.y = 0.62
-  crown.scaling.set(0.42, 0.85, 0.42)
-  crown.bakeCurrentTransformIntoVertices()
-  const trunk = CreateCylinder('takeflight-tree-trunk', { height: 0.25, diameter: 0.07, tessellation: 4 }, scene)
-  trunk.position.y = 0.12
-  trunk.bakeCurrentTransformIntoVertices()
-  const colours = (mesh: Mesh, rgb: Rgb) => {
-    const count = mesh.getTotalVertices()
-    const data = new Float32Array(count * 4)
-    for (let i = 0; i < count; i++) {
-      data[i * 4] = rgb[0]
-      data[i * 4 + 1] = rgb[1]
-      data[i * 4 + 2] = rgb[2]
-      data[i * 4 + 3] = 1
-    }
-    mesh.setVerticesData('color', data, false, 4)
+type Rgb = [number, number, number]
+
+/** Writes vertex colours from a function of the unit-height position (fake ambient occlusion: darker low and inside). */
+function paint(mesh: Mesh, colour: (x: number, y: number, z: number) => Rgb): void {
+  const positions = mesh.getVerticesData('position') as number[] | Float32Array
+  const count = positions.length / 3
+  const data = new Float32Array(count * 4)
+  for (let i = 0; i < count; i++) {
+    const c = colour(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
+    data.set([c[0], c[1], c[2], 1], i * 4)
   }
-  colours(crown, [0.07, 0.15, 0.05])
-  colours(trunk, [0.16, 0.11, 0.07])
-  const tree = Mesh.MergeMeshes([crown, trunk], true, true) as Mesh
-  tree.name = 'takeflight-tree'
+  mesh.setVerticesData('color', data, false, 4)
+}
+
+function trunk(scene: Scene, height: number, diameter: number): Mesh {
+  const mesh = CreateCylinder('takeflight-tree-trunk', { height, diameterTop: diameter * 0.6, diameterBottom: diameter, tessellation: 5 }, scene)
+  mesh.position.y = height / 2
+  mesh.bakeCurrentTransformIntoVertices()
+  paint(mesh, () => [0.13, 0.09, 0.06])
+  return mesh
+}
+
+/** A spruce-like conifer, 1 m tall: three stacked, slightly drooping cones on a short trunk. */
+function buildConifer(scene: Scene, material: PBRMaterial): Mesh {
+  const parts: Mesh[] = [trunk(scene, 0.22, 0.05)]
+  const tiers: [number, number, number][] = [[0.12, 0.5, 0.42], [0.36, 0.42, 0.32], [0.58, 0.42, 0.2]]
+  for (const [base, height, radius] of tiers) {
+    const cone = CreateCylinder('takeflight-conifer-tier', { height, diameterTop: 0, diameterBottom: radius * 2, tessellation: 8, subdivisions: 2 }, scene)
+    cone.position.y = base + height / 2
+    cone.bakeCurrentTransformIntoVertices()
+    paint(cone, (x, y, z) => {
+      const rim = Math.min(1, Math.sqrt(x * x + z * z) / radius)
+      const k = 0.55 + 0.45 * y + rim * 0.15
+      return [0.05 * k, 0.12 * k, 0.06 * k]
+    })
+    parts.push(cone)
+  }
+  const tree = Mesh.MergeMeshes(parts, true, true) as Mesh
+  tree.name = 'takeflight-conifer'
+  tree.material = material
+  tree.isPickable = false
+  tree.setEnabled(false)
+  return tree
+}
+
+/** A broadleaf tree, 1 m tall: a lumpy crown of three overlapping, jittered icospheres on a trunk. */
+function buildBroadleaf(scene: Scene, material: PBRMaterial): Mesh {
+  const parts: Mesh[] = [trunk(scene, 0.42, 0.07)]
+  const lobes: [number, number, number, number][] = [[0, 0.62, 0, 0.34], [0.12, 0.72, 0.08, 0.26], [-0.1, 0.7, -0.08, 0.27]]
+  lobes.forEach(([x, y, z, r], index) => {
+    const lobe = CreateIcoSphere('takeflight-broadleaf-lobe', { radius: r, subdivisions: 2, flat: false }, scene)
+    const positions = lobe.getVerticesData('position') as Float32Array
+    for (let i = 0; i < positions.length; i += 3) {
+      const n = hash2(Math.round(positions[i] * 40), Math.round(positions[i + 1] * 40) + index * 97, Math.round(positions[i + 2] * 40) + 5) / 4294967296
+      const k = 0.86 + n * 0.28
+      positions[i] *= k
+      positions[i + 1] *= k * 0.85
+      positions[i + 2] *= k
+    }
+    lobe.updateVerticesData('position', positions)
+    lobe.position.set(x, y, z)
+    lobe.bakeCurrentTransformIntoVertices()
+    paint(lobe, (_px, py) => {
+      const k = 0.5 + (py - 0.35) * 1.1
+      return [0.09 * k, 0.16 * k, 0.06 * k]
+    })
+    parts.push(lobe)
+  })
+  const tree = Mesh.MergeMeshes(parts, true, true) as Mesh
+  tree.name = 'takeflight-broadleaf'
+  const normals: number[] = []
+  VertexData.ComputeNormals(tree.getVerticesData('position') as Float32Array, tree.getIndices() as number[], normals)
+  tree.setVerticesData('normal', normals)
   tree.material = material
   tree.isPickable = false
   tree.setEnabled(false)
@@ -125,8 +183,11 @@ export interface TerrainStats {
 export class TerrainRenderer {
   readonly material: PBRMaterial
   private readonly treeMaterial: PBRMaterial
-  private readonly treeTemplate: Mesh
+  private readonly treeTemplates: Mesh[]
   private readonly detail: DynamicTexture | null
+  private readonly splat: GroundSplatPlugin | null = null
+  readonly waterMaterial: PBRMaterial
+  private readonly waterSurface: WaterSurfacePlugin | null = null
   private readonly tiles = new Map<number, Tile>()
   private visible = new Set<Tile>()
   private readonly wanted: Tile[] = []
@@ -143,9 +204,9 @@ export class TerrainRenderer {
   private treeCount = 0
   private quality: FlightQuality
 
-  constructor(private readonly scene: Scene, quality: FlightQuality, private readonly parent: TransformNode | null = null) {
+  constructor(private readonly scene: Scene, quality: FlightQuality, private readonly parent: TransformNode | null = null, library: TextureLibrary | null = null) {
     this.quality = quality
-    this.detail = typeof OffscreenCanvas !== 'undefined' || typeof document !== 'undefined' ? detailTexture(scene) : null
+    this.detail = !library && (typeof OffscreenCanvas !== 'undefined' || typeof document !== 'undefined') ? detailTexture(scene) : null
     const material = new PBRMaterial('takeflight-ground', scene)
     material.albedoColor = new Color3(1, 1, 1)
     material.albedoTexture = this.detail
@@ -157,10 +218,34 @@ export class TerrainRenderer {
     this.material = material
     this.morph = new TerrainMorphPlugin(material)
     this.morph.split = quality.terrainSplit
+    if (library) this.splat = new GroundSplatPlugin(material, library)
     material.onError = (_effect, errors) => {
+      if (this.splat?.enabled) {
+        console.warn('Take Flight: textured ground unavailable', errors)
+        this.splat.disable()
+        return
+      }
       console.warn('Take Flight: terrain morphing unavailable', errors)
       this.morph.disable()
     }
+    const water = new PBRMaterial('takeflight-water', scene)
+    water.albedoColor = new Color3(0.02, 0.06, 0.08)
+    water.metallic = 0
+    water.roughness = 0.07
+    water.environmentIntensity = 1
+    water.maxSimultaneousLights = 2
+    if (library) {
+      water.albedoColor = new Color3(1, 1, 1)
+      water.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND
+      this.waterSurface = new WaterSurfacePlugin(water, library)
+      water.onError = (_effect, errors) => {
+        console.warn('Take Flight: water shading unavailable', errors)
+        this.waterSurface?.disable()
+        water.transparencyMode = PBRMaterial.PBRMATERIAL_OPAQUE
+        water.albedoColor = new Color3(0.02, 0.06, 0.08)
+      }
+    }
+    this.waterMaterial = water
     if (typeof Worker !== 'undefined') {
       try {
         this.worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
@@ -183,8 +268,16 @@ export class TerrainRenderer {
     treeMaterial.roughness = 1
     treeMaterial.metallicF0Factor = 0
     treeMaterial.environmentIntensity = 0.45
+    treeMaterial.maxSimultaneousLights = 2
     this.treeMaterial = treeMaterial
-    this.treeTemplate = buildTreeMesh(scene, treeMaterial)
+    this.treeTemplates = [buildConifer(scene, treeMaterial), buildBroadleaf(scene, treeMaterial)]
+  }
+
+  /** Advances the waves (seconds) and sets how rough the lakes are (0 calm .. 1 storm). */
+  animateWater(seconds: number, roughness: number): void {
+    if (!this.waterSurface) return
+    this.waterSurface.time = seconds
+    this.waterSurface.strength = 0.4 + roughness * 0.7
   }
 
   setQuality(quality: FlightQuality): void {
@@ -265,18 +358,22 @@ export class TerrainRenderer {
     for (const tile of this.visible) {
       if (show.has(tile)) continue
       tile.mesh.setEnabled(false)
-      tile.trees?.setEnabled(false)
+      tile.water?.setEnabled(false)
+      for (const trees of tile.trees) trees.setEnabled(false)
     }
     this.treeCount = 0
     for (const tile of show) {
       tile.lastUsed = this.frame
       if (!tile.mesh.isEnabled()) tile.mesh.setEnabled(true)
-      if (tile.trees) {
+      if (tile.water && !tile.water.isEnabled()) tile.water.setEnabled(true)
+      if (tile.trees.length > 0) {
         const dx = Math.max(0, Math.abs(cx - (tile.x0 + tile.size / 2)) - tile.size / 2)
         const dz = Math.max(0, Math.abs(cz - (tile.z0 + tile.size / 2)) - tile.size / 2)
         const near = dx * dx + dz * dz < this.quality.treeRange * this.quality.treeRange
-        tile.trees.setEnabled(near)
-        if (near) this.treeCount += tile.trees.thinInstanceCount
+        for (const trees of tile.trees) {
+          trees.setEnabled(near)
+          if (near) this.treeCount += trees.thinInstanceCount
+        }
       }
     }
     this.showing = this.visible
@@ -317,6 +414,11 @@ export class TerrainRenderer {
     vertexData.indices = TILE_INDICES
     vertexData.applyToMesh(mesh, false)
     mesh.setVerticesData(MORPH_ATTRIBUTE, data.morph, false, 1)
+    if (this.splat) {
+      mesh.setVerticesData(SPLAT_A, data.splatA, false, 4)
+      mesh.setVerticesData(SPLAT_B, data.splatB, false, 4)
+      mesh.setVerticesData(FIELD_ATTRIBUTE, data.field, false, 1)
+    }
     mesh.metadata = { morphSize: size }
     const minY = data.minY
     const maxY = data.maxY
@@ -327,17 +429,64 @@ export class TerrainRenderer {
     mesh.receiveShadows = true
     mesh.freezeWorldMatrix()
     mesh.doNotSyncBoundingInfo = true
-    const trees = size <= 512 ? this.plantTrees(key, x0, z0, size, mesh) : null
-    const tile: Tile = { key, x0, z0, size, mesh, trees, lastUsed: this.frame, minY, maxY }
+    const trees = size <= 512 ? this.plantTrees(key, x0, z0, size, mesh) : []
+    const water = data.depth ? this.buildWater(key, size, data, mesh) : null
+    const tile: Tile = { key, x0, z0, size, mesh, water, trees, lastUsed: this.frame, minY, maxY }
     this.tiles.set(key, tile)
     return tile
   }
 
-  private plantTrees(key: number, x0: number, z0: number, size: number, parent: Mesh): Mesh | null {
+  /** A water surface over the tile's grid at `WATER_LEVEL`, skipping cells that are dry at every corner. */
+  private buildWater(key: number, size: number, data: TileData, parent: Mesh): Mesh | null {
+    const depth = data.depth as Float32Array
+    const step = size / GRID
+    const positions = new Float32Array((GRID + 1) * (GRID + 1) * 3)
+    for (let j = 0; j <= GRID; j++) {
+      for (let i = 0; i <= GRID; i++) {
+        const index = j * (GRID + 1) + i
+        positions[index * 3] = i * step
+        positions[index * 3 + 1] = WATER_LEVEL - 0.15
+        positions[index * 3 + 2] = j * step
+      }
+    }
+    const indices: number[] = []
+    for (let j = 0; j < GRID; j++) {
+      for (let i = 0; i < GRID; i++) {
+        const a = j * (GRID + 1) + i
+        const b = a + 1
+        const c = a + GRID + 1
+        const d = c + 1
+        if (Math.max(depth[a], depth[b], depth[c], depth[d]) < -0.4) continue
+        indices.push(a, b, c, b, d, c)
+      }
+    }
+    if (indices.length === 0) return null
+    const normals = new Float32Array(positions.length)
+    for (let i = 1; i < normals.length; i += 3) normals[i] = 1
+    const mesh = new Mesh(`takeflight-water-${key}`, this.scene)
+    const vertexData = new VertexData()
+    vertexData.positions = positions
+    vertexData.normals = normals
+    vertexData.indices = indices
+    vertexData.applyToMesh(mesh, false)
+    mesh.setVerticesData(DEPTH_ATTRIBUTE, depth, false, 1)
+    mesh.parent = parent
+    mesh.material = this.waterMaterial
+    mesh.isPickable = false
+    mesh.receiveShadows = true
+    mesh.alphaIndex = 10
+    mesh.freezeWorldMatrix()
+    mesh.doNotSyncBoundingInfo = true
+    return mesh
+  }
+
+  private plantTrees(key: number, x0: number, z0: number, size: number, parent: Mesh): Mesh[] {
     const cells = Math.floor(size / TREE_CELL)
-    const matrices: number[] = []
+    const matrices: number[][] = [[], []]
+    const colours: number[][] = [[], []]
     const density = this.quality.treeDensity
-    for (let j = 0; j < cells && matrices.length < MAX_TREES * 16; j++) {
+    let planted = 0
+    for (let j = 0; j < cells && planted < MAX_TREES; j++) {
       for (let i = 0; i < cells; i++) {
         const gx = Math.floor((x0 + i * TREE_CELL) / TREE_CELL)
         const gz = Math.floor((z0 + j * TREE_CELL) / TREE_CELL)
@@ -345,6 +494,7 @@ export class TerrainRenderer {
         if (r1 > density) continue
         const r2 = hash2(gx, gz, WORLD_SEED + 72) / 4294967296
         const r3 = hash2(gx, gz, WORLD_SEED + 73) / 4294967296
+        const r4 = hash2(gx, gz, WORLD_SEED + 74) / 4294967296
         const x = x0 + (i + r2) * TREE_CELL
         const z = z0 + (j + r3) * TREE_CELL
         if (townWeight(x, z) > 0.2) continue
@@ -353,21 +503,36 @@ export class TerrainRenderer {
         if (forest + hedge < 0.35 + r1 * 0.5) continue
         const h = terrainHeight(x, z)
         if (h < WATER_LEVEL + 1 || h > 1250) continue
-        const scale = 9 + r2 * 9
-        matrices.push(scale, 0, 0, 0, 0, scale * (0.9 + r3 * 0.4), 0, 0, 0, 0, scale, 0, x - x0, h - 0.3, z - z0, 1)
-        if (matrices.length >= MAX_TREES * 16) break
+        const conifer = r4 < 0.25 + Math.min(0.65, Math.max(0, (h - 250) / 600))
+        const kind = conifer ? 0 : 1
+        const height = conifer ? 12 + r2 * 16 : 10 + r2 * 12
+        const width = height * (conifer ? 0.95 + r3 * 0.3 : 1.05 + r3 * 0.45)
+        const yaw = r1 * 6.283
+        const cy = Math.cos(yaw)
+        const sy = Math.sin(yaw)
+        const lean = (r3 - 0.5) * 0.06
+        matrices[kind].push(cy * width, 0, -sy * width, 0, lean * height, height, 0, 0, sy * width, 0, cy * width, 0, x - x0, h - 0.4, z - z0, 1)
+        const tone = 0.8 + r4 * 0.45
+        const autumn = !conifer && r1 < 0.08 ? 1 : 0
+        colours[kind].push(tone * (1 + autumn * 0.9), tone * (1 + autumn * 0.25), tone * (1 - autumn * 0.2), 1)
+        if (++planted >= MAX_TREES) break
       }
     }
-    if (matrices.length === 0) return null
-    const trees = this.treeTemplate.clone(`takeflight-trees-${key}`, null, true, false) as Mesh
-    trees.makeGeometryUnique()
-    trees.parent = parent
-    trees.setEnabled(true)
-    trees.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true)
-    trees.isPickable = false
-    trees.alwaysSelectAsActiveMesh = false
-    trees.thinInstanceRefreshBoundingInfo(false)
-    return trees
+    const meshes: Mesh[] = []
+    this.treeTemplates.forEach((template, kind) => {
+      if (matrices[kind].length === 0) return
+      const trees = template.clone(`${template.name}s-${key}`, null, true, false) as Mesh
+      trees.makeGeometryUnique()
+      trees.parent = parent
+      trees.setEnabled(true)
+      trees.thinInstanceSetBuffer('matrix', new Float32Array(matrices[kind]), 16, true)
+      trees.thinInstanceSetBuffer('color', new Float32Array(colours[kind]), 4, true)
+      trees.isPickable = false
+      trees.alwaysSelectAsActiveMesh = false
+      trees.thinInstanceRefreshBoundingInfo(false)
+      meshes.push(trees)
+    })
+    return meshes
   }
 
   private evict(): void {
@@ -382,7 +547,8 @@ export class TerrainRenderer {
   }
 
   private disposeTile(tile: Tile): void {
-    tile.trees?.dispose()
+    for (const trees of tile.trees) trees.dispose()
+    tile.water?.dispose()
     tile.mesh.dispose()
   }
 
@@ -394,8 +560,9 @@ export class TerrainRenderer {
     this.worker = null
     this.ready.clear()
     this.inflight.clear()
-    this.treeTemplate.dispose()
+    for (const template of this.treeTemplates) template.dispose()
     this.treeMaterial.dispose()
+    this.waterMaterial.dispose()
     this.material.dispose()
     this.detail?.dispose()
   }
