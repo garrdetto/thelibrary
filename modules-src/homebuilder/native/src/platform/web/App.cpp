@@ -1,5 +1,7 @@
 #include "platform/web/App.h"
 
+#include "doc/Roof.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -37,6 +39,8 @@ doc::Object fromRecord(const ObjectRecord& record) {
   object.pitch = record.pitch;
   object.overhang = record.overhang;
   object.model = record.model;
+  object.finish3 = record.finish3;
+  object.flags = record.flags;
   return object;
 }
 
@@ -62,6 +66,8 @@ ObjectRecord toRecord(const doc::Object& object) {
   record.pitch = object.pitch;
   record.overhang = object.overhang;
   record.model = object.model;
+  record.finish3 = object.finish3;
+  record.flags = object.flags;
   return record;
 }
 
@@ -372,6 +378,16 @@ uint32_t App::rooms() {
     roomData_.insert(roomData_.end(), {static_cast<float>(room.level), room.area, room.label.x, room.label.y});
   }
   return static_cast<uint32_t>(scene_.arch().rooms.size());
+}
+
+uint32_t App::autoRoof(uint32_t level, uint32_t style) {
+  flush();
+  autoRoofData_.clear();
+  for (doc::Object roof : arch::autoRoofs(editor_.document(), scene_.arch(), std::min(level, doc::kMaxLevel), style)) {
+    doc::sanitize(roof, editor_.document().lot, nullptr);
+    autoRoofData_.push_back(toRecord(roof));
+  }
+  return static_cast<uint32_t>(autoRoofData_.size());
 }
 
 float App::ceiling(uint32_t level, float x, float z) {

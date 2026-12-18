@@ -27,14 +27,15 @@ add_library(hb_doc STATIC
   src/doc/Terrain.cpp
   src/doc/Deck.cpp
   src/doc/Path.cpp
+  src/doc/Roof.cpp
 )
 target_include_directories(hb_doc PUBLIC src)
-target_link_libraries(hb_doc PUBLIC glm::glm yyjson)
+target_link_libraries(hb_doc PUBLIC glm::glm yyjson PRIVATE hb_clipper2 hb_earcut)
 target_compile_definitions(hb_doc PUBLIC ${HB_DEFINES})
 target_compile_options(hb_doc PRIVATE ${HB_COMMON_FLAGS} -Wall -Wextra -Wno-unused-parameter)
 
 if(HB_TESTS)
-  add_executable(homebuilder_tests tests/doc_tests.cpp)
+  add_executable(homebuilder_tests tests/doc_tests.cpp tests/roof_tests.cpp)
   target_link_libraries(homebuilder_tests PRIVATE hb_doc doctest::doctest)
   target_compile_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1)
   target_link_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sASSERTIONS=1 -sNODERAWFS=0)
@@ -67,7 +68,7 @@ target_compile_options(homebuilder PRIVATE ${HB_PAGE_FLAGS} -Wall -Wextra -Wno-u
 set(HB_EXPORTS
   _hb_init _hb_resize _hb_frame _hb_shutdown
   _hb_command_ring _hb_event_ring _hb_input_block _hb_query_block _hb_protocol_version
-  _hb_flush _hb_restart _hb_pick _hb_pick_plane _hb_view_proj _hb_rooms _hb_ceiling _hb_room_data _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message _hb_history
+  _hb_flush _hb_restart _hb_pick _hb_pick_plane _hb_view_proj _hb_rooms _hb_auto_roof _hb_auto_roof_data _hb_ceiling _hb_room_data _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message _hb_history
   _hb_capture_release _hb_debug_lose_device _hb_alloc _hb_free
   _hb_texture_define _hb_texture_upload _hb_texture_wanted _hb_model_wanted _hb_model_upload _hb_sky_define _hb_sky_upload _hb_sky_clear _hb_set_camera
 )

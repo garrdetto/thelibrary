@@ -17,6 +17,8 @@ export type HomeBuilderWasm = {
   _hb_pick_plane(ndcX: number, ndcY: number, height: number): number
   _hb_view_proj(): number
   _hb_rooms(): number
+  _hb_auto_roof(level: number, style: number): number
+  _hb_auto_roof_data(): number
   _hb_ceiling(level: number, x: number, z: number): number
   _hb_room_data(): number
   _hb_doc_serialize(): number
