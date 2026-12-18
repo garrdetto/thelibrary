@@ -135,7 +135,7 @@ vec3 tfAdd = vec3(0.0);
   vec2 tfWgx = dFdx(tfWallM);
   vec2 tfWgy = dFdy(tfWallM);
   if (roof) {
-    float layer = gable ? 2.0 : style == 8 ? 1.0 : 3.0;
+    float layer = gable ? (style == 5 ? 7.0 : 2.0) : (style == 8 && floorH > 60.0) ? 1.0 : 3.0;
     vec2 uv = tfRoofUv;
     vec2 gx = tfRgx;
     vec2 gy = tfRgy;
@@ -143,10 +143,10 @@ vec3 tfAdd = vec3(0.0);
     vec4 n = textureGrad(tfUrbanNormal, vec3(uv, layer), gx, gy);
     vec3 c = pow(a.rgb, vec3(2.2));
     if (gable) {
-      alb = c * tint * 2.6;
+      alb = c * tint * (style == 5 ? 1.6 : 2.6);
     } else if (style == 8) {
       vec2 slab = abs(fract(L.xz / 1.8) - 0.5);
-      alb = c * tint * 1.5 * (1.0 - 0.3 * smoothstep(0.46, 0.49, max(slab.x, slab.y)));
+      alb = c * tint * 1.5 * (1.0 - 0.3 * smoothstep(0.46, 0.49, max(slab.x, slab.y)) * step(60.0, floorH));
     } else {
       float edge = min(hs.x - abs(L.x), hs.z - abs(L.z));
       alb = c * mix(vec3(0.55), vec3(1.0), smoothstep(0.25, 0.7, edge)) * mix(vec3(1.0), vec3(0.85, 0.83, 0.8), tfHash(vec3(seed, 3.0, 1.0)));
@@ -364,7 +364,7 @@ var tfAdd = vec3f(0.0);
   let tfWgx = dpdx(tfWallM);
   let tfWgy = dpdy(tfWallM);
   if (roof) {
-    let layer = select(select(3, 1, style == 8), 2, gable);
+    let layer = select(select(3, 1, style == 8 && floorH > 60.0), select(2, 7, style == 5), gable);
     let uv = tfRoofUv;
     let gx = tfRgx;
     let gy = tfRgy;
@@ -372,10 +372,10 @@ var tfAdd = vec3f(0.0);
     let n = textureSampleGrad(tfUrbanNormal, tfUrbanNormalSampler, uv, layer, gx, gy);
     let c = pow(a.rgb, vec3f(2.2));
     if (gable) {
-      alb = c * tint * 2.6;
+      alb = c * tint * select(2.6, 1.6, style == 5);
     } else if (style == 8) {
       let slab = abs(fract(L.xz / 1.8) - 0.5);
-      alb = c * tint * 1.5 * (1.0 - 0.3 * smoothstep(0.46, 0.49, max(slab.x, slab.y)));
+      alb = c * tint * 1.5 * (1.0 - 0.3 * smoothstep(0.46, 0.49, max(slab.x, slab.y)) * step(60.0, floorH));
     } else {
       let edge = min(hs.x - abs(L.x), hs.z - abs(L.z));
       alb = c * mix(vec3f(0.55), vec3f(1.0), smoothstep(0.25, 0.7, edge)) * mix(vec3f(1.0), vec3f(0.85, 0.83, 0.8), tfHash(vec3f(seed, 3.0, 1.0)));

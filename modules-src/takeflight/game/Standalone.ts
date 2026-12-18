@@ -296,6 +296,7 @@ export class Standalone {
     this.world = new World(scene, this.library)
     this.scope.defer(() => this.world.dispose())
     this.terrain = this.scope.track(new TerrainRenderer(scene, quality, this.world.root, this.library))
+    this.terrain.useKit(this.world.kit)
     this.traffic = this.scope.track(new TrafficView(scene, this.assets, this.world.root))
     this.traffic.range = quality.trafficRange
     report(0.45, 'Painting the runway…')

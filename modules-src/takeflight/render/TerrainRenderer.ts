@@ -10,6 +10,8 @@
  * with its own size, lean and colour. Unused tiles are kept in a small cache and disposed
  * oldest first. Heights come from `shared/Terrain`, so the ground the wheels roll on is the ground you see.
  */
+import { buildFarms, farmsIn } from './Farmsteads'
+import type { TownKit } from './TownKit'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -57,6 +59,8 @@ const MAX_READY = 64
 const WATER_OVERLAP = 0.6
 const TREE_CELL = 15
 const MAX_TREES = 900
+/** Tiles this size or smaller carry farmsteads. */
+const FARM_TILE = 2048
 
 interface Tile {
   key: number
@@ -66,6 +70,7 @@ interface Tile {
   mesh: Mesh
   water: Mesh | null
   trees: Mesh[]
+  farms: Mesh[]
   lastUsed: number
   minY: number
   maxY: number
@@ -125,6 +130,7 @@ export class TerrainRenderer {
   private builtThisFrame = 0
   private treeCount = 0
   private quality: FlightQuality
+  private kit: TownKit | null = null
 
   constructor(private readonly scene: Scene, quality: FlightQuality, private readonly parent: TransformNode | null = null, library: TextureLibrary | null = null) {
     this.quality = quality
@@ -210,6 +216,11 @@ export class TerrainRenderer {
     this.visible.clear()
   }
 
+  /** Lets finer tiles carry farmsteads drawn with the town kit's building material; tiles built before this have none. */
+  useKit(kit: TownKit): void {
+    this.kit = kit
+  }
+
   get stats(): TerrainStats {
     return { tiles: this.tiles.size, visible: this.visible.size, built: this.builtThisFrame, trees: this.treeCount }
   }
@@ -282,12 +293,14 @@ export class TerrainRenderer {
       tile.mesh.setEnabled(false)
       tile.water?.setEnabled(false)
       for (const trees of tile.trees) trees.setEnabled(false)
+      for (const farm of tile.farms) farm.setEnabled(false)
     }
     this.treeCount = 0
     for (const tile of show) {
       tile.lastUsed = this.frame
       if (!tile.mesh.isEnabled()) tile.mesh.setEnabled(true)
       if (tile.water && !tile.water.isEnabled()) tile.water.setEnabled(true)
+      for (const farm of tile.farms) if (!farm.isEnabled()) farm.setEnabled(true)
       if (tile.trees.length > 0) {
         const dx = Math.max(0, Math.abs(cx - (tile.x0 + tile.size / 2)) - tile.size / 2)
         const dz = Math.max(0, Math.abs(cz - (tile.z0 + tile.size / 2)) - tile.size / 2)
@@ -353,7 +366,8 @@ export class TerrainRenderer {
     mesh.doNotSyncBoundingInfo = true
     const trees = size <= 512 ? this.plantTrees(key, x0, z0, size, mesh) : []
     const water = data.depth ? this.buildWater(key, size, data, mesh) : null
-    const tile: Tile = { key, x0, z0, size, mesh, water, trees, lastUsed: this.frame, minY, maxY }
+    const farms = this.kit && size <= FARM_TILE ? buildFarms(this.scene, this.kit, farmsIn(x0, z0, size), x0, z0, mesh, key) : []
+    const tile: Tile = { key, x0, z0, size, mesh, water, trees, farms, lastUsed: this.frame, minY, maxY }
     this.tiles.set(key, tile)
     return tile
   }
@@ -470,6 +484,7 @@ export class TerrainRenderer {
 
   private disposeTile(tile: Tile): void {
     for (const trees of tile.trees) trees.dispose()
+    for (const farm of tile.farms) farm.dispose()
     tile.water?.dispose()
     tile.mesh.dispose()
   }
