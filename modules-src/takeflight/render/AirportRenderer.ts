@@ -21,6 +21,9 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { AirportSpec, RunwaySpec } from '../shared/Airports'
 import { runwayCoordinates, runwayFrame } from '../shared/Airports'
 import { DEG } from '../sim/SimMath'
+import { STYLE } from './BuildingSurface'
+import type { TownKit } from './TownKit'
+import { InstanceBatch } from './TownRenderer'
 
 const PAVE_LIFT = 0.04
 const MARK_LIFT = 0.07
@@ -130,7 +133,7 @@ export class AirportRenderer {
   private readonly white = new Color3(4, 3.8, 3.4)
   private readonly coords = { along: 0, cross: 0 }
 
-  constructor(private readonly scene: Scene, readonly airport: AirportSpec, parent: TransformNode | null = null) {
+  constructor(private readonly scene: Scene, readonly airport: AirportSpec, parent: TransformNode | null = null, private readonly kit: TownKit | null = null) {
     this.root = new TransformNode(`takeflight-airport-${airport.id}`, scene)
     this.root.parent = parent
     const asphalt = this.track(matte('takeflight-asphalt', scene, new Color3(0.085, 0.087, 0.09)))
@@ -153,8 +156,8 @@ export class AirportRenderer {
     }
     for (const area of airport.aprons) apron.rect(area.x0, area.z0, 1, 0, 0, area.x1 - area.x0, 0, area.z1 - area.z0, y0 + PAVE_LIFT - 0.01)
     for (const runway of airport.runways) this.holdShort(runway, airport, y0, taxiMarks)
-    pave.build('takeflight-pavement', scene, asphalt, this.root)
-    apron.build('takeflight-apron', scene, concrete, this.root)
+    pave.build('takeflight-pavement', scene, kit ? kit.asphalt : asphalt, this.root)
+    apron.build('takeflight-apron', scene, kit ? kit.concrete : concrete, this.root)
     marks.build('takeflight-runway-marks', scene, white, this.root)
     taxiMarks.build('takeflight-taxi-marks', scene, yellow, this.root)
     for (const material of [asphalt, concrete, white, yellow]) material.zOffset = -1
@@ -377,7 +380,9 @@ export class AirportRenderer {
         node.parent = this.root
         return node
       }
-      for (let i = 0; i < 3; i++) {
+      if (this.kit) {
+        this.buildFacilities(place, nx, nz, extent, roof, static_)
+      } else for (let i = 0; i < 3; i++) {
         const node = place(`takeflight-hangar-${i}`, (i - 1) * 46, extent + 22)
         const body = CreateBox(`takeflight-hangar-${i}`, { width: 38, height: 10, depth: 30 }, this.scene)
         body.position.set(0, 5, 0)
@@ -392,12 +397,14 @@ export class AirportRenderer {
         cap.parent = node
         static_.push(body, cap)
       }
-      const officeNode = place('takeflight-office', 46 * 1.5 + 32, extent + 14)
-      const office = CreateBox('takeflight-office', { width: 26, height: 7, depth: 14 }, this.scene)
-      office.position.set(0, 3.5, 0)
-      office.material = brick
-      office.parent = officeNode
-      static_.push(office)
+      if (!this.kit) {
+        const officeNode = place('takeflight-office', 46 * 1.5 + 32, extent + 14)
+        const office = CreateBox('takeflight-office', { width: 26, height: 7, depth: 14 }, this.scene)
+        office.position.set(0, 3.5, 0)
+        office.material = brick
+        office.parent = officeNode
+        static_.push(office)
+      }
     }
     const [tx, ty, tz] = this.airport.tower
     const shaft = CreateCylinder('takeflight-tower', { height: ty - y0 - 3, diameter: 4.5, tessellation: 12 }, this.scene)
@@ -416,6 +423,61 @@ export class AirportRenderer {
       mesh.receiveShadows = true
       mesh.freezeWorldMatrix()
     }
+  }
+
+  /**
+   * With the town kit: a terminal (glass curtain wall, sized by the airport's kind) or cargo sheds facing the apron, a row of
+   * hangars with roller doors and curved roofs, and an office, all drawn with the towns' facade shader.
+   */
+  private buildFacilities(place: (name: string, along: number, out: number) => TransformNode, nx: number, nz: number, extent: number, roof: PBRMaterial, static_: Mesh[]): void {
+    const kit = this.kit as TownKit
+    const y0 = this.airport.elevation
+    const boxes = new InstanceBatch()
+    const facing = (Math.atan2(-nz, -nx) * 180) / Math.PI
+    const at = (along: number, out: number): [number, number] => {
+      const node = place('takeflight-site', along, out)
+      const p: [number, number] = [node.position.x, node.position.z]
+      node.dispose()
+      return p
+    }
+    const kind = this.airport.kind
+    const terminal = kind === 'hub' ? [260, 46, 18] : kind === 'midsize' ? [170, 36, 14] : kind === 'regional' ? [96, 28, 10] : null
+    let reach = 0
+    if (terminal) {
+      const [w, d, h] = terminal
+      const [x, z] = at(0, extent + d / 2 + 12)
+      boxes.add(x, y0 + h / 2 - 0.3, z, facing, w, h, d, [0.62, 0.66, 0.7], STYLE.terminal, 0.3, 4.5)
+      boxes.add(x, y0 + h + 1.2, z, facing, w * 0.4, 2.4, d * 0.4, [0.6, 0.61, 0.6], STYLE.office, 0.6, 0)
+      reach = w / 2 + 34
+    } else if (kind === 'cargo') {
+      for (let i = 0; i < 2; i++) {
+        const [x, z] = at((i - 0.5) * 110, extent + 34)
+        boxes.add(x, y0 + 7 - 0.3, z, facing, 96, 14, 44, [0.5, 0.54, 0.58], STYLE.warehouse, 0.2 + i * 0.4, 12)
+      }
+      reach = 170
+    }
+    const hangarSide = terminal || kind === 'cargo' ? 1 : 0
+    for (let i = 0; i < 3; i++) {
+      const along = hangarSide ? reach + 19 + i * 46 : (i - 1) * 46
+      const [x, z] = at(along, extent + 22)
+      boxes.add(x, y0 + 5 - 0.3, z, facing, 38, 10.3, 30, [0.6, 0.62, 0.64], STYLE.hangar, (i * 0.37) % 1, 9.2)
+      const node = place(`takeflight-hangar-roof-${i}`, along, extent + 22)
+      const cap = CreateCylinder(`takeflight-hangar-roof-${i}`, { height: 38.4, diameter: 30.4, tessellation: 18, arc: 0.5 }, this.scene)
+      cap.rotation.z = Math.PI / 2
+      cap.rotation.x = Math.PI / 2
+      cap.position.set(0, 10, 0)
+      cap.scaling.set(1, 1, 0.35)
+      cap.material = roof
+      cap.parent = node
+      static_.push(cap)
+    }
+    const officeAlong = hangarSide ? -(reach + 20) : 46 * 1.5 + 32
+    const [ox, oz] = at(officeAlong, extent + 14)
+    boxes.add(ox, y0 + 3.5 - 0.3, oz, facing, 26, 7.3, 14, [0.62, 0.38, 0.3], STYLE.office, 0.45, 3.5)
+    const box = CreateBox(`takeflight-facilities-${this.airport.id}`, { size: 1 }, this.scene)
+    box.material = kit.building
+    const mesh = boxes.build(box, this.root)
+    if (mesh) static_.push(mesh)
   }
 
   private buildWindsock(y0: number): { pivot: TransformNode; sock: Mesh } {

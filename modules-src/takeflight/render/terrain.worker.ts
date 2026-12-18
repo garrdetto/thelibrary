@@ -16,5 +16,7 @@ const scope = self as unknown as { onmessage: ((event: MessageEvent<TileRequest>
 scope.onmessage = (event) => {
   const { key, x0, z0, size } = event.data
   const data = buildTileData(x0, z0, size)
-  scope.postMessage({ key, data }, [data.positions.buffer, data.normals.buffer, data.colors.buffer, data.uvs.buffer, data.morph.buffer])
+  const transfer: Transferable[] = [data.positions.buffer, data.normals.buffer, data.colors.buffer, data.uvs.buffer, data.morph.buffer, data.splatA.buffer, data.splatB.buffer, data.field.buffer]
+  if (data.depth) transfer.push(data.depth.buffer)
+  scope.postMessage({ key, data }, transfer)
 }

@@ -67,9 +67,9 @@ const ROUTES_PER_DAY = 6
 const DAY_MS = 86400000
 
 export const AIRLINES: Record<AirlineId, Airline> = {
-  skylark: { id: 'skylark', name: 'Skylark Commuter', code: 'SKL', blurb: 'Short hops between the region’s fields in twins and turboprops.', requires: 'instrument', fleet: ['duet', 'sprite'], airports: ['harrow', 'ashby', 'corran', 'fenwick', 'halvard'], passengers: [1, 3] },
-  northline: { id: 'northline', name: 'Northline Regional', code: 'NLR', blurb: 'Scheduled turboprop service linking the towns to Halvard.', requires: 'commercial', fleet: ['sprite'], airports: ['halvard', 'ashby', 'corran', 'fenwick', 'harrow'], passengers: [3, 7] },
-  meridian: { id: 'meridian', name: 'Meridian Executive', code: 'MXA', blurb: 'Business jet charters between the larger airports.', requires: 'atp', fleet: ['vesta'], airports: ['halvard', 'corran', 'ashby', 'fenwick'], passengers: [3, 8] },
+  skylark: { id: 'skylark', name: 'Skylark Commuter', code: 'SKL', blurb: 'Short hops between the region’s fields in twins and turboprops.', requires: 'instrument', fleet: ['duet', 'sprite'], airports: ['harrow', 'ashby', 'corran', 'fenwick', 'halvard', 'caldercity', 'brackwater'], passengers: [1, 3] },
+  northline: { id: 'northline', name: 'Northline Regional', code: 'NLR', blurb: 'Scheduled turboprop service linking the towns to Halvard.', requires: 'commercial', fleet: ['sprite'], airports: ['halvard', 'ashby', 'corran', 'fenwick', 'harrow', 'caldercity'], passengers: [3, 7] },
+  meridian: { id: 'meridian', name: 'Meridian Executive', code: 'MXA', blurb: 'Business jet charters between the larger airports.', requires: 'atp', fleet: ['vesta'], airports: ['halvard', 'corran', 'ashby', 'fenwick', 'caldercity'], passengers: [3, 8] },
 }
 
 export const RANKS: readonly Rank[] = [
