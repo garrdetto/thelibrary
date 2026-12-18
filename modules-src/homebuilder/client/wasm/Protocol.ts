@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 8
+export const PROTOCOL_VERSION = 9
 
 export const CommandType = {
   SetQuality: 1,
@@ -68,7 +68,10 @@ export const PathEdging = { None: 0, Border: 1, Curb: 2 } as const
 export const DeckSide = { Front: 0, Left: 1, Right: 2, Back: 3 } as const
 export const DeckStyle = { Railings: 0xf, PostLights: 1 << 4, StairLights: 1 << 5 } as const
 
-export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3 } as const
+export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3, Gambrel: 4, Mansard: 5, Saltbox: 6, DutchGable: 7, Butterfly: 8 } as const
+
+/** Roof flags (native kRoofRidgeCaps…): ridge and hip caps, gutters, a dormer (walls down to the roof below) and its window. */
+export const RoofFlag = { RidgeCaps: 1 << 0, Gutters: 1 << 1, Dormer: 1 << 2, DormerWindow: 1 << 3 } as const
 
 /** Door styles (native doc::DoorStyle); garage doors start at FIRST_GARAGE_STYLE. Window styles (native doc::WindowStyle). */
 export const DoorStyle = {
@@ -87,7 +90,8 @@ export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
  * level, size[1] (height), thickness, finish (outside), finish2 (inside), and a wainscot on the outside: overhang its
  * height (0 for none) and style its finish. Doors and windows use host, position[0] (offset of the centre from the wall
  * start), position[1] (sill), size[0] (width), size[1] (height), finish and style (DoorStyle or WindowStyle). Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
- * overhang, level, finish (roofing) and finish2 (gable ends). Items use model (catalog index), size, level and either
+ * overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits, gutters, window trim) and flags
+ * (RoofFlag). Items use model (catalog index), size, level and either
  * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
  * position[1] (height above the floor) and position[2] (±1, the wall's side).
  */
@@ -108,10 +112,12 @@ export type ObjectRecord = {
   pitch: number
   overhang: number
   model: number
+  finish3: number
+  flags: number
 }
 
 export function emptyRecord(kind: number): ObjectRecord {
-  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0, model: 0 }
+  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0, model: 0, finish3: 0, flags: 0 }
 }
 
 export function copyRecord(object: ObjectRecord): ObjectRecord {
@@ -137,7 +143,7 @@ export type PickHit = {
   normal: [number, number, number]
 }
 
-export const OBJECT_RECORD_BYTES = 88
+export const OBJECT_RECORD_BYTES = 96
 
 export const ErrorCode = {
   NoAdapter: 1,
@@ -292,6 +298,8 @@ export function readObjectRecord(data: DataView, offset: number): ObjectRecord {
     pitch: f(76),
     overhang: f(80),
     model: data.getUint32(offset + 84, true),
+    finish3: data.getUint32(offset + 88, true),
+    flags: data.getUint32(offset + 92, true),
   }
 }
 
@@ -314,6 +322,8 @@ export function writeObjectRecord(view: DataView, offset: number, object: Object
   view.setFloat32(offset + 76, object.pitch, true)
   view.setFloat32(offset + 80, object.overhang, true)
   view.setUint32(offset + 84, object.model, true)
+  view.setUint32(offset + 88, object.finish3, true)
+  view.setUint32(offset + 92, object.flags, true)
 }
 
 export function readPick(heap: Uint8Array, base: number, kind: number): PickHit {

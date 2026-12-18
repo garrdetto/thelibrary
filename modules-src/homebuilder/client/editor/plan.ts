@@ -1,4 +1,4 @@
-import { DoorStyle, ObjectKind, emptyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, RoofFlag, RoofStyle, emptyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogIndex, catalogModel } from './catalog'
 import { finishes } from './finishes'
@@ -31,7 +31,8 @@ const ALIGN_REACH = 0.25
 const LENGTH_REACH = 0.2
 export type WallEnd = { id: number; end: 'a' | 'b' }
 
-const roofStyles = ['gable', 'hip', 'shed', 'flat'] as const
+const roofStyles = ['gable', 'hip', 'shed', 'flat', 'gambrel', 'mansard', 'saltbox', 'dutch-gable', 'butterfly'] as const
+const roofFeatures = ['ridge-caps', 'gutters', 'dormer', 'dormer-window'] as const
 
 export const levelElevation = (level: number) => level * STOREY_HEIGHT
 export const snapTo = (value: number, step: number) => Math.round(value / step) * step
@@ -100,6 +101,13 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         overhang: num(raw.overhang, 0.4),
         finish: finishIndex(raw.finish, 'roof-charcoal'),
         finish2: finishIndex(raw.gable, 'siding-grey'),
+        finish3: finishIndex(raw.trim, 'trim-white'),
+        flags: Array.isArray(raw.features)
+          ? raw.features.reduce((flags: number, key: unknown) => {
+              const bit = roofFeatures.indexOf(key as (typeof roofFeatures)[number])
+              return bit >= 0 ? flags | (1 << bit) : flags
+            }, 0)
+          : RoofFlag.RidgeCaps,
       }
     }
     case 'item': {
@@ -343,40 +351,40 @@ export function fitOpeningOffset(wall: ObjectRecord, offset: number, width: numb
   return round(Math.max(low, Math.min(high, snapTo(offset, GRID))))
 }
 
-/** A gable roof over the walls of `level`, its ridge along the longer side, sitting on the tallest wall. */
-export function roofOverWalls(plan: Plan, level: number): ObjectRecord | null {
-  const walls = plan.walls.filter((wall) => wall.level === level)
-  if (!walls.length) return null
-  let minX = Infinity
-  let maxX = -Infinity
-  let minZ = Infinity
-  let maxZ = -Infinity
-  let height = 0
-  for (const wall of walls) {
-    const half = wall.thickness / 2
-    for (const end of [wall.a, wall.b]) {
-      minX = Math.min(minX, end[0] - half)
-      maxX = Math.max(maxX, end[0] + half)
-      minZ = Math.min(minZ, end[1] - half)
-      maxZ = Math.max(maxZ, end[1] + half)
-    }
-    height = Math.max(height, wall.size[1])
-  }
-  const width = maxX - minX
-  const depth = maxZ - minZ
-  if (width < 0.5 || depth < 0.5) return null
-  const alongX = width >= depth
+export const DORMER_SPAN = 1.6
+/** How far a new dormer's eaves stand above the roof slope at its front wall. */
+const DORMER_RISE = 1.1
+const HIPPED = new Set<number>([RoofStyle.Hip, RoofStyle.Mansard, RoofStyle.DutchGable])
+
+/**
+ * A gable dormer on `roof` with its front wall where the slope was clicked (`point`, the slope's `normal`): its ridge runs up the
+ * slope, long enough that its back is buried in the roof, at the roof's own pitch. Null on a slope too flat or too near the ridge.
+ */
+export function dormerOn(roof: ObjectRecord, point: [number, number, number], normal: [number, number, number]): ObjectRecord | null {
+  const across = Math.hypot(normal[0], normal[2])
+  if (normal[1] <= 0.05 || across < 0.15 * normal[1]) return null
+  const slope = across / normal[1]
+  const down: Point = [normal[0] / across, normal[2] / across]
+  const pitch = Math.min(50, Math.max(20, roof.pitch || 30))
+  const ridge = (DORMER_SPAN / 2) * Math.tan((pitch * Math.PI) / 180)
+  const length = Math.min(8, Math.max(1.5, (DORMER_RISE + ridge) / slope + 0.4))
+  const span = HIPPED.has(roof.style) ? Math.min(roof.size[0], roof.size[2]) : roof.size[2]
+  const top = roof.position[1] + (span / 2) * Math.tan((roof.pitch * Math.PI) / 180)
+  if (point[1] + DORMER_RISE + ridge + 0.1 > top) return null
+  const yaw = ((Math.atan2(-down[1], down[0]) * 180) / Math.PI + 360) % 360
   return {
     ...emptyRecord(ObjectKind.Roof),
-    level,
-    position: [round((minX + maxX) / 2), round(levelElevation(level) + height), round((minZ + maxZ) / 2)],
-    yaw: alongX ? 0 : 90,
-    size: [round(alongX ? width : depth), 0, round(alongX ? depth : width)],
-    style: 0,
-    pitch: 30,
-    overhang: 0.4,
-    finish: finishIndex('roof-charcoal', 'roof-charcoal'),
-    finish2: finishIndex('siding-grey', 'siding-grey'),
+    level: roof.level,
+    position: [round(point[0] - (down[0] * length) / 2), round(point[1] + DORMER_RISE), round(point[2] - (down[1] * length) / 2)],
+    yaw: round(yaw),
+    size: [round(length), 0, DORMER_SPAN],
+    style: RoofStyle.Gable,
+    pitch,
+    overhang: 0.15,
+    finish: roof.finish,
+    finish2: roof.finish2,
+    finish3: roof.finish3,
+    flags: RoofFlag.RidgeCaps | RoofFlag.Dormer | RoofFlag.DormerWindow | (roof.flags & RoofFlag.Gutters),
   }
 }
 

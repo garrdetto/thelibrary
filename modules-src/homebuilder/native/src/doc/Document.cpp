@@ -77,6 +77,11 @@ constexpr FinishInfo kFinishes[] = {
   {"wood-cedar", "Wood, natural cedar", {{0.6f, 0.38f, 0.22f}, 0.8f, 0.0f, SurfaceClass::Matte, "decking"}},
   {"metal-black", "Metal, black aluminium", {{0.05f, 0.05f, 0.055f}, 0.4f, 1.0f, SurfaceClass::Glossy, "steel"}},
   {"metal-bronze", "Metal, dark bronze", {{0.2f, 0.14f, 0.09f}, 0.4f, 1.0f, SurfaceClass::Glossy, "steel"}},
+  {"roof-brown", "Roofing, weathered brown", recoloured({{0.27f, 0.2f, 0.15f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
+  {"roof-slate", "Roofing, slate grey", recoloured({{0.33f, 0.35f, 0.38f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
+  {"roof-black", "Roofing, black", recoloured({{0.07f, 0.07f, 0.075f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
+  {"roof-green", "Roofing, forest green", recoloured({{0.15f, 0.25f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
+  {"roof-red", "Roofing, terracotta red", recoloured({{0.45f, 0.19f, 0.12f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -182,7 +187,7 @@ bool Object::operator==(const Object& other) const {
   return id == other.id && kind == other.kind && name == other.name && position == other.position && yawDegrees == other.yawDegrees &&
     size == other.size && finish == other.finish && finish2 == other.finish2 && level == other.level && host == other.host &&
     style == other.style && a == other.a && b == other.b && thickness == other.thickness && pitch == other.pitch && overhang == other.overhang &&
-    model == other.model;
+    model == other.model && finish3 == other.finish3 && flags == other.flags;
 }
 
 Object* Document::find(ObjectId id) {
@@ -212,7 +217,8 @@ std::string_view kindKey(ObjectKind kind) {
 
 namespace {
 
-constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat"};
+constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat", "gambrel", "mansard", "saltbox", "dutch-gable", "butterfly"};
+constexpr std::string_view kRoofFlagKeys[] = {"ridge-caps", "gutters", "dormer", "dormer-window"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
   for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
@@ -349,6 +355,9 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.style = object.style < kRoofStyleCount ? object.style : 0;
       clean.pitch = clampMm(object.pitch, 0.0f, kMaxPitch);
       clean.overhang = clampMm(object.overhang, 0.0f, kMaxOverhang);
+      clean.finish3 = object.finish3 < kFinishCount ? object.finish3 : 0;
+      clean.flags = object.flags & kRoofFlagMask;
+      if (!(clean.flags & kRoofDormer)) clean.flags &= ~kRoofDormerWindow;
       break;
     }
     case ObjectKind::Item: {
@@ -622,6 +631,12 @@ std::string toJson(const Document& document) {
         yyjson_mut_obj_add_real(doc, item, "overhang", object.overhang);
         writeFinish(doc, item, "finish", object.finish);
         writeFinish(doc, item, "gable", object.finish2);
+        writeFinish(doc, item, "trim", object.finish3);
+        yyjson_mut_val* features = yyjson_mut_arr(doc);
+        for (uint32_t bit = 0; bit < std::size(kRoofFlagKeys); ++bit) {
+          if (object.flags & (1u << bit)) yyjson_mut_arr_add_strn(doc, features, kRoofFlagKeys[bit].data(), kRoofFlagKeys[bit].size());
+        }
+        yyjson_mut_obj_add_val(doc, item, "features", features);
         break;
       }
       case ObjectKind::Item: {
@@ -862,6 +877,22 @@ LoadResult fromJson(std::string_view json, Document& out) {
           object.overhang = number("overhang", 0.4);
           object.finish = finishOf("finish", defaultFinish("roof-charcoal"));
           object.finish2 = finishOf("gable", defaultFinish("siding-grey"));
+          object.finish3 = finishOf("trim", defaultFinish("trim-white"));
+          if (yyjson_val* features = yyjson_obj_get(item, "features"); features && yyjson_is_arr(features)) {
+            size_t index = 0;
+            size_t count = 0;
+            yyjson_val* feature = nullptr;
+            yyjson_arr_foreach(features, index, count, feature) {
+              if (!yyjson_is_str(feature)) continue;
+              const std::string_view key(yyjson_get_str(feature), yyjson_get_len(feature));
+              for (uint32_t bit = 0; bit < std::size(kRoofFlagKeys); ++bit) {
+                if (kRoofFlagKeys[bit] == key) object.flags |= 1u << bit;
+              }
+            }
+          } else if (schema < 8) {
+            // Roofs from before schema 8 had no caps or gutters to choose; they open with ridge caps, as new roofs do.
+            object.flags = kRoofRidgeCaps;
+          }
           break;
         }
         case ObjectKind::Item: {

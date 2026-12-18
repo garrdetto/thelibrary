@@ -53,6 +53,11 @@ export const finishes = [
   { key: 'wood-cedar', label: 'Wood, natural cedar' },
   { key: 'metal-black', label: 'Metal, black aluminium' },
   { key: 'metal-bronze', label: 'Metal, dark bronze' },
+  { key: 'roof-brown', label: 'Roofing, weathered brown' },
+  { key: 'roof-slate', label: 'Roofing, slate grey' },
+  { key: 'roof-black', label: 'Roofing, black' },
+  { key: 'roof-green', label: 'Roofing, forest green' },
+  { key: 'roof-red', label: 'Roofing, terracotta red' },
 ] as const
 
 export type FinishKey = (typeof finishes)[number]['key']
@@ -67,6 +72,8 @@ export const finishGroups = {
   door: ['wood-oak', 'wood-walnut', 'wood-cedar', 'trim-white', 'paint-black', 'paint-red', 'paint-navy', 'paint-green', 'paint-grey', 'paint-almond', 'paint-sage', 'metal-steel', 'metal-black', 'metal-bronze'],
   garage: ['trim-white', 'paint-almond', 'paint-grey', 'paint-black', 'paint-navy', 'paint-green', 'paint-red', 'wood-cedar', 'wood-walnut', 'wood-oak', 'metal-steel', 'metal-black', 'metal-bronze'],
   frame: ['trim-white', 'paint-almond', 'paint-black', 'paint-grey', 'metal-black', 'metal-bronze', 'metal-steel', 'wood-oak', 'wood-walnut'],
+  roofing: ['roof-charcoal', 'roof-black', 'roof-slate', 'roof-brown', 'roof-green', 'roof-red', 'metal-steel', 'metal-black', 'metal-bronze'],
+  trim: ['trim-white', 'paint-almond', 'paint-grey', 'paint-black', 'paint-navy', 'paint-green', 'paint-red', 'metal-black', 'metal-bronze', 'metal-steel', 'wood-cedar'],
 } as const satisfies Record<string, readonly FinishKey[]>
 
 export type FinishGroup = keyof typeof finishGroups
