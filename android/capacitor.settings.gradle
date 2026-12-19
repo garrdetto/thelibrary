@@ -4,4 +4,4 @@ project(':capacitor-android').projectDir = new File('../node_modules/.pnpm/@capa
 
 
 include ':capacitor-trancee-nearby-connections'
-project(':capacitor-trancee-nearby-connections').projectDir = new File('../node_modules/.pnpm/@capacitor-trancee+nearby-connections@0.2.6_patch_hash=d6b70c4cee5d3af144823f317bd8b566_3f362a3ca1225de5ca303429b1424e16/node_modules/@capacitor-trancee/nearby-connections/android')
+project(':capacitor-trancee-nearby-connections').projectDir = new File('../node_modules/.pnpm/@capacitor-trancee+nearby-connections@0.2.6_@capacitor+core@9.2.0/node_modules/@capacitor-trancee/nearby-connections/android')

@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@capacitor-trancee/nearby-connections@0.2.6':
-    hash: d6b70c4cee5d3af144823f317bd8b566a899288200ca5478a0361f85af44577d
-    path: patches/@capacitor-trancee__nearby-connections@0.2.6.patch
-
 importers:
 
   .:
@@ -24,7 +19,7 @@ importers:
         version: 9.34.0(@babylonjs/core@9.34.0)(babylonjs-gltf2interface@9.34.0)
       '@capacitor-trancee/nearby-connections':
         specifier: 0.2.6
-        version: 0.2.6(patch_hash=d6b70c4cee5d3af144823f317bd8b566a899288200ca5478a0361f85af44577d)(@capacitor/core@9.2.0)
+        version: 0.2.6(@capacitor/core@9.2.0)
       '@capacitor/core':
         specifier: ^9.2.0
         version: 9.2.0
@@ -3973,7 +3968,7 @@ snapshots:
 
   '@braintree/sanitize-url@7.1.2': {}
 
-  '@capacitor-trancee/nearby-connections@0.2.6(patch_hash=d6b70c4cee5d3af144823f317bd8b566a899288200ca5478a0361f85af44577d)(@capacitor/core@9.2.0)':
+  '@capacitor-trancee/nearby-connections@0.2.6(@capacitor/core@9.2.0)':
     dependencies:
       '@capacitor/core': 9.2.0
 
