@@ -21,6 +21,9 @@
     "engine:smoke": "node scripts/engine-smoke.mjs",
     "preview": "vite preview",
     "deploy": "pnpm build && wrangler deploy",
+    "android:web": "tsx scripts/android-web.ts",
+    "android:sync": "pnpm android:web && cap sync android",
+    "android:apk": "pnpm android:sync && cd android && ./gradlew assembleDebug",
     "axiom:worker": "tsx scripts/axiom-tracker/index.ts",
     "axiom:login": "tsx scripts/axiom-tracker/axiom-collector.ts --login",
     "axiom:reset-research": "tsx scripts/axiom-tracker/reset-research.ts",
@@ -35,6 +38,8 @@
     "@babylonjs/core": "9.34.0",
     "@babylonjs/havok": "1.3.14",
     "@babylonjs/loaders": "9.34.0",
+    "@capacitor-trancee/nearby-connections": "0.2.6",
+    "@capacitor/core": "^9.2.0",
     "@cloudflare/vite-plugin": "latest",
     "@dimforge/rapier3d-compat": "0.14.0",
     "@formulajs/formulajs": "^4.6.1",
@@ -84,6 +89,8 @@
     "zod": "4.3.6"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/d3-geo": "^3.1.1",
     "@types/geojson": "^7946.0.16",
@@ -103,6 +110,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "better-sqlite3"
-    ]
+    ],
+    "patchedDependencies": {
+      "@capacitor-trancee/nearby-connections@0.2.6": "patches/@capacitor-trancee__nearby-connections@0.2.6.patch"
+    }
   }
 }
