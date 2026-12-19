@@ -50,18 +50,33 @@ TEST_CASE("glb: garbage is refused") {
 }
 
 TEST_CASE("ktx2: the baked texture sets transcode to every GPU format") {
-  const std::vector<uint8_t> bytes = test::readFile(std::string(FP_REPO_DIR) + "/public/modules/maplestreet-hd/textures/asphalt-albedo.ktx2");
-  if (bytes.empty()) { std::printf("  (texture sets not baked yet)\n"); return; }
-  for (GpuTexFormat f : {GpuTexFormat::RGBA8, GpuTexFormat::BC7, GpuTexFormat::ASTC4x4, GpuTexFormat::ETC2}) {
-    TexImage img;
-    std::string error;
-    const bool ok = transcodeKtx2(bytes.data(), bytes.size(), f, img, error);
-    if (!ok) std::printf("  %s\n", error.c_str());
-    CHECK(ok);
-    CHECK(img.levels.size() >= 8);
-    CHECK(img.levels[0].width >= 256);
-    CHECK(!img.levels[0].data.empty());
-  }
+  const char* layers[] = {"asphalt", "concrete", "grass", "dirt", "rock", "brick", "siding", "shingle", "stucco", "wood", "bark", "leaves"};
+  for (const char* layer : layers)
+    for (const bool detail : {false, true}) {
+      const std::string name = std::string(layer) + (detail ? "-detail.ktx2" : "-albedo.ktx2");
+      const std::vector<uint8_t> bytes = test::readFile(std::string(FP_REPO_DIR) + "/public/modules/maplestreet/hd/textures/" + name);
+      CHECK(!bytes.empty());
+      if (bytes.empty()) { std::printf("  missing %s\n", name.c_str()); continue; }
+      for (GpuTexFormat f : {GpuTexFormat::RGBA8, GpuTexFormat::BC7, GpuTexFormat::ASTC4x4, GpuTexFormat::ETC2}) {
+        TexImage img;
+        std::string error;
+        const bool ok = transcodeKtx2(bytes.data(), bytes.size(), f, img, error);
+        if (!ok) std::printf("  %s: %s\n", name.c_str(), error.c_str());
+        CHECK(ok);
+        if (!ok) continue;
+        // Albedo 512² with 10 mips, detail 256² with 9 (Materials.h).
+        CHECK(img.levels.size() >= (detail ? 9u : 10u));
+        CHECK(img.levels[0].width == (detail ? 256u : 512u));
+        CHECK(!img.levels[0].data.empty());
+        if (f == GpuTexFormat::RGBA8 && !detail) {
+          // Albedo sets are baked around a linear mean of 0.5 (sRGB ~188) so the material tint sets the average.
+          double sum = 0;
+          for (size_t i = 0; i < img.levels[0].data.size(); i += 4) sum += img.levels[0].data[i + 1];
+          const double mean = sum / double(img.levels[0].data.size() / 4);
+          CHECK(mean > 165 && mean < 205);
+        }
+      }
+    }
   const uint8_t junk[16] = {};
   TexImage img;
   std::string error;

@@ -19,6 +19,12 @@ export const KIND_ORDER = ['gas', 'dealer', 'diner', 'cafe', 'grocery', 'hardwar
 /** Main St and Commerce St carry the double yellow line and white edge lines (as in src/world/Roads.ts). */
 const MAJOR_ROADS = new Set([0, 5]);
 
+/** A kind the renderer doesn't know yet (a new shop type) is drawn as a plain retail front. */
+export function kindIndex(kind: string) {
+  const i = KIND_ORDER.indexOf(kind as (typeof KIND_ORDER)[number]);
+  return i >= 0 ? i : KIND_ORDER.indexOf('retail');
+}
+
 function seedOf(id: string) {
   let h = 2166136261;
   for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -67,8 +73,7 @@ export function buildWorldPack(): Float32Array {
   ];
   out.push(buildings.length);
   for (const b of buildings) {
-    const kind = KIND_ORDER.indexOf(b.kind as (typeof KIND_ORDER)[number]);
-    out.push(b.x, b.z, b.w, b.d, b.h, b.facing === '+z' ? 1 : -1, ...rgb(b.color), Math.max(0, kind), b.lite ? 1 : 0, seedOf(b.id));
+    out.push(b.x, b.z, b.w, b.d, b.h, b.facing === '+z' ? 1 : -1, ...rgb(b.color), kindIndex(b.kind), b.lite ? 1 : 0, seedOf(b.id));
   }
 
   out.push(lots.length);

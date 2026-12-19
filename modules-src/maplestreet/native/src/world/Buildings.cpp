@@ -22,6 +22,13 @@ struct Opening {
   OpenKind kind;
 };
 
+/** Glass colour for one opening: white, with a per-window random in alpha (the shader lights some panes at night). */
+uint32_t paneColor(const Face& f, const Opening& o) {
+  const Vec3 c = f.at((o.x0 + o.x1) * 0.5f, (o.y0 + o.y1) * 0.5f);
+  const uint32_t h = hash32(uint32_t(int32_t(std::lround(c.x * 4))) * 73856093u ^ uint32_t(int32_t(std::lround(c.y * 4))) * 19349663u ^ uint32_t(int32_t(std::lround(c.z * 4))) * 83492791u);
+  return packColor({1, 1, 1}, float(h & 0xff) / 255.0f);
+}
+
 struct Style {
   Mat wall = MatBrick;
   uint32_t wallColor = 0xffffffff;
@@ -101,12 +108,12 @@ void detailOpening(Mesh& m, const Face& f, const Opening& o, const Style& s, int
     wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, MatWood, s.doorColor, depth);
     if (lod == 0) {
       const float w = o.x1 - o.x0, h = o.y1 - o.y0;
-      faceBox(m, f, o.x0 + w * 0.15f, o.x1 - w * 0.15f, o.y0 + h * 0.58f, o.y1 - h * 0.08f, depth, depth + 0.02f, MatGlass, packColor({1, 1, 1}));
+      faceBox(m, f, o.x0 + w * 0.15f, o.x1 - w * 0.15f, o.y0 + h * 0.58f, o.y1 - h * 0.08f, depth, depth + 0.02f, MatGlass, paneColor(f, o));
       faceBox(m, f, o.x0 + w * 0.15f, o.x1 - w * 0.15f, o.y0 + h * 0.1f, o.y0 + h * 0.48f, depth, depth + 0.03f, MatWood, s.doorColor);
       faceBox(m, f, o.x1 - w * 0.16f, o.x1 - w * 0.1f, o.y0 + h * 0.47f, o.y0 + h * 0.5f, depth, depth + 0.07f, MatChrome, packColor({1, 1, 1}));
     }
   } else {
-    wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, pane, packColor({1, 1, 1}), depth + 0.03f);
+    wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, pane, paneColor(f, o), depth + 0.03f);
   }
   if (lod > 0) return;
   // Frame inside the reveal, then mullions.
@@ -310,7 +317,7 @@ void buildCommercial(const PackBuilding& b, int lod, Mesh& out) {
       wallPanel(m, f, 0, 0, f.w, f.h, s.wall, s.wallColor);
       for (const Opening& o : open) {
         const Mat pane = o.kind == OpenKind::Door ? MatWood : o.kind == OpenKind::Garage ? MatTrim : o.kind == OpenKind::Curtain ? MatGlassDark : MatGlass;
-        wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, pane, o.kind == OpenKind::Door || o.kind == OpenKind::Garage ? s.doorColor : packColor({1, 1, 1}), 0.012f);
+        wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, pane, o.kind == OpenKind::Door || o.kind == OpenKind::Garage ? s.doorColor : paneColor(f, o), 0.012f);
       }
       continue;
     }
@@ -494,7 +501,7 @@ void buildHouse(const PackLot& lot, int lod, Mesh& out) {
     }
     if (lod == 1) {
       wallPanel(m, f, 0, 0, f.w, f.h, s.wall, s.wallColor);
-      for (const Opening& o : open) wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, o.kind == OpenKind::Door ? MatWood : MatGlass, o.kind == OpenKind::Door ? s.doorColor : packColor({1, 1, 1}), 0.012f);
+      for (const Opening& o : open) wallPanel(m, f, o.x0, o.y0, o.x1, o.y1, o.kind == OpenKind::Door ? MatWood : MatGlass, o.kind == OpenKind::Door ? s.doorColor : paneColor(f, o), 0.012f);
       continue;
     }
     wallWithOpenings(m, f, open, s.wall, s.wallColor);

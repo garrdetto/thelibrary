@@ -61,8 +61,9 @@ void Terrain::build(const WorldPack& pack, const RoadNetwork& roads) {
   const float texel = 2 * kInnerHalf / kSplatSize;
   std::vector<uint8_t> lotMask(size_t(kSplatSize) * kSplatSize, 0), paveMask(size_t(kSplatSize) * kSplatSize, 0);
   auto raster = [&](std::vector<uint8_t>& mask, const RectXZ& r, uint8_t value) {
-    const int x0 = std::max(0, int(std::floor((r.x0() + kInnerHalf) / texel))), x1 = std::min(kSplatSize - 1, int(std::floor((r.x1() + kInnerHalf) / texel)));
-    const int z0 = std::max(0, int(std::floor((r.z0() + kInnerHalf) / texel))), z1 = std::min(kSplatSize - 1, int(std::floor((r.z1() + kInnerHalf) / texel)));
+    // Texels whose centres fall inside the rectangle, so the bilinear edge lands on the rectangle's edge.
+    const int x0 = std::max(0, int(std::ceil((r.x0() + kInnerHalf) / texel - 0.5f))), x1 = std::min(kSplatSize - 1, int(std::floor((r.x1() + kInnerHalf) / texel - 0.5f)));
+    const int z0 = std::max(0, int(std::ceil((r.z0() + kInnerHalf) / texel - 0.5f))), z1 = std::min(kSplatSize - 1, int(std::floor((r.z1() + kInnerHalf) / texel - 0.5f)));
     for (int z = z0; z <= z1; ++z)
       for (int x = x0; x <= x1; ++x) mask[size_t(z) * kSplatSize + x] = value;
   };

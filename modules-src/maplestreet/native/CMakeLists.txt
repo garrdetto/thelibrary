@@ -3,7 +3,7 @@ project(foxplains_hd LANGUAGES C CXX)
 
 # FP_TARGET: web (the page, Emscripten + WebGPU), tests (world and asset unit tests, host or Emscripten/Node),
 # tools (host tools that bake the KTX2 texture sets).
-set(FP_TARGET "web" CACHE STRING "web, tests or tools")
+set(FP_TARGET "web" CACHE STRING "web, tests, tools or native")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,28 @@ if(FP_TARGET STREQUAL "tests")
 endif()
 
 if(FP_TARGET STREQUAL "tools")
+  # fp_texgen bakes the tiling texture sets as PNGs; basisu (from Dependencies.cmake) encodes them to KTX2.
+  add_executable(fp_texgen tools/texgen.cpp)
+  target_include_directories(fp_texgen PRIVATE src)
+  target_link_libraries(fp_texgen PRIVATE fp_core)
+  target_compile_options(fp_texgen PRIVATE ${FP_COMMON_FLAGS})
+  return()
+endif()
+
+if(FP_TARGET STREQUAL "native")
+  # Native desktop build of the renderer (headless; see src/platform/native/headless.cpp). FP_WEBGPU_INCLUDE holds
+  # webgpu/webgpu.h and webgpu/webgpu_cpp.h (the emdawnwebgpu package Emscripten downloads has both),
+  # FP_WEBGPU_LIB the wgpu-native or Dawn shared library.
+  set(FP_WEBGPU_INCLUDE "" CACHE STRING "Directories with webgpu/webgpu.h and webgpu/webgpu_cpp.h")
+  set(FP_WEBGPU_LIB "" CACHE FILEPATH "wgpu-native or Dawn shared library")
+  include(cmake/Shaders.cmake)
+  add_executable(foxplains_headless
+    src/gpu/Device.cpp src/gpu/Gpu.cpp src/render/Sky.cpp src/render/Materials.cpp src/render/Renderer.cpp src/platform/native/headless.cpp)
+  fp_embed_shaders(foxplains_headless)
+  target_include_directories(foxplains_headless PRIVATE src ${FP_WEBGPU_INCLUDE})
+  target_include_directories(fp_core PRIVATE ${FP_WEBGPU_INCLUDE})
+  target_link_libraries(foxplains_headless PRIVATE fp_core ${FP_WEBGPU_LIB})
+  target_compile_options(foxplains_headless PRIVATE ${FP_COMMON_FLAGS} -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
   return()
 endif()
 
@@ -78,8 +100,8 @@ target_compile_options(foxplains PRIVATE ${FP_PAGE_FLAGS} -Wall -Wextra -Wno-unu
 
 set(FP_EXPORTS
   _fp_version _fp_alloc _fp_free
-  _fp_init _fp_resize _fp_frame _fp_set_quality _fp_set_camera _fp_set_sun
-  _fp_world_load _fp_texture_upload _fp_model_upload _fp_stats _fp_message _fp_state
+  _fp_init _fp_resize _fp_frame _fp_set_quality _fp_set_camera _fp_set_sun _fp_set_hour
+  _fp_world_load _fp_texture_upload _fp_model_upload _fp_glb_images _fp_stats _fp_message _fp_state
 )
 list(JOIN FP_EXPORTS "," FP_EXPORTS_JOINED)
 

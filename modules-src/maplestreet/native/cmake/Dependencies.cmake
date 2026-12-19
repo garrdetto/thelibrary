@@ -94,7 +94,8 @@ add_library(fp_basisu_transcoder STATIC
 )
 target_include_directories(fp_basisu_transcoder SYSTEM PUBLIC ${basisu_SOURCE_DIR}/transcoder ${basisu_SOURCE_DIR}/zstd)
 target_compile_definitions(fp_basisu_transcoder PUBLIC BASISD_SUPPORT_KTX2=1 BASISD_SUPPORT_KTX2_ZSTD=1 BASISD_SUPPORT_PVRTC1=0 BASISD_SUPPORT_PVRTC2=0 BASISD_SUPPORT_ATC=0 BASISD_SUPPORT_FXT1=0)
-target_compile_options(fp_basisu_transcoder PRIVATE ${FP_DEP_FLAGS})
+# basisu_containers_impl.h calls std::terminate without including <exception> (fine under exceptions, not without).
+target_compile_options(fp_basisu_transcoder PRIVATE ${FP_DEP_FLAGS} $<$<COMPILE_LANGUAGE:CXX>:-include exception>)
 
 if(FP_TARGET STREQUAL "tools")
   # The Basis Universal encoder and its basisu command-line tool bake the texture sets (host only).
