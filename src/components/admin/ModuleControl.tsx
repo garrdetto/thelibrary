@@ -34,10 +34,10 @@ const has = (spec: ModuleTuningSpec, key: string) => spec.fields.some(field => f
 const pick = (spec: ModuleTuningSpec, values: TuningValues) => Object.fromEntries(Object.entries(values).filter(([key]) => has(spec, key)))
 
 const PRESETS: Preset[] = [
-  { id: 'performance', label: 'Smooth on slow devices', help: 'Low and Medium only, no post effects, smaller shadows, fewer pixels and particles.', values: spec => pick(spec, { 'graphics.max': 'medium', 'graphics.post': false, 'graphics.shadowCap': '1024', 'graphics.resolution': 0.8, 'effects.particles': 0.5, 'graphics.boardTexture': '1024' }) },
-  { id: 'showcase', label: 'Showcase', help: 'Starts on High with every tier offered, full shadows and post effects.', values: spec => pick(spec, { 'graphics.default': 'high', 'graphics.min': 'low', 'graphics.max': 'ultra', 'graphics.post': true, 'graphics.shadows': true, 'graphics.shadowCap': 'tier' }) },
-  { id: 'easier', label: 'Easier', help: 'Friendlier physics and gentler opponents for new players.', values: spec => pick(spec, { 'difficulty.damage': 0.7, 'difficulty.aiAggression': 0.75, 'difficulty.aiAim': 0.75, 'difficulty.cup': 1.4, 'difficulty.window': 1.4, 'difficulty.miss': 0.6, 'difficulty.wind': 4, 'difficulty.pub': 0.6, 'difficulty.league': 0.35, 'difficulty.county': 0.18, 'difficulty.pro': 0.08 }) },
-  { id: 'harder', label: 'Harder', help: 'Tougher opponents, more damage and tighter timing.', values: spec => pick(spec, { 'difficulty.damage': 1.4, 'difficulty.parts': 1.3, 'difficulty.aiAggression': 1.25, 'difficulty.aiAim': 1.25, 'difficulty.cup': 0.85, 'difficulty.window': 0.7, 'difficulty.miss': 1.4, 'difficulty.wind': 11, 'difficulty.pub': 0.35, 'difficulty.league': 0.18, 'difficulty.county': 0.08, 'difficulty.pro': 0.02 }) },
+  { id: 'performance', label: 'Smooth on slow devices', help: 'Low and Medium only, no post effects, smaller shadows, fewer pixels and particles.', values: spec => pick(spec, { 'graphics.max': spec.id === 'shorttrack' ? 'med' : 'medium', 'graphics.post': false, 'graphics.shadowCap': '1024', 'graphics.resolution': 0.8, 'effects.particles': 0.5, 'graphics.boardTexture': '1024', 'graphics.scaleMax': 0.75, 'graphics.texCap': '2k', 'graphics.shadows': false }) },
+  { id: 'showcase', label: 'Showcase', help: 'Starts on High with every tier offered, full shadows and post effects.', values: spec => pick(spec, { 'graphics.default': 'high', 'graphics.min': 'low', 'graphics.max': spec.id === 'shorttrack' ? 'high' : 'ultra', 'graphics.post': true, 'graphics.shadows': true, 'graphics.shadowCap': spec.id === 'quarry' ? '4096' : 'tier', 'graphics.texCap': '4k', 'graphics.scaleMax': 1 }) },
+  { id: 'easier', label: 'Easier', help: 'Friendlier physics and gentler opponents for new players.', values: spec => pick(spec, { 'difficulty.damage': 0.7, 'difficulty.aiAggression': 0.75, 'difficulty.aiAim': 0.75, 'difficulty.cup': 1.4, 'difficulty.window': 1.4, 'difficulty.miss': 0.6, 'difficulty.wind': 4, 'difficulty.pub': 0.6, 'difficulty.league': 0.35, 'difficulty.county': 0.18, 'difficulty.pro': 0.08, 'difficulty.tension': 0.75, 'difficulty.fishFight': 0.7, 'difficulty.lineWear': 0.6, 'difficulty.sway': 0.6, 'difficulty.throwHook': 35, 'difficulty.ai': 'easy' }) },
+  { id: 'harder', label: 'Harder', help: 'Tougher opponents, more damage and tighter timing.', values: spec => pick(spec, { 'difficulty.damage': 1.4, 'difficulty.parts': 1.3, 'difficulty.aiAggression': 1.25, 'difficulty.aiAim': 1.25, 'difficulty.cup': 0.85, 'difficulty.window': 0.7, 'difficulty.miss': 1.4, 'difficulty.wind': 11, 'difficulty.pub': 0.35, 'difficulty.league': 0.18, 'difficulty.county': 0.08, 'difficulty.pro': 0.02, 'difficulty.tension': 1.3, 'difficulty.fishFight': 1.4, 'difficulty.lineWear': 1.5, 'difficulty.sway': 1.5, 'difficulty.throwHook': 12, 'difficulty.ai': 'hard' }) },
 ]
 
 async function readError(response: Response) {
@@ -235,9 +235,9 @@ export default function ModuleControl() {
         {closed && <span className="mcc-tag is-warn">{accessOf(live).enabled ? 'Administrators only' : 'Closed to players'}</span>}
         <span className="mcc-count">{changedCount ? `${changedCount} setting${changedCount === 1 ? '' : 's'} off the defaults` : 'Running as built'}</span>
       </div>
-      {!spec.engine && <p className="adm-help">{row?.title ?? 'This module'} isn’t built on the shared 3D engine, so only its access controls are offered here.{selected === 'shorttrack' ? ' Its handling is in Short Track Showdown → Handling.' : ''}</p>}
+      {!row?.tuned && <p className="adm-help">{row?.title ?? 'This module'} only has its access controls here so far.</p>}
       {spec.note && <p className="adm-help">{spec.note}</p>}
-      {spec.engine && <div className="mcc-presets" aria-label="Presets">
+      {row?.tuned && <div className="mcc-presets" aria-label="Presets">
         <Wand2 size={16} aria-hidden/>
         {PRESETS.map(preset => {
           const values = preset.values(spec)
@@ -270,7 +270,7 @@ export default function ModuleControl() {
           <button type="button" className="adm-btn adm-btn-ghost" onClick={() => fileInput.current?.click()}><Upload size={16} aria-hidden/> Import</button>
           <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importProfile(file) }}/>
           {row && <a className="adm-btn adm-btn-ghost" href={row.src} target="_blank" rel="noopener">Open {row.title} <ExternalLink size={15} aria-hidden/></a>}
-          {row && spec.engine && <a className="adm-btn adm-btn-ghost" href={`${row.src}?tuning=off`} target="_blank" rel="noopener" title="Opens the module as built, ignoring the live settings (administrators only)">Compare as built <ExternalLink size={15} aria-hidden/></a>}
+          {row?.tuned && <a className="adm-btn adm-btn-ghost" href={`${row.src}?tuning=off`} target="_blank" rel="noopener" title="Opens the module as built, ignoring the live settings (administrators only)">Compare as built <ExternalLink size={15} aria-hidden/></a>}
         </div>
       </div>
       <p className="sth-status" role="status" aria-live="polite">{status || (dirty ? 'Unpublished changes.' : record ? `Live since ${new Date(record.updatedAt).toLocaleString()}${record.by ? ` by ${record.by}` : ''}.` : `${row?.title ?? 'This module'} runs as built.`)}</p>

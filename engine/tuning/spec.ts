@@ -3,7 +3,7 @@
  * administrator can tune, and the pure helpers that check saved values and write them into a module's config at boot. Renderer-free and
  * DOM-free so the Worker route, the admin page and the modules all share it. Every field's default is the module as built, so an empty
  * profile changes nothing. Access fields apply to every module (the hub reads them too); engine and per-module fields apply to the shared
- * engine modules listed in `TUNED_MODULES`.
+ * engine modules in `TUNED_MODULES`; Rack & Reel, Quarry Works and Short Track Showdown have their own fields without the engine ones.
  */
 
 export type TuningValue = number | boolean | string
@@ -201,11 +201,72 @@ const DARTS: readonly TuningField[] = [
   { key: 'graphics.slowFps', kind: 'number', group: 'graphics', label: 'Sharpness drops below', default: 45, min: 20, max: 60, step: 1, unit: 'fps', op: 'set', integer: true, targets: ['config.board.slowFps'], help: 'On the sharp tiers, the frame rate under which the page stops supersampling to keep up.' },
 ]
 
-const MODULE_FIELDS: Readonly<Record<string, { fields: readonly TuningField[]; skip?: readonly string[]; note?: string }>> = {
+const tierChoice = (key: string, label: string, def: string, help: string, targets: readonly string[] = []): ChoiceField => ({ key, kind: 'choice', group: 'graphics', label, default: def, options: tierOptions, targets, help })
+
+const RACKREEL: readonly TuningField[] = [
+  { key: 'graphics.shadows', kind: 'toggle', group: 'graphics', label: 'Shadows for new players', default: false, targets: ['graphics.shadows'], help: 'Whether shadows start on for anyone who has not set them in the pause menu. Players can still switch them.' },
+  { key: 'physics.utvSpeed', kind: 'number', group: 'physics', label: 'UTV top speed', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', op: 'scale', targets: ['atv.maxForward', 'atv.maxReverse'], help: 'Scales how fast the UTV goes, forward and in reverse.' },
+  { key: 'physics.utvAccel', kind: 'number', group: 'physics', label: 'UTV acceleration', default: 1, min: 0.4, max: 2.5, step: 0.05, unit: '×', op: 'scale', targets: ['atv.accel'], help: 'Scales how quickly the UTV picks up speed.' },
+  { key: 'physics.utvBrakes', kind: 'number', group: 'physics', label: 'UTV brakes', default: 1, min: 0.3, max: 3, step: 0.05, unit: '×', op: 'scale', targets: ['atv.brake'], help: 'Scales the UTV’s braking.' },
+  { key: 'physics.utvSteer', kind: 'number', group: 'physics', label: 'UTV steering', default: 1, min: 0.5, max: 1.5, step: 0.05, unit: '×', op: 'scale', targets: ['atv.maxSteer'], help: 'Scales how far the UTV’s front wheels turn.' },
+  { key: 'physics.utvClimb', kind: 'number', group: 'physics', label: 'UTV climbing', default: 1, min: 0.5, max: 1.6, step: 0.05, unit: '×', op: 'scale', targets: ['atv.maxClimb'], help: 'Scales the steepest slope the UTV can drive up.' },
+  { key: 'physics.utvSuspension', kind: 'number', group: 'physics', label: 'UTV suspension', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', op: 'scale', targets: ['atv.spring', 'atv.damping'], help: 'Scales the UTV’s springs and dampers together. Softer bounces more on the trails.' },
+  { key: 'physics.boatSpeed', kind: 'number', group: 'physics', label: 'Boat top speed', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', op: 'scale', targets: ['boat.maxForward', 'boat.maxReverse'], help: 'Scales how fast the bass boat goes, forward and in reverse.' },
+  { key: 'physics.boatAccel', kind: 'number', group: 'physics', label: 'Boat acceleration', default: 1, min: 0.4, max: 2.5, step: 0.05, unit: '×', op: 'scale', targets: ['boat.accel'], help: 'Scales how quickly the boat picks up speed.' },
+  { key: 'physics.boatTurn', kind: 'number', group: 'physics', label: 'Boat turning', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', op: 'scale', targets: ['boat.turnRate'], help: 'Scales how fast the boat turns.' },
+  { key: 'physics.waves', kind: 'number', group: 'physics', label: 'Boat rocking', default: 1, min: 0, max: 3, step: 0.05, unit: '×', op: 'scale', targets: ['boat.bobAmplitude', 'boat.pitchAmplitude', 'boat.rollAmplitude'], help: 'Scales how much the boat bobs, pitches and rolls on the water. 0 holds it still.' },
+  { key: 'difficulty.reelSpeed', kind: 'number', group: 'difficulty', label: 'Reeling speed', default: 1, min: 0.4, max: 2.5, step: 0.05, unit: '×', op: 'scale', targets: ['reel.crankProgress', 'reel.holdProgressPerSecond'], help: 'Scales how much line each crank and held reel gains. Higher lands fish sooner.' },
+  { key: 'difficulty.tension', kind: 'number', group: 'difficulty', label: 'Line tension build-up', default: 1, min: 0.4, max: 2, step: 0.05, unit: '×', op: 'scale', targets: ['reel.crankTension', 'reel.holdTensionPerSecond'], help: 'Scales how fast reeling raises the line tension. Lower is more forgiving.' },
+  { key: 'difficulty.fishFight', kind: 'number', group: 'difficulty', label: 'Fish fight', default: 1, min: 0, max: 2.5, step: 0.05, unit: '×', op: 'scale', targets: ['reel.surgeStrength'], help: 'Scales how hard fish run against the line.' },
+  { key: 'difficulty.lineWear', kind: 'number', group: 'difficulty', label: 'Line wear', default: 1, min: 0, max: 3, step: 0.05, unit: '×', op: 'scale', targets: ['reel.slackFrictionPerPoint', 'reel.strainFrictionPerPoint'], help: 'Scales how fast slack and strain wear the line. 0 means the line never snaps.' },
+  { key: 'difficulty.throwHook', kind: 'number', group: 'difficulty', label: 'Fish throws the hook after', default: 20, min: 5, max: 90, step: 1, unit: 's', op: 'set', integer: true, targets: ['reel.idleLimit'], help: 'Seconds without reeling before a fish works the hook loose.' },
+  { key: 'difficulty.sway', kind: 'number', group: 'difficulty', label: 'Rifle sway', default: 1, min: 0, max: 3, step: 0.05, unit: '×', op: 'scale', targets: ['sway.hipAmplitude', 'sway.adsAmplitude', 'sway.breathAmplitude'], help: 'Scales how much the rifle drifts, from the hip and in the scope. 0 holds it dead still.' },
+  { key: 'difficulty.breathHold', kind: 'number', group: 'difficulty', label: 'Breath hold', default: 4, min: 1, max: 15, step: 0.5, unit: 's', op: 'set', targets: ['sway.breathHoldSeconds'], help: 'How long a held breath steadies the scope.' },
+  { key: 'difficulty.breathRecover', kind: 'number', group: 'difficulty', label: 'Breath recovery', default: 5, min: 1, max: 20, step: 0.5, unit: 's', op: 'set', targets: ['sway.breathRecoverSeconds'], help: 'How long before the next held breath is ready.' },
+]
+
+const QUARRY: readonly TuningField[] = [
+  tierChoice('graphics.default', 'Starting preset', 'low', 'The graphics preset for anyone who has not changed it. The library starts on Low unless you raise it here.'),
+  tierChoice('graphics.max', 'Highest preset offered', 'ultra', 'Players cannot pick a preset above this one, and their own resolution, shadow and texture choices are held to it.'),
+  { key: 'graphics.locked', kind: 'toggle', group: 'graphics', label: 'Lock the preset', default: false, targets: [], help: 'Everyone runs the starting preset and cannot change graphics.' },
+  { key: 'graphics.scaleMax', kind: 'number', group: 'graphics', label: 'Highest render resolution', default: 1, min: 0.4, max: 1, step: 0.05, unit: '×', op: 'set', targets: [], help: 'The most of the screen’s resolution the quarry may render at.' },
+  { key: 'graphics.shadowCap', kind: 'choice', group: 'graphics', label: 'Shadow detail cap', default: '4096', targets: [], options: [
+    { value: '4096', label: '4K (as each preset sets it)' }, { value: '2048', label: '2K at most' }, { value: '1024', label: '1K at most' },
+  ], help: 'Caps the shadow map size.' },
+  { key: 'graphics.texCap', kind: 'choice', group: 'graphics', label: 'Texture detail cap', default: '4k', targets: [], options: [
+    { value: '4k', label: '4K scans (as each preset sets it)' }, { value: '2k', label: '2K at most' },
+  ], help: 'Caps texture size. 2K uses much less video memory.' },
+]
+
+const SHORTTRACK: readonly TuningField[] = [
+  { key: 'graphics.default', kind: 'choice', group: 'graphics', label: 'Starting quality', default: 'low', targets: ['start.quality'], options: [
+    { value: 'low', label: 'Low', set: 'low' }, { value: 'med', label: 'Medium', set: 'med' }, { value: 'high', label: 'High', set: 'high' },
+  ], help: 'The graphics quality for anyone who has not picked one yet.' },
+  { key: 'graphics.max', kind: 'choice', group: 'graphics', label: 'Highest quality offered', default: 'high', targets: ['start.maxQuality'], options: [
+    { value: 'low', label: 'Low', set: 'low' }, { value: 'med', label: 'Medium', set: 'med' }, { value: 'high', label: 'High', set: 'high' },
+  ], help: 'Players cannot pick a quality above this one. A saved choice above it is lowered.' },
+  { key: 'graphics.locked', kind: 'toggle', group: 'graphics', label: 'Lock the quality', default: false, targets: ['start.lockQuality'], help: 'Everyone runs the starting quality and the Graphics menu is disabled.' },
+  { key: 'camera.default', kind: 'choice', group: 'camera', label: 'Starting camera', default: 'chase', targets: ['start.cam'], options: [
+    { value: 'chase', label: 'Chase', set: 'chase' }, { value: 'far', label: 'Far chase', set: 'far' }, { value: 'hood', label: 'Hood', set: 'hood' }, { value: 'incar', label: 'In car', set: 'incar' },
+  ], help: 'The camera for anyone who has not picked one yet.' },
+  { key: 'rules.laps', kind: 'choice', group: 'rules', label: 'Laps to start with', default: '25', targets: ['start.laps'], options: [
+    { value: '5', label: '5 laps', set: 5 }, { value: '10', label: '10 laps', set: 10 }, { value: '25', label: '25 laps', set: 25 }, { value: '40', label: '40 laps', set: 40 },
+  ], help: 'The race length the setup screen starts on.' },
+  { key: 'rules.ai', kind: 'number', group: 'rules', label: 'AI trucks to start with', default: 11, min: 0, max: 19, step: 1, unit: 'trucks', op: 'set', integer: true, targets: ['start.ai'], help: 'How many AI trucks the setup screen starts with.' },
+  { key: 'difficulty.ai', kind: 'choice', group: 'difficulty', label: 'AI difficulty to start with', default: 'medium', targets: ['start.diff'], options: [
+    { value: 'easy', label: 'Easy', set: 'easy' }, { value: 'medium', label: 'Medium', set: 'medium' }, { value: 'hard', label: 'Hard', set: 'hard' },
+  ], help: 'The AI difficulty the setup screen starts on.' },
+  { key: 'rules.night', kind: 'toggle', group: 'rules', label: 'Night races by default', default: false, targets: ['start.night'], help: 'Starts the setup screen on a night race under the lights.' },
+]
+
+const MODULE_FIELDS: Readonly<Record<string, { fields: readonly TuningField[]; skip?: readonly string[]; note?: string; engine?: boolean }>> = {
   demoderby: { fields: DEMODERBY },
   fairway: { fields: FAIRWAY, note: 'Online rooms read these settings when each golfer opens the page, so publish between rounds.' },
   darts: { fields: DARTS, skip: ['display.fov'], note: 'The throw meter, board and dart colours and the setup defaults stay in Darts → Settings. The computer spread applies to solo matches.' },
   hood: { fields: [], note: 'The Hood’s households, town and careers run on the server, so only the shared engine settings are offered here.' },
+  rackreel: { fields: RACKREEL, engine: false, note: 'Payouts, prices and record scoring are checked by the server, so they stay as built.' },
+  quarry: { fields: QUARRY, engine: false, note: 'XP, unlocks, equipment, work rates, the plant economy and the world colours are in Quarry Works → Settings.' },
+  shorttrack: { fields: SHORTTRACK, engine: false, note: 'These set what the setup screen starts on; players can still change laps, trucks, difficulty and camera. Grip, power, brakes and steering per track are in Short Track Showdown → Handling.' },
 }
 
 export const TUNED_MODULES = Object.keys(MODULE_FIELDS)
@@ -217,6 +278,7 @@ export function isTunedModule(id: string): boolean {
 export function tuningSpec(id: string): ModuleTuningSpec {
   const entry = isTunedModule(id) ? MODULE_FIELDS[id] : null
   if (!entry) return { id, engine: false, note: null, fields: ACCESS_FIELDS }
+  if (entry.engine === false) return { id, engine: false, note: entry.note ?? null, fields: [...ACCESS_FIELDS, ...entry.fields] }
   const skip = new Set(entry.skip ?? [])
   return { id, engine: true, note: entry.note ?? null, fields: [...ACCESS_FIELDS, ...ENGINE_FIELDS.filter(field => !skip.has(field.key)), ...entry.fields] }
 }
@@ -253,6 +315,12 @@ export function sanitizeTuning(spec: ModuleTuningSpec, input: unknown): TuningVa
     values['graphics.min'] = QUALITY_TIERS[low]
     values['graphics.max'] = QUALITY_TIERS[high]
     values['graphics.default'] = QUALITY_TIERS[Math.min(high, Math.max(low, tierIndex(values['graphics.default'])))]
+  }
+  const startField = spec.fields.find(field => field.key === 'graphics.default')
+  if (!('graphics.min' in values) && 'graphics.max' in values && startField?.kind === 'choice') {
+    const order = startField.options.map(option => option.value)
+    const high = order.indexOf(String(values['graphics.max']))
+    if (high >= 0 && order.indexOf(String(values['graphics.default'])) > high) values['graphics.default'] = order[high]
   }
   if ('rules.minOpponents' in values && 'rules.maxOpponents' in values && 'rules.defaultOpponents' in values) {
     let low = Number(values['rules.minOpponents'])
