@@ -277,7 +277,8 @@ export function stepCarNext(w: World, c: SimCar, dt: number, ctl: Controls, cap:
   d.r *= Math.exp(-dt * 0.6)
   if (c.hitHoldT > 0) holdAfterHit(c, d, u, v, delta, L, DIRT, dt)
   c.h += d.r * dt
-  if (!c.thr && Math.hypot(c.vx, c.vz) < 0.15) {
+  // parked: no creeping. Holding the brake with no throttle at a standstill is reverse, as on the classic model, so it isn't held here.
+  if (!c.thr && !c.brk && Math.hypot(c.vx, c.vz) < 0.15) {
     c.vx = c.vz = 0
     d.r *= 0.5
   }
