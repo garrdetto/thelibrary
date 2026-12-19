@@ -22,4 +22,4 @@ Admin console → Sports Desk → **Quant workstation** (`#admin/sports-desk`, a
 
 ## Data
 
-D1 `sports_desk_tickets` (migration 0065, also created on first use): one row per paper ticket per admin, `legs_json` with ticker, side, label, model probability, entry price and result. A ticket's id starts with the page session's key; open tickets from an earlier page session are marked `void` on load because the simulated board restarts.
+D1 `sports_desk_tickets` (migration 0066, also created on first use): one row per paper ticket per admin, `legs_json` with ticker, side, label, model probability, entry price and result. A ticket's id starts with the page session's key; open tickets from an earlier page session are marked `void` on load because the simulated board restarts.
