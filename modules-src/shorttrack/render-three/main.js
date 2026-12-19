@@ -42,6 +42,7 @@ import { TelemetryRecorder, TELEMETRY, addLap, importBook, exportBook, baselineL
 import { createCockpit, COCKPIT_FITS, COCKPIT_FOV, scaledFit, steeringWheelAngle } from '../cockpit';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
+import { initOfflineMultiplayer } from '../offline-multiplayer.js';
 import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH, RACE_CAMERAS, hostVehicle, raceCamera, cameraLocked, AWAY_MS, stillLoading, holdOver, awayExpired, cleanSid } from '../next/net/protocol';
 import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
@@ -300,7 +301,8 @@ function onPhase(ph){
 }
 
 const PREFIX=ROOM_PREFIX;
-const NET={peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false};
+let OFF=null;
+const NET={peer:null,online:false,offline:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false};
 // ===================== HUD / UI =====================
 const E={pos:$('posBig'),lap:$('lapTxt'),times:$('times'),gaps:$('gaps'),board:$('board'),flag:$('flag'),spd:$('spd'),rpm:$('rpm'),dmgTxt:$('dmgTxt'),spot:$('spotter'),big:$('bigmsg'),hud:$('hud'),toast:$('toast'),boost:$('boostTxt')};
 const DZ={};for(const z of ['f','r','l','rt'])DZ[z]=E.hud.querySelector('#dmgCar .'+z);
@@ -369,8 +371,9 @@ function renderLobby(){
   $('hostSet').classList.toggle('hidden',!NET.host);$('waitTxt').classList.toggle('hidden',NET.host);$('chatBox').classList.toggle('hidden',!NET.online);
   $('waitTxt').textContent=NET.racing&&mode==='lobby'?'A race is already running. You will be on the grid for the next one.':`Waiting for the host to start... (${settings.laps} laps, ${settings.night?'night':'day'}, ${settings.diff||'medium'} AI). The host picks the vehicle and camera for everyone: ${vehName(settings.veh)}, ${(CAM_NAMES[settings.cam]||CAM_NAMES.chase).toLowerCase()} camera.`;
   $('plabel').textContent=NET.online?`Drivers (${NET.players.size}/${CFG.maxCars}) \u2014 invite as many friends as you like`:'Driver';
+  if(NET.offline)OFF.renderLobby();
 }
-function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen('scrLobby');}
+function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen(NET.offline?OFF.screenId:'scrLobby');}
 const vehName=v=>VEHICLES[v]?.name||'the host’s vehicle';
 for(const id of ['sCam','lobCam'])$(id).addEventListener('change',e=>{setCamPref(e.target.value);if(id==='lobCam'&&NET.host&&NET.online)broadcastLobby();});
 function backToLobby(){if(NET.host){NET.racing=false;}clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;goLobby();}
@@ -601,8 +604,9 @@ function act(a){
     case 'endattack':showResults();break;
     case 'menu':mode='menu';showScreen('scrMain');break;
     case 'multi-host':WIZ.flow='multi';showTrack();break;
-    case 'track-back':if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
-    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
+    case 'offline':OFF.open();break;
+    case 'track-back':if(WIZ.flow==='multi'&&OFF.hosting())OFF.open();else if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
+    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);OFF.hostFlowParams(q);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
     case 'setup-back':showTrack();break;
     case 'setup-next':if(WIZ.flow==='multi')wizardNext();else startSoon(wizardNext);break;
     case 'host':startHost(true);break;
@@ -688,6 +692,15 @@ addEventListener('message',e=>{
   if(NET.host&&NET.online&&NET.code&&NET.peer&&NET.peer.open){tlPostRoom(NET.code);return;}
   if(['menu','garage','lobby','multi','track','setup','records'].includes(mode))startHost(true);
 });
+
+// ===================== OFFLINE MULTIPLAYER (Android app only, ../offline-multiplayer.js) =====================
+OFF=initOfflineMultiplayer({NET,cars,trackId:TRACK_ID,trackName:id=>TRACKS[id]?.name||id,maxCars:CFG.maxCars,esc,chipFont,toast,
+  myLv:()=>myLv,player:()=>player,mode:()=>mode,setMode:m=>{mode=m;},showScreen,goLobby,hostRecv,clientRecv,dropPlayer,applyState,pressStart,
+  resetNet,leaveAll,menu:()=>act('menu'),hostFlow:()=>{WIZ.flow='multi';WIZ.track=TRACK_ID;showTrack();},
+  hello:()=>({t:'hello',lv:myLv,pv:PROTOCOL_VERSION,ph:WORLD.model,sid:SID,rd:READY?1:0}),
+  controls:()=>mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl(),
+  raceState:()=>({ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP,h:HOLD.on?1:0}),
+  summary:()=>`${TRACK.name} \u00b7 ${settings.laps} laps \u00b7 ${settings.ai} AI (${settings.diff||'medium'}) \u00b7 ${settings.night?'night':'day'} \u00b7 ${vehName(NET.host?myLv.veh:settings.veh)}`});
 
 // ---- the menu is up: the track loads behind it from here ----
 showScreen(LAB?null:'scrMain');bootShow();
@@ -1787,7 +1800,7 @@ function drainSim(){
     else if(e.t==='damage'){const c=cars.get(e.id);if(c)deformCar(c,e.lp,e.dir,e.amt);
       if(NET.online){const msg={t:'d',i:e.id,p:e.lp,n:e.dir,a:+e.amt.toFixed(2),z:e.zone};NET.host?sendAll(msg):sendHost(msg);}}
     else if(e.t==='repair'){const c=cars.get(e.id);if(c)undentParts(c.m.deform);}
-    else if(e.t==='lap')submitLap(e.ms);
+    else if(e.t==='lap'){if(e.id===NET.myId)submitLap(e.ms);}
   }
   WORLD.events.length=0;
 }
@@ -1809,6 +1822,7 @@ function beginRace(msg){
   clearCars();TT.refresh();if(menuCar)menuCar.m.root.visible=false;
   const attack=!!(msg.set&&msg.set.attack);if(attack)settings.night=!!msg.set.night;else{settings={...settings,...msg.set};delete settings.attack;}setNight(!!settings.night);
   simBeginRace(WORLD,msg.grid,{attack,laps:settings.laps,mode:attack?'time-attack':NET.online?'multiplayer':'race',myId:NET.myId,host:NET.host,make:(e,f)=>new Car(e.id,cleanLv(e.lv),f)});
+  if(NET.offline&&NET.host)OFF.adoptRemoteCars();
   lastPhase=race.ph;resetMarks();fetchRecords(race.mode);player=cars.get(NET.myId)||null;
   TELE.rec=TELE_ON&&!LAB&&player?new TelemetryRecorder(REC_TRACK,{vehicle:player.lv.veh}):null;
   for(const c of cars.values())if(carIdOf(c.lv.veh||'')&&!customCarReady(c.lv.veh))Promise.all([ensureCustomCar(c.lv.veh),carAssetReady]).then(([a])=>{if(a&&cars.get(c.id)===c)swapCarModel(c);});
@@ -1893,7 +1907,7 @@ function nextCam(){
 }
 
 // ===================== NETWORK (PeerJS, host-authoritative race control) =====================
-function resetNet(){const peer=NET.peer;Object.assign(NET,{peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false});holdEnd();try{peer&&peer.destroy();}catch(e){}}
+function resetNet(){const peer=NET.peer;if(NET.offline&&OFF)OFF.stop();Object.assign(NET,{peer:null,online:false,offline:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false});holdEnd();try{peer&&peer.destroy();}catch(e){}}
 function sendAll(msg,except){if(!NET.online||!NET.host)return;for(const [id,c] of NET.conns)if(id!==except&&c.open)try{c.send(msg);}catch(e){}}
 function sendHost(msg){if(NET.hc&&NET.hc.open)try{NET.hc.send(msg);}catch(e){}}
 function broadcastLobby(){sendAll({t:'lobby',players:[...NET.players.values()].map(p=>({id:p.id,lv:p.lv,rd:p.rd?1:0,aw:p.away?1:0})),set:settings,racing:race.ph!=='idle',track:TRACK_ID});renderLobby();}
@@ -1911,6 +1925,7 @@ function startTimeAttack(){
 function startHost(online){
   resetNet();NET.host=true;NET.online=online;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});
   if(!online){goLobby();return;}
+  if(OFF&&OFF.hosting()){OFF.startHost();return;}
   toast('Opening a room...');
   const tryOpen=()=>{
     NET.code=makeCode();const peer=new Peer(PREFIX+NET.code,{debug:0});NET.peer=peer;
@@ -1948,6 +1963,7 @@ function hostRecv(conn,d){
     case 'away':{const p=NET.players.get(id);if(!p)return;p.away=performance.now();p.rd=false;if(race.ph==='idle')broadcastLobby();
       setTimeout(()=>{if(NET.players.get(id)===p&&p.away&&awayExpired(p.away,performance.now()+60))dropPlayer(id,true);},AWAY_MS);}break;
     case 'ld':HOLD.need.delete(id);break;
+    case 'i':if(NET.offline)OFF.hostInput(id,d);break;
     case 's':if(d.s&&d.s.i===id)applyState(d.s);break;
     case 'd':if(d.i===id){applyDamageMsg(d);sendAll(d,id);}break;
     case 'chat':{const p=NET.players.get(id);if(!p)return;const m={t:'chat',n:p.lv.name,m:String(d.m||'').slice(0,120)};sendAll(m);chatLine(m.n,m.m);}break;
@@ -1963,10 +1979,12 @@ function dropPlayer(id,gone){
 function clientRecv(d){
   if(!d||typeof d!=='object')return;
   switch(d.t){
-    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);sendHost({t:'away'});toast(`Loading ${TRACKS[d.track].name}…`);setTimeout(()=>{location.search=q.toString();},120);return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv),rd:!!p.rd,away:p.aw?1:0}]));settings=d.set||settings;setNight(!!settings.night);
+    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID&&NET.offline){OFF.followTrack(d.track);return;}
+      if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);sendHost({t:'away'});toast(`Loading ${TRACKS[d.track].name}…`);setTimeout(()=>{location.search=q.toString();},120);return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv),rd:!!p.rd,away:p.aw?1:0}]));settings=d.set||settings;setNight(!!settings.night);
       if(['menu','garage','multi','track','setup','records'].includes(mode))goLobby();else if(mode==='lobby')renderLobby();break;
     case 'start':whenReady(()=>{beginRace(d);if(NET.online&&!NET.host)Object.assign(HOLD,{on:true,need:new Set(),t0:performance.now(),ack:3,said:0});});break;
     case 'w':if(Array.isArray(d.c))d.c.forEach(applyState);if(d.r){race.ph=d.r.ph;race.laps=d.r.laps;race.fo=d.r.fo||[];race.gn=!!d.r.gn;race.formP=typeof d.r.fp==='number'?d.r.fp:race.ph==='pace'?race.formP:null;if(HOLD.on&&!HOLD.ack&&!d.r.h)holdEnd(true);}break;
+    case 'o':if(NET.offline)OFF.clientWorld(d);break;
     case 'd':applyDamageMsg(d);break;
     case 'chat':chatLine(d.n,d.m);break;
     case 'back':NET.racing=false;backToLobby();break;
@@ -1996,6 +2014,7 @@ function interp(c,now){
 let netT=0;
 function netTick(dt){
   if(!NET.online||!(mode==='race'||mode==='paused'||mode==='results'))return;
+  if(NET.offline){OFF.tick(dt);return;}
   netT+=dt;if(netT<0.05)return;netT=0;
   if(NET.host){const arr=[];cars.forEach(c=>{if(c.local)arr.push(stateOf(c));else if(c.lastState)arr.push(c.lastState);});
     sendAll({t:'w',c:arr,r:{ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP,h:HOLD.on?1:0}});}
@@ -2174,7 +2193,7 @@ const CLASSIC_STATUS={track:TRACK_ID,frames:0,physics:WORLD.model,get debris(){r
 const STEP=1/120;let acc=0,lastT=performance.now(),hudT=0,crowdHype=0.6,pylonT=0;
 function simulate(dt){
   // rolling start: the AI drives every car (the player's too) in formation until the green flag drops
-  simSimulate(WORLD,dt,c=>LABT?LABT.controls(c):AUTOPILOT?null:mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl());
+  simSimulate(WORLD,dt,c=>c.netCtl?OFF.ctlFor(c):LABT?LABT.controls(c):AUTOPILOT?null:mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl());
   if(LABT)LABT.afterStep();
   if(TELE.rec&&player&&cars.get(player.id)===player){if(mode==='paused')TELE.rec.drop();else{const lap=TELE.rec.step(WORLD,player,dt);if(lap)teleLap(lap);}}
 }
