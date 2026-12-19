@@ -58,6 +58,7 @@ import { excelAssist } from './routes/excel-assist'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 import { genealogy, genealogyFlag } from './routes/genealogy'
+import { sportsDesk } from './routes/sports-desk'
 
 const routes: Record<string, (request: Request, env: Env) => Promise<Response>> = {
   '/api/pool-account': poolAccount,
@@ -137,6 +138,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/excel-assist': excelAssist,
   '/api/pc-images': pcImages,
   '/api/pc-images/sync': pcImages,
+  '/api/sports-desk': sportsDesk,
 }
 
 export async function handleApi(request: Request, env: Env) {
