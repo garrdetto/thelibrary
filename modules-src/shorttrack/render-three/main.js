@@ -21,6 +21,7 @@ import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
 import { ICONIC_FIELD, ICONIC, LAB_CAR, drawSchemeSide, drawSchemeHood } from '../iconic-schemes.js';
 import { createAdaptiveResolution } from '../../_shared/adaptive-resolution.js';
+import { START, allowedQuality, offeredQualities } from '../start-settings';
 import { loadCustomCars, customGeo, customCarEntries, customCarReady, ensureCustomCar, buildCustomCar, mountCustomNumbers, repaintCustomCar, vehicleGarage, vehicleCountsForRecords } from '../custom-cars.js';
 import { carIdOf, numberSpot, carGarage } from '../shared/CustomCars';
 import { boundsOf, parseRegions, STOCK_BOUNDS } from '../shared/carRepaint';
@@ -184,8 +185,8 @@ const cars=WORLD.cars;
 let player=null,menuCar=null,mode='menu',camMode='chase',camH=0,camSnap=true,lastPhase='idle';
 const CAM_MODES=RACE_CAMERAS,CAM_NAMES={chase:'Chase',far:'Far chase',hood:'Hood',incar:'In car'};
 const race=WORLD.race;
-let camPref=store.get('sts_cam','chase');if(!CAM_MODES.includes(camPref))camPref='chase';
-let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('night')==='1',diff:'medium',cam:camPref,veh:''};
+let camPref=store.get('sts_cam',START.cam);if(!CAM_MODES.includes(camPref))camPref=CAM_MODES.includes(START.cam)?START.cam:'chase';
+let settings={laps:START.laps,ai:START.ai,night:new URLSearchParams(location.search).get('night')==='1'||START.night,diff:START.diff,cam:camPref,veh:''};
 // AI_LEVELS (sim/config.ts) sets each level's corner aim, braking, passing reach, grip and power edge and aggression.
 // pace/vary: lap-time target as a multiple of the track baseline (the average of its top 20 Time Attack laps),
 // with each car drawn within +/- vary of it, so a Medium field runs right at the record-board average and a Hard field about 2.5 % under it.
@@ -206,7 +207,7 @@ const lvKey=v=>'sts_livery_'+v;
 let SYNC=null;   // the Garage's account copy (garage-sync.js), told of every change once it exists
 function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);if(SYNC)SYNC.touch();}
 let myLv=(()=>{const last=cleanLv(store.get('sts_livery',DEFAULT_LV)),own=store.get(lvKey(last.veh),null);return own?cleanLv({...own,veh:last.veh}):last;})();if(!myLv.number)myLv.number='7';saveLv();
-let quality=store.get('sts_q','low');
+let quality=allowedQuality(store.get('sts_q',START.quality));
 
 const MODE_NAMES={'time-attack':'Time Attack','race':'Solo Race','multiplayer':'Online'};
 const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-'+String(Date.now()).slice(-12).padStart(12,'0');
@@ -553,7 +554,7 @@ async function wizardNext(){readHostSettings();
   else if(WIZ.flow==='solo'){resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});hostStart();}
   else startHost(true);}
 wrap.addEventListener('click',e=>{const t=e.target.closest('[data-track]');if(!t)return;WIZ.track=t.dataset.track;renderTrackCards();});
-$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=e.target.value;store.set('sts_q',quality);applyQuality();});
+for(const o of [...$('quality').options])if(!offeredQualities().includes(o.value))o.remove();$('quality').disabled=START.lockQuality;$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=allowedQuality(e.target.value);store.set('sts_q',quality);applyQuality();});
 
 function act(a){
   switch(a){

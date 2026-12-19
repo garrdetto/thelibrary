@@ -7,13 +7,22 @@ import { tuning as fairwayTuning } from '../../modules-src/fairway/tuning'
 import { config as darts } from '../../modules-src/darts/config'
 import { CPU_STEADINESS } from '../../modules-src/darts/shared/Cpu'
 import { config as hood } from '../../modules-src/hood/config'
+import { REEL_TUNING, SWAY_TUNING } from '../../modules-src/rackreel/systems/SkillCheckManager'
+import { ATV_TUNING, BOAT_TUNING } from '../../modules-src/rackreel/systems/VehicleController'
+import { DEFAULT_GRAPHICS } from '../../modules-src/rackreel/ui/PauseMenu'
+import { START, allowedQuality, offeredQualities } from '../../modules-src/shorttrack/start-settings'
 
 const roots: Record<string, Record<string, unknown>> = {
   demoderby: { config: demoderby },
   fairway: { config: fairway, tuning: fairwayTuning },
   darts: { config: darts, cpu: CPU_STEADINESS },
   hood: { config: hood },
+  rackreel: { atv: ATV_TUNING, boat: BOAT_TUNING, reel: REEL_TUNING, sway: SWAY_TUNING, graphics: DEFAULT_GRAPHICS },
+  quarry: {},
+  shorttrack: { start: START },
 }
+
+const ENGINE_MODULES = ['darts', 'demoderby', 'fairway', 'hood']
 
 function offDefault(spec: ModuleTuningSpec): TuningValues {
   const values: TuningValues = {}
@@ -36,20 +45,21 @@ function snapshot(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value))
 }
 
-test('every tuned module has a spec with the access and engine fields', () => {
-  assert.deepEqual([...TUNED_MODULES].sort(), ['darts', 'demoderby', 'fairway', 'hood'])
+test('every tuned module has a spec with the access fields, and the engine modules the engine fields', () => {
+  assert.deepEqual([...TUNED_MODULES].sort(), ['darts', 'demoderby', 'fairway', 'hood', 'quarry', 'rackreel', 'shorttrack'])
   for (const id of TUNED_MODULES) {
     const spec = tuningSpec(id)
-    assert.equal(spec.engine, true)
+    assert.equal(spec.engine, ENGINE_MODULES.includes(id), id)
     const keys = spec.fields.map(field => field.key)
     assert.equal(new Set(keys).size, keys.length, `${id} has duplicate keys`)
     for (const field of ACCESS_FIELDS) assert.ok(keys.includes(field.key))
-    assert.ok(keys.includes('graphics.default'))
+    assert.ok(keys.includes('graphics.default') || id === 'rackreel', id)
+    if (!spec.engine) assert.equal(keys.includes('display.exposure'), false, id)
   }
 })
 
 test('modules without tuning only get the access fields', () => {
-  const spec = tuningSpec('rackreel')
+  const spec = tuningSpec('arena')
   assert.equal(spec.engine, false)
   assert.deepEqual(spec.fields.map(field => field.key), ACCESS_FIELDS.map(field => field.key))
 })
@@ -80,7 +90,7 @@ test('every target path exists and takes a changed value', () => {
     const values = sanitizeTuning(spec, offDefault(spec))
     const report = applyTuning(spec, values, fresh)
     assert.deepEqual(report.missing, [], `${id} has targets that do not exist`)
-    assert.ok(report.applied > 0)
+    if (id !== 'quarry') assert.ok(report.applied > 0, id)
   }
 })
 
@@ -146,7 +156,7 @@ test('access and graphics bounds read from the values', () => {
 })
 
 test('the starting tier is written into the quality config', () => {
-  for (const id of TUNED_MODULES) {
+  for (const id of ENGINE_MODULES) {
     const spec = tuningSpec(id)
     const fresh = clone(roots[id]) as { config: { engine: { quality: { requested: string } } } }
     applyTuning(spec, sanitizeTuning(spec, { 'graphics.default': 'high' }), fresh)
@@ -160,4 +170,33 @@ test('darts computer spread retunes the shared table', () => {
   applyTuning(spec, sanitizeTuning(spec, { 'difficulty.pro': 0.2 }), { config: clone(darts), cpu })
   assert.equal(cpu.pro, 0.2)
   assert.equal(cpu.pub, CPU_STEADINESS.pub)
+})
+
+test('short track start settings follow the tuning and hold the quality to what is offered', () => {
+  const spec = tuningSpec('shorttrack')
+  const start = clone(START)
+  applyTuning(spec, sanitizeTuning(spec, { 'rules.laps': '10', 'rules.ai': 5, 'difficulty.ai': 'hard', 'rules.night': true, 'camera.default': 'hood', 'graphics.max': 'med', 'graphics.default': 'high' }), { start })
+  assert.deepEqual({ laps: start.laps, ai: start.ai, diff: start.diff, night: start.night, cam: start.cam, maxQuality: start.maxQuality, quality: start.quality }, { laps: 10, ai: 5, diff: 'hard', night: true, cam: 'hood', maxQuality: 'med', quality: 'med' })
+  const saved = { ...START }
+  try {
+    Object.assign(START, { maxQuality: 'med', quality: 'low', lockQuality: false })
+    assert.deepEqual(offeredQualities(), ['low', 'med'])
+    assert.equal(allowedQuality('high'), 'med')
+    assert.equal(allowedQuality('low'), 'low')
+    Object.assign(START, { lockQuality: true })
+    assert.deepEqual(offeredQualities(), ['low'])
+    assert.equal(allowedQuality('med'), 'low')
+  } finally {
+    Object.assign(START, saved)
+  }
+})
+
+test('rack and reel tuning reaches the vehicle, reel and sway tables', () => {
+  const spec = tuningSpec('rackreel')
+  const fresh = clone(roots.rackreel) as { atv: typeof ATV_TUNING; reel: typeof REEL_TUNING; sway: typeof SWAY_TUNING; graphics: typeof DEFAULT_GRAPHICS }
+  applyTuning(spec, sanitizeTuning(spec, { 'physics.utvSpeed': 1.5, 'difficulty.lineWear': 0, 'difficulty.throwHook': 40, 'graphics.shadows': true }), fresh)
+  assert.equal(fresh.atv.maxForward, ATV_TUNING.maxForward * 1.5)
+  assert.equal(fresh.reel.strainFrictionPerPoint, 0)
+  assert.equal(fresh.reel.idleLimit, 40)
+  assert.equal(fresh.graphics.shadows, true)
 })
