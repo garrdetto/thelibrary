@@ -1,0 +1,9 @@
+{
+  "emscripten": "7.0.1",
+  "source": "b536ac05fefcf6dca12e6891cca60c80e31c5d9ffac7d50ee7ddce8314a72528",
+  "outputs": {
+    "foxplains.mjs": "7997c6248668f846bbf22734e8666818606e7bfaea93ea643857807924ba209b",
+    "foxplains.wasm": "0301579acb752b558f7985cc91447cc593d9064d977559fe030218d490dfe017"
+  },
+  "wasmBytes": 1534172
+}

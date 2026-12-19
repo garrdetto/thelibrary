@@ -10,6 +10,24 @@ three.js 0.186.1 (WebGPU with automatic WebGL2 fallback), Rapier 0.14 (`@dimforg
 
 Edit the TypeScript and `index.html`, not the generated page. This folder is excluded from the site `tsconfig.json`, so its bare imports (`three/webgpu`, Rapier) don't affect the site's type check.
 
+## Fox Plains HD (`?hd=1`)
+
+`maplestreet.html?hd=1` draws the same town with a C++20 renderer built to WebAssembly and running on WebGPU (`native/`, page code in `hd/`). It is the first stage of moving Fox Plains to that engine: a free camera over the real layout, which `hd/WorldPack.ts` reads from `shared/WorldLayout.ts`, so every road, lot and building sits where the rules and physics put it. The classic view stays the default, and the HD page falls back to it when the browser has no WebGPU or the renderer can't start.
+
+What the renderer adds:
+
+- **Roads:** each street is one centripetal Catmull-Rom spline. Junctions get curb returns, roads bank gently away from them, and curbs, gutters, sidewalks with expansion joints, driveway drops, crosswalks, stop bars and lane markings (drawn from the road UVs, so they stay sharp up close) follow the curves.
+- **Terrain:** flat where the town is and rolling hills beyond it, blended by a splat map (lawn, wild grass, dirt, paving, forest floor) with triplanar rock on slopes.
+- **Buildings:** modular facades with recessed windows and doors, frames, mullions, sills, storefronts, awnings, cornices and parapets; houses with gable, hip and cross-gable roofs with eaves, fascia and rake boards, porches, chimneys and garages. Each has three levels of detail.
+- **Lighting:** PBR metallic-roughness with image-based light from the sky, cascaded sun shadows, exponential height fog, SSAO, 4x MSAA, subtle bloom and ACES tone mapping, with lit windows at night. The gloss rule holds: matte finishes have no specular, glossy ones 15%, glass is exempt.
+- **Loading:** the town is split into 128 m chunks with three levels of detail and frustum culling. The page shows a coarse pass of the whole town first, then streams detail around the camera within a few milliseconds a frame. Trees, lamps, hydrants, fences and parked cars are GPU-instanced. Texture sets are KTX2 (Basis Universal, transcoded to BC7, ASTC or ETC2 to suit the GPU) and models are meshopt- or Draco-compressed .glb.
+
+Controls: click the view, then W A S D to move, E and Q to rise and sink, Shift to go faster, and the mouse to look. On touch screens drag to look and use two fingers to move. The panel has Graphics (Low, High, Ultra; starts on Low, saved per browser; `?quality=` overrides) and the time of day. Low draws at CSS pixels, High and Ultra follow the screen's pixel ratio up to 1.5 and 2.
+
+Building it: `pnpm maplestreet:hd` with emsdk 7.0.1 builds `wasm/foxplains.wasm` and its stamp, `pnpm maplestreet:hd --textures` bakes `public/modules/maplestreet/hd/textures/` with the texture tool and basisu, and `pnpm maplestreet:hd --test` runs the engine tests in Node. Commit the outputs; `pnpm test` checks they are current. The native presets build the same engine for the desktop: `native-tests` runs the tests, and `FP_TARGET=native` builds a headless renderer on wgpu-native or Dawn that writes a frame to a PNG (`native/src/platform/native/headless.cpp`).
+
+Not in this stage: the player, vehicles, neighbors and saved houses (the next stage drives them through this renderer), hills you can drive on (Rapier still has flat ground), and street lamps that light the road.
+
 ## Controls
 
 | Live mode | |
