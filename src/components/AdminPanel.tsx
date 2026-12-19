@@ -26,6 +26,7 @@ const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
 const ExcelWorkbench = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/excel/ExcelWorkbench'))
 const QuarrySettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarrySettings'))
+const ModuleControl = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ModuleControl'))
 
 const areas = [
   { id: 'site', label: 'Site', icon: ShieldCheck },
@@ -50,6 +51,7 @@ const sections = [
   { id: 'gspro', area: 'site', group: 'Tools', label: 'GSPro Analyzer', icon: LandPlot, title: 'GSPro Analyzer', blurb: 'Stream every GSPro shot live from your simulator PC, save it, and break it down by club with dispersion, gapping and tips. Opens on its own page.' },
   { id: 'axiom-radar', area: 'site', group: 'Tools', label: 'Axiom Radar', icon: Radar, title: 'Axiom Radar', blurb: 'Coins ranked by live Axiom viewers with price moves, holder quality, smart holders and buy and watch signals. Opens on its own page.' },
   { id: 'axiom-bot', area: 'site', group: 'Tools', label: 'Axiom Bot', icon: Bot, title: 'Axiom Bot', blurb: 'Start, stop and watch the Solana sniper and copy-trade bot: mode, buy size, slippage and a Dry Run safety switch, with its wallet balance and a live feed of every detection, quote, simulation and trade.' },
+  { id: 'module-control', area: 'modules', group: 'All modules', label: 'Control center', icon: Trophy, title: 'Module control center', blurb: 'See which modules people open most, then tune the 3D ones: access, graphics limits, display, physics, difficulty, rules, scoring, pacing and camera, with presets and version history.' },
   { id: 'vehicles', area: 'modules', group: 'Life Sim', label: 'Vehicles', icon: Car, title: 'Life Sim vehicles', blurb: 'Build and publish vehicles for Life Sim’s dealership. They are for Life Sim only; tune their top speed and handling in Life Sim’s developer panel (F8).' },
   { id: 'lifesim-reset', area: 'modules', group: 'Life Sim', label: 'Reset character', icon: UserRoundX, title: 'Reset a Life Sim character', blurb: 'Send yourself or any player back to the character creator. Cash, gear and clothes are kept.' },
   { id: 'maplestreet', area: 'modules', group: 'Fox Plains', label: 'Items', icon: Package, title: 'Fox Plains items', blurb: 'Publish Buy-mode furniture and props to the shared town.' },
@@ -181,6 +183,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'shorttrack-handling' && <Suspense fallback={<Loading text="Opening the handling settings…"/>}><ShortTrackHandling/></Suspense>}
         {section === 'quarry-settings' && <Suspense fallback={<Loading text="Opening the Quarry Works settings…"/>}><QuarrySettings/></Suspense>}
         {section === 'quarry-outfits' && <Suspense fallback={<Loading text="Opening the Quarry Works outfits…"/>}><QuarryOutfits/></Suspense>}
+        {section === 'module-control' && <Suspense fallback={<Loading text="Opening the control center…"/>}><ModuleControl/></Suspense>}
         {section === 'darts' && <Suspense fallback={<Loading text="Opening the Darts settings…"/>}><DartsSettings/></Suspense>}
         {section === 'park-rides' && <Suspense fallback={<Loading text="Opening the ride creator…"/>}><ParkRideCreator/></Suspense>}
       </div>
