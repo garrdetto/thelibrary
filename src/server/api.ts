@@ -25,6 +25,8 @@ import { modollaz } from './routes/modollaz'
 import { darts } from './routes/darts'
 import { dartsRecords } from './routes/darts-records'
 import { dartsSettings } from './routes/darts-settings'
+import { moduleTuning } from './routes/module-tuning'
+import { modulePlays } from './routes/module-plays'
 import { hood } from './routes/hood'
 import { park } from './routes/park'
 import { parkRides } from './routes/park-rides'
@@ -106,6 +108,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/group-chat': groupChat,
   '/api/module-scores': moduleScores,
   '/api/module-layout': moduleLayout,
+  '/api/module-tuning': moduleTuning,
+  '/api/module-plays': modulePlays,
   '/api/track-builder': trackBuilder,
   '/api/lifesim-tuning': lifesimTuning,
   '/api/world-edits': worldEdits,

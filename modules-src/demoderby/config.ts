@@ -294,7 +294,7 @@ export interface ModuleConfig {
   ai: readonly AiLevel[]
   damagePresets: readonly DamagePreset[]
   scoring: ScoringSpec
-  heat: { minOpponents: number; maxOpponents: number; defaultOpponents: number; countdownSeconds: number; spawnRing: number; finishHoldSeconds: number }
+  heat: { minOpponents: number; maxOpponents: number; defaultOpponents: number; countdownSeconds: number; spawnRing: number; finishHoldSeconds: number; defaultLevel: string; defaultDamage: string }
   camera: { chaseDistance: number; chaseHeight: number; lookAhead: number; stiffness: number; orbitSpeed: number; pitchMin: number; pitchMax: number; standPosition: readonly [number, number, number]; parkStandPosition: readonly [number, number, number] }
   dust: { count: number; life: number; size: number; color: string; slipSpeed: number }
   smoke: { count: number; life: number; size: number; color: string }
@@ -561,7 +561,7 @@ export const config: ModuleConfig = {
     { id: 'brutal', name: 'Brutal', scale: 1.5, parts: 1.6 },
   ],
   scoring: { hitPoints: 100, knockoutPoints: 250, winPoints: 1000, survivalPerSecond: 2 },
-  heat: { minOpponents: 3, maxOpponents: 9, defaultOpponents: 6, countdownSeconds: 3, spawnRing: 0.78, finishHoldSeconds: 2.5 },
+  heat: { minOpponents: 3, maxOpponents: 9, defaultOpponents: 6, countdownSeconds: 3, spawnRing: 0.78, finishHoldSeconds: 2.5, defaultLevel: 'local', defaultDamage: 'realistic' },
   camera: { chaseDistance: 9.5, chaseHeight: 4.2, lookAhead: 2.5, stiffness: 5.5, orbitSpeed: 0.0045, pitchMin: 0.08, pitchMax: 0.9, standPosition: [-21, 10, -17], parkStandPosition: [31, 11, 7] },
   dust: { count: 900, life: 1.8, size: 1.1, color: '#b8946a', slipSpeed: 2.5 },
   smoke: { count: 600, life: 2.6, size: 1.2, color: '#4d4945' },
