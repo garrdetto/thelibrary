@@ -65,3 +65,4 @@ modules-src/quarry/web/data/
 .homebuilder-qa/
 .homebuilder-assets/
 public/modules/homebuilder/assets/
+.foxplains-build/
