@@ -39,6 +39,7 @@ import { labTrackSpec } from '../next/sim/railCar';
 import { initRailTest } from '../rail-test';
 import { aiPractice, adoptPractice } from '../next/sim/aiPractice';
 import { raceLearner } from '../next/sim/aiLearn';
+import { TelemetryRecorder, TELEMETRY, addLap, importBook, exportBook, baselineLaps, telemetryLines, assignRaceLines, lapTimeOf } from '../next/sim/telemetry';
 import { createCockpit, COCKPIT_FITS, COCKPIT_FOV, scaledFit, steeringWheelAngle } from '../cockpit';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
@@ -214,6 +215,43 @@ const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-
 // Record boards: the next vehicle model posts to versioned keys (`prison-v2` ...); the server reads every mode and the classic key as one book per track.
 const REC_TRACK=WORLD.model==='next'?TRACK.rec+'-v2':TRACK.rec;
 const REC={lists:{},state:{},me:null,warned:false,classicAttack:null};let runLap=0;
+// ===================== RACING-LINE TELEMETRY (next/sim/telemetry.ts) =====================
+// The player's clean laps (green flag or Time Attack, no hit, no reset) are recorded every 50 ms of sim time; the 20
+// quickest per track stay in localStorage (`sts_telemetry_<record key>`) and each AI car races one of them at the
+// green, times its own skill. With fewer than 20 laps the rest are baseline laps the AI test driver drives on the
+// track's own minimum-curvature line. `window.__stTelemetry` lists, exports, imports, seeds and clears the book.
+const TELE_ON=WORLD.model==='next'&&!DIRT;
+const TELE={key:'sts_telemetry_'+REC_TRACK,book:[],rec:null,lines:0,mine:0};
+TELE.book=TELE_ON&&!LAB?importBook(store.get(TELE.key,[]),REC_TRACK,TRACK.minLap/1000):[];
+function teleSaveBook(){store.set(TELE.key,TELE.book);}
+function teleLap(lap){
+  if(TT.isTesting()||TT.blocksLaps()||AUTOPILOT)return;
+  const r=addLap(TELE.book,lap);TELE.book=r.book;teleSaveBook();
+  if(r.rank)toast(`Lap ${fmtLap(lap.lapTime*1000)} is #${r.rank} of the AI's ${TELEMETRY.top} racing lines`);
+}
+function teleBase(diff,car){
+  if(TELE.book.length>=TELEMETRY.top)return [];
+  return baselineLaps(WORLD.def,REC_TRACK,diff,{cfg:TT.isTesting()?{...CFG}:undefined,stockCar:car?car.stockCar:true,fl:car?car.fl:1,fw:car?car.fw:1});
+}
+// Hands the AI field its lines (host only: the AI cars run on the host). Baseline laps are slowed to the player's own
+// best recorded lap when there is one, so every line the field races comes in at the player's pace times its skill.
+function teleAssign(diff){
+  TELE.lines=0;TELE.mine=0;if(!TELE_ON||!NET.host)return false;
+  const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return false;
+  const base=teleBase(diff,ai),lines=telemetryLines(WORLD,TELE.book,base),best=TELE.book.length?TELE.book[0].lapTime:0,t=lapTimeOf(lines);
+  assignRaceLines(WORLD,lines,()=>SIM.rand(),{diff,baseScale:best&&t?Math.min(1,t/best):undefined});
+  TELE.lines=lines.length;TELE.mine=lines.filter(l=>l.source==='player').length;return true;
+}
+// Warm the baseline laps for the last-used level and vehicle while the menu is up (about half a second, once a session).
+setTimeout(()=>whenReady(()=>setTimeout(()=>{try{if(TELE_ON&&TELE.book.length<TELEMETRY.top)teleBase(settings.diff||'medium',{stockCar:myLv.veh!=='truck',fl:1,fw:1});}catch(e){}},1200)),0);
+window.__stTelemetry={
+  list:()=>TELE.book.map((l,i)=>({rank:i+1,lap:l.lapTime,date:new Date(l.date).toISOString(),samples:l.samples.length,source:l.source})),
+  export(){const json=JSON.stringify(exportBook(REC_TRACK,TELE.book));try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=`shorttrack-telemetry-${REC_TRACK}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}catch(e){}return json;},
+  import(json){let n=0;for(const l of importBook(json,REC_TRACK,TRACK.minLap/1000)){const r=addLap(TELE.book,l);TELE.book=r.book;if(r.rank)n++;}teleSaveBook();return n;},
+  seed(diff){const base=baselineLaps(WORLD.def,REC_TRACK,diff||settings.diff||'medium');let n=0;for(const l of base){const r=addLap(TELE.book,{...l,date:Date.now()+n});TELE.book=r.book;if(r.rank)n++;}teleSaveBook();return n;},
+  clear(){TELE.book=[];teleSaveBook();return 0;},
+  get lines(){return {lines:TELE.lines,yours:TELE.mine};},
+};
 async function fetchRecords(mode){
   if(LAB){REC.state[mode]='off';REC.lists[mode]=[];return {error:'Lap records aren’t kept on the Setup Lab test track: it changes with the corner radius and banking.'};}
   REC.state[mode]='loading';
@@ -1773,6 +1811,7 @@ function beginRace(msg){
   const attack=!!(msg.set&&msg.set.attack);if(attack)settings.night=!!msg.set.night;else{settings={...settings,...msg.set};delete settings.attack;}setNight(!!settings.night);
   simBeginRace(WORLD,msg.grid,{attack,laps:settings.laps,mode:attack?'time-attack':NET.online?'multiplayer':'race',myId:NET.myId,host:NET.host,make:(e,f)=>new Car(e.id,cleanLv(e.lv),f)});
   lastPhase=race.ph;resetMarks();fetchRecords(race.mode);player=cars.get(NET.myId)||null;
+  TELE.rec=TELE_ON&&!LAB&&player?new TelemetryRecorder(REC_TRACK,{vehicle:player.lv.veh}):null;
   for(const c of cars.values())if(carIdOf(c.lv.veh||'')&&!customCarReady(c.lv.veh))Promise.all([ensureCustomCar(c.lv.veh),carAssetReady]).then(([a])=>{if(a&&cars.get(c.id)===c)swapCarModel(c);});
   // Pace truck removed: the rolling start is still led by the virtual formation reference (race.formP).
   setNight(!!settings.night);
@@ -1790,7 +1829,8 @@ function hostStart(){
     .map(({number,...e})=>({...e,lv:hostVehicle(e.ai?byNum.get(number):NET.players.get(e.id).lv,myLv.veh)}));
   const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);
   if(NET.online)holdBegin(new Set(grid.filter(e=>!e.ai&&e.id!=='host'&&NET.conns.has(e.id)).map(e=>e.id)));
-  startAiPractice();
+  if(teleAssign(settings.diff||'medium')){AIP=null;toast(TELE.mine?`The AI field races ${TELE.mine} of your laps and ${TELE.lines-TELE.mine} baseline lines`:`The AI field races ${TELE.lines} baseline racing lines`);}
+  else startAiPractice();
 }
 // START in the lobby. With a driver still loading it arms the start instead: the race begins by itself when everyone
 // is in (autoStart), and a second press starts it without them.
@@ -1839,6 +1879,7 @@ function fieldAdopt(r){
 }
 // What the field has learned, for the running order box: how much of its practice it is racing on.
 function aiLine(){
+  if(TELE.lines)return `AI field on ${TELE.lines} racing lines`+(TELE.mine?` (${TELE.mine} of your laps)`:'');
   if(AIP)return `AI field practising \u00b7 lap ${AIP.job.laps}`;
   let n=0,sum=0,top=0;for(const c of cars.values())if(c.ai&&c.learn&&c.learn.found){n++;sum+=c.learn.share;top=Math.max(top,c.learn.share);}
   return n?`AI field racing on ${Math.round(sum/n*100)}% of its practice (quickest ${Math.round(top*100)}%)`:'';
@@ -2136,6 +2177,7 @@ function simulate(dt){
   // rolling start: the AI drives every car (the player's too) in formation until the green flag drops
   simSimulate(WORLD,dt,c=>LABT?LABT.controls(c):AUTOPILOT?null:mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl());
   if(LABT)LABT.afterStep();
+  if(TELE.rec&&player&&cars.get(player.id)===player){if(mode==='paused')TELE.rec.drop();else{const lap=TELE.rec.step(WORLD,player,dt);if(lap)teleLap(lap);}}
 }
 function frame(now){
   requestAnimationFrame(frame);CLASSIC_STATUS.frames++;const rawDt=(now-lastT)/1000,dt=Math.min(0.1,rawDt);lastT=now;if(parkScenery)parkScenery.update(dt);if(adaptRes&&!document.hidden)adaptRes.update(rawDt);
