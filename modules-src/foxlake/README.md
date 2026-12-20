@@ -173,6 +173,38 @@ refitted and dressed by `rackreel/game/Tailor.ts`:
   `Avatar.plantFeet` lifts the hips each frame so the lower sole (toe or heel) meets the ground; for the player it
   samples the ground under each foot, so the uphill foot no longer sinks on a slope.
 
+## Life Sim HD (`hd/`, `?hd=1`)
+
+A second renderer for the same Montello, in C++20 compiled to WebAssembly and drawing with WebGPU. Open it with
+`/modules/foxlake.html?hd=1`; without WebGPU (or if the renderer fails to start) the page opens the regular view.
+For now it is a free camera over the whole map (WASD, mouse, Shift faster, Q/E down/up); walking, vehicles,
+neighbors, houses and the shops stay in the regular view.
+
+- **Data.** `hd/MontelloPack.ts` turns the same `foxLakeLand` the page loads (baked map plus published World Editor
+  edits) into one binary pack in the browser: the play area's ground, water and cover grids, every road as densified
+  points with heights, every building with its roof rectangles, and every lidar tree outside clearings and water
+  (`buildMontelloPack`, `serializePack` for files). `hd/Engine.ts` copies it into the WebAssembly heap in one go.
+- **Engine** (`hd/native/`, CMake). `src/montello/`: `MontelloMap` (the pack), `Ground` (terrain mesh with vertex
+  splat weights for lawn, dirt, paving and forest floor, pavement sunk under roads, water surfaces), `RoadMesh`
+  (Catmull-Rom roads with banked width, curbs and sidewalks, lane markings, bridge decks and railings),
+  `BuildingMesh` (walls per footprint edge with recessed windows, doors, shop fronts and garage doors, gabled, hipped,
+  shed and flat roofs with eaves and parapets, from `world/Architecture`), `MontelloWorld` (streaming: 512 m tiles at
+  the coarse level, each split into sixteen 128 m chunks at 8 m and 4 m detail near the camera; every tile is built
+  before any fine chunk, so the whole map is up in a few hundred milliseconds of work). `src/render/`: PBR
+  metallic-roughness WGSL with image-based light, cascaded shadows, height fog, SSAO, 4x MSAA, ACES and bloom; trees
+  are GPU-instanced props. Textures are KTX2 (Basis) in `public/modules/foxlake-hd/textures/`, drawn by
+  `native/tools/texgen.cpp`.
+- **Graphics.** Low (the default, 1x pixel ratio), High and Ultra (device pixel ratio up to 2, 4K cap), kept with the
+  shared quality setting.
+- **Build.** `pnpm lifesim:hd` (`scripts/lifesim-hd.mjs`, needs Emscripten in `EMSDK`) builds
+  `hd/wasm/lifesim_hd.wasm` and `.mjs`, which are committed; `--textures` redraws the textures, `--test` runs the C++
+  tests in Node, `--check` (in `pnpm test`) fails when the committed WebAssembly is older than its sources.
+  The same sources build natively against wgpu-native or Dawn (`-DFP_TARGET=native`): `lifesim_tests` and
+  `lifesim_headless <pack> <out.png> [x y z yaw pitch]`, which renders a frame to PNG.
+  `hd/tools/write-pack.ts` writes a pack file for them; `FP_MONTELLO_PACK=<pack>` adds the real map to the tests.
+- **Licences.** `public/modules/foxlake-hd/THIRD_PARTY_NOTICES.txt` (cgltf, meshoptimizer, Draco, Basis Universal,
+  Dawn's WebGPU headers).
+
 ## Detail levels (`core/Detail.ts`)
 
 Everyone loads on **Standard**: the frame is drawn at up to 1080 lines (High: 1440), town cells and woods are switched
