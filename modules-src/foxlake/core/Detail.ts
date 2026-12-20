@@ -3,8 +3,13 @@
  * High is the full picture. The Esc menu switches between them at once, and the choice is kept on this device.
  *
  * Standard draws at up to 1080 lines instead of 1440, turns town cells and woods off sooner (700 m, still inside the
- * day fog), draws grass out to 70 % as far, swaps trees to their low models sooner, leaves bloom off and paints other
- * people's clothes at half size. The player's own character is drawn the same at both levels.
+ * day fog), draws grass out to 70 % as far, swaps trees to their low models sooner, leaves bloom off, smooths edges with
+ * the cheap blur filter (FXAA) and paints other people's clothes at half size. The player's own character is drawn the
+ * same at both levels.
+ *
+ * High is the sharp picture: edges smoothed with 4x multisampling (MSAA) like Home Builder's, grass out to 140 % of its
+ * usual reach (about 118 m) and full trees kept to 160 m with low trees out to 820 m, just inside where town cells are
+ * switched off.
  */
 
 export type DetailLevel = 'standard' | 'high'
@@ -20,13 +25,15 @@ export interface DetailSettings {
   treeLow: number
   treeOut: number
   bloom: boolean
+  /** Multisampled edges: 4 on High (the blur filter is then off), 1 on Standard (the blur filter smooths edges instead). */
+  msaa: number
   /** Texture size other people's tailored clothes are painted at. */
   crowdCloth: number
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1, treeLow: 115, treeOut: 640, bloom: true, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'
