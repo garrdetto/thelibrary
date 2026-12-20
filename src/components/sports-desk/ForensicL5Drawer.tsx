@@ -135,7 +135,7 @@ function MatchupView({ matchup, book, probability, stake, now }: { matchup: Matc
       </div>
       {matchup.state === 'LIVE' ? <p className="sdk-note">In play: the pre-match posterior of {pct(probability.pregame)} is carried through a Brownian bridge on the live margin, time left and pace.</p> : null}
       <div className="sdk-kv">
-        <span>Travel shift <b>{matchup.travelShift} tz</b></span>
+        {'windowStart' in book ? <span>Source <b>ESPN + Kalshi</b></span> : <span>Travel shift <b>{matchup.travelShift} tz</b></span>}
         <span>Rest {away.abbr}/{home.abbr} <b>{matchup.awayRest}/{matchup.homeRest}</b></span>
       </div>
       {injured.length ? <div className="sdk-warn"><TriangleAlert size={13} aria-hidden/><span>{injured.map(item => `${item.team} ${item.player.role} ${item.player.name} ${item.player.status} (−${Math.round(item.player.impact * (item.player.status === 'OUT' ? 1 : 0.45))} Elo)`).join(' · ')}</span></div> : null}
@@ -147,6 +147,7 @@ function MatchupView({ matchup, book, probability, stake, now }: { matchup: Matc
     </section>
     <section className="sdk-section">
       <p className="sdk-label">Matchup radar (L5, 50 = league average)</p>
+      {'windowStart' in book ? <p className="sdk-note">Real board: ESPN&apos;s free feed gives final scores for every matchup, so offense, defense and tempo come from scoring; the other axes need box scores and sit near 50.</p> : null}
       <div className="sdk-chart">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart data={radar} outerRadius="70%">
@@ -172,7 +173,7 @@ function MatchupView({ matchup, book, probability, stake, now }: { matchup: Matc
       <DepthChart book={matchup.book} side={side} stake={stake}/>
     </section> : null}
     <section className="sdk-section">
-      <p className="sdk-label">{matchup.sport} model, scored out of sample on this season</p>
+      <p className="sdk-label">{matchup.sport} model, scored out of sample on {'windowStart' in book ? 'the latest quarter of real results' : 'this season'}</p>
       <div className="sdk-kv">
         <span>Brier, stacked <b>{fixed(model.brier.blend, 4)}</b></span>
         <span>Brier, base rate <b>{fixed(model.brier.climate, 4)}</b></span>

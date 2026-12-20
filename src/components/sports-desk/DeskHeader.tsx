@@ -2,13 +2,15 @@ import { Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { count } from './format'
 
 export interface FeedStatus {
-  source: 'sim' | 'kalshi'
+  source: 'sim' | 'kalshi' | 'real'
   connected: boolean
   latency: number | null
   tick: number
 }
 
 interface Props {
+  board: 'sim' | 'real'
+  onBoard: (board: 'sim' | 'real') => void
   feed: FeedStatus
   live: number
   open: number
@@ -24,12 +26,16 @@ interface Props {
 
 const KELLY = [0.1, 0.25, 0.5]
 
-export function DeskHeader({ feed, live, open, bankroll, kelly, full, syncing, onBankroll, onKelly, onSync, onFull }: Props) {
+export function DeskHeader({ board, onBoard, feed, live, open, bankroll, kelly, full, syncing, onBankroll, onKelly, onSync, onFull }: Props) {
   return <header className="sdk-head">
     <div className="sdk-logo">QUANT<span>/</span>DESK</div>
-    <div className="sdk-tele" title={feed.source === 'sim' ? 'Simulated Kalshi-style market feed running in this browser' : 'Kalshi public market data through the site'}>
+    <div className="sdk-seg" role="group" aria-label="Board">
+      <button type="button" aria-pressed={board === 'sim'} onClick={() => onBoard('sim')} title="Simulated leagues and order books">SIM BOARD</button>
+      <button type="button" aria-pressed={board === 'real'} onClick={() => onBoard('real')} title="Real teams from ESPN, priced on real Kalshi books">REAL BOARD</button>
+    </div>
+    <div className="sdk-tele" title={feed.source === 'sim' ? 'Simulated Kalshi-style market feed running in this browser' : feed.source === 'real' ? 'ESPN scores and Kalshi order books through the site, refreshed every 15 seconds' : 'Kalshi public market data through the site'}>
       <span className={`sdk-dot${feed.connected ? '' : ' is-off'}`} aria-hidden/>
-      <span>{feed.source === 'sim' ? 'SIM FEED' : 'KALSHI'}: <strong>{feed.connected ? 'CONNECTED' : 'OFFLINE'}</strong>{feed.latency !== null ? <> • <strong>{feed.latency}ms</strong></> : null}</span>
+      <span>{feed.source === 'sim' ? 'SIM FEED' : feed.source === 'real' ? 'ESPN + KALSHI' : 'KALSHI'}: <strong>{feed.connected ? 'CONNECTED' : 'OFFLINE'}</strong>{feed.latency !== null ? <> • <strong>{feed.latency}ms</strong></> : null}</span>
     </div>
     <div className="sdk-tele"><strong className="sdk-up">{live}</strong> LIVE • <strong>{open}</strong> OPEN • TICK <strong>{count(feed.tick)}</strong></div>
     <label className="sdk-field">BANKROLL
