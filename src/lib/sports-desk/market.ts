@@ -53,6 +53,30 @@ function scoreBurst(sport: SportDef, rng: Rng, expected: number) {
   return poisson(rng, expected)
 }
 
+function periodOf(sport: SportDef, elapsed: number) {
+  return clamp(Math.floor(elapsed / sport.periodSeconds), 0, sport.periods - 1)
+}
+
+/** Spreads a score already on the board across the periods played so far, for a matchup that is listed mid-way. */
+function spreadScore(score: number, periods: number, rng: Rng, unit: number) {
+  const lines = Array.from({ length: periods }, () => 0)
+  let left = score
+  while (left > 0) {
+    const chunk = left >= unit ? unit : left
+    lines[Math.floor(rng() * periods)] += chunk
+    left -= chunk
+  }
+  return lines
+}
+
+/** Adds this tick's scoring to the period it happened in. */
+function addToLines(lines: number[], period: number, points: number) {
+  const next = [...lines]
+  while (next.length <= period) next.push(0)
+  next[period] += points
+  return next
+}
+
 /** True live home win probability from the simulator's own margin process. */
 export function trueLiveProbability(truth: Truth, live: LiveState) {
   const remaining = clamp(1 - live.elapsed / live.total, 0, 1)
@@ -117,13 +141,19 @@ function addMatchup(state: Pick<DeskState, 'books' | 'pregame' | 'truth'>, sport
   if (rng() < liveChance) {
     const elapsed = Math.round(total * (0.08 + rng() * 0.7))
     const share = elapsed / total
+    const homeScore = scoreBurst(sport, rng, (real.total + real.meanMargin) / 2 * share)
+    const awayScore = scoreBurst(sport, rng, (real.total - real.meanMargin) / 2 * share)
+    const played = periodOf(sport, elapsed) + 1
+    const lineRng = mulberry32(hashSeed(`lines:${id}`))
+    const unit = sport.id === 'NFL' || sport.id === 'NCAAF' ? 7 : sport.id === 'NBA' || sport.id === 'NCAAB' ? 2 : 1
     live = {
-      homeScore: scoreBurst(sport, rng, (real.total + real.meanMargin) / 2 * share),
-      awayScore: scoreBurst(sport, rng, (real.total - real.meanMargin) / 2 * share),
+      homeScore,
+      awayScore,
       elapsed,
       total,
       possession: sport.id === 'MLB' || sport.id === 'NHL' ? null : rng() < 0.5 ? 'home' : 'away',
       pace: clamp(1 + 0.12 * normal(rng), 0.75, 1.3),
+      lines: { home: spreadScore(homeScore, played, lineRng, unit), away: spreadScore(awayScore, played, lineRng, unit) },
     }
     startsAt = now - Math.round(elapsed / sport.simSecondsPerTick * TICK_MS)
   }
@@ -205,19 +235,29 @@ export function tickDesk(state: DeskState, now: number): DeskState {
     let result = matchup.result
     if (phase === 'PRE' && now >= matchup.startsAt) {
       phase = 'LIVE'
-      live = { homeScore: 0, awayScore: 0, elapsed: 0, total: totalSeconds(sport), possession: sport.id === 'MLB' || sport.id === 'NHL' ? null : 'home', pace: clamp(1 + 0.1 * normal(rng), 0.8, 1.25) }
+      live = { homeScore: 0, awayScore: 0, elapsed: 0, total: totalSeconds(sport), possession: sport.id === 'MLB' || sport.id === 'NHL' ? null : 'home', pace: clamp(1 + 0.1 * normal(rng), 0.8, 1.25), lines: { home: [0], away: [0] } }
     }
     if (phase === 'LIVE' && live) {
       const step = Math.min(sport.simSecondsPerTick, live.total - live.elapsed)
       const share = step / live.total
-      const homeScore = live.homeScore + scoreBurst(sport, rng, (real.total + real.meanMargin) / 2 * share * live.pace)
-      const awayScore = live.awayScore + scoreBurst(sport, rng, (real.total - real.meanMargin) / 2 * share * live.pace)
+      const homeScored = scoreBurst(sport, rng, (real.total + real.meanMargin) / 2 * share * live.pace)
+      const awayScored = scoreBurst(sport, rng, (real.total - real.meanMargin) / 2 * share * live.pace)
       const possession = live.possession === null ? null : rng() < 0.35 ? (live.possession === 'home' ? 'away' : 'home') : live.possession
-      live = { ...live, homeScore, awayScore, elapsed: live.elapsed + step, possession }
+      const period = periodOf(sport, live.elapsed)
+      const lines = live.lines ?? { home: [], away: [] }
+      const nextLines = { home: addToLines(lines.home, period, homeScored), away: addToLines(lines.away, period, awayScored) }
+      const elapsed = live.elapsed + step
+      if (elapsed < live.total) {
+        const upcoming = periodOf(sport, elapsed)
+        while (nextLines.home.length <= upcoming) nextLines.home.push(0)
+        while (nextLines.away.length <= upcoming) nextLines.away.push(0)
+      }
+      live = { ...live, homeScore: live.homeScore + homeScored, awayScore: live.awayScore + awayScored, elapsed, possession, lines: nextLines }
       if (live.elapsed >= live.total) {
         if (live.homeScore === live.awayScore) {
-          if (rng() < normalCdf(real.meanMargin / real.noiseSd)) live = { ...live, homeScore: live.homeScore + 1 }
-          else live = { ...live, awayScore: live.awayScore + 1 }
+          const last = sport.periods - 1
+          if (rng() < normalCdf(real.meanMargin / real.noiseSd)) live = { ...live, homeScore: live.homeScore + 1, lines: { ...nextLines, home: addToLines(nextLines.home, last, 1) } }
+          else live = { ...live, awayScore: live.awayScore + 1, lines: { ...nextLines, away: addToLines(nextLines.away, last, 1) } }
         }
         phase = 'FINAL'
         result = live.homeScore > live.awayScore ? 'home' : 'away'

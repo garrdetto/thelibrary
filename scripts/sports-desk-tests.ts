@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fitIsotonic, isotonicPredict, trainBooster, boosterScore, fitLogistic } from '../src/lib/sports-desk/boost'
-import { generateCombos, simulateCombo, swapWeakestLeg, DEFAULT_REQUEST } from '../src/lib/sports-desk/combos'
+import { generateCombos, legSizes, rangeLegs, simulateCombo, swapWeakestLeg, DEFAULT_REQUEST } from '../src/lib/sports-desk/combos'
 import { buildSportBook, indexLeague, liveProbability, opponentBaseline, teamForm } from '../src/lib/sports-desk/engine'
 import { toDeviation, toElo, updateRating } from '../src/lib/sports-desk/glicko'
 import { buildLeague } from '../src/lib/sports-desk/league'
@@ -10,7 +10,7 @@ import { betaFromInterval, beta, ewmaWeights, mulberry32 } from '../src/lib/spor
 import { asksFor, fillForStake, kalshiFee, kellyFraction, netEdge, orderPayloads, parseKalshiBook, sizeStake } from '../src/lib/sports-desk/orderbook'
 import { SPORTS } from '../src/lib/sports-desk/sports'
 import type { Leg, Probability } from '../src/lib/sports-desk/types'
-import { parseInjuries, parseScoreboard, easternDay, shiftDay, type EspnEvent } from '../src/lib/sports-desk/espn'
+import { parseInjuries, parseScoreboard, parseSummary, easternDay, shiftDay, type EspnEvent } from '../src/lib/sports-desk/espn'
 import { buildRealBook, buildRealDesk, liveFromEspn, matchKalshi, teamKey } from '../src/lib/sports-desk/real'
 
 const close = (actual: number, expected: number, tolerance: number, message?: string) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message ?? ''} expected ${expected}, got ${actual}`)
@@ -147,18 +147,19 @@ test('the desk ticks deterministically and keeps every board full', () => {
   assert.ok(a.matchups.some(item => item.state === 'FINAL' && item.result))
 })
 
-test('combos respect K, distinct matchups, the probability band and the exposure cap', () => {
+test('combos respect K, distinct matchups, the payout range and the exposure cap', () => {
   const desk = createDesk(31, Date.UTC(2026, 11, 19, 20), books)
   const legs = buildLegs(desk, 25000, 0.25)
-  const request = { ...DEFAULT_REQUEST, count: 10, legs: 3, legFloor: 0.5, minEdge: -0.2, comboMin: 0.05, comboMax: 0.6, exposureCap: 0.35, trials: 2000 }
+  const request = { ...DEFAULT_REQUEST, count: 10, legs: 3, legFloor: 0.5, minEdge: -0.2, payoutMin: 1.8, payoutMax: 12, exposureCap: 0.35, trials: 2000 }
   const result = generateCombos(legs, request)
   assert.ok(result.combos.length > 0, result.note ?? '')
   const use = new Map<string, number>()
   for (const combo of result.combos) {
     assert.equal(combo.legs.length, 3)
     assert.equal(new Set(combo.legs.map(leg => leg.matchupId)).size, 3)
+    assert.ok(combo.stats.payout >= request.payoutMin - 1e-9 && combo.stats.payout <= request.payoutMax + 1e-9, `payout ${combo.stats.payout}`)
+    close(combo.stats.payout, 1 / combo.stats.costPerContract, 1e-9)
     const product = combo.legs.reduce((value, leg) => value * leg.prob.p, 1)
-    assert.ok(product >= request.comboMin && product <= request.comboMax)
     for (const leg of combo.legs) use.set(leg.id, (use.get(leg.id) ?? 0) + 1)
     close(combo.stats.modelProb, product, 0.05)
     assert.ok(combo.stats.bandLow <= combo.stats.modelProb && combo.stats.modelProb <= combo.stats.bandHigh)
@@ -167,7 +168,45 @@ test('combos respect K, distinct matchups, the probability band and the exposure
   const again = generateCombos(legs, request)
   assert.deepEqual(again.combos.map(combo => combo.id), result.combos.map(combo => combo.id))
   const swapped = swapWeakestLeg(result.combos[0], legs, request)
-  if (swapped) assert.notDeepEqual(swapped.legs.map(leg => leg.id).sort(), result.combos[0].legs.map(leg => leg.id).sort())
+  if (swapped) {
+    assert.notDeepEqual(swapped.legs.map(leg => leg.id).sort(), result.combos[0].legs.map(leg => leg.id).sort())
+    assert.ok(swapped.stats.payout >= request.payoutMin - 1e-9 && swapped.stats.payout <= request.payoutMax + 1e-9)
+  }
+})
+
+test('a tight payout range like 1.05x to 1.4x finds short slips of heavy favourites, any leg count on auto', () => {
+  const leg = (id: string, p: number, vwap: number): Leg => ({ id, matchupId: `m-${id}`, ticker: `SIM-${id}`, sport: 'NBA', side: 'yes', teamId: 'a', opponentId: 'b', label: id, state: 'PRE', prob: { p, low: p - 0.03, high: Math.min(p + 0.03, 0.99), prior: p, model: p, weight: 0.5, pregame: p }, bestAsk: vwap, bestBid: vwap - 0.01, vwap, costPerContract: vwap, edge: p / vwap - 1, kelly: 0, injuryFlag: false, netEfficiency: 0 })
+  const legs = [leg('a', 0.97, 0.93), leg('b', 0.95, 0.9), leg('c', 0.93, 0.88), leg('d', 0.92, 0.86), leg('e', 0.9, 0.84), leg('f', 0.7, 0.62), leg('g', 0.55, 0.45)]
+  const request = { ...DEFAULT_REQUEST, sports: ['NBA' as const], count: 6, legs: 0, payoutMin: 1.05, payoutMax: 1.4, legFloor: 0.5, minEdge: 0, exposureCap: 1, trials: 1000 }
+  assert.deepEqual(legSizes(request), [2, 3, 4, 5, 6])
+  const result = generateCombos(legs, request)
+  assert.ok(result.combos.length > 0, result.note ?? '')
+  for (const combo of result.combos) {
+    assert.ok(combo.stats.payout >= 1.05 - 1e-9 && combo.stats.payout <= 1.4 + 1e-9, `payout ${combo.stats.payout}`)
+    assert.ok(combo.legs.length >= 2)
+    assert.ok(combo.legs.every(item => item.id !== 'f' && item.id !== 'g'), 'a leg that pays more than 1.4x alone never fits')
+  }
+  assert.ok(new Set(result.combos.map(combo => combo.legs.length)).size > 1, 'auto mixes leg counts')
+  const fixed = generateCombos(legs, { ...request, legs: 2 })
+  assert.ok(fixed.combos.every(combo => combo.legs.length === 2))
+  assert.deepEqual(rangeLegs(legs, request).map(item => item.id).sort(), ['a', 'b', 'c', 'd', 'e'])
+  const none = generateCombos(legs, { ...request, payoutMin: 1.01, payoutMax: 1.02 })
+  assert.equal(none.combos.length, 0)
+  assert.ok(none.note && /1\.01x to 1\.02x/.test(none.note))
+})
+
+test('the simulated line score adds up to the score in every period played', () => {
+  const start = Date.UTC(2026, 11, 19, 20)
+  let desk = createDesk(31, start, books)
+  for (let step = 0; step < 300; step++) desk = tickDesk(desk, start + step * 1500)
+  const withLines = desk.matchups.filter(item => item.live?.lines)
+  assert.ok(withLines.length > 5)
+  for (const matchup of withLines) {
+    const lines = matchup.live!.lines!
+    assert.equal(lines.home.reduce((sum, value) => sum + value, 0), matchup.live!.homeScore, matchup.id)
+    assert.equal(lines.away.reduce((sum, value) => sum + value, 0), matchup.live!.awayScore, matchup.id)
+    assert.ok(lines.home.length <= SPORTS[matchup.sport].periods)
+  }
 })
 
 test('the Monte Carlo price of a combo is the product of its VWAPs plus the fee', () => {
@@ -189,9 +228,9 @@ test('ESPN scoreboards and injury reports read into plain events', () => {
     events: [{
       id: '401', date: '2026-12-20T01:00Z', status: { period: 3, clock: 412, type: { state: 'in', completed: false, shortDetail: '6:52 - 3rd' } },
       competitions: [{ situation: { possession: '17' }, competitors: [
-        { id: '17', homeAway: 'home', score: '71', team: espnTeam('17', 'Golden State', 'Warriors', 'GS') },
-        { id: '2', homeAway: 'away', score: '66', team: espnTeam('2', 'Boston', 'Celtics', 'BOS') },
-      ] }],
+        { id: '17', homeAway: 'home', score: '71', team: espnTeam('17', 'Golden State', 'Warriors', 'GS'), records: [{ name: 'overall', type: 'total', summary: '18-9' }], linescores: [{ value: 30 }, { value: 22 }, { value: 19 }], curatedRank: { current: 99 } },
+        { id: '2', homeAway: 'away', score: '66', team: espnTeam('2', 'Boston', 'Celtics', 'BOS'), linescores: [{ value: 25 }, { value: 24 }, { value: 17 }] },
+      ], venue: { fullName: 'Chase Center' }, broadcasts: [{ names: ['ESPN'] }] }],
     }, { id: '402', competitions: [{ competitors: [] }] }],
   })
   assert.equal(board.events.length, 1)
@@ -200,6 +239,11 @@ test('ESPN scoreboards and injury reports read into plain events', () => {
   assert.equal(event.state, 'in')
   assert.equal(event.home.score, 71)
   assert.equal(event.possession, 'home')
+  assert.equal(event.home.record, '18-9')
+  assert.equal(event.home.rank, undefined, 'rank 99 means unranked')
+  assert.deepEqual(event.away.line, [25, 24, 17])
+  assert.equal(event.venue, 'Chase Center')
+  assert.equal(event.broadcast, 'ESPN')
   const injuries = parseInjuries({ injuries: [{ id: '17', displayName: 'Golden State Warriors', injuries: [
     { status: 'Out', athlete: { displayName: 'Player One', position: { abbreviation: 'G' } } },
     { status: 'Day-To-Day', athlete: { displayName: 'Player Two', position: { abbreviation: 'F' } } },
@@ -253,4 +297,47 @@ test('ESPN period and clock become seconds played', () => {
   assert.equal(nba.elapsed, 2 * 720 + 420)
   const mlb = liveFromEspn(SPORTS.MLB, { ...({} as EspnEvent), id: '2', date: '', state: 'in', completed: false, period: 7, clock: 0, detail: 'Bot 7th', neutral: false, home: { id: 'a', abbr: 'A', name: '', location: '', displayName: '', shortName: '', score: 3 }, away: { id: 'b', abbr: 'B', name: '', location: '', displayName: '', shortName: '', score: 2 }, possession: null, week: null, seasonType: null })
   assert.equal(mlb.elapsed, 6 * 360 + 180 + 90)
+})
+
+test('an ESPN summary reads into a line score, box score, leaders and the latest plays', () => {
+  const competitor = (id: string, side: string, score: string, line: number[]) => ({ id, homeAway: side, score, team: { id, abbreviation: side === 'home' ? 'GS' : 'BOS', displayName: side === 'home' ? 'Golden State Warriors' : 'Boston Celtics' }, record: [{ type: 'total', summary: side === 'home' ? '18-9' : '20-7' }], linescores: line.map(value => ({ displayValue: String(value) })) })
+  const summary = parseSummary({
+    header: { competitions: [{ status: { type: { state: 'in', shortDetail: '6:52 - 3rd' } }, competitors: [competitor('17', 'home', '71', [30, 22, 19]), competitor('2', 'away', '66', [25, 24, 17])] }] },
+    boxscore: {
+      teams: [
+        { team: { id: '2' }, statistics: [{ name: 'fieldGoalPct', label: 'Field Goal %', displayValue: '44.1' }, { name: 'turnovers', label: 'Turnovers', displayValue: '9' }] },
+        { team: { id: '17' }, statistics: [{ name: 'fieldGoalPct', label: 'Field Goal %', displayValue: '48.0' }, { name: 'turnovers', label: 'Turnovers', displayValue: '7' }] },
+      ],
+      players: [{ team: { id: '17' }, statistics: [{ labels: ['MIN', 'PTS', 'REB'], totals: ['', '71', '30'], athletes: [
+        { athlete: { displayName: 'Player One', shortName: 'P. One', position: { abbreviation: 'G' } }, starter: true, stats: ['28', '24', '5'] },
+        { athlete: { displayName: 'Bench Player' }, didNotPlay: true, stats: [] },
+      ] }] }],
+    },
+    leaders: [{ team: { id: '17' }, leaders: [{ displayName: 'Points', leaders: [{ displayValue: '24 PTS', athlete: { displayName: 'Player One' } }] }] }],
+    plays: [{ text: 'Tip-off', period: { number: 1 }, clock: { displayValue: '12:00' }, homeScore: 0, awayScore: 0 }, { text: 'Player One makes 3-pt jumper', period: { number: 3 }, clock: { displayValue: '6:52' }, homeScore: 71, awayScore: 66, scoringPlay: true, team: { id: '17' } }],
+    winprobability: [{ homeWinPercentage: 0.6 }, { homeWinPercentage: 0.71 }],
+    gameInfo: { venue: { fullName: 'Chase Center' }, attendance: 18064 },
+    pickcenter: [{ details: 'GS -4.5', overUnder: 226.5 }],
+  }, '401')
+  assert.ok(summary)
+  assert.equal(summary.state, 'in')
+  assert.deepEqual(summary.home.line, [30, 22, 19])
+  assert.equal(summary.away.record, '20-7')
+  assert.deepEqual(summary.teamStats[0], { label: 'Field Goal %', home: '48.0', away: '44.1' })
+  assert.equal(summary.players.length, 1)
+  assert.equal(summary.players[0].side, 'home')
+  assert.deepEqual(summary.players[0].rows.map(row => row.name), ['P. One'])
+  assert.deepEqual(summary.leaders[0], { side: 'home', category: 'Points', player: 'Player One', value: '24 PTS' })
+  assert.equal(summary.plays[0].text, 'Player One makes 3-pt jumper', 'newest play first')
+  assert.equal(summary.plays[0].side, 'home')
+  assert.ok(summary.plays[0].scoring)
+  assert.equal(summary.winProbability, 0.71)
+  assert.equal(summary.attendance, 18064)
+  assert.equal(summary.odds, 'Line GS -4.5 · O/U 226.5')
+  const grouped = parseSummary({
+    header: { competitions: [{ status: { type: { state: 'post' } }, competitors: [competitor('1', 'home', '5', [1, 0, 4]), competitor('2', 'away', '3', [0, 3, 0])] }] },
+    boxscore: { teams: [{ homeAway: 'home', team: { id: '1' }, statistics: [{ name: 'batting', displayName: 'Batting', stats: [{ name: 'hits', displayName: 'Hits', displayValue: '9' }] }] }, { homeAway: 'away', team: { id: '2' }, statistics: [{ name: 'batting', displayName: 'Batting', stats: [{ name: 'hits', displayName: 'Hits', displayValue: '6' }] }] }] },
+  }, '402')
+  assert.deepEqual(grouped?.teamStats, [{ label: 'Hits (batting)', home: '9', away: '6' }])
+  assert.equal(parseSummary({ header: {} }, '403'), null)
 })

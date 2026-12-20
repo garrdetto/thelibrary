@@ -111,6 +111,8 @@ export interface LiveState {
   total: number
   possession: 'home' | 'away' | null
   pace: number
+  /** Points (runs, goals) scored in each period so far, for the line score. */
+  lines?: { home: number[]; away: number[] }
 }
 
 export interface Probability {
@@ -144,6 +146,24 @@ export interface Matchup {
   trueHome: number
   result: 'home' | 'away' | null
   finishedAt?: number
+  /** Scoreboard extras the real board reads from ESPN. */
+  board?: BoardInfo
+}
+
+export interface BoardSide {
+  record?: string
+  rank?: number
+  line?: number[]
+}
+
+export interface BoardInfo {
+  eventId: string
+  detail: string
+  home: BoardSide
+  away: BoardSide
+  note?: string
+  venue?: string
+  broadcast?: string
 }
 
 export interface Fill {
@@ -209,10 +229,12 @@ export interface ComboRequest {
   sports: SportId[]
   mode: StateMode
   count: number
+  /** Legs per slip; 0 lets the solver pick anything from 2 to 6. */
   legs: number
   legFloor: number
-  comboMin: number
-  comboMax: number
+  /** Each slip's payout per dollar staked, after the fee (1.25 means $1 returns $1.25 if every leg wins). */
+  payoutMin: number
+  payoutMax: number
   minEdge: number
   exposureCap: number
   objective: Objective
