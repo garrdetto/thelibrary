@@ -1,17 +1,17 @@
 /**
  * Writes Montello as Life Sim plays it (no World Editor edits) to a pack file for the native tools and tests:
- *   tsx modules-src/foxlake/hd/tools/write-pack.ts <out.flm>
+ *   tsx modules-src/foxlake/tools/hd-write-pack.ts <out.flm>
  * Run from the repository root (it reads public/modules/tello/).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { isGzip, parseGrids, type MapDoc } from '../../../tello/data/MapData'
-import { foxLakeLand } from '../../lake/Land'
-import { findMainStreet } from '../../lake/Spawn'
-import { buildMontelloPack, serializePack } from '../MontelloPack'
+import { isGzip, parseGrids, type MapDoc } from '../../tello/data/MapData'
+import { foxLakeLand } from '../lake/Land'
+import { findMainStreet } from '../lake/Spawn'
+import { buildMontelloPack, serializePack } from '../hd/MontelloPack'
 
 const out = process.argv[2]
-if (!out) throw new Error('usage: write-pack.ts <out.flm>')
+if (!out) throw new Error('usage: hd-write-pack.ts <out.flm>')
 const dir = 'public/modules/tello/'
 const doc = JSON.parse(readFileSync(`${dir}montello.json`, 'utf8')) as MapDoc
 const packed = new Uint8Array(readFileSync(`${dir}montello.bin`))

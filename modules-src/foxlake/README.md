@@ -201,7 +201,7 @@ neighbors, houses and the shops stay in the regular view.
   tests in Node, `--check` (in `pnpm test`) fails when the committed WebAssembly is older than its sources.
   The same sources build natively against wgpu-native or Dawn (`-DFP_TARGET=native`): `lifesim_tests` and
   `lifesim_headless <pack> <out.png> [x y z yaw pitch]`, which renders a frame to PNG.
-  `hd/tools/write-pack.ts` writes a pack file for them; `FP_MONTELLO_PACK=<pack>` adds the real map to the tests.
+  `tools/hd-write-pack.ts` writes a pack file for them; `FP_MONTELLO_PACK=<pack>` adds the real map to the tests.
 - **Licences.** `public/modules/foxlake-hd/THIRD_PARTY_NOTICES.txt` (cgltf, meshoptimizer, Draco, Basis Universal,
   Dawn's WebGPU headers).
 

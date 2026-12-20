@@ -96,7 +96,7 @@ class FlyCamera {
   private touches = new Map<number, { x: number; y: number }>();
   private touchMove = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'SELECT') return;
       this.keys.add(e.code);

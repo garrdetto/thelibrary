@@ -261,7 +261,7 @@ TEST_CASE("montello: streaming draws the coarse pass first, then fine chunks nea
 
 TEST_CASE("montello: the real map (when FP_MONTELLO_PACK names a pack file)") {
   const char* path = std::getenv("FP_MONTELLO_PACK");
-  if (!path) { std::printf("  (skipped: set FP_MONTELLO_PACK to a file from foxlake/hd/tools/write-pack.ts)\n"); return; }
+  if (!path) { std::printf("  (skipped: set FP_MONTELLO_PACK to a file from foxlake/tools/hd-write-pack.ts)\n"); return; }
   const std::vector<uint8_t> bytes = test::readFile(path);
   REQUIRE(!bytes.empty());
   MontelloSections s;
