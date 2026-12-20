@@ -6,6 +6,19 @@ export type Tour = 'ATP' | 'WTA'
 
 export interface TennisPlayer { id: string; name: string; short: string }
 
+/** One player's serving line in one match (Sackmann's columns): service points, first serves in and won, second serves won, service games, break points. */
+export interface ServeLine {
+  svpt: number
+  firstIn: number
+  firstWon: number
+  secondWon: number
+  svGms: number
+  bpSaved: number
+  bpFaced: number
+  ace: number
+  df: number
+}
+
 export interface TennisMatch {
   id: string
   tour: Tour
@@ -22,6 +35,19 @@ export interface TennisMatch {
   sets: [number, number][]
   winner: 1 | 2 | null
   detail: string
+  /** Serve statistics when the source has them (Sackmann's files do, ESPN's scoreboard does not). */
+  stats?: { p1: ServeLine; p2: ServeLine }
+  source?: 'espn' | 'sackmann' | 'kalshi'
+  /** Kalshi event ticker, for matchups listed from Kalshi. */
+  event?: string
+}
+
+/** One key per player across sources: the full name without accents, case or punctuation. */
+export const nameKey = (name: string) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '')
+
+function shortName(name: string) {
+  const parts = name.trim().split(/\s+/)
+  return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : name
 }
 
 type Loose = Record<string, unknown>
@@ -44,11 +70,8 @@ export function surfaceOf(tournament: string): Surface {
 
 function readPlayer(raw: Loose): TennisPlayer {
   const athlete = obj(raw.athlete)
-  return {
-    id: text(raw.id, 24) || text(athlete.id, 24),
-    name: text(athlete.displayName, 60) || text(athlete.fullName, 60),
-    short: text(athlete.shortName, 40) || text(athlete.displayName, 40),
-  }
+  const name = text(athlete.displayName, 60) || text(athlete.fullName, 60)
+  return { id: nameKey(name), name, short: text(athlete.shortName, 40) || shortName(name) }
 }
 
 /** Reads one ESPN tennis scoreboard (tournaments, each with groupings of matches) into singles matches; doubles are left out. */
@@ -93,11 +116,106 @@ export function parseTennisScoreboard(raw: unknown, tour: Tour): TennisMatch[] {
           sets,
           winner,
           detail: text(type.shortDetail ?? type.detail, 60),
+          source: 'espn',
         })
       }
     }
   }
   return out.filter(match => match.id)
+}
+
+/** Splits CSV text into rows, honouring quoted fields. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let quoted = false
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (quoted) {
+      if (char === '"') {
+        if (text[index + 1] === '"') { field += '"'; index++ }
+        else quoted = false
+      } else field += char
+    } else if (char === '"') quoted = true
+    else if (char === ',') { row.push(field); field = '' }
+    else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[index + 1] === '\n') index++
+      row.push(field)
+      if (row.length > 1 || row[0] !== '') rows.push(row)
+      row = []
+      field = ''
+    } else field += char
+  }
+  if (field || row.length) { row.push(field); rows.push(row) }
+  return rows
+}
+
+const ROUND_DAY: Record<string, number> = { Q1: -3, Q2: -2, Q3: -1, R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6, RR: 2, BR: 5 }
+const SURFACE_WORDS: Record<string, Surface> = { hard: 'hard', clay: 'clay', grass: 'grass', carpet: 'indoor' }
+
+/**
+ * Reads one of Jeff Sackmann's match files (the data behind Tennis Abstract) or TennisMyLife's copy in the same columns. A match's date is its
+ * tournament's start plus a day per round, since the files carry no match date. Walkovers are left out; retirements keep their partial sets and stats.
+ */
+export function parseSackmannCsv(text: string, tour: Tour): TennisMatch[] {
+  const rows = parseCsv(text)
+  if (rows.length < 2) return []
+  const header = rows[0].map(name => name.trim())
+  const column = (name: string) => header.indexOf(name)
+  const at = (row: string[], name: string) => { const index = column(name); return index >= 0 ? (row[index] ?? '').trim() : '' }
+  const number = (row: string[], name: string) => { const value = Number(at(row, name)); return Number.isFinite(value) ? value : NaN }
+  const serve = (row: string[], prefix: 'w' | 'l'): ServeLine | null => {
+    const line = { svpt: number(row, `${prefix}_svpt`), firstIn: number(row, `${prefix}_1stIn`), firstWon: number(row, `${prefix}_1stWon`), secondWon: number(row, `${prefix}_2ndWon`), svGms: number(row, `${prefix}_SvGms`), bpSaved: number(row, `${prefix}_bpSaved`), bpFaced: number(row, `${prefix}_bpFaced`), ace: number(row, `${prefix}_ace`), df: number(row, `${prefix}_df`) }
+    return Object.values(line).every(Number.isFinite) && line.svpt > 0 && line.svGms > 0 ? line : null
+  }
+  const out: TennisMatch[] = []
+  for (const row of rows.slice(1)) {
+    const score = at(row, 'score')
+    const winner = at(row, 'winner_name')
+    const loser = at(row, 'loser_name')
+    if (!winner || !loser || !score || /W\/O|walkover|unfinished|def\./i.test(score)) continue
+    const sets = score.split(/\s+/).map(set => /^(\d+)-(\d+)/.exec(set)).filter((found): found is RegExpExecArray => Boolean(found)).map(found => [Number(found[1]), Number(found[2])] as [number, number])
+    if (!sets.length) continue
+    const day = at(row, 'tourney_date')
+    if (!/^\d{8}$/.test(day)) continue
+    const round = at(row, 'round')
+    const start = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
+    const when = start + ((ROUND_DAY[round] ?? 2) + 3) * 86_400_000 / 2
+    const tournament = at(row, 'tourney_name')
+    const named = surfaceOf(tournament)
+    const listed = SURFACE_WORDS[at(row, 'surface').toLowerCase()] ?? 'hard'
+    const w = serve(row, 'w')
+    const l = serve(row, 'l')
+    out.push({
+      id: `s-${at(row, 'tourney_id')}-${at(row, 'match_num')}`,
+      tour,
+      tournament,
+      surface: listed === 'hard' && named === 'indoor' ? 'indoor' : listed,
+      round,
+      date: new Date(when).toISOString(),
+      at: when,
+      state: 'post',
+      bestOf: number(row, 'best_of') === 5 ? 5 : 3,
+      p1: { id: nameKey(winner), name: winner, short: shortName(winner) },
+      p2: { id: nameKey(loser), name: loser, short: shortName(loser) },
+      sets,
+      winner: 1,
+      detail: /RET/i.test(score) ? 'Retired' : 'Final',
+      ...(w && l ? { stats: { p1: w, p2: l } } : {}),
+      source: 'sackmann',
+    })
+  }
+  return out
+}
+
+/** Joins sources: a match listed by Sackmann and by ESPN (same two players within ten days) keeps Sackmann's copy, which has the serve stats. */
+export function mergeMatches(primary: readonly TennisMatch[], secondary: readonly TennisMatch[]): TennisMatch[] {
+  const pair = (match: TennisMatch) => [match.p1.id, match.p2.id].sort().join('|')
+  const index = new Map<string, number[]>()
+  for (const match of primary) index.set(pair(match), [...(index.get(pair(match)) ?? []), match.at])
+  const extra = secondary.filter(match => !(index.get(pair(match)) ?? []).some(at => Math.abs(at - match.at) < 10 * 86_400_000))
+  return [...new Map([...primary, ...extra].map(match => [match.id, match])).values()]
 }
 
 // ---- Point-level match model (exact) ------------------------------------------------------------
@@ -247,6 +365,11 @@ export interface Last10Row {
   expectedShare: number
   residual: number
   weight: number
+  /** Measured, when the source has serve stats: share of service and return points won, and of service games held and return games broken. */
+  serveWon?: number
+  returnWon?: number
+  held?: number
+  broke?: number
 }
 
 export interface Last10 {
@@ -260,7 +383,18 @@ export interface Last10 {
   holdEstimate: number
   breakEstimate: number
   surfaceRecord: Record<Surface, [number, number]>
+  /** Matches among the ten with serve stats, and whether hold and break above are measured rather than estimated. */
+  statMatches: number
+  measured: boolean
+  /**
+   * Opponent-adjusted share of service and return points won over the matches with stats: each match's share plus how much better than the tour
+   * that opponent returns (or serves), weighted like the form and shrunk toward the tour by points / (points + 300). NaN without stats.
+   */
+  serveAdj: number
+  returnAdj: number
 }
+
+interface PointProfile { servePts: number; serveWon: number; returnPts: number; returnWon: number }
 
 export interface TennisRatings {
   overall: Record<string, GlickoRating>
@@ -275,6 +409,10 @@ export interface TennisRatings {
   k: number
   evaluated: number
   logLoss: number
+  /** Every player's service and return points over the window, for opponent adjustment. */
+  profiles: Record<string, PointProfile>
+  /** Tour share of service points won per surface, from the data when there are enough points. */
+  serveBase: Record<Surface, number>
 }
 
 const emptySurface = <T>(make: () => T): Record<Surface, T> => ({ hard: make(), clay: make(), grass: make(), indoor: make() })
@@ -313,7 +451,7 @@ export function rateTennis(matches: readonly TennisMatch[]): TennisRatings {
     surface[b] ??= emptySurface(initialRating)
     counts[a] ??= emptySurface(() => 0)
     counts[b] ??= emptySurface(() => 0)
-    const tempRatings = { overall, surface, counts, before, names, shareScale: 2000, k: 0, evaluated: 0, logLoss: 0 }
+    const tempRatings = { overall, surface, counts, before, names, shareScale: 2000, k: 0, evaluated: 0, logLoss: 0, profiles: {}, serveBase: SERVE_BASE[match.tour] }
     const eloA = blendedElo(tempRatings, a, match.surface)
     const eloB = blendedElo(tempRatings, b, match.surface)
     before[match.id] = [eloA, eloB]
@@ -338,12 +476,39 @@ export function rateTennis(matches: readonly TennisMatch[]): TennisRatings {
     for (const item of shares) error += (item.share - expectedShare(item.gap, scale)) ** 2
     if (error < bestError) { bestError = error; shareScale = scale }
   }
-  const ratings: TennisRatings = { overall, surface, counts, before, names, shareScale, k: 0, evaluated: 0, logLoss: 0 }
+  const profiles: Record<string, PointProfile> = {}
+  const surfacePoints = emptySurface(() => ({ points: 0, won: 0 }))
+  for (const match of done) {
+    if (!match.stats) continue
+    const lines: [string, ServeLine, ServeLine][] = [[match.p1.id, match.stats.p1, match.stats.p2], [match.p2.id, match.stats.p2, match.stats.p1]]
+    for (const [player, own, other] of lines) {
+      const profile = profiles[player] ??= { servePts: 0, serveWon: 0, returnPts: 0, returnWon: 0 }
+      profile.servePts += own.svpt
+      profile.serveWon += own.firstWon + own.secondWon
+      profile.returnPts += other.svpt
+      profile.returnWon += other.svpt - other.firstWon - other.secondWon
+      surfacePoints[match.surface].points += own.svpt
+      surfacePoints[match.surface].won += own.firstWon + own.secondWon
+    }
+  }
+  const tour = done[0]?.tour ?? 'ATP'
+  const serveBase = Object.fromEntries((Object.keys(surfacePoints) as Surface[]).map(name => [name, surfacePoints[name].points > 20_000 ? surfacePoints[name].won / surfacePoints[name].points : SERVE_BASE[tour][name]])) as Record<Surface, number>
+  const ratings: TennisRatings = { overall, surface, counts, before, names, shareScale, k: 0, evaluated: 0, logLoss: 0, profiles, serveBase }
   ratings.k = calibrateK(ratings, done)
   return ratings
 }
 
-/** The serve-point shift per Elo point that a 200-point gap needs to reach the Elo win chance in a best-of-three on hard court; the fallback when there is too little to fit. */
+/** A player's share of service (or return) points won over the window, shrunk toward the tour by points / (points + 300). */
+function profileRate(ratings: TennisRatings, player: string, side: 'serve' | 'return', base: number) {
+  const profile = ratings.profiles[player]
+  const prior = side === 'serve' ? base : 1 - base
+  if (!profile) return prior
+  const points = side === 'serve' ? profile.servePts : profile.returnPts
+  const won = side === 'serve' ? profile.serveWon : profile.returnWon
+  return (won + 300 * prior) / (points + 300)
+}
+
+/** (The fit uses at most the latest 1,500 held-out matches.) The serve-point shift per Elo point that a 200-point gap needs to reach the Elo win chance in a best-of-three on hard court; the fallback when there is too little to fit. */
 function anchorK(tour: Tour) {
   const target = 1 / (1 + Math.pow(10, -200 / 400))
   let low = 0
@@ -358,7 +523,7 @@ function anchorK(tour: Tour) {
 }
 
 function calibrateK(ratings: TennisRatings, done: readonly TennisMatch[]) {
-  const held = done.slice(Math.floor(done.length * 0.4)).filter(match => ratings.before[match.id])
+  const held = done.slice(Math.floor(done.length * 0.4)).filter(match => ratings.before[match.id]).slice(-1500)
   if (held.length < 100) return anchorK(done[0]?.tour ?? 'ATP')
   let best = { k: anchorK(held[0].tour), loss: Infinity }
   for (let k = 0.0001; k <= 0.0016; k += 0.0001) {
@@ -402,7 +567,7 @@ export function lastTen(ratings: TennisRatings, matches: readonly TennisMatch[],
   const all = Object.keys(ratings.overall).map(id => toElo(ratings.overall[id])).sort((a, b) => a - b)
   const percentile = (elo: number) => all.length ? all.filter(value => value <= elo).length / all.length : 0.5
   const surfaceRecord = emptySurface<[number, number]>(() => [0, 0])
-  const rows: Last10Row[] = played.map((match, rank) => {
+  const rows: (Last10Row & { opponentId: string; servePoints: number })[] = played.map((match, rank) => {
     const first = match.p1.id === player
     const [eloA, eloB] = ratings.before[match.id] ?? [1500, 1500]
     const own = first ? eloA : eloB
@@ -414,13 +579,24 @@ export function lastTen(ratings: TennisRatings, matches: readonly TennisMatch[],
     const expected = expectedShare(own - opponentElo, ratings.shareScale)
     const won = (match.winner === 1) === first
     surfaceRecord[match.surface][won ? 0 : 1]++
+    const ownLine = match.stats ? (first ? match.stats.p1 : match.stats.p2) : null
+    const otherLine = match.stats ? (first ? match.stats.p2 : match.stats.p1) : null
+    const measured = ownLine && otherLine ? {
+      serveWon: (ownLine.firstWon + ownLine.secondWon) / ownLine.svpt,
+      returnWon: 1 - (otherLine.firstWon + otherLine.secondWon) / otherLine.svpt,
+      held: clamp((ownLine.svGms - (ownLine.bpFaced - ownLine.bpSaved)) / ownLine.svGms, 0, 1),
+      broke: clamp((otherLine.bpFaced - otherLine.bpSaved) / otherLine.svGms, 0, 1),
+    } : {}
     return {
+      ...measured,
       matchId: match.id,
       date: match.date,
       tournament: match.tournament,
       surface: match.surface,
       opponent: first ? match.p2.name : match.p1.name,
       opponentElo: Math.round(opponentElo),
+      opponentId: first ? match.p2.id : match.p1.id,
+      servePoints: ownLine?.svpt ?? 0,
       won,
       score: match.sets.map(([a, b]) => first ? `${a}-${b}` : `${b}-${a}`).join(' '),
       gameShare: share,
@@ -436,22 +612,37 @@ export function lastTen(ratings: TennisRatings, matches: readonly TennisMatch[],
     return match.p1.id === player ? [sum[0] + a, sum[1] + b] : [sum[0] + b, sum[1] + a]
   }, [0, 0])
   const share = totals[0] + totals[1] > 0 ? totals[0] / (totals[0] + totals[1]) : 0.5
-  const split = holdBreakFromShare(share, SERVE_BASE[tour][surface])
+  const base = ratings.serveBase[surface] ?? SERVE_BASE[tour][surface]
+  const split = holdBreakFromShare(share, base)
+  const withStats = rows.filter(row => row.serveWon !== undefined)
+  const statWeight = withStats.reduce((sum, row) => sum + row.weight, 0)
+  const weighted = (pick: (row: Last10Row & { opponentId: string; servePoints: number }) => number) => statWeight > 0 ? withStats.reduce((sum, row) => sum + row.weight * pick(row), 0) / statWeight : NaN
+  const points = withStats.reduce((sum, row) => sum + row.servePoints, 0)
+  const shrink = points / (points + 300)
+  const rawServe = weighted(row => row.serveWon! + (profileRate(ratings, row.opponentId, 'return', base) - (1 - base)))
+  const rawReturn = weighted(row => row.returnWon! + (profileRate(ratings, row.opponentId, 'serve', base) - base))
+  const cleanRows = rows.map(({ opponentId: _opponent, servePoints: _points, ...row }) => row)
   return {
     playerId: player,
-    rows,
+    rows: cleanRows,
     wins: rows.filter(row => row.won).length,
     form,
     opponentElo: rows.length ? Math.round(rows.reduce((sum, row) => sum + row.opponentElo, 0) / rows.length) : 0,
     gameDiff: totals[0] - totals[1],
-    holdEstimate: split.hold,
-    breakEstimate: split.break,
+    holdEstimate: withStats.length ? weighted(row => row.held!) : split.hold,
+    breakEstimate: withStats.length ? weighted(row => row.broke!) : split.break,
     surfaceRecord,
+    statMatches: withStats.length,
+    measured: withStats.length > 0,
+    serveAdj: withStats.length ? base + (rawServe - base) * shrink : NaN,
+    returnAdj: withStats.length ? (1 - base) + (rawReturn - (1 - base)) * shrink : NaN,
   }
 }
 
 export interface TennisPrediction {
   pA: number
+  /** serve-return: half the measured last-10 serve and return points, half the ratings; rating: the ratings and game-share form alone. */
+  method: 'serve-return' | 'rating'
   eloA: number
   eloB: number
   formEloA: number
@@ -466,7 +657,8 @@ export interface TennisPrediction {
 
 /**
  * θ = surface-blended Elo + form in Elo (F × 2·scale / ln 10, half the slope of ĝ at zero), plus a head-to-head shift of 200·(wins − expected)/(n + 5).
- * Serve points: p = μ_surface ± k·(θ_A − θ_B)/2, then the exact best-of-3 or best-of-5 chain.
+ * Serve points: p = μ_surface ± k·(θ_A − θ_B)/2; when both players have serve stats in at least four of their last ten, that is averaged with the
+ * Barnett–Clarke combination of their opponent-adjusted serve and return points. Then the exact best-of-3 or best-of-5 chain.
  */
 export function predictTennis(ratings: TennisRatings, matches: readonly TennisMatch[], match: TennisMatch, now: number, seed = 1): TennisPrediction {
   const a = match.p1.id
@@ -487,13 +679,19 @@ export function predictTennis(ratings: TennisRatings, matches: readonly TennisMa
   }, 0)
   const shift = meetings.length ? 200 * (wins - expectedWins) / (meetings.length + 5) : 0
   const gap = (eloA + formEloA) - (eloB + formEloB) + shift
-  const base = SERVE_BASE[match.tour][match.surface]
+  const base = ratings.serveBase[match.surface] ?? SERVE_BASE[match.tour][match.surface]
   const move = clamp(ratings.k * gap / 2, -0.2, 0.2)
-  const serveA = base + move
-  const serveB = base - move
+  const measured = lastA.statMatches >= 4 && lastB.statMatches >= 4
+  // Barnett–Clarke: f_AB = μ + (S_A − μ) − (R_B − (1 − μ)), from each player's opponent-adjusted last-10 serve and return points.
+  const servePoints = measured
+    ? { a: base + (lastA.serveAdj - base) - (lastB.returnAdj - (1 - base)), b: base + (lastB.serveAdj - base) - (lastA.returnAdj - (1 - base)) }
+    : null
+  const serveA = clamp(servePoints ? 0.5 * servePoints.a + 0.5 * (base + move) : base + move, 0.3, 0.9)
+  const serveB = clamp(servePoints ? 0.5 * servePoints.b + 0.5 * (base - move) : base - move, 0.3, 0.9)
   const simulation = simulateMatch(serveA, serveB, match.bestOf, 5000, seed)
   return {
     pA: matchWin(serveA, serveB, match.bestOf),
+    method: measured ? 'serve-return' : 'rating',
     eloA, eloB, formEloA, formEloB,
     h2h: { wins, losses: meetings.length - wins, shift },
     serveA, serveB, simulation, lastA, lastB,

@@ -1,12 +1,16 @@
 import { buildFairBoard, type BoardInput } from './board'
+import { parseSackmannCsv, type Tour } from './tennis'
 
-const scope = self as unknown as { onmessage: ((event: MessageEvent<{ id: number; input: BoardInput }>) => void) | null; postMessage: (message: unknown) => void }
+type Message = { id: number; type: 'price'; input: BoardInput } | { id: number; type: 'parse'; texts: string[]; tour: Tour }
+
+const scope = self as unknown as { onmessage: ((event: MessageEvent<Message>) => void) | null; postMessage: (message: unknown) => void }
 
 scope.onmessage = event => {
-  const { id, input } = event.data
+  const message = event.data
   try {
-    scope.postMessage({ id, board: buildFairBoard(input) })
+    const result = message.type === 'parse' ? message.texts.flatMap(text => parseSackmannCsv(text, message.tour)) : buildFairBoard(message.input)
+    scope.postMessage({ id: message.id, result })
   } catch (error) {
-    scope.postMessage({ id, error: error instanceof Error ? error.message : 'The pricing engine stopped.' })
+    scope.postMessage({ id: message.id, error: error instanceof Error ? error.message : 'The pricing engine stopped.' })
   }
 }

@@ -7,7 +7,7 @@ import type { BoardInput, FairBoard, TeamLeagueInput, TennisLeagueInput, Weather
 import { buildFairBoard } from './board'
 import type { ProLeague } from './leagues'
 import { classifySeries, type KalshiQuote, type KalshiSeries, type MarketKind } from './markets'
-import type { TennisMatch } from './tennis'
+import { mergeMatches, parseSackmannCsv, type TennisMatch, type Tour } from './tennis'
 
 async function get<T>(query: string): Promise<T> {
   const response = await fetch(`/api/sports-desk${query}`, { credentials: 'same-origin' })
@@ -52,6 +52,39 @@ async function proDays(league: string, days: string[]) {
   return boards
 }
 
+const STATS_SOURCES: Record<Tour, string[][]> = {
+  ATP: [['sackmann-atp', 'sackmann-atp-chall'], ['tml-atp']],
+  WTA: [['sackmann-wta']],
+}
+const SOURCE_NAMES: Record<string, string> = {
+  'sackmann-atp': "Jeff Sackmann's tennis data (Tennis Abstract), CC BY-NC-SA 4.0",
+  'sackmann-wta': "Jeff Sackmann's tennis data (Tennis Abstract), CC BY-NC-SA 4.0",
+  'tml-atp': 'TennisMyLife database (Sackmann format)',
+}
+
+async function readSource(key: string, year: number) {
+  const response = await fetch(`/api/sports-desk?tennisdata=${key}&year=${year}`, { credentials: 'same-origin' })
+  if (!response.ok) return null
+  return response.text()
+}
+
+/**
+ * The last 400 days of finished matches with serve statistics: Jeff Sackmann's files for this year and last (tour level plus, for the men, qualifying
+ * and Challengers), or TennisMyLife's copy for the men when Sackmann's has nothing for the year. Parsed off the page's main thread.
+ */
+export async function tennisStats(tour: Tour, now: number): Promise<{ matches: TennisMatch[]; source: string | null; error: string | null }> {
+  const year = new Date(now).getUTCFullYear()
+  const cutoff = now - 400 * 86_400_000
+  for (const group of STATS_SOURCES[tour]) {
+    const texts = (await Promise.all([year - 1, year].flatMap(season => group.map(key => readSource(key, season).catch(() => null))))).filter((text): text is string => Boolean(text))
+    if (!texts.length) continue
+    const matches = (await parseTennis(texts, tour)).filter(match => match.at >= cutoff)
+    const thisYear = matches.filter(match => new Date(match.at).getUTCFullYear() === year).length
+    if (matches.length && (thisYear > 50 || group === STATS_SOURCES[tour][STATS_SOURCES[tour].length - 1])) return { matches, source: SOURCE_NAMES[group[0]] ?? group[0], error: null }
+  }
+  return { matches: [], source: null, error: 'The tennis statistics files could not be read, so tennis uses ESPN results without serve stats.' }
+}
+
 const dedupe = <T extends { id: string }>(items: T[]) => [...new Map(items.map(item => [item.id, item])).values()]
 
 async function readWeather(event: EspnEvent): Promise<WeatherReading | null> {
@@ -69,13 +102,15 @@ export async function loadLeague(league: ProLeague, leagues: readonly ProLeague[
   const today = easternDay(now)
   const quotes = leagueQuotes(league, leagues).catch(error => ({ quotes: [], series: [], latency: null, error: error instanceof Error ? error.message : 'Kalshi is unavailable right now.' }))
   if (league.kind === 'tennis') {
-    const days = Array.from({ length: league.historyDays + 3 }, (_, index) => shiftDay(today, index - league.historyDays))
-    const boards = await proDays(league.key, days)
+    const tour: Tour = league.key === 'WTA' ? 'WTA' : 'ATP'
+    const recent = Array.from({ length: 29 }, (_, index) => shiftDay(today, index - 21))
+    const [boards, stats] = await Promise.all([proDays(league.key, recent).catch(() => []), tennisStats(tour, now)])
     onProgress?.(0.8)
-    const matches = dedupe(boards.flatMap(entry => entry.board?.matches ?? []))
+    const espn = dedupe(boards.flatMap(entry => entry.board?.matches ?? []))
+    const matches = mergeMatches(stats.matches, espn.filter(match => match.state === 'post'))
     const market = await quotes
     onProgress?.(1)
-    return { kind: 'tennis', input: { league, matches, quotes: market.quotes }, series: market.series, quoteError: market.error }
+    return { kind: 'tennis', input: { league, matches, espn, quotes: market.quotes, statsSource: stats.source }, series: market.series, quoteError: market.error ?? stats.error }
   }
   let history: EspnEvent[]
   let events: EspnEvent[]
@@ -134,27 +169,32 @@ function getWorker() {
   }
 }
 
-/** Prices the whole board in a background thread (the simulations are the slow part), falling back to this thread. */
-export function priceBoard(input: BoardInput): Promise<FairBoard> {
+function ask<T>(message: Record<string, unknown>, fallback: () => T): Promise<T> {
   const current = getWorker()
-  if (!current) return new Promise(resolve => setTimeout(() => resolve(buildFairBoard(input)), 0))
+  if (!current) return new Promise((resolve, reject) => setTimeout(() => { try { resolve(fallback()) } catch (error) { reject(error) } }, 0))
   const id = ++serial
   return new Promise((resolve, reject) => {
     const cleanup = () => { current.removeEventListener('message', onMessage); current.removeEventListener('error', onError) }
-    const onMessage = (event: MessageEvent<{ id: number; board?: FairBoard; error?: string }>) => {
+    const onMessage = (event: MessageEvent<{ id: number; result?: T; error?: string }>) => {
       if (event.data.id !== id) return
       cleanup()
       if (event.data.error) reject(new Error(event.data.error))
-      else resolve(event.data.board!)
+      else resolve(event.data.result as T)
     }
     const onError = () => {
       cleanup()
       failed = true
       worker = null
-      try { resolve(buildFairBoard(input)) } catch (error) { reject(error) }
+      try { resolve(fallback()) } catch (error) { reject(error) }
     }
     current.addEventListener('message', onMessage)
     current.addEventListener('error', onError)
-    current.postMessage({ id, input })
+    current.postMessage({ ...message, id })
   })
 }
+
+/** Prices the whole board in a background thread (the simulations are the slow part), falling back to this thread. */
+export const priceBoard = (input: BoardInput) => ask<FairBoard>({ type: 'price', input }, () => buildFairBoard(input))
+
+/** Parses tennis match files in the background thread. */
+export const parseTennis = (texts: string[], tour: Tour) => ask<TennisMatch[]>({ type: 'parse', texts, tour }, () => texts.flatMap(text => parseSackmannCsv(text, tour)))

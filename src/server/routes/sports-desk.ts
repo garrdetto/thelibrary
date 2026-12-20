@@ -146,6 +146,7 @@ function readQuote(market: KalshiMarket, series: string) {
     noBid: num(market.no_bid_dollars),
     noAsk: num(market.no_ask_dollars),
     previous: num(market.previous_price_dollars),
+    expires: typeof market.expected_expiration_time === 'string' ? market.expected_expiration_time.slice(0, 40) : null,
     strikeType: typeof market.strike_type === 'string' ? market.strike_type.slice(0, 24) : null,
     floor: strike(market.floor_strike),
     cap: strike(market.cap_strike),
@@ -184,6 +185,25 @@ async function snapshot(env: Env, series: string, quotes: { ticker: string; last
   }
 }
 
+/**
+ * Match files with serve and return statistics from Jeff Sackmann's public tennis data (the data behind Tennis Abstract, CC BY-NC-SA 4.0), with
+ * TennisMyLife's copy in the same columns as a second source for the men. Only these fixed files can be read.
+ */
+const TENNIS_SOURCES: Record<string, (year: number) => string> = {
+  'sackmann-atp': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_${year}.csv`,
+  'sackmann-atp-chall': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_qual_chall_${year}.csv`,
+  'sackmann-wta': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_${year}.csv`,
+  'tml-atp': year => `https://raw.githubusercontent.com/Tennismylife/TML-Database/master/${year}.csv`,
+}
+
+/** Passes one source file through unchanged (the page parses it), cached at the edge for six hours. */
+async function tennisSource(key: string, year: number) {
+  const response = await fetch(TENNIS_SOURCES[key](year), { headers: { Accept: 'text/csv, text/plain' }, cf: { cacheTtl: 6 * 3600, cacheEverything: true } } as RequestInit)
+  if (response.status === 404) throw new HttpError(404, 'That source has no file for this year yet.')
+  if (!response.ok || !response.body) throw new HttpError(502, 'The tennis statistics source is unavailable right now.')
+  return new Response(response.body, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } })
+}
+
 /** One analyzer-only ESPN board (soccer or tennis) for a day, kept in KV once everything on it has finished. */
 async function proBoard(env: Env, league: string, date: string, today: string) {
   const key = `sports-desk/pro/${league}/${date}`
@@ -217,6 +237,7 @@ async function weather(city: string, region: string, at: number) {
 }
 
 interface KalshiMarket {
+  expected_expiration_time?: string
   no_bid_dollars?: string
   no_ask_dollars?: string
   previous_price_dollars?: string
@@ -263,7 +284,8 @@ function readMarket(market: KalshiMarket) {
  * `?injuries=<sport>` returns ESPN's league injury report; `?summary=<sport>&event=<ESPN id>` returns one matchup's box score, leaders and latest plays. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
  * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. For the Kalshi Pro Analyzer: `?series=1` lists Kalshi's sports series,
  * `?markets=<series>` returns its open markets with both sides' quotes, strikes and the price about an hour ago (from D1 `sports_desk_snapshots`), `?pro=<league>&dates=…`
- * reads soccer or tennis scoreboards from ESPN, and `?weather=<city>&region=…&at=<ISO time>` reads Open-Meteo. POST (admin, same origin) `add`, `settle`,
+ * reads soccer or tennis scoreboards from ESPN, `?tennisdata=<source>&year=YYYY` passes through one tennis match file with serve statistics
+ * (Jeff Sackmann's data or TennisMyLife's copy), and `?weather=<city>&region=…&at=<ISO time>` reads Open-Meteo. POST (admin, same origin) `add`, `settle`,
  * `remove` or `clear` paper tickets. No route here places, changes or cancels an order on Kalshi.
  */
 export async function sportsDesk(request: Request, env: Env) {
@@ -314,6 +336,12 @@ export async function sportsDesk(request: Request, env: Env) {
       const started = Date.now()
       const boards = await Promise.all(dates.map(async date => ({ date, board: await proBoard(env, proLeague, date, today).catch(() => null) })))
       return json({ league: proLeague, today, boards, latency: Date.now() - started })
+    }
+    const source = url.searchParams.get('tennisdata')
+    if (source) {
+      const year = Number(url.searchParams.get('year'))
+      if (!(source in TENNIS_SOURCES) || !Number.isInteger(year) || year < 2015 || year > new Date().getUTCFullYear() + 1) throw new HttpError(400, 'Choose a tennis source and year.')
+      return tennisSource(source, year)
     }
     const city = url.searchParams.get('weather')
     if (city) {

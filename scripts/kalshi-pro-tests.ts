@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
 import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
-import { classifySeries, eventFor, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
+import { classifySeries, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
-import { gameWin, holdBreakFromShare, lastTen, matchWin, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
+import { gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
 import { mulberry32, normal } from '../src/lib/sports-desk/math'
 import type { EspnEvent } from '../src/lib/sports-desk/espn'
 
@@ -224,4 +224,80 @@ test('smart combos keep distinct matchups, positive EV and the payout range; tre
   assert.equal(trend[0].ticker, 'HOT')
   assert.ok(trend[0].reasons.some(reason => reason.includes('24h')))
   assert.ok(trend[0].reasons.some(reason => reason.includes('last hour')))
+})
+
+const SACKMANN_HEADER = 'tourney_id,tourney_name,surface,draw_size,tourney_level,tourney_date,match_num,winner_id,winner_seed,winner_entry,winner_name,winner_hand,winner_ht,winner_ioc,winner_age,loser_id,loser_seed,loser_entry,loser_name,loser_hand,loser_ht,loser_ioc,loser_age,score,best_of,round,minutes,w_ace,w_df,w_svpt,w_1stIn,w_1stWon,w_2ndWon,w_SvGms,w_bpSaved,w_bpFaced,l_ace,l_df,l_svpt,l_1stIn,l_1stWon,l_2ndWon,l_SvGms,l_bpSaved,l_bpFaced,winner_rank,winner_rank_points,loser_rank,loser_rank_points'
+
+test("Jeff Sackmann's match files read with serve stats, dates by round and accents ignored in names", () => {
+  const csv = [SACKMANN_HEADER,
+    '2026-0339,"Brisbane, Queensland",Hard,32,A,20261229,300,1,,,Novak Djokovic,R,188,SRB,39,2,,,Gaël Monfils,R,193,FRA,40,6-3 7-6(4),3,F,95,8,1,70,45,35,14,10,2,3,5,4,72,40,28,15,10,4,7,4,1200,30,800',
+    '2026-0339,"Brisbane, Queensland",Hard,32,A,20261229,290,3,,,Player Three,R,,USA,25,4,,,Player Four,R,,USA,25,W/O,3,SF,,,,,,,,,,,,,,,,,,,,,,,',
+    '2026-0580,Australian Open,Hard,128,G,20270112,100,5,,,Player Five,R,,USA,25,6,,,Player Six,R,,USA,25,6-4 2-1 RET,5,R64,60,,,,,,,,,,,,,,,,,,,,,,'].join('\n')
+  assert.equal(parseCsv('a,"b, c",d\n1,2,3').length, 2)
+  const matches = parseSackmannCsv(csv, 'ATP')
+  assert.equal(matches.length, 2, 'the walkover is left out')
+  const [final, retired] = matches
+  assert.equal(final.tournament, 'Brisbane, Queensland')
+  assert.equal(final.p1.id, nameKey('Novak Djokovic'))
+  assert.equal(final.p2.id, 'gaelmonfils')
+  assert.deepEqual(final.sets, [[6, 3], [7, 6]])
+  assert.equal(final.winner, 1)
+  assert.equal(final.stats?.p1.svpt, 70)
+  assert.equal(final.stats?.p2.bpFaced, 7)
+  assert.ok(final.at > Date.UTC(2026, 11, 29), 'a final is dated after the start of the event')
+  assert.equal(retired.detail, 'Retired')
+  assert.equal(retired.stats, undefined)
+  assert.equal(retired.bestOf, 5)
+  const espnCopy: TennisMatch = { ...final, id: 'espn-1', source: 'espn', stats: undefined, at: final.at + 86_400_000 }
+  const merged = mergeMatches(matches, [espnCopy, { ...espnCopy, id: 'espn-2', p2: { id: 'someoneelse', name: 'Someone Else', short: 'S. Else' } }])
+  assert.deepEqual(merged.map(match => match.id).sort(), [final.id, retired.id, 'espn-2'].sort(), 'the ESPN copy of a Sackmann match is dropped')
+  assert.equal(resolvePlayer(nameKey('N. Djokovic'), 'N. Djokovic', { [nameKey('Novak Djokovic')]: 'Novak Djokovic' }), nameKey('Novak Djokovic'))
+})
+
+const line = (svpt: number, won: number, svGms: number, broken: number): ServeLine => ({ svpt, firstIn: Math.round(svpt * 0.62), firstWon: Math.round(won * 0.7), secondWon: won - Math.round(won * 0.7), svGms, bpSaved: 2, bpFaced: 2 + broken, ace: 5, df: 2 })
+
+test('the last-10 analysis measures hold, break and opponent-adjusted serve and return points when the files have them', () => {
+  const season = tennisSeason(13).map(match => {
+    const strongFirst = Number(match.p1.id.slice(1)) > Number(match.p2.id.slice(1))
+    return { ...match, stats: { p1: line(80, strongFirst ? 56 : 50, 12, match.winner === 1 ? 1 : 3), p2: line(80, strongFirst ? 48 : 52, 12, match.winner === 1 ? 3 : 1) } }
+  })
+  const ratings = rateTennis(season)
+  assert.ok(Object.keys(ratings.profiles).length >= 20)
+  const now = season[season.length - 1].at + 3_600_000
+  const best = lastTen(ratings, season, 'p23', 'hard', 'ATP', now)
+  assert.ok(best.measured && best.statMatches === 10)
+  assert.ok(best.rows.every(row => row.serveWon !== undefined && row.held !== undefined))
+  assert.ok(best.serveAdj > 0.5 && best.serveAdj < 0.8 && best.returnAdj > 0.2 && best.returnAdj < 0.5, `${best.serveAdj} ${best.returnAdj}`)
+  const upcoming: TennisMatch = { ...season[0], id: 'next', state: 'pre', at: now + 3_600_000, date: new Date(now + 3_600_000).toISOString(), winner: null, sets: [], stats: undefined, p1: { id: 'p23', name: 'Player 23 Alpha23', short: 'P. Alpha23' }, p2: { id: 'p0', name: 'Player 0 Beta0', short: 'P. Beta0' } }
+  const prediction = predictTennis(ratings, season, upcoming, now)
+  assert.equal(prediction.method, 'serve-return')
+  assert.ok(prediction.serveA > prediction.serveB)
+  assert.ok(prediction.pA > 0.6)
+})
+
+test('tennis matchups come from Kalshi match events, with ESPN supplying the start and live score when it lists the match', () => {
+  const expires = '2026-12-30T05:00:00Z'
+  const quotes = [
+    { quote: quote({ ticker: 'KXATPMATCH-26DEC30SINSHE-SIN', event: 'KXATPMATCH-26DEC30SINSHE', series: 'KXATPMATCH', title: 'Sinner vs Shelton: Brisbane International', side: 'Jannik Sinner', expires, closes: expires, yesAsk: 0.7, noAsk: 0.32 }), kind: 'winner' as const },
+    { quote: quote({ ticker: 'KXATPMATCH-26DEC30SINSHE-SHE', event: 'KXATPMATCH-26DEC30SINSHE', series: 'KXATPMATCH', title: 'Sinner vs Shelton: Brisbane International', side: 'Ben Shelton', expires, closes: expires, yesAsk: 0.32, noAsk: 0.7 }), kind: 'winner' as const },
+    { quote: quote({ ticker: 'KXATPMATCH-26DEC30ONLY-X', event: 'KXATPMATCH-26DEC30ONLY', series: 'KXATPMATCH', title: 'Lonely market', side: 'Somebody', expires, closes: expires }), kind: 'winner' as const },
+  ]
+  const listed = kalshiTennisMatches(quotes, 'ATP', [])
+  assert.equal(listed.length, 1, 'an event needs two players')
+  assert.equal(listed[0].tournament, 'Brisbane International')
+  assert.equal(listed[0].surface, 'hard')
+  assert.equal(listed[0].source, 'kalshi')
+  close(listed[0].at, Date.parse(expires) - 2.5 * 3_600_000, 1)
+  const espn: TennisMatch = { id: '77', tour: 'ATP', tournament: 'Brisbane International', surface: 'hard', round: 'QF', date: '2026-12-30T01:00:00Z', at: Date.parse('2026-12-30T01:00:00Z'), state: 'in', bestOf: 3, p1: { id: nameKey('Ben Shelton'), name: 'Ben Shelton', short: 'B. Shelton' }, p2: { id: nameKey('Jannik Sinner'), name: 'Jannik Sinner', short: 'J. Sinner' }, sets: [[3, 6], [2, 1]], winner: null, detail: '2nd set' }
+  const [live] = kalshiTennisMatches(quotes, 'ATP', [espn])
+  assert.equal(live.state, 'in')
+  assert.equal(live.round, 'QF')
+  assert.equal(live.p1.name, 'Ben Shelton')
+  assert.deepEqual(live.sets, [[3, 6], [2, 1]])
+  const history = tennisSeason(17).map(match => ({ ...match, p1: match.p1.id === 'p23' ? { id: nameKey('Jannik Sinner'), name: 'Jannik Sinner', short: 'J. Sinner' } : match.p1, p2: match.p2.id === 'p23' ? { id: nameKey('Jannik Sinner'), name: 'Jannik Sinner', short: 'J. Sinner' } : match.p2 }))
+  const board = buildFairBoard({ now: Date.parse('2026-12-29T12:00:00Z'), team: [], tennis: [{ league: LEAGUE_BY_KEY.ATP, matches: history, espn: [], quotes, statsSource: 'test' }] })
+  assert.equal(board.tennis.length, 1)
+  assert.equal(board.tennis[0].ask1 !== null || board.tennis[0].ask2 !== null, true)
+  assert.equal(board.rows.filter(row => row.league === 'ATP').length, 4)
+  assert.equal(board.unmatched, 1)
 })

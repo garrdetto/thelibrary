@@ -200,7 +200,7 @@ export default function ProAnalyzer() {
             </PanelBoundary>
           </div> : null}
           {board && tab === 'table' ? <PanelBoundary name="Underestimated odds"><OddsTable rows={rows} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
-          {board && tab === 'tennis' ? <PanelBoundary name="Tennis"><TennisPanel cards={tennis} rows={rows} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
+          {board && tab === 'tennis' ? <PanelBoundary name="Tennis"><TennisPanel cards={tennis} rows={rows} notes={(board.diagnostics ?? []).filter(item => (item.league === 'ATP' || item.league === 'WTA') && selected.has(item.league)).map(item => `${item.league}: ${item.note ?? ''}`)} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
           {board && tab === 'projections' ? <PanelBoundary name="Projections"><Projections events={events} diagnostics={(board.diagnostics ?? []).filter(item => selected.has(item.league))}/></PanelBoundary> : null}
           {board && board.unmatched ? <p className="kpa-note">{board.unmatched} Kalshi markets could not be matched to a listed matchup or line (props, futures, finished matchups or names spelled differently) and are left out.</p> : null}
           {Object.entries(status).filter(([, item]) => item.error).map(([key, item]) => <p key={key} className="kpa-note kpa-amber">{key}: {item.error}</p>)}

@@ -2,9 +2,9 @@ import type { EspnEvent, EspnInjury } from '../espn'
 import { clamp, hashSeed } from '../math'
 import { feePerContract } from '../orderbook'
 import type { ProLeague } from './leagues'
-import { eventFor, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote, type MarketKind } from './markets'
+import { eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote, type MarketKind } from './markets'
 import { expectedScores, fitScoring, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame, type ScoringModel, type ScoreSimulation } from './scoring'
-import { predictTennis, rateTennis, type Last10, type TennisMatch, type TennisPrediction } from './tennis'
+import { nameKey, predictTennis, rateTennis, type Last10, type TennisMatch, type TennisPrediction } from './tennis'
 
 export interface WeatherReading { tempF: number; windMph: number; precipMm: number }
 
@@ -21,8 +21,13 @@ export interface TeamLeagueInput {
 
 export interface TennisLeagueInput {
   league: ProLeague
+  /** Finished matches for ratings and the last-10 analysis: Sackmann's files (with serve stats) joined with ESPN's recent results. */
   matches: TennisMatch[]
+  /** ESPN's scoreboard around today, for start times, live scores and a fallback list when Kalshi lists nothing. */
+  espn: TennisMatch[]
   quotes: { quote: KalshiQuote; kind: MarketKind }[]
+  /** Where the serve statistics came from, for the page's credit line. */
+  statsSource: string | null
 }
 
 export interface BoardInput {
@@ -268,11 +273,15 @@ function priceTeamLeague(input: TeamLeagueInput, now: number, trials: number, bo
 function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoard) {
   const { league } = input
   const ratings = rateTennis(input.matches)
-  board.diagnostics.push({ league: league.key, games: Object.keys(ratings.before).length, teams: Object.keys(ratings.overall).length, phi: Infinity, average: ratings.shareScale, homeEdge: ratings.k, note: ratings.evaluated ? `k fitted on ${ratings.evaluated} held-out matches (log loss ${ratings.logLoss.toFixed(3)})` : 'Too few matches to fit k; it is set so a 200-point gap gives the Elo win chance.' })
+  const withStats = input.matches.filter(match => match.stats).length
+  board.diagnostics.push({ league: league.key, games: Object.keys(ratings.before).length, teams: Object.keys(ratings.overall).length, phi: Infinity, average: ratings.shareScale, homeEdge: ratings.k, note: `${withStats} matches with serve stats${input.statsSource ? ` (${input.statsSource})` : ''}. ${ratings.evaluated ? `k fitted on ${ratings.evaluated} held-out matches (log loss ${ratings.logLoss.toFixed(3)}).` : 'Too few matches to fit k; it is set so a 200-point gap gives the Elo win chance.'}` })
+  const listed = kalshiTennisMatches(input.quotes, league.key === 'WTA' ? 'WTA' : 'ATP', input.espn)
+  const fixtures = (listed.length ? listed : input.espn.filter(match => match.state !== 'post'))
+    .filter(match => match.state !== 'post' && match.at > now - 2 * DAY && match.at < now + 8 * DAY)
+    .map(match => ({ ...match, p1: { ...match.p1, id: resolvePlayer(match.p1.id, match.p1.name, ratings.names) }, p2: { ...match.p2, id: resolvePlayer(match.p2.id, match.p2.name, ratings.names) } }))
   const cards = new Map<string, TennisCard>()
   const predictions = new Map<string, TennisPrediction>()
-  for (const match of input.matches) {
-    if (match.state === 'post' || match.at < now - 2 * DAY || match.at > now + 4 * DAY) continue
+  for (const match of fixtures) {
     const prediction = predictTennis(ratings, input.matches, match, Math.min(now, match.at), hashSeed(`tennis:${match.id}`))
     predictions.set(match.id, prediction)
     const { lastA, lastB, simulation, ...rest } = prediction
@@ -283,28 +292,39 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
       last1: lastA, last2: lastB, ask1: null, ask2: null, underdog: null,
     })
   }
+  const byEvent = new Map(fixtures.map(match => [match.event ?? match.id, match]))
   for (const { quote, kind } of input.quotes) {
-    const found = tennisMatchFor(quote, input.matches)
-    const card = found ? cards.get(found.match.id) : undefined
-    const prediction = found ? predictions.get(found.match.id) : undefined
-    if (!found || !card || !prediction) { board.unmatched++; continue }
-    const base = { league: league.key, leagueLabel: league.short, eventId: found.match.id, event: `${found.match.p1.short} v ${found.match.p2.short}`, startsAt: found.match.at, state: found.match.state, kind }
+    let match: TennisMatch | undefined
+    let yesIs: 1 | 2 | null = null
+    if (kind === 'winner' && byEvent.has(quote.event)) {
+      match = byEvent.get(quote.event)
+      const key = resolvePlayer(nameKey(quote.side), quote.side, ratings.names)
+      yesIs = match && key === match.p1.id ? 1 : match && key === match.p2.id ? 2 : null
+    } else {
+      const found = tennisMatchFor(quote, fixtures)
+      match = found?.match
+      yesIs = found?.yesIs ?? null
+    }
+    const card = match ? cards.get(match.id) : undefined
+    const prediction = match ? predictions.get(match.id) : undefined
+    if (!match || !card || !prediction) { board.unmatched++; continue }
+    const base = { league: league.key, leagueLabel: league.short, eventId: match.id, event: `${match.p1.short} v ${match.p2.short}`, startsAt: match.at, state: match.state, kind }
     if (kind === 'winner') {
-      const p = found.yesIs === 1 ? prediction.pA : 1 - prediction.pA
-      const name = found.yesIs === 1 ? found.match.p1.short : found.match.p2.short
-      const other = found.yesIs === 1 ? found.match.p2.short : found.match.p1.short
+      if (!yesIs) { board.unmatched++; continue }
+      const p = yesIs === 1 ? prediction.pA : 1 - prediction.pA
+      const name = yesIs === 1 ? match.p1.short : match.p2.short
+      const other = yesIs === 1 ? match.p2.short : match.p1.short
       const top = prediction.simulation.setScores[0]
-      const rows = quoteRows({ ...base, projection: top ? `Likeliest ${top.score} (${Math.round(top.share * 100)}%)` : '' }, quote, p, `${name} to win`, `${other} to win`)
-      board.rows.push(...rows)
+      board.rows.push(...quoteRows({ ...base, projection: top ? `Likeliest ${top.score} (${Math.round(top.share * 100)}%)` : '' }, quote, p, `${name} to win`, `${other} to win`))
       if (quote.yesAsk !== null) {
-        if (found.yesIs === 1) card.ask1 = quote.yesAsk
+        if (yesIs === 1) card.ask1 = quote.yesAsk
         else card.ask2 = quote.yesAsk
       }
     } else if (kind === 'games') {
       const line = totalLine(quote)
       if (!line) { board.unmatched++; continue }
       const over = probabilityOver({ totals: prediction.simulation.games } as ScoreSimulation, line.line)
-      board.rows.push(...quoteRows({ ...base, projection: `Proj ${prediction.simulation.gamesMean.toFixed(1)} games` }, quote, line.yesIsOver ? over : 1 - over, `Over ${line.line} games`.replace('Over', line.yesIsOver ? 'Over' : 'Under'), `${line.yesIsOver ? 'Under' : 'Over'} ${line.line} games`))
+      board.rows.push(...quoteRows({ ...base, projection: `Proj ${prediction.simulation.gamesMean.toFixed(1)} games` }, quote, line.yesIsOver ? over : 1 - over, `${line.yesIsOver ? 'Over' : 'Under'} ${line.line} games`, `${line.yesIsOver ? 'Under' : 'Over'} ${line.line} games`))
     }
   }
   for (const card of cards.values()) {

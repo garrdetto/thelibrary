@@ -1,6 +1,6 @@
 import type { EspnEvent } from '../espn'
 import type { ProLeague } from './leagues'
-import type { TennisMatch } from './tennis'
+import { nameKey, surfaceOf, type TennisMatch, type Tour } from './tennis'
 
 /** A Kalshi market as the analyzer reads it: both sides' quotes, the strike for totals and spreads, and the 24-hour reference price. */
 export interface KalshiQuote {
@@ -16,6 +16,8 @@ export interface KalshiQuote {
   noAsk: number | null
   last: number | null
   previous: number | null
+  /** Kalshi's expected expiry, roughly when the matchup ends. */
+  expires?: string | null
   volume: number
   volume24h: number
   openInterest: number
@@ -119,4 +121,68 @@ export function tennisMatchFor(market: KalshiQuote, matches: readonly TennisMatc
     if (side.includes(two) && !side.includes(one)) return { match, yesIs: 2 }
   }
   return null
+}
+
+/** The tournament named in a Kalshi match title, e.g. "Sinner vs Shelton: Brisbane International" or "… at the Australian Open?". */
+function tournamentFrom(title: string) {
+  const after = /:\s*([^?]+)\??$/.exec(title)?.[1] ?? /\b(?:at|in) the ([A-Z][^?]+)\??$/.exec(title)?.[1] ?? ''
+  return after.trim().slice(0, 80)
+}
+
+/**
+ * Tennis matchups as Kalshi lists them: each match event has one winner market per player (YES names the player). ESPN's listing of the same two
+ * players within four days, when there is one, supplies the start time, live score, round and tournament; otherwise the start is put two and a half
+ * hours before Kalshi's expected expiry.
+ */
+export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind: MarketKind }[], tour: Tour, espn: readonly TennisMatch[]): TennisMatch[] {
+  const events = new Map<string, KalshiQuote[]>()
+  for (const { quote, kind } of quotes) if (kind === 'winner' && quote.side) events.set(quote.event, [...(events.get(quote.event) ?? []), quote])
+  const out: TennisMatch[] = []
+  for (const [event, markets] of events) {
+    const names = [...new Map(markets.map(market => [nameKey(market.side), market.side.trim()])).entries()]
+    if (names.length !== 2) continue
+    const [[keyA, nameA], [keyB, nameB]] = names.sort((a, b) => a[0].localeCompare(b[0]))
+    const expires = Date.parse(markets[0].expires ?? '') || Date.parse(markets[0].closes ?? '')
+    const guess = Number.isFinite(expires) ? expires - 2.5 * 3_600_000 : Date.now()
+    const pair = [keyA, keyB].sort().join('|')
+    const listed = espn.filter(match => [match.p1.id, match.p2.id].sort().join('|') === pair && Math.abs(match.at - guess) < 4 * 86_400_000)
+      .sort((a, b) => (a.state === 'post' ? 1 : 0) - (b.state === 'post' ? 1 : 0) || Math.abs(a.at - guess) - Math.abs(b.at - guess))[0]
+    const title = markets[0].title
+    const tournament = listed?.tournament || tournamentFrom(title)
+    const short = (name: string) => { const parts = name.split(/\s+/); return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : name }
+    const flip = listed ? listed.p1.id === keyB : false
+    out.push({
+      id: event,
+      event,
+      tour,
+      tournament,
+      surface: listed?.surface ?? surfaceOf(`${tournament} ${title}`),
+      round: listed?.round ?? '',
+      date: listed?.date ?? new Date(guess).toISOString(),
+      at: listed?.at ?? guess,
+      state: listed?.state ?? 'pre',
+      bestOf: listed?.bestOf ?? (tour === 'ATP' && /australian open|roland|french open|wimbledon|us open/i.test(`${tournament} ${title}`) ? 5 : 3),
+      p1: flip ? { id: keyB, name: nameB, short: short(nameB) } : { id: keyA, name: nameA, short: short(nameA) },
+      p2: flip ? { id: keyA, name: nameA, short: short(nameA) } : { id: keyB, name: nameB, short: short(nameB) },
+      sets: listed && listed.state === 'in' ? (flip ? listed.sets.map(([a, b]) => [b, a] as [number, number]) : listed.sets) : [],
+      winner: null,
+      detail: listed?.detail ?? '',
+      source: 'kalshi',
+    })
+  }
+  return out
+}
+
+/** A name Kalshi spells differently from the stats ("J. Sinner", a missing middle name): the one rated player with the same surname and initial. */
+export function resolvePlayer(key: string, name: string, known: Record<string, string>) {
+  if (known[key]) return key
+  const parts = name.trim().split(/\s+/)
+  const surname = nameKey(parts[parts.length - 1] ?? '')
+  const initial = nameKey(parts[0] ?? '').slice(0, 1)
+  if (surname.length < 3) return key
+  const matches = Object.entries(known).filter(([, full]) => {
+    const words = full.trim().split(/\s+/)
+    return nameKey(words[words.length - 1] ?? '') === surname && nameKey(words[0] ?? '').startsWith(initial)
+  })
+  return matches.length === 1 ? matches[0][0] : key
 }
