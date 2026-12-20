@@ -215,13 +215,13 @@ export interface SportModel {
   importance: { name: string; gain: number }[]
 }
 
-interface Sample { x: number[]; y: number; glicko: number }
+export interface Sample { x: number[]; y: number; glicko: number }
 
 /** The raw Glicko-2 expected-score logit for home minus away, with both deviations combined. */
 export const glickoLogit = (home: GlickoRating, away: GlickoRating) => g(Math.hypot(home.phi, away.phi)) * (home.mu - away.mu)
 export const priorFrom = (platt: Platt, home: GlickoRating, away: GlickoRating) => sigmoid(platt.a * glickoLogit(home, away) + platt.b)
 
-function samplesFrom(index: LeagueIndex): Sample[] {
+export function samplesFrom(index: LeagueIndex): Sample[] {
   const { league } = index
   const out: Sample[] = []
   for (const game of league.games) {
@@ -255,17 +255,28 @@ export function calibrationBins(pairs: { p: number; y: number }[], bins = 10): C
 }
 
 /**
- * Trains one sport's model. Boosted stumps are bagged on earlier seasons, calibrated with isotonic regression on the last fifth of those seasons,
- * then scored out of sample on the current season against the Glicko-2 prior; the blend weight comes from each one's Brier skill there.
+ * Trains one sport's model. Boosted stumps are bagged on earlier seasons, calibrated with isotonic regression on their out-of-bag predictions,
+ * stacked with a Platt-calibrated Glicko-2 prior, then scored out of sample on the current season.
  */
 export function trainSportModel(current: LeagueIndex, archive: LeagueIndex, seed: number): SportModel {
-  const sport = current.league.sport
-  const archiveSamples = samplesFrom(archive)
-  const platt = fitPlatt(archiveSamples.map(item => item.glicko), archiveSamples.map(item => item.y))
+  return trainModel(current.league.sport, samplesFrom(archive), samplesFrom(current), seed)
+}
+
+/** Same as trainSportModel for one season of real results: the first part trains, the rest scores it. With too few games it keeps only the Glicko-2 prior. */
+export function trainOnSeason(index: LeagueIndex, seed: number, holdout = 0.25): SportModel {
+  const samples = samplesFrom(index)
+  const cut = Math.floor(samples.length * (1 - holdout))
+  return trainModel(index.league.sport, samples.slice(0, cut), samples.slice(cut), seed)
+}
+
+const MIN_TRAIN = 80
+
+export function trainModel(sport: SportDef, archiveSamples: Sample[], evaluation: Sample[], seed: number): SportModel {
+  const platt = archiveSamples.length >= 20 ? fitPlatt(archiveSamples.map(item => item.glicko), archiveSamples.map(item => item.y)) : { a: 1, b: 0.1 }
   const rng = mulberry32(seed)
   const count = archiveSamples.length
   const outOfBag: number[][] = Array.from({ length: count }, () => [])
-  const bags = Array.from({ length: BAGS }, () => {
+  const bags = count < MIN_TRAIN ? [] : Array.from({ length: BAGS }, () => {
     const picks = Array.from({ length: count }, () => Math.floor(rng() * count))
     const inBag = new Uint8Array(count)
     for (const pick of picks) inBag[pick] = 1
@@ -274,13 +285,14 @@ export function trainSportModel(current: LeagueIndex, archive: LeagueIndex, seed
     return booster
   })
   const calibrate = archiveSamples.map((item, index) => ({ item, logits: outOfBag[index] })).filter(entry => entry.logits.length)
-  const iso = fitIsotonic(calibrate.map(entry => sigmoid(mean(entry.logits))), calibrate.map(entry => entry.item.y))
+  const iso = calibrate.length ? fitIsotonic(calibrate.map(entry => sigmoid(mean(entry.logits))), calibrate.map(entry => entry.item.y)) : { x: [0.5], y: [0.5] }
   const archivePrior = (item: Sample) => logit(sigmoid(platt.a * item.glicko + platt.b))
-  const weights = fitLogistic(calibrate.map(entry => [logit(clamp(isotonicPredict(iso, sigmoid(mean(entry.logits))), 0.01, 0.99)), archivePrior(entry.item)]), calibrate.map(entry => entry.item.y), 0.5)
+  const weights = bags.length && calibrate.length >= 30
+    ? fitLogistic(calibrate.map(entry => [logit(clamp(isotonicPredict(iso, sigmoid(mean(entry.logits))), 0.01, 0.99)), archivePrior(entry.item)]), calibrate.map(entry => entry.item.y), 0.5)
+    : [0, 1, 0]
   const stack = { model: weights[0], prior: weights[1], bias: weights[2] }
-  const rawProb = (row: number[]) => sigmoid(mean(ensembleLogits(bags, row)))
-  const evaluation = samplesFrom(current)
-  const modelPairs = evaluation.map(item => ({ p: clamp(isotonicPredict(iso, rawProb(item.x)), 0.01, 0.99), y: item.y }))
+  const rawProb = (row: number[]) => bags.length ? sigmoid(mean(ensembleLogits(bags, row))) : 0.5
+  const modelPairs = evaluation.map(item => ({ p: bags.length ? clamp(isotonicPredict(iso, rawProb(item.x)), 0.01, 0.99) : 0.5, y: item.y }))
   const priors = evaluation.map(item => sigmoid(platt.a * item.glicko + platt.b))
   const priorPairs = evaluation.map((item, position) => ({ p: priors[position], y: item.y }))
   const climate = mean(evaluation.map(item => item.y))
@@ -315,9 +327,8 @@ export function trainSportModel(current: LeagueIndex, archive: LeagueIndex, seed
 export function predict(model: SportModel, sport: SportDef, home: TeamForm, away: TeamForm, context: MatchContext): Probability {
   const row = features(sport, home, away, context)
   const logits = ensembleLogits(model.bags, row)
-  const raw = sigmoid(mean(logits))
-  const calibrated = clamp(isotonicPredict(model.iso, raw), 0.02, 0.98)
   const prior = priorFrom(model.platt, context.homeRating, context.awayRating)
+  const calibrated = logits.length ? clamp(isotonicPredict(model.iso, sigmoid(mean(logits))), 0.02, 0.98) : prior
   const { stack } = model
   const center = stack.model * logit(calibrated) + stack.prior * logit(prior) + stack.bias
   const bagVar = logits.length > 1 ? stdev(logits) ** 2 : 0

@@ -10,6 +10,8 @@ import { betaFromInterval, beta, ewmaWeights, mulberry32 } from '../src/lib/spor
 import { asksFor, fillForStake, kalshiFee, kellyFraction, netEdge, orderPayloads, parseKalshiBook, sizeStake } from '../src/lib/sports-desk/orderbook'
 import { SPORTS } from '../src/lib/sports-desk/sports'
 import type { Leg, Probability } from '../src/lib/sports-desk/types'
+import { parseInjuries, parseScoreboard, easternDay, shiftDay, type EspnEvent } from '../src/lib/sports-desk/espn'
+import { buildRealBook, buildRealDesk, liveFromEspn, matchKalshi, teamKey } from '../src/lib/sports-desk/real'
 
 const close = (actual: number, expected: number, tolerance: number, message?: string) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message ?? ''} expected ${expected}, got ${actual}`)
 
@@ -176,4 +178,79 @@ test('the Monte Carlo price of a combo is the product of its VWAPs plus the fee'
   close(stats.modelProb, 0.455, 0.01)
   assert.equal(stats.trials, 10000)
   assert.ok(stats.edge > 0 && stats.stake > 0)
+})
+
+
+const espnTeam = (id: string, location: string, name: string, abbr: string) => ({ id, location, name, abbreviation: abbr, displayName: `${location} ${name}`, shortDisplayName: name })
+
+test('ESPN scoreboards and injury reports read into plain events', () => {
+  const board = parseScoreboard({
+    week: { number: 16 }, season: { type: 2, year: 2026 },
+    events: [{
+      id: '401', date: '2026-12-20T01:00Z', status: { period: 3, clock: 412, type: { state: 'in', completed: false, shortDetail: '6:52 - 3rd' } },
+      competitions: [{ situation: { possession: '17' }, competitors: [
+        { id: '17', homeAway: 'home', score: '71', team: espnTeam('17', 'Golden State', 'Warriors', 'GS') },
+        { id: '2', homeAway: 'away', score: '66', team: espnTeam('2', 'Boston', 'Celtics', 'BOS') },
+      ] }],
+    }, { id: '402', competitions: [{ competitors: [] }] }],
+  })
+  assert.equal(board.events.length, 1)
+  assert.equal(board.week, 16)
+  const [event] = board.events
+  assert.equal(event.state, 'in')
+  assert.equal(event.home.score, 71)
+  assert.equal(event.possession, 'home')
+  const injuries = parseInjuries({ injuries: [{ id: '17', displayName: 'Golden State Warriors', injuries: [
+    { status: 'Out', athlete: { displayName: 'Player One', position: { abbreviation: 'G' } } },
+    { status: 'Day-To-Day', athlete: { displayName: 'Player Two', position: { abbreviation: 'F' } } },
+    { status: 'Active', athlete: { displayName: 'Player Three' } },
+  ] }] })
+  assert.deepEqual(injuries.map(item => [item.teamId, item.status]), [['17', 'OUT'], ['17', 'QUESTIONABLE']])
+  assert.equal(shiftDay('20260301', -1), '20260228')
+  assert.equal(easternDay(Date.UTC(2026, 11, 20, 3)), '20261219')
+})
+
+function simToEspn(seed: number) {
+  const league = buildLeague('NBA', seed)
+  const start = Date.UTC(2026, 9, 21, 23)
+  const events: EspnEvent[] = league.games.map(game => {
+    const team = (id: string, score: number) => {
+      const source = league.teams.find(item => item.id === id)!
+      return { id: id.split('-')[1], abbr: source.abbr, name: source.name, location: source.city, displayName: `${source.city} ${source.name}`, shortName: source.name, score }
+    }
+    return { id: game.id.replace(/\D/g, ''), date: new Date(start + game.day * 86_400_000).toISOString(), state: 'post', completed: true, period: 4, clock: 0, detail: 'Final', neutral: false, home: team(game.home, game.homeScore), away: team(game.away, game.awayScore), possession: null, week: null, seasonType: 2 }
+  })
+  return { league, events }
+}
+
+test('the real board rates ESPN results and prices a matched Kalshi market', () => {
+  const { events } = simToEspn(61)
+  const book = buildRealBook('NBA', events, [], 7)
+  assert.ok(book.games > 200)
+  assert.ok(book.model.bags.length > 0, 'enough results to train the boosted model')
+  assert.ok(book.model.evaluated > 30)
+  const [home, away] = [events[0].home, events[0].away]
+  const tonight: EspnEvent = { ...events[0], id: '9001', date: new Date(Date.now() + 3_600_000).toISOString(), state: 'pre', completed: false, home: { ...home, score: 0 }, away: { ...away, score: 0 } }
+  const market = { ticker: `KXNBAGAME-26DEC20${away.abbr}${home.abbr}-${home.abbr}`, event: `KXNBAGAME-26DEC20${away.abbr}${home.abbr}`, title: `${away.location} at ${home.location} Winner?`, side: home.location, closes: new Date(Date.now() + 6 * 3_600_000).toISOString(), yesBid: 0.55, yesAsk: 0.57, last: 0.56, volume: 1000, volume24h: 100, openInterest: 50 }
+  const decoy = { ...market, ticker: `${market.event}-${away.abbr}`, side: away.location }
+  assert.equal(matchKalshi(tonight, [decoy, market])?.ticker, market.ticker)
+  const orderBook = { yes: [{ price: 0.55, size: 400 }], no: [{ price: 0.43, size: 400 }] }
+  const desk = buildRealDesk({ NBA: book }, { NBA: [tonight] }, { NBA: [decoy, market] }, { [market.ticker]: orderBook }, { NBA: [] }, Date.now())
+  assert.equal(desk.matchups.length, 1)
+  const [matchup] = desk.matchups
+  assert.equal(matchup.ticker, market.ticker)
+  assert.equal(matchup.home, teamKey('NBA', home.id))
+  const legs = buildLegs(desk, 10000, 0.25)
+  assert.equal(legs.length, 2)
+  assert.ok(legs.every(leg => leg.prob.p > 0 && leg.prob.p < 1 && Number.isFinite(leg.edge)))
+  const finished = buildRealDesk({ NBA: book }, { NBA: [{ ...tonight, state: 'post', completed: true, home: { ...tonight.home, score: 101 }, away: { ...tonight.away, score: 99 } }] }, { NBA: [market] }, {}, { NBA: [] }, Date.now(), desk)
+  assert.equal(finished.matchups[0].result, 'home')
+  assert.equal(finished.pregame[matchup.id].p, desk.pregame[matchup.id].p)
+})
+
+test('ESPN period and clock become seconds played', () => {
+  const nba = liveFromEspn(SPORTS.NBA, { id: '1', date: '', state: 'in', completed: false, period: 3, clock: 300, detail: '5:00 - 3rd', neutral: false, home: { id: 'a', abbr: 'A', name: '', location: '', displayName: '', shortName: '', score: 70 }, away: { id: 'b', abbr: 'B', name: '', location: '', displayName: '', shortName: '', score: 60 }, possession: null, week: null, seasonType: null })
+  assert.equal(nba.elapsed, 2 * 720 + 420)
+  const mlb = liveFromEspn(SPORTS.MLB, { ...({} as EspnEvent), id: '2', date: '', state: 'in', completed: false, period: 7, clock: 0, detail: 'Bot 7th', neutral: false, home: { id: 'a', abbr: 'A', name: '', location: '', displayName: '', shortName: '', score: 3 }, away: { id: 'b', abbr: 'B', name: '', location: '', displayName: '', shortName: '', score: 2 }, possession: null, week: null, seasonType: null })
+  assert.equal(mlb.elapsed, 6 * 360 + 180 + 90)
 })

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Env } from '../env.js'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { requireUser } from '../auth.js'
+import { easternDay, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, type EspnScoreboard } from '../../lib/sports-desk/espn'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
 import { KALSHI_SERIES } from '../../lib/sports-desk/sports'
 import type { SportId } from '../../lib/sports-desk/types'
@@ -90,6 +91,28 @@ async function kalshi(path: string) {
   return response.json() as Promise<unknown>
 }
 
+const ESPN_CACHE_TTL = 30 * 86400
+const sportIds = Object.keys(KALSHI_SERIES) as SportId[]
+
+async function espnFetch(url: string, ttl: number) {
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, cf: { cacheTtl: ttl, cacheEverything: true } } as RequestInit)
+  if (!response.ok) throw new HttpError(502, 'ESPN data is unavailable right now.')
+  return response.json() as Promise<unknown>
+}
+
+/** One scoreboard (a day, or a football week), kept in KV once every matchup on it has finished so later loads skip ESPN. */
+async function espnBoard(env: Env, sport: SportId, query: { date?: string; week?: number; seasonType?: number }, today: string) {
+  const key = `sports-desk/espn/${sport}/${query.date ?? `w${query.seasonType ?? 2}-${query.week}`}`
+  const stored = await env.FILES.getWithMetadata<unknown>(key, 'arrayBuffer').catch(() => null)
+  const cached = stored?.value ? parseStored<EspnScoreboard | null>(new TextDecoder().decode(stored.value), null) : null
+  if (cached) return cached
+  const board = parseScoreboard(await espnFetch(espnUrl(sport, query), 20))
+  const settled = board.events.length > 0 && board.events.every(event => event.state === 'post') && (query.date ? query.date < today : true)
+  const emptyPast = board.events.length === 0 && query.date !== undefined && query.date < today
+  if (settled || emptyPast) await env.FILES.put(key, new TextEncoder().encode(JSON.stringify(board)), { expirationTtl: ESPN_CACHE_TTL }).catch(() => undefined)
+  return board
+}
+
 const num = (value: unknown) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
@@ -132,7 +155,8 @@ function readMarket(market: KalshiMarket) {
 }
 
 /**
- * GET (admin) `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
+ * GET (admin) `?espn=<sport>&dates=YYYYMMDD,…` (up to 16 days) or `&weeks=1,2,…&seasontype=2` returns ESPN scoreboards, finished ones cached in KV;
+ * `?injuries=<sport>` returns ESPN's league injury report. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
  * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. POST (admin, same origin) `add`, `settle`,
  * `remove` or `clear` paper tickets. No route here places, changes or cancels an order on Kalshi.
  */
@@ -149,6 +173,24 @@ export async function sportsDesk(request: Request, env: Env) {
       const data = await kalshi(`/markets?series_ticker=${KALSHI_SERIES[sport as SportId]}&status=open&limit=80`) as { markets?: KalshiMarket[] }
       const markets = (data.markets ?? []).map(readMarket).filter(market => tickerPattern.test(market.ticker))
       return json({ sport, series: KALSHI_SERIES[sport as SportId], markets, latency: Date.now() - started, fetchedAt: new Date().toISOString() })
+    }
+    const espnSport = url.searchParams.get('espn')
+    if (espnSport) {
+      if (!sportIds.includes(espnSport as SportId)) throw new HttpError(400, 'Choose a sport.')
+      const today = easternDay(Date.now())
+      const dates = (url.searchParams.get('dates') ?? '').split(',').filter(value => /^\d{8}$/.test(value)).slice(0, 16)
+      const weeks = (url.searchParams.get('weeks') ?? '').split(',').map(Number).filter(value => Number.isInteger(value) && value >= 1 && value <= 20).slice(0, 18)
+      const seasonType = Number(url.searchParams.get('seasontype') ?? '2')
+      const queries = dates.length ? dates.map(date => ({ date })) : weeks.length ? weeks.map(week => ({ week, seasonType: seasonType === 3 ? 3 : 2 })) : [{}]
+      const started = Date.now()
+      const boards = await Promise.all(queries.map(async query => ({ ...query, board: await espnBoard(env, espnSport as SportId, query, today) })))
+      return json({ sport: espnSport, today, boards, latency: Date.now() - started })
+    }
+    const injurySport = url.searchParams.get('injuries')
+    if (injurySport) {
+      if (!sportIds.includes(injurySport as SportId)) throw new HttpError(400, 'Choose a sport.')
+      const raw = await espnFetch(injuriesUrl(injurySport as SportId), 600).catch(() => ({}))
+      return json({ sport: injurySport, injuries: parseInjuries(raw).slice(0, 1500) })
     }
     const ticker = url.searchParams.get('book')
     if (ticker) {
