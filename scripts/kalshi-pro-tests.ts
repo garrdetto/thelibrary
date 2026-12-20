@@ -1,0 +1,227 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
+import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
+import { classifySeries, eventFor, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
+import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
+import { gameWin, holdBreakFromShare, lastTen, matchWin, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
+import { mulberry32, normal } from '../src/lib/sports-desk/math'
+import type { EspnEvent } from '../src/lib/sports-desk/espn'
+
+const close = (actual: number, expected: number, tolerance: number, message?: string) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message ?? ''} expected ${expected}, got ${actual}`)
+
+function league(teams: number, perTeam: number, base: number, phi: number, seed: number, spread = 0.25) {
+  const rng = mulberry32(seed)
+  const strength = Array.from({ length: teams }, () => ({ att: spread * normal(rng), def: spread * normal(rng) }))
+  const games: ScoreGame[] = []
+  const start = Date.UTC(2026, 9, 1)
+  for (let round = 0; round < perTeam; round++) {
+    for (let index = 0; index < teams; index += 2) {
+      const order = (index + round) % teams
+      const home = order
+      const away = (order + 1 + round) % teams
+      if (home === away) continue
+      const homeRate = Math.exp(Math.log(base) + 0.1 + strength[home].att - strength[away].def)
+      const awayRate = Math.exp(Math.log(base) + strength[away].att - strength[home].def)
+      games.push({ home: `t${home}`, away: `t${away}`, homeScore: negBinDraw(rng, homeRate, phi), awayScore: negBinDraw(rng, awayRate, phi), at: start + round * 86_400_000 })
+    }
+  }
+  return { strength, games }
+}
+
+test('the scoring fit recovers attack, defense, home edge and the Negative Binomial size', () => {
+  const { strength, games } = league(20, 60, 1.4, 6, 3)
+  const model = fitScoring(games, { halfLifeDays: 10_000, prior: 1 })
+  close(model.home, 0.1, 0.06, 'home edge')
+  const attack = strength.map((_, index) => model.attack[`t${index}`])
+  const truth = strength.map(item => item.att)
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+  const ma = mean(attack)
+  const mt = mean(truth)
+  const correlation = attack.reduce((sum, value, index) => sum + (value - ma) * (truth[index] - mt), 0) / Math.sqrt(attack.reduce((sum, value) => sum + (value - ma) ** 2, 0) * truth.reduce((sum, value) => sum + (value - mt) ** 2, 0))
+  assert.ok(correlation > 0.8, `attack correlation ${correlation}`)
+  assert.ok(model.phi > 2 && model.phi < 20, `phi ${model.phi}`)
+  const poisson = fitScoring(league(16, 50, 2.6, Infinity, 5).games)
+  assert.ok(poisson.phi > 20, 'Poisson scores fit as nearly Poisson')
+})
+
+test('the score simulation matches its rates and answers totals, spreads and draws', () => {
+  const sim = simulateScores(1.6, 1.1, Infinity, { trials: 40000, seed: 9, draws: true })
+  close(sim.homeMean, 1.6, 0.03)
+  close(sim.totalMean, 2.7, 0.04)
+  close(sim.pHome + sim.pAway + sim.pDraw, 1, 1e-9)
+  assert.ok(sim.pDraw > 0.2 && sim.pDraw < 0.3)
+  close(probabilityOver(sim, 2.5), 1 - [0, 1, 2].reduce((sum, k) => sum + Math.exp(-2.7) * 2.7 ** k / [1, 1, 2][k], 0), 0.01, 'Poisson over 2.5')
+  const basketball = simulateScores(116, 110, 400, { trials: 20000, seed: 2 })
+  assert.equal(basketball.pDraw, 0, 'ties go to overtime')
+  close(probabilityHomeBy(basketball, 0), basketball.pHome, 0.02)
+  close(probabilityAwayBy(basketball, 0) + probabilityHomeBy(basketball, 0), 1, 0.001)
+  const live = simulateScores(10, 10, Infinity, { trials: 5000, seed: 4, offset: { home: 90, away: 70 } })
+  assert.ok(live.pHome > 0.99, 'a 20-point lead with little left')
+})
+
+test('fair price, edge and net EV after the Kalshi fee', () => {
+  assert.equal(fairCents(0.641), 64)
+  assert.equal(fairCents(0.001), 1)
+  assert.equal(fairCents(0.999), 99)
+  const value = pricing(0.64, 0.51)
+  close(value.edge, 0.13, 1e-9)
+  close(value.unit, 0.51 + 0.07 * 0.51 * 0.49, 1e-9)
+  close(value.ev, 0.64 / value.unit - 1, 1e-9)
+})
+
+test('the exact tennis chain: games, tiebreaks, sets and matches, checked against the Monte Carlo', () => {
+  close(gameWin(0.5), 0.5, 1e-12)
+  close(gameWin(0.64), 0.8126, 0.001)
+  close(tiebreakWin(0.6, 0.6), 0.5, 1e-9)
+  close(setWin(0.62, 0.62), 0.5, 1e-9)
+  const exact = matchWin(0.66, 0.62, 3)
+  const sim = simulateMatch(0.66, 0.62, 3, 40000, 7)
+  close(sim.pA, exact, 0.012)
+  assert.ok(matchWin(0.66, 0.62, 5) > exact, 'best of five favours the stronger player more')
+  close(sim.setScores.reduce((sum, item) => sum + item.share, 0), 1, 1e-9)
+  const split = holdBreakFromShare(0.55, 0.64)
+  assert.ok(split.hold > gameWin(0.64) && split.break > 1 - gameWin(0.64))
+  assert.equal(surfaceOf('Roland Garros'), 'clay')
+  assert.equal(surfaceOf('Wimbledon'), 'grass')
+  assert.equal(surfaceOf('Nitto ATP Finals'), 'indoor')
+  assert.equal(surfaceOf('Brisbane International'), 'hard')
+})
+
+function tennisSeason(seed: number) {
+  const rng = mulberry32(seed)
+  const skill = Array.from({ length: 24 }, (_, index) => 0.6 + index * 0.004)
+  const matches: TennisMatch[] = []
+  const start = Date.UTC(2026, 8, 1)
+  for (let index = 0; index < 900; index++) {
+    const a = Math.floor(rng() * 24)
+    let b = Math.floor(rng() * 24)
+    if (b === a) b = (b + 1) % 24
+    const pa = skill[a] + 0.02
+    const pb = skill[b] + 0.02
+    const sim = simulateMatch(pa, pb, 3, 1, Math.floor(rng() * 1e9))
+    const won = sim.pA === 1
+    const loserGames = Math.floor(rng() * 5)
+    const sets: [number, number][] = won ? [[6, loserGames], [6, Math.floor(rng() * 5)]] : [[loserGames, 6], [Math.floor(rng() * 5), 6]]
+    matches.push({ id: `m${index}`, tour: 'ATP', tournament: 'Test Open', surface: 'hard', round: 'R32', date: new Date(start + index * 3_600_000 * 2).toISOString(), at: start + index * 3_600_000 * 2, state: 'post', bestOf: 3, p1: { id: `p${a}`, name: `Player ${a} Alpha${a}`, short: `P. Alpha${a}` }, p2: { id: `p${b}`, name: `Player ${b} Beta${b}`, short: `P. Beta${b}` }, sets, winner: won ? 1 : 2, detail: 'Final' })
+  }
+  return matches
+}
+
+test('tennis ratings, the last-10 opponent analysis and the match prediction', () => {
+  const matches = tennisSeason(11)
+  const ratings = rateTennis(matches)
+  assert.ok(ratings.k > 0 && ratings.k < 0.002, `k ${ratings.k}`)
+  assert.ok(ratings.evaluated >= 100)
+  const now = matches[matches.length - 1].at + 3_600_000
+  const best = lastTen(ratings, matches, 'p23', 'hard', 'ATP', now)
+  const worst = lastTen(ratings, matches, 'p0', 'hard', 'ATP', now)
+  assert.equal(best.rows.length, 10)
+  assert.ok(best.rows.every((row, index) => index === 0 || Date.parse(row.date) <= Date.parse(best.rows[index - 1].date)), 'newest first')
+  assert.ok(best.rows[0].weight > best.rows[9].weight)
+  assert.ok(best.wins >= worst.wins)
+  const upcoming: TennisMatch = { ...matches[0], id: 'next', state: 'pre', at: now + 3_600_000, date: new Date(now + 3_600_000).toISOString(), winner: null, sets: [], p1: { id: 'p23', name: 'Player 23 Alpha23', short: 'P. Alpha23' }, p2: { id: 'p0', name: 'Player 0 Beta0', short: 'P. Beta0' } }
+  const prediction = predictTennis(ratings, [...matches, upcoming], upcoming, now)
+  assert.ok(prediction.pA > 0.6, `the stronger player is favoured: ${prediction.pA}`)
+  close(prediction.simulation.pA, prediction.pA, 0.05)
+})
+
+test('ESPN tennis scoreboards read singles matches, sets and winners', () => {
+  const athlete = (id: string, name: string) => ({ id, displayName: name, shortName: name.replace(/^(\w)\w+/, '$1.') })
+  const matches = parseTennisScoreboard({ events: [{ name: 'Australian Open', groupings: [
+    { grouping: { slug: 'mens-singles' }, competitions: [{ id: '77', date: '2027-01-20T09:00Z', status: { type: { state: 'post', shortDetail: 'Final' } }, round: { displayName: 'Round 2' },
+      competitors: [{ id: '1', order: 1, winner: true, athlete: athlete('1', 'Jannik Sinner'), linescores: [{ value: 6 }, { value: 7 }, { value: 6 }] }, { id: '2', order: 2, winner: false, athlete: athlete('2', 'Ben Shelton'), linescores: [{ value: 3 }, { value: 6 }, { value: 4 }] }] }] },
+    { grouping: { slug: 'mens-doubles' }, competitions: [{ id: '78', competitors: [{ id: '3', roster: [] }, { id: '4', roster: [] }] }] },
+  ] }] }, 'ATP')
+  assert.equal(matches.length, 1)
+  assert.equal(matches[0].bestOf, 5, "men's slams are best of five")
+  assert.deepEqual(matches[0].sets, [[6, 3], [7, 6], [6, 4]])
+  assert.equal(matches[0].winner, 1)
+  assert.equal(matches[0].surface, 'hard')
+})
+
+const team = (id: string, location: string, name: string, abbr: string) => ({ id, abbr, name, location, displayName: `${location} ${name}`, shortName: name, score: 0 })
+const quote = (overrides: Partial<KalshiQuote>): KalshiQuote => ({ ticker: 'KXNBAGAME-26DEC20BOSGS-GS', event: 'KXNBAGAME-26DEC20BOSGS', series: 'KXNBAGAME', title: 'Boston at Golden State Winner?', side: 'Golden State', closes: '2026-12-21T06:00:00Z', yesBid: 0.55, yesAsk: 0.57, noBid: 0.42, noAsk: 0.45, last: 0.56, previous: 0.5, volume: 10000, volume24h: 4000, openInterest: 900, strikeType: null, floor: null, cap: null, hourAgo: 0.53, ...overrides })
+
+test('Kalshi series and markets classify and match to ESPN matchups', () => {
+  assert.equal(classifySeries({ ticker: 'KXNBAGAME', title: 'Pro Basketball Game', tags: [] }, PRO_LEAGUES)?.kind, 'winner')
+  assert.equal(classifySeries({ ticker: 'KXNBATOTAL', title: 'Pro Basketball Total Points', tags: [] }, PRO_LEAGUES)?.kind, 'total')
+  assert.equal(classifySeries({ ticker: 'KXNFLSPREAD', title: 'Pro Football Spread', tags: [] }, PRO_LEAGUES)?.kind, 'spread')
+  assert.equal(classifySeries({ ticker: 'KXATPMATCH', title: 'ATP Tennis Match', tags: [] }, PRO_LEAGUES)?.league.key, 'ATP')
+  assert.equal(classifySeries({ ticker: 'KXNBAMVP', title: 'NBA MVP', tags: [] }, PRO_LEAGUES), null)
+  const event: EspnEvent = { id: '401', date: '2026-12-21T03:30:00Z', state: 'pre', completed: false, period: 0, clock: 0, detail: '', neutral: false, home: team('9', 'Golden State', 'Warriors', 'GS'), away: team('2', 'Boston', 'Celtics', 'BOS'), possession: null, week: null, seasonType: 2 }
+  assert.equal(eventFor(quote({}), [event])?.id, '401')
+  assert.equal(winnerSide(quote({}), event), 'home')
+  assert.equal(winnerSide(quote({ side: 'Boston', ticker: 'KXNBAGAME-26DEC20BOSGS-BOS' }), event), 'away')
+  assert.equal(winnerSide(quote({ side: 'Tie' }), event), 'draw')
+  assert.deepEqual(totalLine(quote({ side: 'Over 224.5 points', floor: 224.5, strikeType: 'greater' })), { line: 224.5, yesIsOver: true })
+  assert.deepEqual(totalLine(quote({ side: 'Under 220.5 points' })), { line: 220.5, yesIsOver: false })
+  assert.deepEqual(spreadLine(quote({ side: 'Golden State wins by over 5.5 points', floor: 5.5 }), event), { side: 'home', line: 5.5 })
+  const tennis: TennisMatch = { id: '9', tour: 'ATP', tournament: 'Brisbane International', surface: 'hard', round: 'R1', date: '2026-12-30T01:00:00Z', at: Date.parse('2026-12-30T01:00:00Z'), state: 'pre', bestOf: 3, p1: { id: '1', name: 'Jannik Sinner', short: 'J. Sinner' }, p2: { id: '2', name: 'Ben Shelton', short: 'B. Shelton' }, sets: [], winner: null, detail: '' }
+  const found = tennisMatchFor(quote({ title: 'Will Ben Shelton beat Jannik Sinner?', side: 'Ben Shelton', event: 'KXATPMATCH-26DEC30SINSHE', closes: '2026-12-30T06:00:00Z' }), [tennis])
+  assert.equal(found?.yesIs, 2)
+})
+
+test('the board prices every matched quote on both sides, with projections and in-play scores', () => {
+  const { games } = league(12, 40, 112, 300, 21, 0.04)
+  const toEvent = (game: ScoreGame, index: number): EspnEvent => ({ id: `h${index}`, date: new Date(game.at).toISOString(), state: 'post', completed: true, period: 4, clock: 0, detail: 'Final', neutral: false, home: { ...team(game.home, `City${game.home}`, `Club${game.home}`, game.home.toUpperCase()), score: game.homeScore }, away: { ...team(game.away, `City${game.away}`, `Club${game.away}`, game.away.toUpperCase()), score: game.awayScore }, possession: null, week: null, seasonType: 2 })
+  const history = games.map(toEvent)
+  const now = games[games.length - 1].at + 86_400_000
+  const tonight: EspnEvent = { ...history[0], id: 'tonight', state: 'pre', completed: false, date: new Date(now + 3_600_000).toISOString(), home: { ...history[0].home, score: 0 }, away: { ...history[0].away, score: 0 } }
+  const homeName = tonight.home.location
+  const awayName = tonight.away.location
+  const base = { event: 'KXNBAGAME-X', closes: new Date(now + 6 * 3_600_000).toISOString(), title: `${awayName} at ${homeName}` }
+  const quotes = [
+    { quote: quote({ ...base, ticker: 'KXNBAGAME-X-H', side: homeName }), kind: 'winner' as const },
+    { quote: quote({ ...base, ticker: 'KXNBATOTAL-X-224', series: 'KXNBATOTAL', side: 'Over 224.5 points', floor: 224.5, strikeType: 'greater', yesAsk: 0.5, noAsk: 0.52 }), kind: 'total' as const },
+    { quote: quote({ ...base, ticker: 'KXNBASPREAD-X-5', series: 'KXNBASPREAD', side: `${homeName} wins by over 5.5 points`, floor: 5.5, yesAsk: 0.4, noAsk: 0.62 }), kind: 'spread' as const },
+    { quote: quote({ ticker: 'KXNBAGAME-OTHER', title: 'Nobody at Nowhere', side: 'Nowhere' }), kind: 'winner' as const },
+  ]
+  const board = buildFairBoard({ now, trials: 8000, team: [{ league: LEAGUE_BY_KEY.NBA, events: [tonight], history, injuries: [], quotes, stack: { tonight: 0.6 }, weather: {} }], tennis: [] })
+  assert.equal(board.events.length, 1)
+  assert.equal(board.rows.length, 6)
+  assert.equal(board.unmatched, 1)
+  const [fair] = board.events
+  close(fair.pHome, 0.6 * 0.6 + 0.4 * fair.simHome, 1e-9, 'stacked model and simulation blend 60/40')
+  for (const item of board.rows) {
+    assert.ok(item.modelP > 0 && item.modelP < 1)
+    assert.equal(item.fair, fairCents(item.modelP))
+    close(item.edge, item.modelP - item.ask, 1e-9)
+  }
+  const over = board.rows.find(item => item.market === 'Over 224.5')!
+  const under = board.rows.find(item => item.market === 'Under 224.5')!
+  close(over.modelP + under.modelP, 1, 1e-9)
+  assert.ok(board.rows.every((item, index) => index === 0 || board.rows[index - 1].ev >= item.ev), 'sorted by EV')
+  const nba = LEAGUE_BY_KEY.NBA
+  close(remainingShare(nba, { ...tonight, state: 'in', period: 3, clock: 360 }), 1 - (2 * 720 + 360) / 2880, 1e-9)
+  close(remainingShare(LEAGUE_BY_KEY.EPL, { ...tonight, state: 'in', period: 2, clock: 4050 }), 0.25, 1e-9)
+  assert.equal(weatherFactor(LEAGUE_BY_KEY.NFL, { tempF: 50, windMph: 25, precipMm: 0 }).factor, 0.9)
+  assert.equal(weatherFactor(nba, { tempF: 10, windMph: 40, precipMm: 9 }).factor, 1, 'indoor sports ignore weather')
+  const rates = expectedScores(fitScoring(games), tonight.home.id, tonight.away.id)
+  assert.ok(rates.home > 80 && rates.home < 150 && rates.away > 80 && rates.away < 150, `rates ${rates.home} ${rates.away}`)
+  close(fair.projTotal, rates.home + rates.away, 12)
+})
+
+const fairRow = (id: string, eventId: string, modelP: number, ask: number, extra: Partial<FairRow> = {}): FairRow => ({ id, league: 'NBA', leagueLabel: 'NBA', eventId, event: eventId, startsAt: 0, state: 'pre', kind: 'winner', market: id, ticker: `T-${id}`, side: 'yes', ask, bid: ask - 0.02, modelP, fair: fairCents(modelP), ...pricing(modelP, ask), projection: '', volume24h: 100, volume: 1000, last: ask, previous: ask, hourAgo: ask, underdog: false, ...extra })
+
+test('smart combos keep distinct matchups, positive EV and the payout range; trending ranks volume and moves', () => {
+  const rows = [fairRow('a', 'e1', 0.9, 0.82), fairRow('a2', 'e1', 0.95, 0.85), fairRow('b', 'e2', 0.88, 0.8), fairRow('c', 'e3', 0.85, 0.78), fairRow('d', 'e4', 0.6, 0.62)]
+  const combos = smartCombos(rows, { count: 5, maxLegs: 3, minLegEdge: 0, payoutMin: 1.2, payoutMax: 2.2 })
+  assert.ok(combos.length > 0)
+  for (const combo of combos) {
+    assert.equal(new Set(combo.legs.map(leg => leg.eventId)).size, combo.legs.length)
+    assert.ok(combo.ev > 0)
+    assert.ok(combo.payout >= 1.2 && combo.payout <= 2.2)
+    assert.ok(combo.legs.every(leg => leg.id !== 'd'), 'a −EV leg is never used')
+  }
+  const priced = priceCombo([rows[0], rows[2]])
+  close(priced.modelP, 0.9 * 0.88, 1e-9)
+  close(priced.price, 0.82 * 0.8, 1e-9)
+  const trend = trendingPicks([
+    fairRow('x', 'e1', 0.5, 0.5, { ticker: 'HOT', volume24h: 90000, last: 0.62, previous: 0.5, hourAgo: 0.55 }),
+    ...Array.from({ length: 8 }, (_, index) => fairRow(`q${index}`, `f${index}`, 0.5, 0.5, { ticker: `COLD${index}`, volume24h: 200 + index * 10 })),
+  ])
+  assert.equal(trend[0].ticker, 'HOT')
+  assert.ok(trend[0].reasons.some(reason => reason.includes('24h')))
+  assert.ok(trend[0].reasons.some(reason => reason.includes('last hour')))
+})
