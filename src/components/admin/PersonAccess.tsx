@@ -74,9 +74,9 @@ export function PersonAccess({ account, viewerIsOwner, busy, onBack, onSave, onS
 
   const pickedTracks = musicTrackGrants(grants)
   const hiddenModules = useMemo(() => {
-    const ids = new Set<string>([...(layout.hidden as string[]), ...privateModuleIds, ...moduleGrants(grants)])
+    const ids = new Set<string>([...(layout.hidden as string[]), ...privateModuleIds.filter(id => !layout.released.includes(id)), ...moduleGrants(grants)])
     return [...ids].filter(id => moduleTitles.has(id)).sort((a, b) => moduleTitles.get(a)!.localeCompare(moduleTitles.get(b)!))
-  }, [layout.hidden, grants])
+  }, [layout.hidden, layout.released, grants])
 
   function setChoose(value: boolean) {
     setChooseTracks(value)

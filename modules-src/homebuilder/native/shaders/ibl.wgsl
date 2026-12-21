@@ -1,12 +1,15 @@
 struct IblParams {
   sunDir: vec4f,
   size: vec4f,
+  sky: SkyParams,
 };
 
 @group(0) @binding(0) var<uniform> params: IblParams;
 @group(0) @binding(1) var source: texture_cube<f32>;
 @group(0) @binding(2) var sourceSampler: sampler;
 @group(0) @binding(3) var outputCube: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(4) var panorama: texture_2d<f32>;
+@group(0) @binding(5) var panoramaSampler: sampler;
 
 fn texelDirection(id: vec3u) -> vec3f {
   let size = params.size.x;
@@ -18,7 +21,8 @@ fn texelDirection(id: vec3u) -> vec3f {
 fn environment(@builtin(global_invocation_id) id: vec3u) {
   if (f32(id.x) >= params.size.x || f32(id.y) >= params.size.x) { return; }
   let direction = texelDirection(id);
-  textureStore(outputCube, id.xy, id.z, vec4f(skyRadiance(direction, normalize(params.sunDir.xyz)), 1.0));
+  let radiance = skyRadiance(panorama, panoramaSampler, direction, normalize(params.sunDir.xyz), params.sky, params.size.y);
+  textureStore(outputCube, id.xy, id.z, vec4f(min(radiance, vec3f(64.0)), 1.0));
 }
 
 @compute @workgroup_size(8, 8, 1)

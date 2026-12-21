@@ -25,6 +25,8 @@ import { modollaz } from './routes/modollaz'
 import { darts } from './routes/darts'
 import { dartsRecords } from './routes/darts-records'
 import { dartsSettings } from './routes/darts-settings'
+import { moduleTuning } from './routes/module-tuning'
+import { modulePlays } from './routes/module-plays'
 import { hood } from './routes/hood'
 import { park } from './routes/park'
 import { parkRides } from './routes/park-rides'
@@ -54,9 +56,11 @@ import { axiomRadar } from './routes/axiom-radar'
 import { axiomBot } from './routes/axiom-bot'
 import { axiomHost } from './routes/axiom-host'
 import { pcImages } from './routes/pc-images'
+import { excelAssist } from './routes/excel-assist'
 import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 import { genealogy, genealogyFlag } from './routes/genealogy'
+import { sportsDesk } from './routes/sports-desk'
 
 const routes: Record<string, (request: Request, env: Env) => Promise<Response>> = {
   '/api/pool-account': poolAccount,
@@ -105,6 +109,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/group-chat': groupChat,
   '/api/module-scores': moduleScores,
   '/api/module-layout': moduleLayout,
+  '/api/module-tuning': moduleTuning,
+  '/api/module-plays': modulePlays,
   '/api/track-builder': trackBuilder,
   '/api/lifesim-tuning': lifesimTuning,
   '/api/world-edits': worldEdits,
@@ -133,8 +139,10 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/admin/axiom/host': axiomHost,
   '/api/admin/axiom/host/sync': axiomHost,
   '/api/admin/axiom/host/command': axiomHost,
+  '/api/excel-assist': excelAssist,
   '/api/pc-images': pcImages,
   '/api/pc-images/sync': pcImages,
+  '/api/sports-desk': sportsDesk,
 }
 
 export async function handleApi(request: Request, env: Env) {

@@ -2,8 +2,8 @@ import { AI_LEVELS, STEP, makeConfig } from './config'
 import type { AiLevel, Difficulty, TrackDef } from './config'
 import { createCar, speedOf } from './car'
 import type { Controls, SimCar } from './car'
-import { clamp, mod, rng } from './math'
-import { aiCtl } from './ai'
+import { clamp, lerp, mod, rng } from './math'
+import { aiConsts, aiCtl, aiLine, aiLineRadius } from './ai'
 import { collidePair, place, stepCar } from './physics'
 import { Track } from './track'
 import { newRaceState } from './world'
@@ -43,6 +43,92 @@ const formCache = new WeakMap<World, number>()
 /** Drops the cached formation speed, for when the world's handling changes. */
 export function forgetFormV(w: World): void {
   formCache.delete(w)
+  paceProfs.delete(w)
+}
+
+/**
+ * The pace lap on asphalt (next vehicle model, from the owner: every car quicker, on a real short-track racing line,
+ * no contact and no brake checks). The two files drive the racing line two wide (`formLane`: the inside file on the
+ * line, the outside file `gap` of a car width off its door, the pair held between the apron and the wall; the files
+ * ease over from their grid lanes in the first `blendIn` m), and the
+ * formation's speed follows the line: `PACE_LINE.share` of the grip limit at the line's radius through the turns, the
+ * outside file at most `outer` of the limit in its own lane, up to `vmax` m/s on the straights, speeding up at `accel`
+ * and slowing at `decel` m/s² (`paceProfile`). Every car keeps a fixed time gap to the front row along that one speed
+ * profile (`paceSlot`), so each car slows and speeds up at the same places as the car ahead of it and the gaps only
+ * shrink into the turns as the speed does: no car ever has to brake for the one ahead. Dirt and the classic model keep
+ * the rigid fixed-lane formation.
+ */
+export const PACE_LINE = { share: 0.9, outer: 0.9, accel: 3.5, decel: 3, vmax: 34, gap: 0.35, blendIn: 90 }
+export const paceOnLine = (w: World): boolean => w.model === 'next' && !w.track.dirt
+
+/** The lane a car drives on the pace lap on asphalt: its file's place beside the racing line. */
+function fileLaneOnLine(w: World, c: Pick<SimCar, 'fl' | 'fw'>, s: number, outer: boolean): number {
+  const { AI_TOUCH, LINE_LO, AI_LINE_MAX } = aiConsts(w, c), wide = AI_TOUCH * (1 + PACE_LINE.gap)
+  const lo = clamp(aiLine(w, s), LINE_LO, AI_LINE_MAX - wide)
+  return outer ? lo + wide : lo
+}
+export function formLane(w: World, c: Pick<SimCar, 'fl' | 'fw' | 'fileLane'>, s: number): number {
+  const lane = fileLaneOnLine(w, c, s, c.fileLane > gridLanes(w).inner + 0.1)
+  const fp = w.race.formP, b = fp == null ? 1 : clamp((fp + w.track.P / 2) / PACE_LINE.blendIn, 0, 1)
+  return lerp(c.fileLane, lane, b * b * (3 - 2 * b))
+}
+
+type PaceProfile = { rate: Float32Array; tc: Float64Array; lap: number; ds: number }
+const paceProfs = new WeakMap<World, PaceProfile>()
+
+/** Metres of a lane's path per metre of track distance (longer outside the centreline in the turns). */
+function pathK(w: World, s: number, lat: number): number {
+  const T = w.track, x = mod(s, T.P), turn = (x >= T.T1 && x < T.T1 + T.TURN) || x >= T.T2
+  return turn ? (T.R + lat) / T.R : 1
+}
+
+/** The formation's speed along the track (metres of track distance a second) at every metre, and the time to each metre. */
+function paceProfile(w: World): PaceProfile {
+  let pp = paceProfs.get(w)
+  if (pp) return pp
+  const T = w.track, n = Math.ceil(T.P), ds = T.P / n, mu = w.cfg.aiGrip, rate = new Float32Array(n), car = { fl: 1, fw: 1 }
+  for (let i = 0; i < n; i++) {
+    const s = i * ds, li = fileLaneOnLine(w, car, s, false), lo = fileLaneOnLine(w, car, s, true), R = aiLineRadius(w, s)
+    const vi = PACE_LINE.share * Math.sqrt(T.aMaxAt(s, li, mu) * R), vo = PACE_LINE.outer * Math.sqrt(T.aMaxAt(s, lo, mu) * (R < 5e3 ? R + (lo - li) : R))
+    rate[i] = Math.min(PACE_LINE.vmax / pathK(w, s, li), vi / pathK(w, s, li), vo / pathK(w, s, lo))
+  }
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < n; i++) rate[(i + 1) % n] = Math.min(rate[(i + 1) % n], Math.sqrt(rate[i] * rate[i] + 2 * PACE_LINE.accel * ds))
+    for (let i = n - 1; i >= 0; i--) rate[i] = Math.min(rate[i], Math.sqrt(rate[(i + 1) % n] ** 2 + 2 * PACE_LINE.decel * ds))
+  }
+  const tc = new Float64Array(n + 1)
+  for (let i = 0; i < n; i++) tc[i + 1] = tc[i] + (2 * ds) / (rate[i] + rate[(i + 1) % n])
+  pp = { rate, tc, lap: tc[n], ds }
+  paceProfs.set(w, pp)
+  return pp
+}
+
+/** The formation's speed along the track here (m/s of track distance). */
+export function formRate(w: World, s: number): number {
+  const pp = paceProfile(w), x = mod(s, w.track.P) / pp.ds, i = Math.floor(x), n = pp.rate.length
+  return lerp(pp.rate[i % n], pp.rate[(i + 1) % n], x - i)
+}
+function timeAt(pp: PaceProfile, P: number, s: number): number {
+  const x = mod(s, P) / pp.ds, i = Math.floor(x), n = pp.rate.length
+  return lerp(pp.tc[Math.min(i, n)], pp.tc[Math.min(i + 1, n)], x - i)
+}
+function distAt(pp: PaceProfile, t: number): number {
+  const n = pp.rate.length, x = mod(t, pp.lap)
+  let lo = 0, hi = n
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1
+    if (pp.tc[m] <= x) lo = m
+    else hi = m
+  }
+  return (lo + (x - pp.tc[lo]) / Math.max(1e-9, pp.tc[lo + 1] - pp.tc[lo])) * pp.ds
+}
+
+/** Where a car's slot is on the pace lap (asphalt): the front row's position `gap` seconds ago, `gap` being the car's distance back on the grid, timed along the profile. */
+export function paceSlot(w: World, c: SimCar): number {
+  const T = w.track, pp = paceProfile(w), { GRID_S, GRID_ROW } = gridGeometry(w), L = gridLanes(w)
+  const back = (c.gridRow || 0) * GRID_ROW + (c.fileLane < L.outer - 0.1 ? L.stagger : 0)
+  const gap = mod(timeAt(pp, T.P, GRID_S) - timeAt(pp, T.P, GRID_S - back), pp.lap)
+  return distAt(pp, timeAt(pp, T.P, T.S_LINE + (w.race.formP ?? 0)) - gap)
 }
 
 /** How much quicker the field comes to the green on the next vehicle model: its formation speed and the turn speeds that limit it, times this (the classic model keeps its pace). */
@@ -55,6 +141,10 @@ export const paceLap = (w: World): number => (w.model === 'next' ? NEXT_PACE_LAP
  */
 export function formV(w: World): number {
   let v = formCache.get(w)
+  if (v === undefined && paceOnLine(w)) {
+    v = w.track.P / paceProfile(w).lap
+    formCache.set(w, v)
+  }
   if (v === undefined) {
     const T = w.track, R = T.R
     v = w.cfg.aiPaceSpeed
@@ -72,6 +162,11 @@ export function formV(w: World): number {
 /** + = behind the slot. */
 function slotErr(w: World, c: SimCar): number {
   const { GRID_ROW, PACE_LEAD } = gridGeometry(w), P = w.track.P
+  if (paceOnLine(w) && !c.isPace) {
+    let e = mod(paceSlot(w, c) - c.tp.s, P)
+    if (e > P / 2) e -= P
+    return e
+  }
   const L = gridLanes(w), off = c.isPace ? PACE_LEAD : -(c.gridRow || 0) * GRID_ROW - (c.fileLane < L.outer - 0.1 ? L.stagger : 0)
   let e = mod(w.track.S_LINE + (w.race.formP ?? 0) + off - c.tp.s, P)
   if (e > P / 2) e -= P
@@ -80,6 +175,11 @@ function slotErr(w: World, c: SimCar): number {
 
 export function formSpeed(w: World, c: SimCar): number {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2, k = inTurn ? (R + lat) / R : 1
+  if (paceOnLine(w) && !c.isPace) {
+    const lane = formLane(w, c, s), kl = pathK(w, s, lane), Rl = aiLineRadius(w, s), Rlane = Rl < 5e3 ? Math.max(5, Rl + lane - aiLine(w, s)) : Rl
+    const v = (formRate(w, s) + clamp(slotErr(w, c) * 0.5, -4, 4)) * kl
+    return Math.min(v, 0.98 * Math.sqrt(T.aMaxAt(s, lane, w.cfg.aiGrip) * Rlane))
+  }
   let v = (formV(w) + clamp(slotErr(w, c) * 0.5, -5, 5)) * k
   if (inTurn) v = Math.min(v, 0.95 * paceLap(w) * Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)))
   return v
@@ -87,6 +187,7 @@ export function formSpeed(w: World, c: SimCar): number {
 
 export function rollAt(w: World, c: SimCar, v: number): void {
   const T = w.track, R = T.R, s = c.tp.s, lat = c.tp.lat, inTurn = (s >= T.T1 && s < T.T1 + T.TURN) || s >= T.T2
+  if (paceOnLine(w)) v = formRate(w, s) * pathK(w, s, lat)
   const vMax = inTurn ? Math.sqrt(T.aMaxAt(s, lat, w.cfg.aiGrip) * (R + lat)) * 0.9 * paceLap(w) : v, sp = Math.min(v, vMax)
   c.vx = Math.sin(c.h) * sp
   c.vz = Math.cos(c.h) * sp
@@ -218,12 +319,12 @@ export function raceControl(w: World, dt: number): void {
 /** Top speed added per position behind the leader on the next vehicle model (the classic model keeps `CFG.packBoost`). */
 export const NEXT_PACK_BOOST = 0.05
 
-/** Pack boost: +packBoost top speed per position behind the leader, tapering over 2 s after a pass. A Hard car held to its lap window (`lapHold`) gets none: it would lap far outside it. */
+/** Pack boost: +packBoost top speed per position behind the leader, tapering over 2 s after a pass. A Hard car held to its lap window (`lapHold`) gets none: it would lap far outside it; nor does a car on a telemetry line (`rl`), whose line and skill set its pace. */
 export function updateBoosts(w: World, dt: number): void {
   const race = w.race, on = race.ph === 'green' || race.ph === 'checkered', per = w.model === 'next' ? NEXT_PACK_BOOST : w.cfg.packBoost
   standings(w).forEach((c, i) => {
     if (!c.local) return
-    const tgt = on && !c.fin && !c.lapHold ? 1 + per * i : 1
+    const tgt = on && !c.fin && !c.lapHold && !c.rl ? 1 + per * i : 1
     if (tgt >= c.boost) {
       c.boost = tgt
       c.boostRate = 0
@@ -238,7 +339,7 @@ export function updateBoosts(w: World, dt: number): void {
 /** One physics step for every visible car, then the pairwise contacts. `input` drives the human-controlled car. */
 export function simulate(w: World, dt: number, input: (c: SimCar) => Controls | null): void {
   const race = w.race
-  if (race.ph === 'pace' && race.formP != null) race.formP += formV(w) * dt
+  if (race.ph === 'pace' && race.formP != null) race.formP += (paceOnLine(w) ? formRate(w, w.track.S_LINE + race.formP) : formV(w)) * dt
   const arr: SimCar[] = []
   w.cars.forEach((c) => {
     if (c.vis) arr.push(c)

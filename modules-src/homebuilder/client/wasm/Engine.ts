@@ -1,10 +1,12 @@
 import createHomeBuilder from '../../wasm/homebuilder.mjs'
 import type { HomeBuilderWasm } from '../../wasm/homebuilder.mjs'
 import wasmUrl from '../../wasm/homebuilder.wasm?url'
-import { CommandType, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readPick, writeInput } from './Protocol'
-import type { EngineEvent, InputDeltas, ObjectRecord, PickHit } from './Protocol'
+import { CommandType, OBJECT_RECORD_BYTES, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readObjectRecord, readPick, writeInput } from './Protocol'
+import type { EngineEvent, GradeStroke, InputDeltas, LawnSettings, ObjectRecord, PickHit } from './Protocol'
 
 export type Quality = 'low' | 'high' | 'ultra'
+
+export type RoomLabel = { level: number; area: number; x: number; z: number }
 
 const MAX_WIDTH = 3840
 const MAX_HEIGHT = 2160
@@ -14,9 +16,13 @@ const textDecoder = new TextDecoder()
 
 export class Engine {
   private nextTag = 1
+  private nextBitmap = 1
   private handler: (event: EngineEvent) => void = () => {}
   private queue: EngineEvent[] = []
   private dispatching = false
+  private quiet = 0
+  /** How many edits the engine has refused so far; a caller compares it before and after its own edit. */
+  rejections = 0
 
   private constructor(
     private readonly wasm: HomeBuilderWasm,
@@ -67,9 +73,25 @@ export class Engine {
     if (this.dispatching) return
     this.dispatching = true
     try {
-      for (let event = this.queue.shift(); event; event = this.queue.shift()) this.handler(event)
+      for (let event = this.queue.shift(); event; event = this.queue.shift()) {
+        if (event.type === 'rejected') {
+          this.rejections++
+          if (this.quiet > 0) continue
+        }
+        this.handler(event)
+      }
     } finally {
       this.dispatching = false
+    }
+  }
+
+  /** Runs `work` (which should flush) with refused edits counted but not reported, for previews that try places out. */
+  quietly<T>(work: () => T): T {
+    this.quiet++
+    try {
+      return work()
+    } finally {
+      this.quiet--
     }
   }
 
@@ -133,6 +155,24 @@ export class Engine {
     this.push(CommandType.Select, encode.id(id))
   }
 
+  setView(mode: number, level: number) {
+    this.push(CommandType.SetView, encode.view(mode, level))
+  }
+
+  /** One dab of the grading brush; wrap a stroke's dabs in beginEdit/commitEdit so it undoes as one step. */
+  grade(stroke: GradeStroke) {
+    this.push(CommandType.Grade, encode.grade(stroke))
+  }
+
+  setLawn(lawn: LawnSettings) {
+    this.push(CommandType.SetLawn, encode.lawn(lawn))
+  }
+
+  /** Contour lines on the ground and the grading brush's ring (radius 0 hides the ring). */
+  setGroundOverlay(contours: boolean, x = 0, z = 0, radius = 0) {
+    this.push(CommandType.SetGroundOverlay, encode.groundOverlay(contours, x, z, radius))
+  }
+
   showLab(on: boolean) {
     this.push(CommandType.ShowLab, encode.id(on ? 1 : 0))
   }
@@ -146,6 +186,53 @@ export class Engine {
     const hit = readPick(this.wasm.HEAPU8, this.queryBase, kind)
     this.dispatch()
     return hit
+  }
+
+  /** Where the cursor ray meets the horizontal plane at `height`. */
+  pickPlane(ndcX: number, ndcY: number, height: number): PickHit {
+    const kind = this.wasm._hb_pick_plane(ndcX, ndcY, height)
+    const hit = readPick(this.wasm.HEAPU8, this.queryBase, kind)
+    this.dispatch()
+    return hit
+  }
+
+  /** The camera's view-projection matrix, column-major. */
+  viewProjection(): Float32Array {
+    this.wasm._hb_view_proj()
+    const heap = this.wasm.HEAPU8
+    const matrix = new Float32Array(heap.buffer.slice(heap.byteOffset + this.queryBase, heap.byteOffset + this.queryBase + 64))
+    this.dispatch()
+    return matrix
+  }
+
+  /** The ceiling's height above the floor of `level` at (x, z), or null where there is none (see arch::ceilingAt). */
+  ceiling(level: number, x: number, z: number): number | null {
+    const height = this.wasm._hb_ceiling(level, x, z)
+    this.dispatch()
+    return height > 0 ? height : null
+  }
+
+  /** Roofs that would cover `level`'s floor in `style`, split into rectangles that merge (nothing is added to the project). */
+  autoRoof(level: number, style: number): ObjectRecord[] {
+    const count = this.wasm._hb_auto_roof(level, style)
+    const pointer = this.wasm._hb_auto_roof_data()
+    const heap = this.wasm.HEAPU8
+    const data = new DataView(heap.buffer.slice(heap.byteOffset + pointer, heap.byteOffset + pointer + count * OBJECT_RECORD_BYTES))
+    const roofs: ObjectRecord[] = []
+    for (let i = 0; i < count; i++) roofs.push({ ...readObjectRecord(data, i * OBJECT_RECORD_BYTES), id: 0 })
+    this.dispatch()
+    return roofs
+  }
+
+  rooms(): RoomLabel[] {
+    const count = this.wasm._hb_rooms()
+    const pointer = this.wasm._hb_room_data()
+    const heap = this.wasm.HEAPU8
+    const data = new Float32Array(heap.buffer.slice(heap.byteOffset + pointer, heap.byteOffset + pointer + count * 16))
+    const rooms: RoomLabel[] = []
+    for (let i = 0; i < count; i++) rooms.push({ level: data[i * 4], area: data[i * 4 + 1], x: data[i * 4 + 2], z: data[i * 4 + 3] })
+    this.dispatch()
+    return rooms
   }
 
   serialize(): string {
@@ -194,12 +281,108 @@ export class Engine {
     return textDecoder.decode(heap.slice(pointer, end))
   }
 
+  /** The newest undo steps in words ("Add wall", "Move door"), newest first. */
+  history(count: number): string[] {
+    const pointer = this.wasm._hb_history(count)
+    const heap = this.wasm.HEAPU8
+    let end = pointer
+    while (heap[end] !== 0) end++
+    const text = textDecoder.decode(heap.slice(pointer, end))
+    return text ? text.split('\n') : []
+  }
+
   copyPixels(pointer: number, bytes: number): Uint8Array {
     return this.wasm.HEAPU8.slice(pointer, pointer + bytes)
   }
 
   releaseCapture() {
     this.wasm._hb_capture_release()
+  }
+
+  /** Names texture set `index`; see shared/assets.json. */
+  defineTexture(index: number, key: string, metres: number, paint: boolean, height: number, average: readonly number[]): boolean {
+    const bytes = textEncoder.encode(key)
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_texture_define(index, pointer, bytes.length, metres, paint ? 1 : 0, height, average[0], average[1], average[2]) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  /** Copies a decoded image into texture set `index` (kind 0 albedo, 1 detail). */
+  uploadTexture(index: number, kind: 0 | 1, bitmap: ImageBitmap): boolean {
+    return this.withBitmap(bitmap, (id) => this.wasm._hb_texture_upload(index, kind, id, bitmap.width, bitmap.height) === 1)
+  }
+
+  /** Texture sets the scene needs and does not have yet, by index. */
+  wantedTextures(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_texture_wanted(word))
+  }
+
+  /** Catalog models the document uses whose meshes the engine does not have yet, by index. */
+  wantedModels(count: number): number[] {
+    return this.wantedBits(count, (word) => this.wasm._hb_model_wanted(word))
+  }
+
+  /** Hands the engine a model's mesh file (scripts/homebuilder/models.mjs). False when it does not match the engine's catalog. */
+  uploadModel(index: number, bytes: Uint8Array): boolean {
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    if (!pointer) return false
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_model_upload(index, pointer, bytes.length) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  private wantedBits(count: number, read: (word: number) => number): number[] {
+    const wanted: number[] = []
+    for (let word = 0; word * 32 < count; word++) {
+      const bits = read(word) >>> 0
+      if (!bits) continue
+      for (let bit = 0; bit < 32 && word * 32 + bit < count; bit++) {
+        if (bits & (1 << bit)) wanted.push(word * 32 + bit)
+      }
+    }
+    return wanted
+  }
+
+  /** sun direction, sun irradiance, ground radiance, log low, log high (three each), lowest elevation in degrees. */
+  defineSky(values: readonly number[]) {
+    const pointer = this.wasm._hb_alloc(16 * 4)
+    try {
+      new Float32Array(this.wasm.HEAPU8.buffer, pointer, 16).set(values.slice(0, 16))
+      this.wasm._hb_sky_define(pointer)
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
+  }
+
+  uploadSky(bitmap: ImageBitmap): boolean {
+    return this.withBitmap(bitmap, (id) => this.wasm._hb_sky_upload(id, bitmap.width, bitmap.height) === 1)
+  }
+
+  clearSky() {
+    this.wasm._hb_sky_clear()
+  }
+
+  /** Places the orbit camera: yaw and pitch in radians, distance in metres from the target point. */
+  setCamera(camera: { yaw: number; pitch: number; distance: number; target: readonly [number, number, number] }) {
+    this.wasm._hb_set_camera(camera.yaw, camera.pitch, camera.distance, camera.target[0], camera.target[1], camera.target[2])
+  }
+
+  private withBitmap<T>(bitmap: ImageBitmap, run: (id: number) => T): T {
+    const bitmaps = (this.wasm.hbBitmaps ??= new Map())
+    const id = this.nextBitmap++
+    bitmaps.set(id, bitmap)
+    try {
+      return run(id)
+    } finally {
+      bitmaps.delete(id)
+    }
   }
 
   simulateDeviceLoss() {

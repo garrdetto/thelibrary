@@ -5,42 +5,133 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Home Builder · the library</title>
     <style>
-      :root{--ink:#e9eef4;--ink-dim:rgba(233,238,244,.72);--panel:rgba(10,16,24,.8);--line:rgba(233,238,244,.18);--accent:#e8a55a;--focus:#ffd28a;--bad:#ff8f7a;--good:#9fd89a}
-      html,body{margin:0;height:100%;background:#0f141c;color:var(--ink);overflow:hidden;font-family:'TL Fox Dollar',"Segoe UI",system-ui,sans-serif}
+      :root{--ink:#e8edf3;--ink-dim:rgba(232,237,243,.66);--ink-faint:rgba(232,237,243,.42);--panel:rgba(14,19,27,.9);--panel-2:rgba(255,255,255,.04);--line:rgba(232,237,243,.12);--line-strong:rgba(232,237,243,.22);--accent:#e8a55a;--accent-soft:rgba(232,165,90,.16);--accent-line:rgba(232,165,90,.6);--focus:#ffd28a;--bad:#ff8f7a;--good:#9fd89a;--radius:10px;--shadow:0 8px 28px rgba(0,0,0,.35)}
+      html,body{margin:0;height:100%;background:#0f141c;color:var(--ink);overflow:hidden;font-family:'TL Fox Dollar',"Segoe UI",system-ui,sans-serif;font-size:13px}
       #stage{position:relative;width:100%;height:100%}
       #stage canvas#view{display:block;width:100%;height:100%;outline:none;touch-action:none}
       #stage canvas#view:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
-      .panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-sizing:border-box}
-      #toolbar{left:12px;top:12px;right:12px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
-      #toolbar h1{margin:0 6px 0 0;font-size:15px;font-weight:600;letter-spacing:.04em;white-space:nowrap}
+      .panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-sizing:border-box;box-shadow:var(--shadow)}
+      .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}
+      .panel-head h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .panel.collapsed .panel-body{display:none!important}
+      .panel.collapsed{padding-bottom:6px!important}
+      button.icon{width:26px;height:26px;padding:0;display:inline-grid;place-items:center;font-size:13px;line-height:1;background:transparent;border-color:transparent;color:var(--ink-dim)}
+      button.icon:hover:not(:disabled){background:rgba(255,255,255,.1);color:var(--ink)}
+      button,select{font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:7px;padding:5px 9px;cursor:pointer}
+      button:hover:not(:disabled),select:hover{background:rgba(255,255,255,.12);border-color:var(--line-strong)}
+      button:disabled{opacity:.4;cursor:default}
+      button.primary{background:var(--accent-soft);border-color:var(--accent-line)}
+      select option{color:#111}
+      input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+      .field{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--ink-dim);min-width:0}
+      .field input[type=number],.field select,input[type=text]{font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:7px;padding:5px 8px;min-width:0}
+      .field input[type=range]{width:100%;accent-color:var(--accent)}
+      kbd{font:inherit;font-size:10px;color:var(--ink-faint);border:1px solid var(--line);border-radius:4px;padding:0 4px;line-height:15px;min-width:9px;text-align:center}
+      .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+      /* Top bar */
+      #toolbar{left:10px;top:10px;right:10px;padding:6px 8px 6px 12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+      #toolbar h1{margin:0;font-size:14px;font-weight:600;letter-spacing:.03em;white-space:nowrap;display:flex;align-items:center;gap:8px}
+      #toolbar h1::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
       #toolbar .group{display:flex;gap:4px;align-items:center}
-      #toolbar .sep{width:1px;align-self:stretch;background:var(--line)}
-      #project-name{width:170px}
-      #save-status{font-size:12px;color:var(--ink-dim);min-width:120px}
+      #toolbar .sep{width:1px;align-self:stretch;background:var(--line);margin:2px 0}
+      #toolbar .spacer{flex:1}
+      #project-name{width:180px;background:transparent;border-color:transparent}
+      #project-name:hover,#project-name:focus{background:rgba(255,255,255,.05);border-color:var(--line)}
+      #save-status{font-size:11.5px;color:var(--ink-dim);min-width:110px;text-align:right}
       #save-status.bad{color:var(--bad)}
       #save-status.good{color:var(--good)}
-      #inspector{right:12px;top:72px;width:250px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 200px);overflow:auto}
+      .history-wrap{position:relative}
+      #btn-history{padding:5px 6px}
+      #history-list{position:absolute;left:0;top:calc(100% + 6px);z-index:5;min-width:230px;margin:0;padding:6px;list-style:none;background:#121923;border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+      #history-list[hidden]{display:none}
+      #history-list::before{content:"Undo back to before…";display:block;padding:2px 6px 6px;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint)}
+      #history-list button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;border-color:transparent;background:transparent}
+      #history-list button:hover,#history-list button:focus-visible{background:var(--accent-soft)}
+      #history-list small{color:var(--ink-faint);font-size:10.5px;white-space:nowrap}
+
+      /* Tool palette */
+      #palette{left:10px;top:66px;width:176px;padding:6px 8px 8px;max-height:calc(100% - 140px);overflow:auto}
+      #palette .panel-body{display:flex;flex-direction:column;gap:8px}
+      #palette h3{margin:4px 2px 2px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
+      #palette .tools{display:grid;grid-template-columns:1fr;gap:2px}
+      #roof-style-field{margin:4px 2px 0}
+      #palette .tools button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
+      #palette .tools button:hover:not(:disabled){background:rgba(255,255,255,.08)}
+      #palette .tools button[aria-pressed=true],#palette .tools button[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      #palette .actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+      #palette.collapsed{width:auto}
+
+      /* Inspector */
+      #right-rail{position:absolute;right:10px;top:66px;bottom:10px;width:272px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;pointer-events:none}
+      #right-rail>.panel{position:relative;pointer-events:auto}
+      #inspector{padding:6px 4px 10px 10px;display:flex;flex-direction:column;gap:8px;min-height:0;flex:0 1 auto;overflow:hidden}
       #inspector[hidden]{display:none}
-      .credits{margin:4px 0 0;font-size:11px}.credits a{color:inherit;opacity:.75}.credits a:hover,.credits a:focus-visible{opacity:1}
-      #inspector h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+      #inspector .panel-head h2{color:var(--accent);letter-spacing:.06em;text-transform:none;font-size:13px}
+      #inspector .panel-head{padding-right:6px}
+      #inspector .panel-body{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;padding-right:6px}
+      #inspector-fields{display:flex;flex-direction:column;gap:6px}
+      #inspector details.section{border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:8px}
+      #inspector details.section[open]{padding-bottom:4px}
+      #inspector details.section>*:not(summary){margin-top:8px}
+      #inspector summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);padding:2px 0}
+      #inspector summary::-webkit-details-marker{display:none}
+      #inspector summary::after{content:"▾";font-size:11px;transition:transform .15s}
+      #inspector details:not([open]) summary::after{transform:rotate(-90deg)}
       #inspector .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      #inspector .actions{display:flex;gap:6px;flex-wrap:wrap}
-      .field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink-dim);min-width:0}
       #inspector .row>*{min-width:0}
       #inspector input,#inspector select{width:100%;box-sizing:border-box}
-      .field input[type=number],.field select,input[type=text]{font:inherit;font-size:13px;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:6px;padding:5px 7px;min-width:0}
-      .field input[type=range]{width:130px;accent-color:var(--accent)}
-      input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-      #view-controls{right:12px;bottom:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;max-width:min(720px,calc(100vw - 24px))}
-      #status-panel{left:12px;bottom:12px;padding:8px 12px;max-width:min(460px,calc(100vw - 24px))}
-      #engine-status{margin:0;font-size:12px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
-      #hint{margin:4px 0 0;font-size:11px;color:var(--ink-dim);line-height:1.45}
-      button,select{font:inherit;font-size:13px;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer}
-      button:hover:not(:disabled),select:hover{background:rgba(255,255,255,.15)}
-      button:disabled{opacity:.45;cursor:default}
-      button.primary{background:rgba(232,165,90,.22);border-color:rgba(232,165,90,.6)}
-      select option{color:#111}
-      #recovery{left:50%;top:72px;transform:translateX(-50%);padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px}
+      #inspector .actions{display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px}
+      #inspector .actions button{flex:1}
+      #inspector .actions #btn-apply-floor{flex-basis:100%}
+      #btn-apply-floor[hidden]{display:none}
+
+      /* Lot and catalog share the space beside the palette */
+      #lot,#catalog{left:196px;top:66px;width:270px;padding:6px 12px 12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 140px)}
+      #lot{overflow:auto}
+      #lot[hidden],#catalog[hidden]{display:none}
+      #lot .panel-head h2,#catalog .panel-head h2{color:var(--accent)}
+      #lot h3{margin:6px 0 0;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
+      #lot .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+      #lot .modes button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      #lot .field span{display:flex;justify-content:space-between;gap:6px}
+      #lot .field output{font-variant-numeric:tabular-nums;color:var(--ink)}
+      #lot .check{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-dim)}
+      #lot-hint{margin:0;font-size:11px;line-height:1.45;color:var(--ink-dim)}
+      #catalog .row{display:grid;grid-template-columns:1fr auto;gap:6px}
+      #catalog input,#catalog select{width:100%;box-sizing:border-box}
+      #catalog-count{margin:0;font-size:11px;color:var(--ink-dim)}
+      #catalog-list{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
+      #catalog-list button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px}
+      #catalog-list .meta{font-size:11px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+      #catalog-list .empty{font-size:12px;color:var(--ink-dim);padding:4px 2px}
+
+      /* View, status and help */
+      #view-controls{padding:6px 10px 10px;flex:none;margin-top:auto}
+      #view-controls .panel-body{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;margin-top:4px}
+      #view-controls .wide{grid-column:1/-1}
+      #status-panel{z-index:2;left:10px;bottom:10px;width:min(420px,calc(100vw - 320px));padding:6px 10px 8px}
+      #engine-status{margin:0;font-size:11.5px;color:var(--ink-dim);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #status-panel .panel-head{gap:10px}
+      #status-panel .panel-head h2{flex:none}
+      #hint{margin:6px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:11px;color:var(--ink-dim);line-height:1.4}
+      #hint dt{color:var(--ink)}
+      #hint dd{margin:0}
+      .credits{margin:6px 0 0;font-size:10.5px}.credits a{color:inherit;opacity:.7}.credits a:hover,.credits a:focus-visible{opacity:1}
+      #tool-status{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:min(620px,calc(100vw - 640px));margin:0;padding:7px 14px;border-radius:999px;background:rgba(14,19,27,.88);border:1px solid var(--accent-line);font-size:12px;color:var(--ink);text-align:center;box-shadow:var(--shadow);pointer-events:none}
+      #tool-status[hidden]{display:none}
+
+      /* Overlays */
+      #room-labels,#guides{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+      #guides{width:100%;height:100%}
+      #guides line{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 4;opacity:.9}
+      #guides circle{fill:none;stroke:var(--accent);stroke-width:1.5}
+      #room-labels span{position:absolute;left:0;top:0;padding:2px 7px;border-radius:999px;background:rgba(10,16,24,.66);border:1px solid var(--line);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+      #room-labels span[hidden]{display:none}
+      #measure{position:absolute;left:0;top:0;padding:3px 9px;border-radius:6px;background:#0c1118;border:1px solid var(--accent-line);color:var(--ink);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+      #measure[hidden]{display:none}
+
+      #recovery{left:50%;top:66px;transform:translateX(-50%);padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px}
       #recovery[hidden]{display:none}
       dialog{background:#141b26;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(460px,calc(100vw - 32px))}
       dialog::backdrop{background:rgba(0,0,0,.55)}
@@ -56,23 +147,36 @@
       .card div{max-width:460px;text-align:center}
       .card h2{margin:0 0 8px;font-size:18px}
       .card p{margin:0 0 12px;color:var(--ink-dim);line-height:1.5}
-      .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-      @media (min-width:761px) and (max-width:1200px){#status-panel{bottom:96px}}
-      @media (max-width:760px){#inspector{top:auto;bottom:150px;left:12px;right:12px;width:auto;max-height:40vh}#view-controls{left:12px}#status-panel{display:none}}
+
+      @media (max-width:1100px){#toolbar .label-long{display:none}#tool-status{max-width:calc(100vw - 40px);bottom:auto;top:110px}}
+      @media (max-width:760px){
+        #palette{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:none;overflow:visible}
+        #palette .panel-body{flex-direction:row;overflow-x:auto;gap:10px}
+        #palette .tools{grid-auto-flow:column;grid-template-columns:none}
+        #palette h3,#palette kbd{display:none}
+        #right-rail{left:10px;width:auto;bottom:70px;flex-direction:column-reverse;justify-content:flex-start}
+        #inspector{max-height:42vh}
+        #catalog,#lot{top:auto;bottom:70px;left:10px;right:10px;width:auto;max-height:42vh}
+        #status-panel{display:none}
+      }
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
     </style>
   </head>
   <body class="loading">
     <div id="stage">
-      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. Escape leaves the view."></canvas>
+      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, press and drag (or click corner by corner) to draw walls, rooms and decks, and click a wall to place doors, garage doors and windows. Escape stops drawing, then leaves the view."></canvas>
+      <div id="room-labels" aria-hidden="true"></div>
+      <svg id="guides" aria-hidden="true"></svg>
+      <span id="measure" aria-hidden="true" hidden></span>
 
-      <section id="toolbar" class="panel" aria-label="Project and build tools">
+      <section id="toolbar" class="panel" aria-label="Project">
         <h1>Home Builder</h1>
         <div class="group">
           <label class="visually-hidden" for="project-name">Project name</label>
           <input type="text" id="project-name" maxlength="80" value="Untitled project" />
         </div>
-        <div class="group" role="group" aria-label="Project">
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" aria-label="File">
           <button type="button" id="btn-new" title="Start a new project on an empty lot">New</button>
           <button type="button" id="btn-open" title="Open a project saved to your account">Open…</button>
           <button type="button" id="btn-save" class="primary" title="Save to your account (Ctrl+S)">Save</button>
@@ -81,42 +185,141 @@
           <input type="file" id="import-file" accept=".json,application/json" hidden />
         </div>
         <span class="sep" aria-hidden="true"></span>
-        <div class="group" role="group" aria-label="Edit">
-          <button type="button" id="btn-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
-          <button type="button" id="btn-redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" disabled>Redo</button>
-          <button type="button" id="btn-add" title="Add a block at the centre of the view (B)">Add block</button>
-          <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
-          <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
+        <div class="group" role="group" aria-label="History">
+          <button type="button" id="btn-undo" title="Undo (Ctrl+Z)" disabled>↶ <span class="label-long">Undo</span></button>
+          <div class="history-wrap">
+            <button type="button" id="btn-history" title="Recent steps: undo back up to 10 steps at once" aria-label="Recent steps" aria-controls="history-list" aria-expanded="false" disabled>▾</button>
+            <ul id="history-list" aria-label="Recent steps, newest first" hidden></ul>
+          </div>
+          <button type="button" id="btn-redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" disabled>↷ <span class="label-long">Redo</span></button>
         </div>
-        <span class="sep" aria-hidden="true"></span>
-        <div class="group">
-          <button type="button" id="btn-capture" title="Render a 3840 × 2160 PNG of the current view">4K capture</button>
-        </div>
+        <span class="spacer" aria-hidden="true"></span>
         <span id="save-status" role="status" aria-live="polite">Not saved yet</span>
+        <button type="button" id="btn-capture" title="Render a 3840 × 2160 PNG of the current view">4K image</button>
       </section>
 
-      <section id="inspector" class="panel" aria-label="Selected object" hidden>
-        <h2 id="inspector-title">Block</h2>
+      <section id="palette" class="panel" aria-label="Build tools" data-panel="palette">
+        <header class="panel-head"><h2>Tools</h2><button type="button" class="icon collapse" aria-label="Minimise the tools" title="Minimise">–</button></header>
+        <div class="panel-body">
+          <div>
+            <h3 id="palette-structure">Structure</h3>
+            <div class="tools" id="tools" role="group" aria-labelledby="palette-structure">
+              <button type="button" id="tool-select" data-name="Select" title="Select and move (V)" aria-pressed="true"><span>Select</span><kbd>V</kbd></button>
+              <button type="button" id="tool-wall" data-name="Wall" title="Draw walls: press and drag, or click corner by corner (W)" aria-pressed="false"><span>Wall</span><kbd>W</kbd></button>
+              <button type="button" id="tool-room" data-name="Room" title="Drag out four walls from corner to corner (M)" aria-pressed="false"><span>Room</span><kbd>M</kbd></button>
+              <button type="button" id="tool-door" data-name="Door" title="Put a door in a wall (D)" aria-pressed="false"><span>Door</span><kbd>D</kbd></button>
+              <button type="button" id="tool-garage" data-name="Garage door" title="Put a garage door in a wall (G)" aria-pressed="false"><span>Garage door</span><kbd>G</kbd></button>
+              <button type="button" id="tool-window" data-name="Window" title="Put a window in a wall (N)" aria-pressed="false"><span>Window</span><kbd>N</kbd></button>
+              <button type="button" id="btn-roof" title="Roof this floor: its outline is split into roofs that join in valleys (replaces the floor's roofs, keeps dormers)"><span>Roof</span><kbd>+</kbd></button>
+              <button type="button" id="tool-dormer" data-name="Dormer" title="Click a roof slope to add a dormer with a window (O)" aria-pressed="false"><span>Dormer</span><kbd>O</kbd></button>
+            </div>
+            <label class="field" id="roof-style-field"><span>New roof style</span><select id="roof-style"></select></label>
+          </div>
+          <div>
+            <h3 id="palette-outdoor">Outdoors</h3>
+            <div class="tools" role="group" aria-labelledby="palette-outdoor">
+              <button type="button" id="tool-deck" data-name="Deck" title="Drag out a deck, on a wall's ledger or free-standing (K)" aria-pressed="false"><span>Deck</span><kbd>K</kbd></button>
+              <button type="button" id="tool-path" data-name="Path" title="Lay a driveway, walk or patio, straight or curved (P)" aria-pressed="false"><span>Path &amp; drive</span><kbd>P</kbd></button>
+              <button type="button" id="btn-lot" title="Grade the lot and mow the lawn (L)" aria-controls="lot" aria-expanded="false"><span>Lot &amp; lawn</span><kbd>L</kbd></button>
+            </div>
+          </div>
+          <div>
+            <h3 id="palette-interior">Interior</h3>
+            <div class="tools" role="group" aria-labelledby="palette-interior">
+              <button type="button" id="btn-catalog" title="Furniture and decor (F)" aria-controls="catalog" aria-expanded="false"><span>Furniture</span><kbd>F</kbd></button>
+              <button type="button" id="btn-add" title="Add a block at the centre of the view (B)"><span>Block</span><kbd>B</kbd></button>
+            </div>
+          </div>
+          <div>
+            <h3 id="palette-selection">Selection</h3>
+            <div class="actions" role="group" aria-labelledby="palette-selection">
+              <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
+              <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p id="tool-status" role="status" hidden></p>
+
+      <div id="right-rail">
+      <section id="inspector" class="panel" aria-label="Selected object" data-panel="inspector" hidden>
+        <header class="panel-head"><h2 id="inspector-title">Block</h2><button type="button" class="icon collapse" aria-label="Minimise the properties" title="Minimise">–</button></header>
+        <div class="panel-body">
+          <div id="inspector-fields"></div>
+          <div class="actions">
+            <button type="button" id="btn-apply-floor" title="Give every wall on this floor this outside finish and brick" hidden>Apply outside look to whole floor</button>
+            <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
+            <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
+          </div>
+        </div>
+      </section>
+      <section id="view-controls" class="panel" aria-label="View" data-panel="view">
+        <header class="panel-head"><h2>View</h2><button type="button" class="icon collapse" aria-label="Minimise the view settings" title="Minimise">–</button></header>
+        <div class="panel-body">
+          <label class="field"><span>Floor <kbd>PgUp</kbd> <kbd>PgDn</kbd></span><select id="level"></select></label>
+          <label class="field"><span>Walls</span>
+            <select id="wall-view">
+              <option value="Full">Full, with roofs</option>
+              <option value="Cutaway">Cut away near side</option>
+              <option value="Low">Low</option>
+              <option value="Hidden">Hidden</option>
+            </select>
+          </label>
+          <label class="field"><span>Sky</span><select id="sky"></select></label>
+          <label class="field"><span>Graphics</span>
+            <select id="quality">
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra (4K)</option>
+            </select>
+          </label>
+          <label class="field wide"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38" /></label>
+          <label class="field wide"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50" /></label>
+          <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0" /></label>
+          <label class="field"><span>Materials lab</span>
+            <select id="lab"><option value="off">Hidden</option><option value="on">Shown</option></select>
+          </label>
+        </div>
+      </section>
+      </div>
+
+      <section id="lot" class="panel" aria-label="Lot and lawn" hidden>
+        <header class="panel-head"><h2>Lot &amp; lawn</h2><button type="button" id="lot-close" class="icon" title="Close (Escape)" aria-label="Close the lot and lawn panel">✕</button></header>
+        <h3 id="lot-grading">Grading</h3>
+        <div class="modes" role="group" aria-labelledby="lot-grading">
+          <button type="button" data-grade="0" aria-pressed="false" title="Build the ground up">Raise</button>
+          <button type="button" data-grade="1" aria-pressed="false" title="Dig the ground down">Lower</button>
+          <button type="button" data-grade="2" aria-pressed="false" title="Bring the ground to the height where you pressed">Flatten</button>
+          <button type="button" data-grade="3" aria-pressed="false" title="Soften bumps and ridges">Smooth</button>
+          <button type="button" data-grade="5" aria-pressed="false" title="Make a level pad at the set height">Level</button>
+          <button type="button" data-grade="4" aria-pressed="false" title="Drag an even slope down to the set height">Slope</button>
+        </div>
+        <p id="lot-hint">Choose a brush to grade the ground.</p>
+        <label class="field"><span>Brush size <output id="lot-radius-out"></output></span><input type="range" id="lot-radius" min="0.5" max="10" step="0.25" value="2.5" /></label>
+        <label class="field"><span>Strength <output id="lot-strength-out"></output></span><input type="range" id="lot-strength" min="0.05" max="1" step="0.05" value="0.5" /></label>
+        <label class="field"><span>Height for Level and Slope (m)</span><input type="number" id="lot-height" min="-8" max="8" step="0.05" value="0" /></label>
+        <label class="check"><input type="checkbox" id="lot-contours" /> Contour lines every 25 cm</label>
+        <h3>Lawn</h3>
+        <label class="field"><span>Mowing pattern</span><select id="lawn-pattern">
+          <option value="plain">Plain</option>
+          <option value="stripes">Stripes</option>
+          <option value="diamonds">Diamonds</option>
+          <option value="checker">Checkerboard</option>
+        </select></label>
+        <label class="field"><span>Grass length <output id="lawn-length-out"></output></span><input type="range" id="lawn-length" min="0.02" max="0.4" step="0.01" value="0.06" /></label>
+        <label class="field"><span>Stripe width <output id="lawn-stripe-out"></output></span><input type="range" id="lawn-stripe" min="0.4" max="4" step="0.1" value="1" /></label>
+        <label class="field"><span>Mowing direction <output id="lawn-angle-out"></output></span><input type="range" id="lawn-angle" min="-90" max="90" step="5" value="0" /></label>
+      </section>
+
+      <section id="catalog" class="panel" aria-label="Furniture and decor" hidden>
+        <header class="panel-head"><h2>Furniture &amp; decor</h2><button type="button" id="catalog-close" class="icon" title="Close (Escape)" aria-label="Close the furniture panel">✕</button></header>
         <div class="row">
-          <label class="field"><span>X (m)</span><input type="number" id="f-x" step="0.05" /></label>
-          <label class="field"><span>Z (m)</span><input type="number" id="f-z" step="0.05" /></label>
+          <label class="field"><span>Search</span><input type="text" id="catalog-search" placeholder="sofa, lamp, plant…" autocomplete="off" /></label>
+          <label class="field"><span>Room</span><select id="catalog-category"></select></label>
         </div>
-        <div class="row">
-          <label class="field"><span>Elevation (m)</span><input type="number" id="f-y" step="0.05" /></label>
-          <label class="field"><span>Rotation (°)</span><input type="number" id="f-yaw" step="5" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Width (m)</span><input type="number" id="f-w" step="0.05" min="0.05" max="100" /></label>
-          <label class="field"><span>Depth (m)</span><input type="number" id="f-d" step="0.05" min="0.05" max="100" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Height (m)</span><input type="number" id="f-h" step="0.05" min="0.05" max="100" /></label>
-        </div>
-        <label class="field"><span>Finish</span><select id="f-finish"></select></label>
-        <div class="actions">
-          <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
-          <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
-        </div>
+        <p id="catalog-count" aria-live="polite"></p>
+        <ul id="catalog-list"></ul>
       </section>
 
       <section id="recovery" class="panel" role="alert" hidden>
@@ -125,26 +328,20 @@
         <button type="button" id="btn-discard">Discard</button>
       </section>
 
-      <section id="view-controls" class="panel" aria-label="View controls">
-        <label class="field"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38" /></label>
-        <label class="field"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50" /></label>
-        <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0" /></label>
-        <label class="field"><span>Graphics</span>
-          <select id="quality">
-            <option value="low">Low</option>
-            <option value="high">High</option>
-            <option value="ultra">Ultra (4K)</option>
-          </select>
-        </label>
-        <label class="field"><span>Materials lab</span>
-          <select id="lab"><option value="off">Hidden</option><option value="on">Shown</option></select>
-        </label>
-      </section>
 
-      <section id="status-panel" class="panel" aria-label="Engine status">
-        <p id="engine-status">Starting the engine…</p>
-        <p id="hint">Click to select · drag a selected object to move it (Alt turns off the 5 cm snap) · drag empty ground to orbit · right-drag or Shift-drag to pan · scroll to zoom · arrow keys nudge the selection or orbit · Escape cancels a move, then clears the selection, then leaves the view</p>
-        <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
+      <section id="status-panel" class="panel collapsed" aria-label="Status and help" data-panel="help">
+        <header class="panel-head"><p id="engine-status">Starting the engine…</p><button type="button" class="icon collapse" aria-label="Show help" title="Help" aria-expanded="false">?</button></header>
+        <div class="panel-body">
+          <dl id="hint">
+            <dt>Select</dt><dd>Click; drag to move. Drag a wall's end to move the corner. Alt turns off snapping.</dd>
+            <dt>Walls</dt><dd>Press and drag for one wall, or click corner by corner. Corners line up with other corners and match other walls' lengths; the label shows length and the angle from the last wall.</dd>
+            <dt>Decks</dt><dd>Drag out from a wall's face, or across open ground. Decks stop at the house and line up with angled walls.</dd>
+            <dt>Camera</dt><dd>Drag empty ground to orbit (Ctrl-drag or middle-drag while drawing), right- or Shift-drag to pan, scroll to zoom.</dd>
+            <dt>Undo</dt><dd>Ctrl+Z, or the ▾ beside Undo to step back up to 10 steps at once.</dd>
+            <dt>Escape</dt><dd>Cancels a move or drawing, then clears the selection, then leaves the view.</dd>
+          </dl>
+          <p class="credits"><a href="/modules/homebuilder/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Open-source licences</a></p>
+        </div>
       </section>
 
       <p id="announcer" class="visually-hidden" aria-live="polite"></p>

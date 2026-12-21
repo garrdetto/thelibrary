@@ -3,7 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUp, Eye, EyeOff, GripVertical, LoaderCircle, RotateCcw, Star } from 'lucide-react'
 import { learningModules } from '@/lib/modules'
 import type { ModuleId } from '@/lib/modules'
-import { arrangeModules, normalizeModuleLayout, sameLayout } from '@/lib/module-layout'
+import { arrangeModules, isPrivateModule, normalizeModuleLayout, sameLayout } from '@/lib/module-layout'
 import type { ModuleLayout } from '@/lib/module-layout'
 import { loadModuleLayout, resetModuleLayout, saveModuleLayout, useModuleLayout } from '@/lib/use-module-layout'
 import { LibraryCategories } from './LibraryCategories'
@@ -81,8 +81,10 @@ export function LibraryArrange() {
   function toggleHidden(id: ModuleId) {
     if (!hidden.has(id) && shownCount <= 1) { setNotice({ tone: 'error', text: 'Keep at least one module in the library.' }); return }
     setDraft(current => {
-      const nextHidden = current.hidden.includes(id) ? current.hidden.filter(item => item !== id) : [...current.hidden, id]
-      return { ...current, hidden: nextHidden, featured: current.featured === id && nextHidden.includes(id) ? null : current.featured }
+      const showing = current.hidden.includes(id)
+      const nextHidden = showing ? current.hidden.filter(item => item !== id) : [...current.hidden, id]
+      const released = !isPrivateModule(id) ? current.released : showing ? [...new Set([...current.released, id])] : current.released.filter(item => item !== id)
+      return { ...current, hidden: nextHidden, released, featured: current.featured === id && nextHidden.includes(id) ? null : current.featured }
     })
   }
 
@@ -94,7 +96,7 @@ export function LibraryArrange() {
   }
 
   async function reset() {
-    if (!window.confirm('Put every module back in its original order, show them all, clear the featured and Top 5 picks and restore the original categories?')) return
+    if (!window.confirm('Put every module back in its original order, show them all (private modules go back to admin and granted people only), clear the featured and Top 5 picks and restore the original categories?')) return
     setBusy('reset'); setNotice(null)
     try { setDraft(await resetModuleLayout()); setNotice({ tone: 'ok', text: 'Library order reset to the default.' }) }
     catch (error) { setNotice({ tone: 'error', text: (error as Error).message }) }
@@ -132,7 +134,7 @@ export function LibraryArrange() {
           <span className="adm-rank" aria-hidden>{index + 1}</span>
           <img src={item.image} alt="" loading="lazy"/>
           <span className="adm-arrange-meta">
-            <strong>{item.title}{featuredId === id && <em className="adm-pill adm-pill-accent">Featured</em>}{isHidden && <em className="adm-pill">Hidden</em>}</strong>
+            <strong>{item.title}{featuredId === id && <em className="adm-pill adm-pill-accent">Featured</em>}{isHidden && (isPrivateModule(id) ? <em className="adm-pill" title="Only administrators and people you grant it to can open it">Private</em> : <em className="adm-pill">Hidden</em>)}</strong>
             <small>{item.subject}{(draft.assignments[id] ?? []).length > 0 && ` · ${draft.categories.filter(category => draft.assignments[id]?.includes(category.id)).map(category => category.name).join(', ')}`}</small>
           </span>
           <span className="adm-arrange-actions">
@@ -140,7 +142,7 @@ export function LibraryArrange() {
             <button type="button" className="adm-icon" onClick={() => reorder(id, index - 1)} disabled={index === 0} title="Move up" aria-label={`Move ${item.title} up`}><ArrowUp size={16} aria-hidden/></button>
             <button type="button" className="adm-icon" onClick={() => reorder(id, index + 1)} disabled={index === draft.order.length - 1} title="Move down" aria-label={`Move ${item.title} down`}><ArrowDown size={16} aria-hidden/></button>
             <button type="button" className={`adm-icon${featuredId === id ? ' is-on' : ''}`} onClick={() => setDraft(current => ({ ...current, featured: id }))} disabled={isHidden} aria-pressed={featuredId === id} title="Feature on the homepage" aria-label={`Feature ${item.title} on the homepage`}><Star size={16} aria-hidden/></button>
-            <button type="button" className={`adm-hide-toggle${isHidden ? ' is-off' : ''}`} onClick={() => toggleHidden(id)} aria-pressed={isHidden} title={isHidden ? 'Hidden from the site. Click to show it again' : 'Hide from the site'} aria-label={isHidden ? `Show ${item.title} on the site` : `Hide ${item.title} from the site`}>{isHidden ? <EyeOff size={15} aria-hidden/> : <Eye size={15} aria-hidden/>}<span>{isHidden ? 'Hidden' : 'Hide'}</span></button>
+            <button type="button" className={`adm-hide-toggle${isHidden ? ' is-off' : ''}`} onClick={() => toggleHidden(id)} aria-pressed={isHidden} title={isHidden ? (isPrivateModule(id) ? 'Private: only administrators and people you grant it to can open it. Click to publish it to everyone' : 'Hidden from the site. Click to show it again') : 'Hide from the site'} aria-label={isHidden ? `Show ${item.title} on the site` : `Hide ${item.title} from the site`}>{isHidden ? <EyeOff size={15} aria-hidden/> : <Eye size={15} aria-hidden/>}<span>{isHidden ? 'Hidden' : 'Hide'}</span></button>
           </span>
         </li>
       })}

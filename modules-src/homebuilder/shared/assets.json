@@ -1,0 +1,2421 @@
+{
+ "pipeline": 1,
+ "tiers": [
+  1024,
+  2048,
+  4096
+ ],
+ "modelTiers": [
+  1024,
+  2048
+ ],
+ "sets": [
+  {
+   "key": "plaster",
+   "label": "Smooth plaster",
+   "metres": 3.2,
+   "tint": "paint",
+   "height": 0.002,
+   "average": [
+    0.26616,
+    0.25562,
+    0.24666
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/plaster/1024/albedo.avif",
+     "detail": "sets/plaster/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/plaster/2048/albedo.avif",
+     "detail": "sets/plaster/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/plaster/4096/albedo.avif",
+     "detail": "sets/plaster/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "brick",
+   "label": "Red brick",
+   "metres": 1,
+   "tint": "texture",
+   "height": 0.012,
+   "average": [
+    0.15622,
+    0.10053,
+    0.08396
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/brick/1024/albedo.avif",
+     "detail": "sets/brick/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/brick/2048/albedo.avif",
+     "detail": "sets/brick/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/brick/4096/albedo.avif",
+     "detail": "sets/brick/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "oak",
+   "label": "Oak veneer",
+   "metres": 1.83,
+   "tint": "texture",
+   "height": 0,
+   "average": [
+    0.36082,
+    0.21104,
+    0.09812
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/oak/1024/albedo.avif",
+     "detail": "sets/oak/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/oak/2048/albedo.avif",
+     "detail": "sets/oak/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/oak/4096/albedo.avif",
+     "detail": "sets/oak/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "concrete",
+   "label": "Poured concrete",
+   "metres": 2,
+   "tint": "paint",
+   "height": 0.003,
+   "average": [
+    0.196,
+    0.16007,
+    0.10922
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/concrete/1024/albedo.avif",
+     "detail": "sets/concrete/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/concrete/2048/albedo.avif",
+     "detail": "sets/concrete/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/concrete/4096/albedo.avif",
+     "detail": "sets/concrete/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "siding",
+   "label": "Lap siding",
+   "metres": 1.96,
+   "tint": "paint",
+   "height": 0.012,
+   "average": [
+    0.41695,
+    0.38536,
+    0.32734
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/siding/1024/albedo.avif",
+     "detail": "sets/siding/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/siding/2048/albedo.avif",
+     "detail": "sets/siding/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/siding/4096/albedo.avif",
+     "detail": "sets/siding/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "steel",
+   "label": "Brushed steel",
+   "metres": 1,
+   "tint": "paint",
+   "height": 0,
+   "average": [
+    0.20587,
+    0.25075,
+    0.29616
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/steel/1024/albedo.avif",
+     "detail": "sets/steel/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/steel/2048/albedo.avif",
+     "detail": "sets/steel/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/steel/4096/albedo.avif",
+     "detail": "sets/steel/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "tile",
+   "label": "White tile",
+   "metres": 1.27,
+   "tint": "paint",
+   "height": 0.003,
+   "average": [
+    0.62381,
+    0.58157,
+    0.48985
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/tile/1024/albedo.avif",
+     "detail": "sets/tile/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/tile/2048/albedo.avif",
+     "detail": "sets/tile/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/tile/4096/albedo.avif",
+     "detail": "sets/tile/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "shingles",
+   "label": "Asphalt shingles",
+   "metres": 8,
+   "tint": "paint",
+   "height": 0.012,
+   "average": [
+    0.11008,
+    0.10628,
+    0.09813
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/shingles/1024/albedo.avif",
+     "detail": "sets/shingles/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/shingles/2048/albedo.avif",
+     "detail": "sets/shingles/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/shingles/4096/albedo.avif",
+     "detail": "sets/shingles/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "maple",
+   "label": "Maple planks",
+   "metres": 1.7,
+   "tint": "texture",
+   "height": 0.001,
+   "average": [
+    0.31245,
+    0.22301,
+    0.13668
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/maple/1024/albedo.avif",
+     "detail": "sets/maple/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/maple/2048/albedo.avif",
+     "detail": "sets/maple/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/maple/4096/albedo.avif",
+     "detail": "sets/maple/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "stucco",
+   "label": "Stucco",
+   "metres": 2,
+   "tint": "paint",
+   "height": 0.004,
+   "average": [
+    0.68342,
+    0.65642,
+    0.63567
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/stucco/1024/albedo.avif",
+     "detail": "sets/stucco/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/stucco/2048/albedo.avif",
+     "detail": "sets/stucco/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/stucco/4096/albedo.avif",
+     "detail": "sets/stucco/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "lawn",
+   "label": "Lawn",
+   "metres": 1.4,
+   "tint": "texture",
+   "height": 0.01,
+   "average": [
+    0.12973,
+    0.16418,
+    0.03552
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/lawn/1024/albedo.avif",
+     "detail": "sets/lawn/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/lawn/2048/albedo.avif",
+     "detail": "sets/lawn/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/lawn/4096/albedo.avif",
+     "detail": "sets/lawn/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "decking",
+   "label": "Decking grain",
+   "metres": 1.2,
+   "tint": "paint",
+   "height": 0.0008,
+   "average": [
+    0.39788,
+    0.23141,
+    0.10941
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/decking/1024/albedo.avif",
+     "detail": "sets/decking/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/decking/2048/albedo.avif",
+     "detail": "sets/decking/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/decking/4096/albedo.avif",
+     "detail": "sets/decking/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "asphalt",
+   "label": "Asphalt",
+   "metres": 2.1,
+   "tint": "texture",
+   "height": 0.002,
+   "average": [
+    0.0591,
+    0.06071,
+    0.06132
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/asphalt/1024/albedo.avif",
+     "detail": "sets/asphalt/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/asphalt/2048/albedo.avif",
+     "detail": "sets/asphalt/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/asphalt/4096/albedo.avif",
+     "detail": "sets/asphalt/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "brick-pavers",
+   "label": "Brick pavers",
+   "metres": 1.8,
+   "tint": "texture",
+   "height": 0.006,
+   "average": [
+    0.15275,
+    0.05482,
+    0.03575
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/brick-pavers/1024/albedo.avif",
+     "detail": "sets/brick-pavers/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/brick-pavers/2048/albedo.avif",
+     "detail": "sets/brick-pavers/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/brick-pavers/4096/albedo.avif",
+     "detail": "sets/brick-pavers/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "concrete-pavers",
+   "label": "Interlocking concrete pavers",
+   "metres": 1.8,
+   "tint": "paint",
+   "height": 0.006,
+   "average": [
+    0.13091,
+    0.08269,
+    0.04982
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/concrete-pavers/1024/albedo.avif",
+     "detail": "sets/concrete-pavers/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/concrete-pavers/2048/albedo.avif",
+     "detail": "sets/concrete-pavers/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/concrete-pavers/4096/albedo.avif",
+     "detail": "sets/concrete-pavers/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "gravel",
+   "label": "Gravel",
+   "metres": 2,
+   "tint": "texture",
+   "height": 0.015,
+   "average": [
+    0.42244,
+    0.40518,
+    0.35465
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/gravel/1024/albedo.avif",
+     "detail": "sets/gravel/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/gravel/2048/albedo.avif",
+     "detail": "sets/gravel/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/gravel/4096/albedo.avif",
+     "detail": "sets/gravel/4096/detail.avif"
+    }
+   }
+  },
+  {
+   "key": "flagstone",
+   "label": "Flagstone path",
+   "metres": 1.8,
+   "tint": "texture",
+   "height": 0.01,
+   "average": [
+    0.11324,
+    0.09853,
+    0.07888
+   ],
+   "tiers": {
+    "1024": {
+     "albedo": "sets/flagstone/1024/albedo.avif",
+     "detail": "sets/flagstone/1024/detail.avif"
+    },
+    "2048": {
+     "albedo": "sets/flagstone/2048/albedo.avif",
+     "detail": "sets/flagstone/2048/detail.avif"
+    },
+    "4096": {
+     "albedo": "sets/flagstone/4096/albedo.avif",
+     "detail": "sets/flagstone/4096/detail.avif"
+    }
+   }
+  }
+ ],
+ "skies": [
+  {
+   "key": "partly-cloudy",
+   "label": "Partly cloudy",
+   "sunDirection": [
+    0.36098,
+    0.78933,
+    0.49664
+   ],
+   "sunIrradiance": [
+    2.94513,
+    2.98002,
+    3.09405
+   ],
+   "groundRadiance": [
+    0.13163,
+    0.1106,
+    0.0551
+   ],
+   "skyShare": 0.2511,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -8.732,
+     1.1599
+    ],
+    [
+     -8.8172,
+     1.1823
+    ],
+    [
+     -8.9498,
+     1.2482
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/partly-cloudy/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/partly-cloudy/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "clear-noon",
+   "label": "Clear midday",
+   "sunDirection": [
+    -0.0747,
+    0.99688,
+    0.02558
+   ],
+   "sunIrradiance": [
+    2.54862,
+    2.52683,
+    2.38129
+   ],
+   "groundRadiance": [
+    0.08783,
+    0.1257,
+    0.04903
+   ],
+   "skyShare": 0.2001,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -10.0053,
+     1.5444
+    ],
+    [
+     -9.548,
+     1.6801
+    ],
+    [
+     -10.0878,
+     2.298
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/clear-noon/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/clear-noon/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "afternoon",
+   "label": "Afternoon",
+   "sunDirection": [
+    0.55205,
+    0.3533,
+    0.75527
+   ],
+   "sunIrradiance": [
+    0.99015,
+    0.98761,
+    1.0027
+   ],
+   "groundRadiance": [
+    0.05176,
+    0.09008,
+    0.02822
+   ],
+   "skyShare": 0.8888,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -7.5971,
+     5.8657
+    ],
+    [
+     -6.8287,
+     5.6781
+    ],
+    [
+     -7.3505,
+     5.4039
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/afternoon/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/afternoon/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  },
+  {
+   "key": "overcast",
+   "label": "Overcast",
+   "sunDirection": [
+    -0.96282,
+    0.24469,
+    -0.1145
+   ],
+   "sunIrradiance": [
+    0.00781,
+    0.00727,
+    0.00636
+   ],
+   "groundRadiance": [
+    0.05882,
+    0.09285,
+    0.03093
+   ],
+   "skyShare": 0.9994,
+   "lowElevation": -10,
+   "logRange": [
+    [
+     -6.8702,
+     2.2819
+    ],
+    [
+     -6.5556,
+     2.2507
+    ],
+    [
+     -6.9969,
+     2.2507
+    ]
+   ],
+   "tiers": {
+    "4096": {
+     "file": "skies/overcast/4096.avif",
+     "width": 4096,
+     "height": 1138
+    },
+    "8192": {
+     "file": "skies/overcast/8192.avif",
+     "width": 8192,
+     "height": 2276
+    }
+   }
+  }
+ ],
+ "models": [
+  {
+   "key": "sofa-carved",
+   "label": "Sofa, carved three-seat",
+   "category": "Living",
+   "mount": "floor",
+   "source": "sofa_03",
+   "authors": [
+    "Fran Calvente"
+   ],
+   "size": [
+    2.7312,
+    1.1183,
+    0.9251
+   ],
+   "triangles": 8004,
+   "mesh": "models/sofa-carved/mesh.bin",
+   "parts": [
+    {
+     "name": "sofa_03",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/sofa-carved/1024/0-albedo.avif",
+       "detail": "models/sofa-carved/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/sofa-carved/2048/0-albedo.avif",
+       "detail": "models/sofa-carved/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "sofa_03_fringe",
+     "cutout": true,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/sofa-carved/1024/1-albedo.avif",
+       "detail": "models/sofa-carved/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/sofa-carved/2048/1-albedo.avif",
+       "detail": "models/sofa-carved/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "settee-velvet",
+   "label": "Settee, dark velvet",
+   "category": "Living",
+   "mount": "floor",
+   "source": "sofa_02",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    1.8072,
+    0.7095,
+    0.8178
+   ],
+   "triangles": 2728,
+   "mesh": "models/settee-velvet/mesh.bin",
+   "parts": [
+    {
+     "name": "sofa_02",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.004,
+     "tiers": {
+      "1024": {
+       "albedo": "models/settee-velvet/1024/0-albedo.avif",
+       "detail": "models/settee-velvet/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/settee-velvet/2048/0-albedo.avif",
+       "detail": "models/settee-velvet/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "loveseat-white",
+   "label": "Loveseat, white",
+   "category": "Living",
+   "mount": "floor",
+   "source": "Sofa_01",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    1.5715,
+    0.7965,
+    0.658
+   ],
+   "triangles": 4101,
+   "mesh": "models/loveseat-white/mesh.bin",
+   "parts": [
+    {
+     "name": "Sofa_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.004,
+     "tiers": {
+      "1024": {
+       "albedo": "models/loveseat-white/1024/0-albedo.avif",
+       "detail": "models/loveseat-white/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/loveseat-white/2048/0-albedo.avif",
+       "detail": "models/loveseat-white/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "armchair-modern",
+   "label": "Armchair, modern",
+   "category": "Living",
+   "mount": "floor",
+   "source": "modern_arm_chair_01",
+   "authors": [
+    "Vibrant Nordic"
+   ],
+   "size": [
+    0.8203,
+    1.0229,
+    0.9866
+   ],
+   "triangles": 8916,
+   "mesh": "models/armchair-modern/mesh.bin",
+   "parts": [
+    {
+     "name": "modern_arm_chair_01_legs",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.005,
+     "tiers": {
+      "1024": {
+       "albedo": "models/armchair-modern/1024/0-albedo.avif",
+       "detail": "models/armchair-modern/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/armchair-modern/2048/0-albedo.avif",
+       "detail": "models/armchair-modern/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "modern_arm_chair_01_pillow",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.003,
+     "tiers": {
+      "1024": {
+       "albedo": "models/armchair-modern/1024/1-albedo.avif",
+       "detail": "models/armchair-modern/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/armchair-modern/2048/1-albedo.avif",
+       "detail": "models/armchair-modern/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "lounge-chair",
+   "label": "Lounge chair, mid-century",
+   "category": "Living",
+   "mount": "floor",
+   "source": "mid_century_lounge_chair",
+   "authors": [
+    "Kuutti Siitonen"
+   ],
+   "size": [
+    1.0086,
+    1.1691,
+    1.1903
+   ],
+   "triangles": 6148,
+   "mesh": "models/lounge-chair/mesh.bin",
+   "parts": [
+    {
+     "name": "mid_century_lounge_chair",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.129,
+     "tiers": {
+      "1024": {
+       "albedo": "models/lounge-chair/1024/0-albedo.avif",
+       "detail": "models/lounge-chair/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/lounge-chair/2048/0-albedo.avif",
+       "detail": "models/lounge-chair/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "armchair-classic",
+   "label": "Armchair, wingback",
+   "category": "Living",
+   "mount": "floor",
+   "source": "ArmChair_01",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    0.8484,
+    1.0651,
+    0.7658
+   ],
+   "triangles": 5626,
+   "mesh": "models/armchair-classic/mesh.bin",
+   "parts": [
+    {
+     "name": "Armchair_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.005,
+     "tiers": {
+      "1024": {
+       "albedo": "models/armchair-classic/1024/0-albedo.avif",
+       "detail": "models/armchair-classic/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/armchair-classic/2048/0-albedo.avif",
+       "detail": "models/armchair-classic/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "ottoman",
+   "label": "Ottoman",
+   "category": "Living",
+   "mount": "floor",
+   "source": "Ottoman_01",
+   "authors": [
+    "Caspian Fortune"
+   ],
+   "size": [
+    0.8846,
+    0.6243,
+    0.6211
+   ],
+   "triangles": 4240,
+   "mesh": "models/ottoman/mesh.bin",
+   "parts": [
+    {
+     "name": "Ottoman_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.005,
+     "tiers": {
+      "1024": {
+       "albedo": "models/ottoman/1024/0-albedo.avif",
+       "detail": "models/ottoman/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/ottoman/2048/0-albedo.avif",
+       "detail": "models/ottoman/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "coffee-table",
+   "label": "Coffee table, modern",
+   "category": "Living",
+   "mount": "floor",
+   "source": "modern_coffee_table_01",
+   "authors": [
+    "Amin"
+   ],
+   "size": [
+    1.2018,
+    0.39,
+    0.6
+   ],
+   "triangles": 4504,
+   "mesh": "models/coffee-table/mesh.bin",
+   "parts": [
+    {
+     "name": "modern_coffee_table_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/coffee-table/1024/0-albedo.avif",
+       "detail": "models/coffee-table/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/coffee-table/2048/0-albedo.avif",
+       "detail": "models/coffee-table/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "coffee-table-round",
+   "label": "Coffee table, round",
+   "category": "Living",
+   "mount": "floor",
+   "source": "coffee_table_round_01",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    1.3013,
+    0.491,
+    1.3013
+   ],
+   "triangles": 4044,
+   "mesh": "models/coffee-table-round/mesh.bin",
+   "parts": [
+    {
+     "name": "coffee_table_round_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.094,
+     "tiers": {
+      "1024": {
+       "albedo": "models/coffee-table-round/1024/0-albedo.avif",
+       "detail": "models/coffee-table-round/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/coffee-table-round/2048/0-albedo.avif",
+       "detail": "models/coffee-table-round/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "side-table",
+   "label": "Side table",
+   "category": "Living",
+   "mount": "floor",
+   "source": "side_table_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.55,
+    0.5507,
+    0.45
+   ],
+   "triangles": 2756,
+   "mesh": "models/side-table/mesh.bin",
+   "parts": [
+    {
+     "name": "side_table_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.026,
+     "tiers": {
+      "1024": {
+       "albedo": "models/side-table/1024/0-albedo.avif",
+       "detail": "models/side-table/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/side-table/2048/0-albedo.avif",
+       "detail": "models/side-table/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "side-table-tall",
+   "label": "Side table, tall",
+   "category": "Living",
+   "mount": "floor",
+   "source": "side_table_tall_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.384,
+    0.7612,
+    0.384
+   ],
+   "triangles": 6408,
+   "mesh": "models/side-table-tall/mesh.bin",
+   "parts": [
+    {
+     "name": "side_table_tall_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.013,
+     "tiers": {
+      "1024": {
+       "albedo": "models/side-table-tall/1024/0-albedo.avif",
+       "detail": "models/side-table-tall/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/side-table-tall/2048/0-albedo.avif",
+       "detail": "models/side-table-tall/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "media-console",
+   "label": "Media console",
+   "category": "Living",
+   "mount": "floor",
+   "source": "modern_wooden_cabinet",
+   "authors": [
+    "Patrik Pangerl"
+   ],
+   "size": [
+    2.44,
+    0.6801,
+    0.52
+   ],
+   "triangles": 24976,
+   "mesh": "models/media-console/mesh.bin",
+   "parts": [
+    {
+     "name": "modern_wooden_cabinet",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/media-console/1024/0-albedo.avif",
+       "detail": "models/media-console/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/media-console/2048/0-albedo.avif",
+       "detail": "models/media-console/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "dining-table",
+   "label": "Dining table",
+   "category": "Dining",
+   "mount": "floor",
+   "source": "dining_table",
+   "authors": [
+    "Aron Łyczek"
+   ],
+   "size": [
+    2.2559,
+    0.877,
+    1.3902
+   ],
+   "triangles": 1048,
+   "mesh": "models/dining-table/mesh.bin",
+   "parts": [
+    {
+     "name": "dining_table",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/dining-table/1024/0-albedo.avif",
+       "detail": "models/dining-table/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/dining-table/2048/0-albedo.avif",
+       "detail": "models/dining-table/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "bistro-table",
+   "label": "Bistro table",
+   "category": "Dining",
+   "mount": "floor",
+   "source": "round_wooden_table_02",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    0.7962,
+    0.746,
+    0.7962
+   ],
+   "triangles": 4254,
+   "mesh": "models/bistro-table/mesh.bin",
+   "parts": [
+    {
+     "name": "round_wooden_table_02",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.082,
+     "tiers": {
+      "1024": {
+       "albedo": "models/bistro-table/1024/0-albedo.avif",
+       "detail": "models/bistro-table/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/bistro-table/2048/0-albedo.avif",
+       "detail": "models/bistro-table/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "dining-chair",
+   "label": "Dining chair",
+   "category": "Dining",
+   "mount": "floor",
+   "source": "dining_chair_02",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.4336,
+    0.9734,
+    0.5764
+   ],
+   "triangles": 22013,
+   "mesh": "models/dining-chair/mesh.bin",
+   "parts": [
+    {
+     "name": "dining_chair_02",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.013,
+     "tiers": {
+      "1024": {
+       "albedo": "models/dining-chair/1024/0-albedo.avif",
+       "detail": "models/dining-chair/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/dining-chair/2048/0-albedo.avif",
+       "detail": "models/dining-chair/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "bar-stool",
+   "label": "Bar stool",
+   "category": "Dining",
+   "mount": "floor",
+   "source": "bar_chair_round_01",
+   "authors": [
+    "Dairon Sanchez"
+   ],
+   "size": [
+    0.4832,
+    0.7505,
+    0.486
+   ],
+   "triangles": 14373,
+   "mesh": "models/bar-stool/mesh.bin",
+   "parts": [
+    {
+     "name": "Bar Chair",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.007,
+     "tiers": {
+      "1024": {
+       "albedo": "models/bar-stool/1024/0-albedo.avif",
+       "detail": "models/bar-stool/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/bar-stool/2048/0-albedo.avif",
+       "detail": "models/bar-stool/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "bed-double",
+   "label": "Bed, carved double",
+   "category": "Bedroom",
+   "mount": "floor",
+   "source": "GothicBed_01",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    1.4938,
+    1.5338,
+    2.04
+   ],
+   "triangles": 18745,
+   "mesh": "models/bed-double/mesh.bin",
+   "parts": [
+    {
+     "name": "GothicBed_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.007,
+     "tiers": {
+      "1024": {
+       "albedo": "models/bed-double/1024/0-albedo.avif",
+       "detail": "models/bed-double/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/bed-double/2048/0-albedo.avif",
+       "detail": "models/bed-double/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "nightstand",
+   "label": "Nightstand",
+   "category": "Bedroom",
+   "mount": "floor",
+   "source": "ClassicNightstand_01",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    0.5678,
+    0.7,
+    0.4242
+   ],
+   "triangles": 2002,
+   "mesh": "models/nightstand/mesh.bin",
+   "parts": [
+    {
+     "name": "ClassicNightstand_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.004,
+     "tiers": {
+      "1024": {
+       "albedo": "models/nightstand/1024/0-albedo.avif",
+       "detail": "models/nightstand/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/nightstand/2048/0-albedo.avif",
+       "detail": "models/nightstand/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "drawer-cabinet",
+   "label": "Drawer cabinet, tall",
+   "category": "Bedroom",
+   "mount": "floor",
+   "source": "drawer_cabinet",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    1.1411,
+    1.8813,
+    0.4881
+   ],
+   "triangles": 26406,
+   "mesh": "models/drawer-cabinet/mesh.bin",
+   "parts": [
+    {
+     "name": "drawer_cabinet",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.101,
+     "tiers": {
+      "1024": {
+       "albedo": "models/drawer-cabinet/1024/0-albedo.avif",
+       "detail": "models/drawer-cabinet/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/drawer-cabinet/2048/0-albedo.avif",
+       "detail": "models/drawer-cabinet/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "display-shelves",
+   "label": "Shelves, wooden",
+   "category": "Storage",
+   "mount": "floor",
+   "source": "wooden_display_shelves_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    1.0778,
+    1.5562,
+    0.3715
+   ],
+   "triangles": 3174,
+   "mesh": "models/display-shelves/mesh.bin",
+   "parts": [
+    {
+     "name": "wooden_display_shelves_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.006,
+     "tiers": {
+      "1024": {
+       "albedo": "models/display-shelves/1024/0-albedo.avif",
+       "detail": "models/display-shelves/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/display-shelves/2048/0-albedo.avif",
+       "detail": "models/display-shelves/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "steel-shelves",
+   "label": "Shelves, steel frame",
+   "category": "Storage",
+   "mount": "floor",
+   "source": "steel_frame_shelves_03",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    2.3511,
+    2.3118,
+    0.7212
+   ],
+   "triangles": 8396,
+   "mesh": "models/steel-shelves/mesh.bin",
+   "parts": [
+    {
+     "name": "steel_frame_shelves_03",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.024,
+     "tiers": {
+      "1024": {
+       "albedo": "models/steel-shelves/1024/0-albedo.avif",
+       "detail": "models/steel-shelves/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/steel-shelves/2048/0-albedo.avif",
+       "detail": "models/steel-shelves/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "steel_frame_shelves_03_drawers",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/steel-shelves/1024/1-albedo.avif",
+       "detail": "models/steel-shelves/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/steel-shelves/2048/1-albedo.avif",
+       "detail": "models/steel-shelves/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "desk",
+   "label": "Desk, metal",
+   "category": "Office",
+   "mount": "floor",
+   "source": "metal_office_desk",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    2,
+    0.7875,
+    0.9472
+   ],
+   "triangles": 6898,
+   "mesh": "models/desk/mesh.bin",
+   "parts": [
+    {
+     "name": "metal_office_desk",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.099,
+     "tiers": {
+      "1024": {
+       "albedo": "models/desk/1024/0-albedo.avif",
+       "detail": "models/desk/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/desk/2048/0-albedo.avif",
+       "detail": "models/desk/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "desk-lamp",
+   "label": "Desk lamp",
+   "category": "Lighting",
+   "mount": "floor",
+   "source": "desk_lamp_arm_01",
+   "authors": [
+    "Yann Kervran",
+    "Kuutti Siitonen"
+   ],
+   "size": [
+    0.2017,
+    0.8926,
+    0.6139
+   ],
+   "triangles": 24102,
+   "mesh": "models/desk-lamp/mesh.bin",
+   "parts": [
+    {
+     "name": "desk_lamp_arm_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.363,
+     "tiers": {
+      "1024": {
+       "albedo": "models/desk-lamp/1024/0-albedo.avif",
+       "detail": "models/desk-lamp/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/desk-lamp/2048/0-albedo.avif",
+       "detail": "models/desk-lamp/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "desk_lamp_arm_01_light",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.363,
+     "tiers": {
+      "1024": {
+       "albedo": "models/desk-lamp/1024/1-albedo.avif",
+       "detail": "models/desk-lamp/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/desk-lamp/2048/1-albedo.avif",
+       "detail": "models/desk-lamp/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "pendant-globe",
+   "label": "Pendant, globe",
+   "category": "Lighting",
+   "mount": "ceiling",
+   "source": "modern_ceiling_lamp_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.4316,
+    0.9516,
+    0.4317
+   ],
+   "triangles": 5602,
+   "mesh": "models/pendant-globe/mesh.bin",
+   "parts": [
+    {
+     "name": "modern_ceiling_lamp_01_glass",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.311,
+     "tiers": {
+      "1024": {
+       "albedo": "models/pendant-globe/1024/0-albedo.avif",
+       "detail": "models/pendant-globe/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/pendant-globe/2048/0-albedo.avif",
+       "detail": "models/pendant-globe/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "modern_ceiling_lamp_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.311,
+     "tiers": {
+      "1024": {
+       "albedo": "models/pendant-globe/1024/1-albedo.avif",
+       "detail": "models/pendant-globe/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/pendant-globe/2048/1-albedo.avif",
+       "detail": "models/pendant-globe/2048/1-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "modern_ceiling_globe",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.311,
+     "tiers": {
+      "1024": {
+       "albedo": "models/pendant-globe/1024/2-albedo.avif",
+       "detail": "models/pendant-globe/1024/2-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/pendant-globe/2048/2-albedo.avif",
+       "detail": "models/pendant-globe/2048/2-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "pendant-industrial",
+   "label": "Pendant, industrial",
+   "category": "Lighting",
+   "mount": "ceiling",
+   "source": "hanging_industrial_lamp",
+   "authors": [
+    "Kuutti Siitonen"
+   ],
+   "size": [
+    0.5496,
+    1.3554,
+    0.5496
+   ],
+   "triangles": 9530,
+   "mesh": "models/pendant-industrial/mesh.bin",
+   "parts": [
+    {
+     "name": "hanging_industrial_lamp",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.278,
+     "tiers": {
+      "1024": {
+       "albedo": "models/pendant-industrial/1024/0-albedo.avif",
+       "detail": "models/pendant-industrial/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/pendant-industrial/2048/0-albedo.avif",
+       "detail": "models/pendant-industrial/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hanging_industrial_lamp_glass",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/pendant-industrial/1024/1-albedo.avif",
+       "detail": "models/pendant-industrial/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/pendant-industrial/2048/1-albedo.avif",
+       "detail": "models/pendant-industrial/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "chandelier",
+   "label": "Chandelier",
+   "category": "Lighting",
+   "mount": "ceiling",
+   "source": "Chandelier_02",
+   "authors": [
+    "Kirill Sannikov"
+   ],
+   "size": [
+    0.679,
+    0.8481,
+    0.6191
+   ],
+   "triangles": 21514,
+   "mesh": "models/chandelier/mesh.bin",
+   "parts": [
+    {
+     "name": "Chandelier_02",
+     "cutout": false,
+     "surface": "glossy",
+     "metallic": 0.71,
+     "tiers": {
+      "1024": {
+       "albedo": "models/chandelier/1024/0-albedo.avif",
+       "detail": "models/chandelier/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/chandelier/2048/0-albedo.avif",
+       "detail": "models/chandelier/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "Chandelier_02_bulb",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/chandelier/1024/1-albedo.avif",
+       "detail": "models/chandelier/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/chandelier/2048/1-albedo.avif",
+       "detail": "models/chandelier/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "wall-sconce",
+   "label": "Wall sconce",
+   "category": "Lighting",
+   "mount": "wall",
+   "source": "industrial_wall_sconce",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "size": [
+    0.1503,
+    0.3418,
+    0.2516
+   ],
+   "triangles": 9826,
+   "mesh": "models/wall-sconce/mesh.bin",
+   "parts": [
+    {
+     "name": "industrial_wall_sconce",
+     "cutout": false,
+     "surface": "glossy",
+     "metallic": 0.827,
+     "tiers": {
+      "1024": {
+       "albedo": "models/wall-sconce/1024/0-albedo.avif",
+       "detail": "models/wall-sconce/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/wall-sconce/2048/0-albedo.avif",
+       "detail": "models/wall-sconce/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "industrial_wall_sconce_bulb",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/wall-sconce/1024/1-albedo.avif",
+       "detail": "models/wall-sconce/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/wall-sconce/2048/1-albedo.avif",
+       "detail": "models/wall-sconce/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "plant-large",
+   "label": "Plant, large",
+   "category": "Decor",
+   "mount": "floor",
+   "source": "potted_plant_01",
+   "authors": [
+    "Rico Cilliers"
+   ],
+   "size": [
+    0.5874,
+    1.3502,
+    0.6336
+   ],
+   "triangles": 39990,
+   "mesh": "models/plant-large/mesh.bin",
+   "parts": [
+    {
+     "name": "potted_plant_01_pot",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/plant-large/1024/0-albedo.avif",
+       "detail": "models/plant-large/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/plant-large/2048/0-albedo.avif",
+       "detail": "models/plant-large/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "potted_plant_01_leaves",
+     "cutout": true,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/plant-large/1024/1-albedo.avif",
+       "detail": "models/plant-large/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/plant-large/2048/1-albedo.avif",
+       "detail": "models/plant-large/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "plant-medium",
+   "label": "Plant, medium",
+   "category": "Decor",
+   "mount": "floor",
+   "source": "potted_plant_02",
+   "authors": [
+    "Rico Cilliers"
+   ],
+   "size": [
+    0.7012,
+    0.8412,
+    0.6574
+   ],
+   "triangles": 39998,
+   "mesh": "models/plant-medium/mesh.bin",
+   "parts": [
+    {
+     "name": "potted_plant_02_pot",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/plant-medium/1024/0-albedo.avif",
+       "detail": "models/plant-medium/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/plant-medium/2048/0-albedo.avif",
+       "detail": "models/plant-medium/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "potted_plant_02_leaves",
+     "cutout": true,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/plant-medium/1024/1-albedo.avif",
+       "detail": "models/plant-medium/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/plant-medium/2048/1-albedo.avif",
+       "detail": "models/plant-medium/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "plant-small",
+   "label": "Succulent",
+   "category": "Decor",
+   "mount": "floor",
+   "source": "potted_plant_04",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.1679,
+    0.2675,
+    0.1848
+   ],
+   "triangles": 8929,
+   "mesh": "models/plant-small/mesh.bin",
+   "parts": [
+    {
+     "name": "potted_plant_04",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/plant-small/1024/0-albedo.avif",
+       "detail": "models/plant-small/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/plant-small/2048/0-albedo.avif",
+       "detail": "models/plant-small/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "vase",
+   "label": "Vase, ceramic",
+   "category": "Decor",
+   "mount": "floor",
+   "source": "ceramic_vase_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.2036,
+    0.4003,
+    0.2036
+   ],
+   "triangles": 10296,
+   "mesh": "models/vase/mesh.bin",
+   "parts": [
+    {
+     "name": "ceramic_vase_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.003,
+     "tiers": {
+      "1024": {
+       "albedo": "models/vase/1024/0-albedo.avif",
+       "detail": "models/vase/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/vase/2048/0-albedo.avif",
+       "detail": "models/vase/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "picture-landscape",
+   "label": "Picture, landscape",
+   "category": "Decor",
+   "mount": "wall",
+   "source": "hanging_picture_frame_02",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.7518,
+    0.5,
+    0.0331
+   ],
+   "triangles": 3676,
+   "mesh": "models/picture-landscape/mesh.bin",
+   "parts": [
+    {
+     "name": "hanging_picture_frame_02_artwork",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/picture-landscape/1024/0-albedo.avif",
+       "detail": "models/picture-landscape/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/picture-landscape/2048/0-albedo.avif",
+       "detail": "models/picture-landscape/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hanging_picture_frame_02",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.032,
+     "tiers": {
+      "1024": {
+       "albedo": "models/picture-landscape/1024/1-albedo.avif",
+       "detail": "models/picture-landscape/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/picture-landscape/2048/1-albedo.avif",
+       "detail": "models/picture-landscape/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "picture-portrait",
+   "label": "Picture, portrait",
+   "category": "Decor",
+   "mount": "wall",
+   "source": "hanging_picture_frame_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.594,
+    0.841,
+    0.0157
+   ],
+   "triangles": 2584,
+   "mesh": "models/picture-portrait/mesh.bin",
+   "parts": [
+    {
+     "name": "hanging_picture_frame_01_artwork",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0,
+     "tiers": {
+      "1024": {
+       "albedo": "models/picture-portrait/1024/0-albedo.avif",
+       "detail": "models/picture-portrait/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/picture-portrait/2048/0-albedo.avif",
+       "detail": "models/picture-portrait/2048/0-detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hanging_picture_frame_01",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.056,
+     "tiers": {
+      "1024": {
+       "albedo": "models/picture-portrait/1024/1-albedo.avif",
+       "detail": "models/picture-portrait/1024/1-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/picture-portrait/2048/1-albedo.avif",
+       "detail": "models/picture-portrait/2048/1-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "mirror",
+   "label": "Mirror, ornate",
+   "category": "Decor",
+   "mount": "wall",
+   "source": "ornate_mirror_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "size": [
+    0.4865,
+    0.7442,
+    0.026
+   ],
+   "triangles": 14246,
+   "mesh": "models/mirror/mesh.bin",
+   "parts": [
+    {
+     "name": "ornate_mirror_01",
+     "cutout": false,
+     "surface": "glossy",
+     "metallic": 0.724,
+     "tiers": {
+      "1024": {
+       "albedo": "models/mirror/1024/0-albedo.avif",
+       "detail": "models/mirror/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/mirror/2048/0-albedo.avif",
+       "detail": "models/mirror/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "wall-clock",
+   "label": "Wall clock",
+   "category": "Decor",
+   "mount": "wall",
+   "source": "wall_clock",
+   "authors": [
+    "PierreB3D"
+   ],
+   "size": [
+    0.3205,
+    0.3205,
+    0.0354
+   ],
+   "triangles": 3130,
+   "mesh": "models/wall-clock/mesh.bin",
+   "parts": [
+    {
+     "name": "wall_clock",
+     "cutout": false,
+     "surface": "matte",
+     "metallic": 0.439,
+     "tiers": {
+      "1024": {
+       "albedo": "models/wall-clock/1024/0-albedo.avif",
+       "detail": "models/wall-clock/1024/0-detail.avif"
+      },
+      "2048": {
+       "albedo": "models/wall-clock/2048/0-albedo.avif",
+       "detail": "models/wall-clock/2048/0-detail.avif"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "versions": {
+  "models/armchair-classic/1024/0-albedo.avif": "7b0f404c903c4fce",
+  "models/armchair-classic/1024/0-detail.avif": "3f2feda0568e8ead",
+  "models/armchair-classic/2048/0-albedo.avif": "5dc712840465ac3a",
+  "models/armchair-classic/2048/0-detail.avif": "7248a7dd94fa7db9",
+  "models/armchair-classic/mesh.bin": "9007dd9771b07c67",
+  "models/armchair-modern/1024/0-albedo.avif": "1b90fb347604d8bb",
+  "models/armchair-modern/1024/0-detail.avif": "78384f6e6ff6a8a9",
+  "models/armchair-modern/1024/1-albedo.avif": "27fe2d4dd112aba3",
+  "models/armchair-modern/1024/1-detail.avif": "1558770c70d2314c",
+  "models/armchair-modern/2048/0-albedo.avif": "9c093f1052740ffb",
+  "models/armchair-modern/2048/0-detail.avif": "5c7fad2d3f5d1a37",
+  "models/armchair-modern/2048/1-albedo.avif": "85f623c2f8fb3fd2",
+  "models/armchair-modern/2048/1-detail.avif": "05b20ce30cdbc469",
+  "models/armchair-modern/mesh.bin": "c6fe13cf6ceeb77c",
+  "models/bar-stool/1024/0-albedo.avif": "6a24d6a45006dbf2",
+  "models/bar-stool/1024/0-detail.avif": "5e236afa684c77b3",
+  "models/bar-stool/2048/0-albedo.avif": "8d2461bf354898e9",
+  "models/bar-stool/2048/0-detail.avif": "3af46cb4bae7db2d",
+  "models/bar-stool/mesh.bin": "c380b24490e57a10",
+  "models/bed-double/1024/0-albedo.avif": "d9a536ba68ec6315",
+  "models/bed-double/1024/0-detail.avif": "277c8ec5efe483d0",
+  "models/bed-double/2048/0-albedo.avif": "f578e9ca77854066",
+  "models/bed-double/2048/0-detail.avif": "b9cbc5c12aa97cc9",
+  "models/bed-double/mesh.bin": "4d31ba9f162517d9",
+  "models/bistro-table/1024/0-albedo.avif": "a112e8255a90c39c",
+  "models/bistro-table/1024/0-detail.avif": "0f66084bf922ee6c",
+  "models/bistro-table/2048/0-albedo.avif": "d822155865fce193",
+  "models/bistro-table/2048/0-detail.avif": "9b98e1834f4ad693",
+  "models/bistro-table/mesh.bin": "2ff9fd259f6dda0b",
+  "models/chandelier/1024/0-albedo.avif": "94308381a898cafe",
+  "models/chandelier/1024/0-detail.avif": "fb9c9ca60f3ad6e1",
+  "models/chandelier/1024/1-albedo.avif": "7bb4a32fd9cb1401",
+  "models/chandelier/1024/1-detail.avif": "508ba2845704f6e5",
+  "models/chandelier/2048/0-albedo.avif": "c4f9bad387bddfa2",
+  "models/chandelier/2048/0-detail.avif": "4081b0fc0b52034a",
+  "models/chandelier/2048/1-albedo.avif": "7bb4a32fd9cb1401",
+  "models/chandelier/2048/1-detail.avif": "508ba2845704f6e5",
+  "models/chandelier/mesh.bin": "236d7a4a2fb410d2",
+  "models/coffee-table/1024/0-albedo.avif": "6e1bc6e0235205b1",
+  "models/coffee-table/1024/0-detail.avif": "fcab8e7dde16d80f",
+  "models/coffee-table/2048/0-albedo.avif": "b6182658343602db",
+  "models/coffee-table/2048/0-detail.avif": "02a91157dd53ee93",
+  "models/coffee-table/mesh.bin": "a96787f0d114e8f7",
+  "models/coffee-table-round/1024/0-albedo.avif": "33deea245bb90497",
+  "models/coffee-table-round/1024/0-detail.avif": "adc761db59b5f059",
+  "models/coffee-table-round/2048/0-albedo.avif": "64245539ad98990a",
+  "models/coffee-table-round/2048/0-detail.avif": "ac05dc79005359ea",
+  "models/coffee-table-round/mesh.bin": "efcd98c8a119e2d8",
+  "models/desk/1024/0-albedo.avif": "5599155ee5377147",
+  "models/desk/1024/0-detail.avif": "a3086a59dc9b4fa7",
+  "models/desk/2048/0-albedo.avif": "681440c857da2c59",
+  "models/desk/2048/0-detail.avif": "3d3f37f1273b7c31",
+  "models/desk/mesh.bin": "36ea2fa1b4d53d3b",
+  "models/desk-lamp/1024/0-albedo.avif": "e22f27c92a8f0573",
+  "models/desk-lamp/1024/0-detail.avif": "79ff1247bdfe2a46",
+  "models/desk-lamp/1024/1-albedo.avif": "e22f27c92a8f0573",
+  "models/desk-lamp/1024/1-detail.avif": "79ff1247bdfe2a46",
+  "models/desk-lamp/2048/0-albedo.avif": "f6bfb02a3d03c871",
+  "models/desk-lamp/2048/0-detail.avif": "38c7592edecb0809",
+  "models/desk-lamp/2048/1-albedo.avif": "f6bfb02a3d03c871",
+  "models/desk-lamp/2048/1-detail.avif": "38c7592edecb0809",
+  "models/desk-lamp/mesh.bin": "542ff9e7505fb5ac",
+  "models/dining-chair/1024/0-albedo.avif": "27670276f0b25916",
+  "models/dining-chair/1024/0-detail.avif": "8bfac4f8706ea6eb",
+  "models/dining-chair/2048/0-albedo.avif": "f426addc4e5d221f",
+  "models/dining-chair/2048/0-detail.avif": "22b26af88413bb3a",
+  "models/dining-chair/mesh.bin": "421294cb951f0371",
+  "models/dining-table/1024/0-albedo.avif": "d8cf2fcd4b8eb914",
+  "models/dining-table/1024/0-detail.avif": "7b13b90b95c6417b",
+  "models/dining-table/2048/0-albedo.avif": "1868e4298a0b2923",
+  "models/dining-table/2048/0-detail.avif": "3681724e2c1b1e14",
+  "models/dining-table/mesh.bin": "8401036c8906a9e8",
+  "models/display-shelves/1024/0-albedo.avif": "bf6ce82bb0f7cad1",
+  "models/display-shelves/1024/0-detail.avif": "55562498c58c9e7c",
+  "models/display-shelves/2048/0-albedo.avif": "fecd2285ae07a25b",
+  "models/display-shelves/2048/0-detail.avif": "090afd8b51fbfc4f",
+  "models/display-shelves/mesh.bin": "e60bd8d2866424fe",
+  "models/drawer-cabinet/1024/0-albedo.avif": "9a4f138997b50a2a",
+  "models/drawer-cabinet/1024/0-detail.avif": "5129c32433a68d36",
+  "models/drawer-cabinet/2048/0-albedo.avif": "51334b6e69761c28",
+  "models/drawer-cabinet/2048/0-detail.avif": "5dacd061653c44a7",
+  "models/drawer-cabinet/mesh.bin": "1e6a1f9eefe1f673",
+  "models/lounge-chair/1024/0-albedo.avif": "567beee2f6797fca",
+  "models/lounge-chair/1024/0-detail.avif": "8db296423acf88a8",
+  "models/lounge-chair/2048/0-albedo.avif": "38c791a94136fa9b",
+  "models/lounge-chair/2048/0-detail.avif": "c32e4b06ddb590f0",
+  "models/lounge-chair/mesh.bin": "a64096c23623b352",
+  "models/loveseat-white/1024/0-albedo.avif": "a49303620297299f",
+  "models/loveseat-white/1024/0-detail.avif": "aeddeb03bb5f4da1",
+  "models/loveseat-white/2048/0-albedo.avif": "d5079b51e6726c2b",
+  "models/loveseat-white/2048/0-detail.avif": "08ea51fe8b5f9982",
+  "models/loveseat-white/mesh.bin": "66dab587f5bfbf24",
+  "models/media-console/1024/0-albedo.avif": "0e657f777e27c7ec",
+  "models/media-console/1024/0-detail.avif": "0e75dbf5ad327143",
+  "models/media-console/2048/0-albedo.avif": "ae1035151f3efcc1",
+  "models/media-console/2048/0-detail.avif": "4cfd3d9ca2ebb71c",
+  "models/media-console/mesh.bin": "8617853f75d606dd",
+  "models/mirror/1024/0-albedo.avif": "fbe5e578692ed8d9",
+  "models/mirror/1024/0-detail.avif": "bd7451f549ecdfff",
+  "models/mirror/2048/0-albedo.avif": "a2516719f888dd34",
+  "models/mirror/2048/0-detail.avif": "46ae270383fe5d0c",
+  "models/mirror/mesh.bin": "a7cce43ac039dcdb",
+  "models/nightstand/1024/0-albedo.avif": "fa00435e446399f1",
+  "models/nightstand/1024/0-detail.avif": "dc378b9cee26ea97",
+  "models/nightstand/2048/0-albedo.avif": "77069c9a762c5247",
+  "models/nightstand/2048/0-detail.avif": "47f0d16fb85daadb",
+  "models/nightstand/mesh.bin": "dfdd7c9436c9098d",
+  "models/ottoman/1024/0-albedo.avif": "e97354a180d6d91b",
+  "models/ottoman/1024/0-detail.avif": "1455e847aa1eabb0",
+  "models/ottoman/2048/0-albedo.avif": "3fa78aea3a3da367",
+  "models/ottoman/2048/0-detail.avif": "660a7491db70c943",
+  "models/ottoman/mesh.bin": "51fda096e921b441",
+  "models/pendant-globe/1024/0-albedo.avif": "8c43e544a47e2248",
+  "models/pendant-globe/1024/0-detail.avif": "4c4083e1e5988b33",
+  "models/pendant-globe/1024/1-albedo.avif": "8c43e544a47e2248",
+  "models/pendant-globe/1024/1-detail.avif": "4c4083e1e5988b33",
+  "models/pendant-globe/1024/2-albedo.avif": "8c43e544a47e2248",
+  "models/pendant-globe/1024/2-detail.avif": "4c4083e1e5988b33",
+  "models/pendant-globe/2048/0-albedo.avif": "50f170260d598133",
+  "models/pendant-globe/2048/0-detail.avif": "3b7e1125af897107",
+  "models/pendant-globe/2048/1-albedo.avif": "50f170260d598133",
+  "models/pendant-globe/2048/1-detail.avif": "3b7e1125af897107",
+  "models/pendant-globe/2048/2-albedo.avif": "50f170260d598133",
+  "models/pendant-globe/2048/2-detail.avif": "3b7e1125af897107",
+  "models/pendant-globe/mesh.bin": "2b75aaec062f2f0f",
+  "models/pendant-industrial/1024/0-albedo.avif": "e13fb13d63cf187c",
+  "models/pendant-industrial/1024/0-detail.avif": "f681357e306cf925",
+  "models/pendant-industrial/1024/1-albedo.avif": "8b216a7abf51b673",
+  "models/pendant-industrial/1024/1-detail.avif": "509a5442163a693a",
+  "models/pendant-industrial/2048/0-albedo.avif": "2ad15091dc383272",
+  "models/pendant-industrial/2048/0-detail.avif": "dd5560039beef5e8",
+  "models/pendant-industrial/2048/1-albedo.avif": "1bcb0f3ab6993582",
+  "models/pendant-industrial/2048/1-detail.avif": "d8323e109ec3dbb0",
+  "models/pendant-industrial/mesh.bin": "13b47ed614699818",
+  "models/picture-landscape/1024/0-albedo.avif": "6c35a931b4d2ea3a",
+  "models/picture-landscape/1024/0-detail.avif": "8b734d9e552c9d06",
+  "models/picture-landscape/1024/1-albedo.avif": "2946970255f1fbbd",
+  "models/picture-landscape/1024/1-detail.avif": "e9f35bdfa1998384",
+  "models/picture-landscape/2048/0-albedo.avif": "75aa33cd544f812c",
+  "models/picture-landscape/2048/0-detail.avif": "6c9631b46698be4a",
+  "models/picture-landscape/2048/1-albedo.avif": "8d3c8eb1d40e11d1",
+  "models/picture-landscape/2048/1-detail.avif": "5de1abb261af55bf",
+  "models/picture-landscape/mesh.bin": "7bbd019603cef48b",
+  "models/picture-portrait/1024/0-albedo.avif": "a89a22eb560ddf19",
+  "models/picture-portrait/1024/0-detail.avif": "f3fdf83bb97ad70b",
+  "models/picture-portrait/1024/1-albedo.avif": "ae6beee83ef44027",
+  "models/picture-portrait/1024/1-detail.avif": "b6b5e69b4424f5c2",
+  "models/picture-portrait/2048/0-albedo.avif": "74e4ead520a750a4",
+  "models/picture-portrait/2048/0-detail.avif": "457f16e3651e108e",
+  "models/picture-portrait/2048/1-albedo.avif": "af30588c1bc719ec",
+  "models/picture-portrait/2048/1-detail.avif": "32e827c470e2d661",
+  "models/picture-portrait/mesh.bin": "53506f3e78835cbd",
+  "models/plant-large/1024/0-albedo.avif": "074e3f367b999bc2",
+  "models/plant-large/1024/0-detail.avif": "a9ac3aeb3579c98a",
+  "models/plant-large/1024/1-albedo.avif": "2b86ed979fd0e618",
+  "models/plant-large/1024/1-detail.avif": "2b89baf3dae60ced",
+  "models/plant-large/2048/0-albedo.avif": "4b5b54fd4b429515",
+  "models/plant-large/2048/0-detail.avif": "6ac0aeb70a14d79b",
+  "models/plant-large/2048/1-albedo.avif": "a5505d632e33c79f",
+  "models/plant-large/2048/1-detail.avif": "6551c061ca5364a4",
+  "models/plant-large/mesh.bin": "f4abb793a21940d6",
+  "models/plant-medium/1024/0-albedo.avif": "def2250b60ed3616",
+  "models/plant-medium/1024/0-detail.avif": "ea25a33564205d21",
+  "models/plant-medium/1024/1-albedo.avif": "bd91904917df0798",
+  "models/plant-medium/1024/1-detail.avif": "da1b1994169baf65",
+  "models/plant-medium/2048/0-albedo.avif": "3189027970f5758f",
+  "models/plant-medium/2048/0-detail.avif": "27a7bef14467ab73",
+  "models/plant-medium/2048/1-albedo.avif": "67b8301c514bf53c",
+  "models/plant-medium/2048/1-detail.avif": "7a026f301c10fb39",
+  "models/plant-medium/mesh.bin": "c841e18497b551c1",
+  "models/plant-small/1024/0-albedo.avif": "ebbf85543844b815",
+  "models/plant-small/1024/0-detail.avif": "dcf97bec9afba172",
+  "models/plant-small/2048/0-albedo.avif": "0c77c5bb634cebbc",
+  "models/plant-small/2048/0-detail.avif": "1d7dc0c56e1c783d",
+  "models/plant-small/mesh.bin": "88d9e332cc4ccf1f",
+  "models/settee-velvet/1024/0-albedo.avif": "f61a1937e464eeb6",
+  "models/settee-velvet/1024/0-detail.avif": "420b287e8e699f38",
+  "models/settee-velvet/2048/0-albedo.avif": "f39938846ca5be5f",
+  "models/settee-velvet/2048/0-detail.avif": "249f036c557b9995",
+  "models/settee-velvet/mesh.bin": "52f6c2b8de14729c",
+  "models/side-table/1024/0-albedo.avif": "cee9190d0758f1a8",
+  "models/side-table/1024/0-detail.avif": "0e9acf1afed107f7",
+  "models/side-table/2048/0-albedo.avif": "4a763aaf1da78ca2",
+  "models/side-table/2048/0-detail.avif": "36db783cbfd505fb",
+  "models/side-table/mesh.bin": "75f66d587a82d903",
+  "models/side-table-tall/1024/0-albedo.avif": "7100905b8269c3ef",
+  "models/side-table-tall/1024/0-detail.avif": "ea8f5689e4648de5",
+  "models/side-table-tall/2048/0-albedo.avif": "26e99fed06f09930",
+  "models/side-table-tall/2048/0-detail.avif": "71e234a788e6fbfe",
+  "models/side-table-tall/mesh.bin": "652af2c8025e782f",
+  "models/sofa-carved/1024/0-albedo.avif": "08226ddbd013831f",
+  "models/sofa-carved/1024/0-detail.avif": "a17022d655815260",
+  "models/sofa-carved/1024/1-albedo.avif": "08226ddbd013831f",
+  "models/sofa-carved/1024/1-detail.avif": "a17022d655815260",
+  "models/sofa-carved/2048/0-albedo.avif": "b075a83fc386a3a4",
+  "models/sofa-carved/2048/0-detail.avif": "df9fc86b271f6ccc",
+  "models/sofa-carved/2048/1-albedo.avif": "b075a83fc386a3a4",
+  "models/sofa-carved/2048/1-detail.avif": "df9fc86b271f6ccc",
+  "models/sofa-carved/mesh.bin": "c5814364b5668a2b",
+  "models/steel-shelves/1024/0-albedo.avif": "55579aaebb51b867",
+  "models/steel-shelves/1024/0-detail.avif": "374b6f3240615164",
+  "models/steel-shelves/1024/1-albedo.avif": "cb9b9278991e1296",
+  "models/steel-shelves/1024/1-detail.avif": "536e507458bd9ff6",
+  "models/steel-shelves/2048/0-albedo.avif": "23d23d8373695e83",
+  "models/steel-shelves/2048/0-detail.avif": "2208ffbd00584b00",
+  "models/steel-shelves/2048/1-albedo.avif": "425c0ccf0cbfed91",
+  "models/steel-shelves/2048/1-detail.avif": "610b9a0e85aa8161",
+  "models/steel-shelves/mesh.bin": "f9e00d894d2522d6",
+  "models/vase/1024/0-albedo.avif": "4097431b230390e0",
+  "models/vase/1024/0-detail.avif": "bdd4edb9d3453a31",
+  "models/vase/2048/0-albedo.avif": "fb1160121b2c30f7",
+  "models/vase/2048/0-detail.avif": "b42a6112cc8040d4",
+  "models/vase/mesh.bin": "21eba89832c4c7f7",
+  "models/wall-clock/1024/0-albedo.avif": "c6a0f6c5e13d4bc5",
+  "models/wall-clock/1024/0-detail.avif": "f666a0af720a5746",
+  "models/wall-clock/2048/0-albedo.avif": "a02ecd67d3c2df18",
+  "models/wall-clock/2048/0-detail.avif": "2e6924d571644d5b",
+  "models/wall-clock/mesh.bin": "08831ac058d7f1b9",
+  "models/wall-sconce/1024/0-albedo.avif": "de871b0c7d8aea8a",
+  "models/wall-sconce/1024/0-detail.avif": "66b161b5cc4d13b8",
+  "models/wall-sconce/1024/1-albedo.avif": "8f584461939ecd16",
+  "models/wall-sconce/1024/1-detail.avif": "1553aeedf626587b",
+  "models/wall-sconce/2048/0-albedo.avif": "d16d0663d9949a71",
+  "models/wall-sconce/2048/0-detail.avif": "127bc20a4f7d5f0b",
+  "models/wall-sconce/2048/1-albedo.avif": "c99600c97c098f5d",
+  "models/wall-sconce/2048/1-detail.avif": "8efbdfc4bd1510d1",
+  "models/wall-sconce/mesh.bin": "fbcf646315064ed7",
+  "sets/asphalt/1024/albedo.avif": "4ae70f27d93d95da",
+  "sets/asphalt/1024/detail.avif": "bd4f73b669e1c4b4",
+  "sets/asphalt/2048/albedo.avif": "5d4d6a94b0bee35d",
+  "sets/asphalt/2048/detail.avif": "dd9c75130651d4c6",
+  "sets/asphalt/4096/albedo.avif": "e702ef820c12466a",
+  "sets/asphalt/4096/detail.avif": "5c6cf105eb81bc18",
+  "sets/brick/1024/albedo.avif": "e6f565d232b1f8da",
+  "sets/brick/1024/detail.avif": "535a856a21e3c213",
+  "sets/brick/2048/albedo.avif": "d05bccae2f29abc7",
+  "sets/brick/2048/detail.avif": "288453f79f55c68f",
+  "sets/brick/4096/albedo.avif": "40c8ab6467e980c5",
+  "sets/brick/4096/detail.avif": "7aa1720aecc10584",
+  "sets/brick-pavers/1024/albedo.avif": "8e7dd0f3f50749a1",
+  "sets/brick-pavers/1024/detail.avif": "7c781da185fd78a4",
+  "sets/brick-pavers/2048/albedo.avif": "7997673e0ff82c95",
+  "sets/brick-pavers/2048/detail.avif": "0b61fe562b5922e4",
+  "sets/brick-pavers/4096/albedo.avif": "7531ce10990a0758",
+  "sets/brick-pavers/4096/detail.avif": "76cd753b6e2e217e",
+  "sets/concrete/1024/albedo.avif": "8ad7f1f1502544dc",
+  "sets/concrete/1024/detail.avif": "03989ed08e7f6071",
+  "sets/concrete/2048/albedo.avif": "baba19fa3850c4fc",
+  "sets/concrete/2048/detail.avif": "78bc0da38184ae04",
+  "sets/concrete/4096/albedo.avif": "5660f662334621e4",
+  "sets/concrete/4096/detail.avif": "79491f6da343642d",
+  "sets/concrete-pavers/1024/albedo.avif": "bd846f50d58a1ce2",
+  "sets/concrete-pavers/1024/detail.avif": "4735d36f7ac447ac",
+  "sets/concrete-pavers/2048/albedo.avif": "794cd37342402043",
+  "sets/concrete-pavers/2048/detail.avif": "87020a66ad381af8",
+  "sets/concrete-pavers/4096/albedo.avif": "2315668ef7928952",
+  "sets/concrete-pavers/4096/detail.avif": "13d97921b991bf1d",
+  "sets/decking/1024/albedo.avif": "67636d5f981881a5",
+  "sets/decking/1024/detail.avif": "980dfa2e6e2ffd66",
+  "sets/decking/2048/albedo.avif": "070cc89dd70c7c57",
+  "sets/decking/2048/detail.avif": "bc393147d8f8c1f7",
+  "sets/decking/4096/albedo.avif": "dce3236032f515ec",
+  "sets/decking/4096/detail.avif": "a0149be981e27fd2",
+  "sets/flagstone/1024/albedo.avif": "79bbfa86070b4caa",
+  "sets/flagstone/1024/detail.avif": "47766713bb0c3d3f",
+  "sets/flagstone/2048/albedo.avif": "d5fb2e193ddc0090",
+  "sets/flagstone/2048/detail.avif": "0d4adaaa6eb91c26",
+  "sets/flagstone/4096/albedo.avif": "af8f85e5a26ddbdd",
+  "sets/flagstone/4096/detail.avif": "ea62386379012fcc",
+  "sets/gravel/1024/albedo.avif": "950ded8c06790e2c",
+  "sets/gravel/1024/detail.avif": "fdc4b4edd533d567",
+  "sets/gravel/2048/albedo.avif": "692aa2f8deb1f8b2",
+  "sets/gravel/2048/detail.avif": "6902a1dd2879c7b2",
+  "sets/gravel/4096/albedo.avif": "c5ec02e3442bff98",
+  "sets/gravel/4096/detail.avif": "9f2837cbd4610b6b",
+  "sets/lawn/1024/albedo.avif": "bf579f0384fbcfaf",
+  "sets/lawn/1024/detail.avif": "87fff3c8c5e5d73b",
+  "sets/lawn/2048/albedo.avif": "7cc372316326318a",
+  "sets/lawn/2048/detail.avif": "2702128dae39a943",
+  "sets/lawn/4096/albedo.avif": "2bb4e3b75935b824",
+  "sets/lawn/4096/detail.avif": "a52192a440849030",
+  "sets/maple/1024/albedo.avif": "9372f235fc1d8a40",
+  "sets/maple/1024/detail.avif": "55be421f16d13fd1",
+  "sets/maple/2048/albedo.avif": "8351924be0a32837",
+  "sets/maple/2048/detail.avif": "bbf726cecd4f13df",
+  "sets/maple/4096/albedo.avif": "064cd52f5fcc4c91",
+  "sets/maple/4096/detail.avif": "aa379e1ec98a54e5",
+  "sets/oak/1024/albedo.avif": "a02c97c6cc3e42b9",
+  "sets/oak/1024/detail.avif": "738c245e031ed9cd",
+  "sets/oak/2048/albedo.avif": "56172f643b81ae23",
+  "sets/oak/2048/detail.avif": "19b323997f59ba04",
+  "sets/oak/4096/albedo.avif": "a1fe9fd8b9965f50",
+  "sets/oak/4096/detail.avif": "b5335e9e2e308c39",
+  "sets/plaster/1024/albedo.avif": "b17ded54f58415aa",
+  "sets/plaster/1024/detail.avif": "fa08127d272c25fb",
+  "sets/plaster/2048/albedo.avif": "2e5c1ccfa08f9408",
+  "sets/plaster/2048/detail.avif": "27d23164b2e0474f",
+  "sets/plaster/4096/albedo.avif": "9dbae2bd03ff42d8",
+  "sets/plaster/4096/detail.avif": "7b65c3a06f7290df",
+  "sets/shingles/1024/albedo.avif": "2a56a1808afab17f",
+  "sets/shingles/1024/detail.avif": "bcb19c281325d4d3",
+  "sets/shingles/2048/albedo.avif": "3b7fd456675684db",
+  "sets/shingles/2048/detail.avif": "ca79335c159e5bca",
+  "sets/shingles/4096/albedo.avif": "4d0fc4e189a89e50",
+  "sets/shingles/4096/detail.avif": "98e580aa5656795a",
+  "sets/siding/1024/albedo.avif": "ea9f24d7977d9a53",
+  "sets/siding/1024/detail.avif": "4b9d58b15040f507",
+  "sets/siding/2048/albedo.avif": "1751d9bbe20a4287",
+  "sets/siding/2048/detail.avif": "c0b746522f3730fe",
+  "sets/siding/4096/albedo.avif": "26fa469a57037706",
+  "sets/siding/4096/detail.avif": "4e98703395d486b8",
+  "sets/steel/1024/albedo.avif": "a57b7763b28cdf4c",
+  "sets/steel/1024/detail.avif": "fc16b35c526ef45a",
+  "sets/steel/2048/albedo.avif": "3a07e05fb484961c",
+  "sets/steel/2048/detail.avif": "e762736bf819af88",
+  "sets/steel/4096/albedo.avif": "4cef0d9803be8c5a",
+  "sets/steel/4096/detail.avif": "755bec83d9617d24",
+  "sets/stucco/1024/albedo.avif": "6eb4cfd5a1aaa880",
+  "sets/stucco/1024/detail.avif": "770eb23bc1725715",
+  "sets/stucco/2048/albedo.avif": "565612c9a87cab26",
+  "sets/stucco/2048/detail.avif": "32b777783dc551d2",
+  "sets/stucco/4096/albedo.avif": "016fa04656120e87",
+  "sets/stucco/4096/detail.avif": "35c13ba85ebdcdca",
+  "sets/tile/1024/albedo.avif": "9f369608325aa7f4",
+  "sets/tile/1024/detail.avif": "b2db59423ae32a23",
+  "sets/tile/2048/albedo.avif": "7af3589b24e33147",
+  "sets/tile/2048/detail.avif": "e9e0619e10c229f6",
+  "sets/tile/4096/albedo.avif": "290b5b12e668ec69",
+  "sets/tile/4096/detail.avif": "e07d540e325430fe",
+  "skies/afternoon/4096.avif": "63400f480f070fa6",
+  "skies/afternoon/8192.avif": "24cf04e2348ea3e7",
+  "skies/clear-noon/4096.avif": "ff145654af66c2cf",
+  "skies/clear-noon/8192.avif": "6a797b7dc10e1079",
+  "skies/overcast/4096.avif": "f71569dbb9d630a8",
+  "skies/overcast/8192.avif": "9a5bfbb8a4e71370",
+  "skies/partly-cloudy/4096.avif": "0c3aeff4f3ca9b8e",
+  "skies/partly-cloudy/8192.avif": "29ca6c3faaa8f148"
+ }
+}

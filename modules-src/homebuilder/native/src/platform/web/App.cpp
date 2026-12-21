@@ -1,6 +1,9 @@
 #include "platform/web/App.h"
 
+#include "doc/Roof.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -16,15 +19,28 @@ namespace {
 App* g_app = nullptr;
 
 constexpr uint32_t kMaxCaptureEdge = 8192;
+constexpr uint32_t kCaptureSamples = 16;
 
 doc::Object fromRecord(const ObjectRecord& record) {
   doc::Object object;
   object.id = record.id;
-  object.kind = doc::ObjectKind::Block;
+  object.kind = record.kind >= 1 && record.kind <= doc::kLastKind ? static_cast<doc::ObjectKind>(record.kind) : doc::ObjectKind::Block;
   object.finish = record.finish;
   object.position = {record.position[0], record.position[1], record.position[2]};
   object.yawDegrees = record.yawDegrees;
   object.size = {record.size[0], record.size[1], record.size[2]};
+  object.finish2 = record.finish2;
+  object.level = record.level;
+  object.host = record.host;
+  object.style = record.style;
+  object.a = {record.a[0], record.a[1]};
+  object.b = {record.b[0], record.b[1]};
+  object.thickness = record.thickness;
+  object.pitch = record.pitch;
+  object.overhang = record.overhang;
+  object.model = record.model;
+  object.finish3 = record.finish3;
+  object.flags = record.flags;
   return object;
 }
 
@@ -38,6 +54,20 @@ ObjectRecord toRecord(const doc::Object& object) {
     record.size[i] = object.size[i];
   }
   record.yawDegrees = object.yawDegrees;
+  record.finish2 = object.finish2;
+  record.level = object.level;
+  record.host = object.host;
+  record.style = object.style;
+  record.a[0] = object.a.x;
+  record.a[1] = object.a.y;
+  record.b[0] = object.b.x;
+  record.b[1] = object.b.y;
+  record.thickness = object.thickness;
+  record.pitch = object.pitch;
+  record.overhang = object.overhang;
+  record.model = object.model;
+  record.finish3 = object.finish3;
+  record.flags = object.flags;
   return record;
 }
 
@@ -116,6 +146,16 @@ void App::resize(uint32_t width, uint32_t height) {
   if (device_.state() == DeviceState::Ready) device_.configure(width, height);
 }
 
+namespace {
+
+const char* refusal(uint32_t kind) {
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Item)) return "That does not fit there: wall pieces need a wall long and tall enough for them.";
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Deck)) return "A deck's ledger goes on a wall.";
+  return "Doors and windows go in a wall.";
+}
+
+}
+
 void App::reportRejected(doc::EditStatus status, std::string_view message) {
   EditRejectedEvent event{static_cast<uint32_t>(status)};
   events_.pushWithText(static_cast<uint16_t>(EventType::EditRejected), &event, sizeof(event), message);
@@ -146,7 +186,8 @@ void App::applyCommands() {
         SetSunCommand command;
         if (!readPayload(record, command)) return;
         scene_.sun().azimuth = command.azimuthRadians;
-        scene_.sun().elevation = std::clamp(command.elevationRadians, -0.1f, 1.55f);
+        scene_.sun().elevation = renderer_.hasSky() ? std::asin(std::clamp(renderer_.sky().sunDirection.y, -1.0f, 1.0f))
+                                                    : std::clamp(command.elevationRadians, -0.1f, 1.55f);
         break;
       }
       case CommandType::CreateObject: {
@@ -155,7 +196,7 @@ void App::applyCommands() {
         doc::EditStatus status = doc::EditStatus::Ok;
         const doc::ObjectId id = editor_.create(fromRecord(command.object), &status);
         if (status != doc::EditStatus::Ok) {
-          reportRejected(status, "The project has reached its object limit.");
+          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : refusal(command.object.kind));
           return;
         }
         CreatedEvent created{command.tag, id};
@@ -168,7 +209,7 @@ void App::applyCommands() {
         doc::Object object = fromRecord(command);
         if (const doc::Object* current = editor_.document().find(object.id)) object.name = current->name;
         const doc::EditStatus status = editor_.update(object);
-        if (status != doc::EditStatus::Ok) reportRejected(status, "That object no longer exists.");
+        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? refusal(command.kind) : "That object no longer exists.");
         break;
       }
       case CommandType::DeleteObject: {
@@ -199,6 +240,12 @@ void App::applyCommands() {
         select(command.id);
         break;
       }
+      case CommandType::SetView: {
+        SetViewCommand command;
+        if (!readPayload(record, command)) return;
+        scene_.setView(static_cast<WallView>(std::min<uint32_t>(command.view, 3)), command.level);
+        break;
+      }
       case CommandType::Capture: {
         CaptureCommand command;
         if (!readPayload(record, command)) return;
@@ -216,6 +263,37 @@ void App::applyCommands() {
         captureRequested_ = true;
         break;
       }
+      case CommandType::Grade: {
+        GradeCommand command;
+        if (!readPayload(record, command)) return;
+        doc::GradeStroke stroke;
+        stroke.mode = static_cast<doc::GradeMode>(command.mode);
+        stroke.from = {command.from[0], command.from[1]};
+        stroke.to = {command.to[0], command.to[1]};
+        stroke.fromHeight = command.fromHeight;
+        stroke.toHeight = command.toHeight;
+        stroke.radius = command.radius;
+        stroke.strength = command.strength;
+        editor_.grade(stroke);
+        break;
+      }
+      case CommandType::SetLawn: {
+        LawnCommand command;
+        if (!readPayload(record, command)) return;
+        doc::Lawn lawn;
+        lawn.pattern = static_cast<doc::LawnPattern>(command.pattern);
+        lawn.length = command.length;
+        lawn.stripe = command.stripe;
+        lawn.angle = command.angleDegrees;
+        editor_.setLawn(lawn);
+        break;
+      }
+      case CommandType::SetGroundOverlay: {
+        GroundOverlayCommand command;
+        if (!readPayload(record, command)) return;
+        scene_.setGroundOverlay(command.contours != 0, glm::vec2(command.brush[0], command.brush[1]), command.radius);
+        break;
+      }
       case CommandType::ShowLab: {
         IdCommand command;
         if (!readPayload(record, command)) return;
@@ -230,6 +308,7 @@ void App::applyCommands() {
 void App::syncScene() {
   std::unordered_set<doc::ObjectId> dirty;
   bool all = false;
+  if (editor_.takeLotDirty()) scene_.syncLot(editor_.document());
   if (editor_.takeDirty(dirty, all)) {
     scene_.syncDocument(editor_.document(), dirty, all);
     if (scene_.selected() != doc::kNoObject && !editor_.document().find(scene_.selected())) scene_.setSelected(doc::kNoObject);
@@ -264,14 +343,59 @@ void App::flush() {
   applyCommands();
 }
 
-uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
-  flush();
+glm::mat4 App::viewProjection() const {
   const float width = static_cast<float>(std::max(device_.width() ? device_.width() : pendingWidth_, 1u));
   const float height = static_cast<float>(std::max(device_.height() ? device_.height() : pendingHeight_, 1u));
   const OrbitCamera& camera = scene_.camera();
-  const glm::mat4 viewProj = camera.projection(width / height) * camera.view();
-  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProj), ndcX, ndcY);
-  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude);
+  return camera.projection(width / height) * camera.view();
+}
+
+uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
+  flush();
+  scene_.updateVisibility();
+  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
+  const doc::PickHit hit = doc::pick(editor_.document(), ray, flags, exclude, &scene_.arch(), &scene_.partVisible(), &scene_.hiddenItems(), &scene_.digMap());
+  return writePick(hit);
+}
+
+uint32_t App::pickPlane(float ndcX, float ndcY, float height) {
+  flush();
+  const doc::Ray ray = doc::rayFromNdc(glm::inverse(viewProjection()), ndcX, ndcY);
+  return writePick(doc::pickPlane(ray, height));
+}
+
+uint32_t App::viewProj() {
+  flush();
+  const glm::mat4 matrix = viewProjection();
+  std::memcpy(query_, &matrix, sizeof(matrix));
+  return 1;
+}
+
+uint32_t App::rooms() {
+  flush();
+  roomData_.clear();
+  for (const arch::Room& room : scene_.arch().rooms) {
+    roomData_.insert(roomData_.end(), {static_cast<float>(room.level), room.area, room.label.x, room.label.y});
+  }
+  return static_cast<uint32_t>(scene_.arch().rooms.size());
+}
+
+uint32_t App::autoRoof(uint32_t level, uint32_t style) {
+  flush();
+  autoRoofData_.clear();
+  for (doc::Object roof : arch::autoRoofs(editor_.document(), scene_.arch(), std::min(level, doc::kMaxLevel), style)) {
+    doc::sanitize(roof, editor_.document().lot, nullptr);
+    autoRoofData_.push_back(toRecord(roof));
+  }
+  return static_cast<uint32_t>(autoRoofData_.size());
+}
+
+float App::ceiling(uint32_t level, float x, float z) {
+  flush();
+  return arch::ceilingAt(scene_.arch(), level, glm::vec2(x, z));
+}
+
+uint32_t App::writePick(const doc::PickHit& hit) {
   PickResult result{};
   result.kind = static_cast<uint32_t>(hit.kind);
   result.id = hit.id;
@@ -282,6 +406,16 @@ uint32_t App::pick(float ndcX, float ndcY, uint32_t flags, uint32_t exclude) {
   }
   std::memcpy(query_, &result, sizeof(result));
   return result.kind;
+}
+
+const char* App::history(uint32_t count) {
+  flush();
+  historyText_.clear();
+  for (const std::string& line : editor_.history(count)) {
+    if (!historyText_.empty()) historyText_ += '\n';
+    historyText_ += line;
+  }
+  return historyText_.c_str();
 }
 
 uint32_t App::serialize() {
@@ -388,7 +522,7 @@ void App::runCapture() {
 
   const Quality previous = renderer_.quality();
   renderer_.setQuality(device_, Quality::Ultra);
-  renderer_.renderOffscreen(device_, scene_, captureTexture_.CreateView(), captureWidth_, captureHeight_);
+  renderer_.renderOffscreen(device_, scene_, captureTexture_.CreateView(), captureWidth_, captureHeight_, kCaptureSamples);
   renderer_.setQuality(device_, previous);
 
   wgpu::CommandEncoder encoder = gpu.CreateCommandEncoder();
@@ -431,16 +565,65 @@ void App::frame(double timeMs) {
   const double started = emscripten_get_now();
   applyCommands();
   applyInput();
+  scene_.updateVisibility();
   if (!rendererReady_ || device_.state() != DeviceState::Ready) return;
   if (captureRequested_ && !captureBusy_) runCapture();
   wgpu::TextureView target;
   if (!device_.acquire(target)) return;
+  renderer_.setTime(static_cast<float>(std::fmod(timeMs * 0.001, 3600.0)));
   const RenderStats stats = renderer_.render(device_, scene_, target);
   device_.present();
 
   FrameStatsEvent event{frameIndex_++, device_.width(), device_.height(), static_cast<float>(emscripten_get_now() - started),
     stats.draws, stats.triangles};
   events_.push(static_cast<uint16_t>(EventType::FrameStats), &event, sizeof(event));
+}
+
+uint32_t App::defineTexture(uint32_t index, const char* key, uint32_t keyLength, const TextureSetInfo& info) {
+  if (!key || keyLength == 0 || keyLength > 64 || index >= TextureSets::kMaxSets) return 0;
+  renderer_.textures().define(index, std::string(key, keyLength), info);
+  return 1;
+}
+
+uint32_t App::uploadTexture(uint32_t index, uint32_t kind, int bitmap, uint32_t width, uint32_t height) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  return renderer_.textures().upload(device_.device(), index, kind, bitmap, width, height) ? 1 : 0;
+}
+
+uint32_t App::wantedTextures(uint32_t word) const {
+  if (!rendererReady_) return 0;
+  return renderer_.wantedTextures(word);
+}
+
+uint32_t App::wantedModels(uint32_t word) const {
+  if (!rendererReady_) return 0;
+  return renderer_.wantedModels(scene_, word);
+}
+
+uint32_t App::uploadModel(uint32_t model, const uint8_t* bytes, uint32_t size) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  return renderer_.uploadModel(device_, model, bytes, size) ? 1 : 0;
+}
+
+void App::defineSky(const SkyDefinition& sky) {
+  renderer_.defineSky(sky);
+}
+
+uint32_t App::uploadSky(int bitmap, uint32_t width, uint32_t height) {
+  if (!rendererReady_ || device_.state() != DeviceState::Ready) return 0;
+  if (!renderer_.setSkyPanorama(device_, bitmap, width, height)) return 0;
+  scene_.sun().elevation = std::asin(std::clamp(renderer_.sky().sunDirection.y, -1.0f, 1.0f));
+  return 1;
+}
+
+void App::clearSky() { renderer_.clearSky(); }
+
+void App::setCamera(float yaw, float pitch, float distance, float x, float y, float z) {
+  OrbitCamera& camera = scene_.camera();
+  camera.yaw = yaw;
+  camera.pitch = std::clamp(pitch, -0.15f, 1.45f);
+  camera.distance = std::clamp(distance, 1.2f, 120.0f);
+  camera.target = glm::vec3(x, std::max(y, 0.0f), z);
 }
 
 }

@@ -17,7 +17,11 @@ enum class CommandType : uint16_t {
   Undo = 16,
   Redo = 17,
   Select = 18,
+  SetView = 19,
   Capture = 20,
+  Grade = 21,
+  SetLawn = 22,
+  SetGroundOverlay = 23,
   ShowLab = 30,
 };
 
@@ -64,6 +68,7 @@ struct SetSunCommand {
   float elevationRadians;
 };
 
+// The first 40 bytes are the protocol 2 block record; walls, openings, roofs and items use the fields after them.
 struct ObjectRecord {
   uint32_t id;
   uint32_t kind;
@@ -71,9 +76,26 @@ struct ObjectRecord {
   float position[3];
   float yawDegrees;
   float size[3];
+  uint32_t finish2;
+  uint32_t level;
+  uint32_t host;
+  uint32_t style;
+  float a[2];
+  float b[2];
+  float thickness;
+  float pitch;
+  float overhang;
+  uint32_t model;
+  uint32_t finish3;
+  uint32_t flags;
 };
 
-static_assert(sizeof(ObjectRecord) == 40);
+static_assert(sizeof(ObjectRecord) == 96);
+
+struct SetViewCommand {
+  uint32_t view;
+  uint32_t level;
+};
 
 struct CreateObjectCommand {
   uint32_t tag;
@@ -82,6 +104,32 @@ struct CreateObjectCommand {
 
 struct IdCommand {
   uint32_t id;
+};
+
+struct GradeCommand {
+  uint32_t mode;
+  float from[2];
+  float to[2];
+  float fromHeight;
+  float toHeight;
+  float radius;
+  float strength;
+};
+
+static_assert(sizeof(GradeCommand) == 36);
+
+struct LawnCommand {
+  uint32_t pattern;
+  float length;
+  float stripe;
+  float angleDegrees;
+};
+
+/** Contour lines on the ground, and the grading brush's ring (radius 0 hides it). */
+struct GroundOverlayCommand {
+  uint32_t contours;
+  float brush[2];
+  float radius;
 };
 
 struct CaptureCommand {
@@ -153,7 +201,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 2;
+constexpr uint32_t kProtocolVersion = 9;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

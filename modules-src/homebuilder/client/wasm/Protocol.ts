@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 9
 
 export const CommandType = {
   SetQuality: 1,
@@ -13,7 +13,11 @@ export const CommandType = {
   Undo: 16,
   Redo: 17,
   Select: 18,
+  SetView: 19,
   Capture: 20,
+  Grade: 21,
+  SetLawn: 22,
+  SetGroundOverlay: 23,
   ShowLab: 30,
 } as const
 
@@ -29,10 +33,68 @@ export const EventType = {
   CaptureDone: 20,
 } as const
 
-export const PickKind = { None: 0, Ground: 1, Object: 2 } as const
+/** Grading brush modes, as doc::GradeMode. */
+export const GradeMode = { Raise: 0, Lower: 1, Flatten: 2, Smooth: 3, Slope: 4, Level: 5 } as const
+
+/** Lawn mowing patterns, as doc::LawnPattern, with their file keys. */
+export const LAWN_PATTERNS = ['plain', 'stripes', 'diamonds', 'checker'] as const
+export type LawnPatternKey = (typeof LAWN_PATTERNS)[number]
+
+export interface GradeStroke {
+  mode: number
+  from: [number, number]
+  to: [number, number]
+  fromHeight: number
+  toHeight: number
+  radius: number
+  strength: number
+}
+
+export interface LawnSettings {
+  pattern: LawnPatternKey
+  length: number
+  stripe: number
+  angle: number
+}
+
+export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
+
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7, Path: 8 } as const
+
+/** A path's edging, its style (native doc::PathEdging). */
+export const PathEdging = { None: 0, Border: 1, Curb: 2 } as const
+
+/** Deck sides and style bits (native doc::DeckSide, kDeckRailingMask, kDeckPostLights, kDeckStairLights). */
+export const DeckSide = { Front: 0, Left: 1, Right: 2, Back: 3 } as const
+export const DeckStyle = { Railings: 0xf, PostLights: 1 << 4, StairLights: 1 << 5 } as const
+
+export const RoofStyle = { Gable: 0, Hip: 1, Shed: 2, Flat: 3, Gambrel: 4, Mansard: 5, Saltbox: 6, DutchGable: 7, Butterfly: 8 } as const
+
+/** Roof flags (native kRoofRidgeCaps…): ridge and hip caps, gutters, a dormer (walls down to the roof below) and its window. */
+export const RoofFlag = { RidgeCaps: 1 << 0, Gutters: 1 << 1, Dormer: 1 << 2, DormerWindow: 1 << 3 } as const
+
+/** Door styles (native doc::DoorStyle); garage doors start at FIRST_GARAGE_STYLE. Window styles (native doc::WindowStyle). */
+export const DoorStyle = {
+  Flush: 0, Panel: 1, HalfGlass: 2, FullGlass: 3, French: 4, Sliding: 5, Dutch: 6, Barn: 7,
+  GarageRaised: 8, GarageCarriage: 9, GarageFlush: 10, GarageGlass: 11, GarageRibbed: 12,
+} as const
+export const FIRST_GARAGE_STYLE = 8
+export const WindowStyle = { Standard: 0, Picture: 1, DoubleHung: 2, Colonial: 3, Casement: 4, Sliding: 5, Prairie: 6, Transom: 7, Awning: 8 } as const
+
+export const WallView = { Full: 0, Cutaway: 1, Low: 2, Hidden: 3 } as const
 
 export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
 
+/**
+ * One record for every kind (native/src/doc/Document.h). Blocks use position, yaw, size and finish. Walls use a, b,
+ * level, size[1] (height), thickness, finish (outside), finish2 (inside), and a wainscot on the outside: overhang its
+ * height (0 for none) and style its finish. Doors and windows use host, position[0] (offset of the centre from the wall
+ * start), position[1] (sill), size[0] (width), size[1] (height), finish and style (DoorStyle or WindowStyle). Roofs use position (centre at eave height), yaw, size[0] (length), size[2] (span), style, pitch,
+ * overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits, gutters, window trim) and flags
+ * (RoofFlag). Items use model (catalog index), size, level and either
+ * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
+ * position[1] (height above the floor) and position[2] (±1, the wall's side).
+ */
 export type ObjectRecord = {
   id: number
   kind: number
@@ -40,6 +102,26 @@ export type ObjectRecord = {
   position: [number, number, number]
   yaw: number
   size: [number, number, number]
+  finish2: number
+  level: number
+  host: number
+  style: number
+  a: [number, number]
+  b: [number, number]
+  thickness: number
+  pitch: number
+  overhang: number
+  model: number
+  finish3: number
+  flags: number
+}
+
+export function emptyRecord(kind: number): ObjectRecord {
+  return { id: 0, kind, finish: 0, position: [0, 0, 0], yaw: 0, size: [1, 1, 1], finish2: 0, level: 0, host: 0, style: 0, a: [0, 0], b: [0, 0], thickness: 0, pitch: 0, overhang: 0, model: 0, finish3: 0, flags: 0 }
+}
+
+export function copyRecord(object: ObjectRecord): ObjectRecord {
+  return { ...object, position: [...object.position], size: [...object.size], a: [...object.a], b: [...object.b] }
 }
 
 export type DocState = {
@@ -61,7 +143,7 @@ export type PickHit = {
   normal: [number, number, number]
 }
 
-const OBJECT_RECORD_BYTES = 40
+export const OBJECT_RECORD_BYTES = 96
 
 export const ErrorCode = {
   NoAdapter: 1,
@@ -206,6 +288,18 @@ export function readObjectRecord(data: DataView, offset: number): ObjectRecord {
     position: [f(12), f(16), f(20)],
     yaw: f(24),
     size: [f(28), f(32), f(36)],
+    finish2: data.getUint32(offset + 40, true),
+    level: data.getUint32(offset + 44, true),
+    host: data.getUint32(offset + 48, true),
+    style: data.getUint32(offset + 52, true),
+    a: [f(56), f(60)],
+    b: [f(64), f(68)],
+    thickness: f(72),
+    pitch: f(76),
+    overhang: f(80),
+    model: data.getUint32(offset + 84, true),
+    finish3: data.getUint32(offset + 88, true),
+    flags: data.getUint32(offset + 92, true),
   }
 }
 
@@ -216,6 +310,20 @@ export function writeObjectRecord(view: DataView, offset: number, object: Object
   object.position.forEach((value, index) => view.setFloat32(offset + 12 + index * 4, value, true))
   view.setFloat32(offset + 24, object.yaw, true)
   object.size.forEach((value, index) => view.setFloat32(offset + 28 + index * 4, value, true))
+  view.setUint32(offset + 40, object.finish2, true)
+  view.setUint32(offset + 44, object.level, true)
+  view.setUint32(offset + 48, object.host, true)
+  view.setUint32(offset + 52, object.style, true)
+  view.setFloat32(offset + 56, object.a[0], true)
+  view.setFloat32(offset + 60, object.a[1], true)
+  view.setFloat32(offset + 64, object.b[0], true)
+  view.setFloat32(offset + 68, object.b[1], true)
+  view.setFloat32(offset + 72, object.thickness, true)
+  view.setFloat32(offset + 76, object.pitch, true)
+  view.setFloat32(offset + 80, object.overhang, true)
+  view.setUint32(offset + 84, object.model, true)
+  view.setUint32(offset + 88, object.finish3, true)
+  view.setUint32(offset + 92, object.flags, true)
 }
 
 export function readPick(heap: Uint8Array, base: number, kind: number): PickHit {
@@ -266,6 +374,40 @@ export const encode = {
     const view = new DataView(payload)
     view.setUint32(0, width, true)
     view.setUint32(4, height, true)
+    return payload
+  },
+  view: (mode: number, level: number) => {
+    const payload = new ArrayBuffer(8)
+    const view = new DataView(payload)
+    view.setUint32(0, mode, true)
+    view.setUint32(4, level, true)
+    return payload
+  },
+  grade: (stroke: GradeStroke) => {
+    const payload = new ArrayBuffer(36)
+    const view = new DataView(payload)
+    view.setUint32(0, stroke.mode, true)
+    ;[stroke.from[0], stroke.from[1], stroke.to[0], stroke.to[1], stroke.fromHeight, stroke.toHeight, stroke.radius, stroke.strength].forEach(
+      (value, index) => view.setFloat32(4 + index * 4, value, true),
+    )
+    return payload
+  },
+  lawn: (lawn: LawnSettings) => {
+    const payload = new ArrayBuffer(16)
+    const view = new DataView(payload)
+    view.setUint32(0, Math.max(0, LAWN_PATTERNS.indexOf(lawn.pattern)), true)
+    view.setFloat32(4, lawn.length, true)
+    view.setFloat32(8, lawn.stripe, true)
+    view.setFloat32(12, lawn.angle, true)
+    return payload
+  },
+  groundOverlay: (contours: boolean, x: number, z: number, radius: number) => {
+    const payload = new ArrayBuffer(16)
+    const view = new DataView(payload)
+    view.setUint32(0, contours ? 1 : 0, true)
+    view.setFloat32(4, x, true)
+    view.setFloat32(8, z, true)
+    view.setFloat32(12, radius, true)
     return payload
   },
   quality: (level: number) => u32Payload(level),

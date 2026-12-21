@@ -1,7 +1,8 @@
 /** Fairway Nine entry: boots the shared engine, builds the sky, balls, golfer, tracer and shot preview, wires input, HUD, gauge, minimap, screens and the session, steps the systems each fixed step and moves meshes each frame; everything is freed on pagehide. */
 import * as THREE from 'three/webgpu'
-import { App, HubBridge, Hud, Input, applyEnvironment, createLighting, createPost, mountGraphicsSettings, resolveQuality } from '../../engine'
+import { App, HubBridge, Hud, Input, applyEnvironment, createLighting, createPost, mountGraphicsSettings, prepareModuleTuning, resolveQuality } from '../../engine'
 import { config, type Action } from './config'
+import { tuning as fairwayTuning } from './tuning'
 import { createBall } from './models/Ball'
 import { createGolfer } from './models/Golfer'
 import { createShotPreview } from './models/ShotPreview'
@@ -59,6 +60,8 @@ async function boot(): Promise<void> {
   if (!container) throw new Error('Missing #stage')
   document.title = `${config.meta.title} · the library`
   document.documentElement.style.setProperty('--module-accent', config.meta.accent)
+  const tuned = await prepareModuleTuning(config.meta.id, { config, tuning: fairwayTuning })
+  if (!tuned.open) return
 
   const app = await App.create({ container, config: config.engine })
   const quality = resolveQuality(config.engine.quality, app.backend)

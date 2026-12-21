@@ -1,9 +1,31 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 1
+export const PROJECT_SCHEMA_VERSION = 8
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
+/** Mirrors doc::kMaxTerrainSamples: the most grading samples along either side of the lot. */
+export const MAX_TERRAIN_SAMPLES = 129
+/** Mirror doc::kTerrainCell, kMinLot and kMaxLot. */
+export const TERRAIN_CELL = 0.5
+export const MIN_LOT = 4
+export const MAX_LOT = 400
+/** Mirror doc::kMinGrassLength, kMaxGrassLength, kMinStripe and kMaxStripe (metres). */
+export const LAWN_LIMITS = { length: [0.02, 0.4], stripe: [0.4, 4] } as const
+
+/** The grading grid the engine uses for a lot (doc::terrainGrid, in the engine's 32-bit floats). */
+export function terrainGrid(width: number, depth: number) {
+  const f = Math.fround
+  const w = f(Math.min(Math.max(f(width), MIN_LOT), MAX_LOT))
+  const d = f(Math.min(Math.max(f(depth), MIN_LOT), MAX_LOT))
+  const wanted = f(Math.max(w, d) / (MAX_TERRAIN_SAMPLES - 1))
+  const cell = Math.max(TERRAIN_CELL, f(Math.ceil(f(f(wanted * 4) - 1e-4)) / 4))
+  const samples = (side: number) => Math.min(Math.max(Math.ceil(f(f(side / cell) - 1e-4)) + 1, 2), MAX_TERRAIN_SAMPLES)
+  return { cell, columns: samples(w), rows: samples(d) }
+}
+
+const atPrecision = (step: number) => (value: number) => Math.abs(value / step - Math.round(value / step)) < 1e-3
+
 /** Export files and save requests wrap the document; this is the most that wrapper may add. */
 export const PROJECT_ENVELOPE_BYTES = 4096
 export const MAX_PROJECTS = 50
@@ -18,21 +40,143 @@ export const utf8Bytes = (text: string) => encoder.encode(text).length
 const name = z.string().refine((text) => utf8Bytes(text) <= MAX_NAME_BYTES && !/[\u0000-\u001f\u007f]/.test(text), 'Names are at most 80 bytes of plain text.')
 const vec3 = z.tuple([finite, finite, finite])
 
-export const projectObjectSchema = z.object({
-  id: z.number().int().min(1).max(4_294_967_294),
-  kind: z.literal('block'),
-  name: name.optional(),
-  position: vec3,
-  yaw: finite,
-  size: vec3,
-  finish: z.string().min(1).max(40),
-})
+const vec2 = z.tuple([finite, finite])
+const objectId = z.number().int().min(1).max(4_294_967_294)
+const finish = z.string().min(1).max(40)
+// Storeys 0–3 (native kMaxLevel).
+const level = z.number().int().min(0).max(3)
+
+const deckSide = z.enum(['front', 'left', 'right', 'back'])
+
+// Door and window styles (native kDoorStyles, kWindowStyles in Document.cpp).
+export const DOOR_STYLES = ['flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed'] as const
+export const WINDOW_STYLES = ['standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning'] as const
+const openingStyle = z.enum([...new Set<string>([...DOOR_STYLES, ...WINDOW_STYLES])] as [string, ...string[]])
+
+// One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).
+export const projectObjectSchema = z.discriminatedUnion('kind', [
+  z.object({ id: objectId, kind: z.literal('block'), name: name.optional(), position: vec3, yaw: finite, size: vec3, finish }),
+  z.object({
+    id: objectId,
+    kind: z.literal('wall'),
+    level,
+    a: vec2,
+    b: vec2,
+    height: finite,
+    thickness: finite,
+    finish,
+    inside: finish,
+    wainscot: z.object({ finish, height: finite }).optional(),
+  }),
+  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish, style: openingStyle.optional() }),
+  z.object({
+    id: objectId,
+    kind: z.literal('roof'),
+    level,
+    position: vec3,
+    yaw: finite,
+    length: finite,
+    span: finite,
+    style: z.enum(['gable', 'hip', 'shed', 'flat', 'gambrel', 'mansard', 'saltbox', 'dutch-gable', 'butterfly']),
+    pitch: finite,
+    overhang: finite,
+    finish,
+    gable: finish,
+    // Schema 8: trim finish and features (doc::kRoofRidgeCaps…); older roofs have neither.
+    trim: finish.optional(),
+    features: z.array(z.enum(['ridge-caps', 'gutters', 'dormer', 'dormer-window'])).max(4).optional(),
+  }),
+  // Furniture and decor from the catalog (shared/assets.json models): free (level, position, yaw) or on a wall (host, offset, elevation, side).
+  z.object({
+    id: objectId,
+    kind: z.literal('item'),
+    model: z.string().min(1).max(40),
+    size: vec3,
+    level: level.optional(),
+    position: vec3.optional(),
+    yaw: finite.optional(),
+    host: objectId.optional(),
+    offset: finite.optional(),
+    elevation: finite.optional(),
+    side: z.union([z.literal(1), z.literal(-1)]).optional(),
+  }).refine((item) => {
+    const free = [item.level, item.position, item.yaw]
+    const hosted = [item.host, item.offset, item.elevation, item.side]
+    const all = (values: unknown[]) => values.every((value) => value !== undefined)
+    const none = (values: unknown[]) => values.every((value) => value === undefined)
+    return (all(free) && none(hosted)) || (all(hosted) && none(free))
+  }, 'An item is either free (level, position, yaw) or on a wall (host, offset, elevation, side).'),
+  // Decks: free (position, yaw) or attached by a ledger to a wall (host, offset, side).
+  z.object({
+    id: objectId,
+    kind: z.literal('deck'),
+    position: vec2.optional(),
+    yaw: finite.optional(),
+    host: objectId.optional(),
+    offset: finite.optional(),
+    side: z.union([z.literal(1), z.literal(-1)]).optional(),
+    elevation: finite,
+    width: finite,
+    depth: finite,
+    boards: finite,
+    railings: z.array(deckSide).max(4),
+    stairs: z.object({ side: deckSide, offset: finite, width: finite }).optional(),
+    lights: z.array(z.enum(['posts', 'stairs'])).max(2),
+    finish,
+    railing: finish,
+  }).refine((deck) => {
+    const free = [deck.position, deck.yaw]
+    const attached = [deck.host, deck.offset, deck.side]
+    const all = (values: unknown[]) => values.every((value) => value !== undefined)
+    const none = (values: unknown[]) => values.every((value) => value === undefined)
+    return (all(free) && none(attached)) || (all(attached) && none(free))
+  }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).')
+    .refine((deck) => deck.host === undefined || deck.stairs?.side !== 'back', 'A deck on a wall has no stairs at its back, which is the wall.'),
+  // Driveways, walks and patios: a straight or arched centreline on the ground, with paving and an edging.
+  z.object({
+    id: objectId,
+    kind: z.literal('path'),
+    a: vec2,
+    b: vec2,
+    width: finite,
+    bend: finite,
+    finish,
+    edging: z.enum(['none', 'border', 'curb']),
+    edge: finish,
+  }),
+])
+
+export type ProjectObject = z.infer<typeof projectObjectSchema>
 
 export const projectDocumentSchema = z.object({
   schema: z.number().int().min(1).max(PROJECT_SCHEMA_VERSION),
   units: z.literal('m'),
   name,
-  lot: z.object({ width: finite, depth: finite }),
+  lot: z.object({
+    width: finite,
+    depth: finite,
+    // Only values the engine keeps as they are: in range, to the millimetre (angles to a tenth of a degree).
+    lawn: z
+      .object({
+        pattern: z.enum(['plain', 'stripes', 'diamonds', 'checker']),
+        length: finite.min(LAWN_LIMITS.length[0]).max(LAWN_LIMITS.length[1]).refine(atPrecision(0.001), 'Grass length is kept to the millimetre.'),
+        stripe: finite.min(LAWN_LIMITS.stripe[0]).max(LAWN_LIMITS.stripe[1]).refine(atPrecision(0.001), 'Stripe width is kept to the millimetre.'),
+        angle: finite.gt(-90).max(90).refine(atPrecision(0.1), 'The mowing angle is kept to a tenth of a degree.'),
+      })
+      .optional(),
+    terrain: z
+      .object({
+        columns: z.number().int().min(2).max(MAX_TERRAIN_SAMPLES),
+        rows: z.number().int().min(2).max(MAX_TERRAIN_SAMPLES),
+        heights: z.array(z.number().int().min(-8000).max(8000)).max(MAX_TERRAIN_SAMPLES * MAX_TERRAIN_SAMPLES),
+      })
+      .refine((terrain) => terrain.heights.length === terrain.columns * terrain.rows, 'The grading grid has the wrong number of heights.')
+      .optional(),
+  }).refine((lot) => {
+    if (!lot.terrain) return true
+    const grid = terrainGrid(lot.width, lot.depth)
+    return lot.terrain.columns === grid.columns && lot.terrain.rows === grid.rows
+  }, 'The grading grid does not fit the lot.'),
   nextId: z.number().int().min(1).max(4_294_967_295),
   objects: z.array(projectObjectSchema).max(MAX_OBJECTS),
 })

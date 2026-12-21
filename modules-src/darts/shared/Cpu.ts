@@ -5,7 +5,8 @@ import { IDEAL_SPEED } from './Physics'
 import { CRICKET_TARGETS, checkoutRoute, dartsLeft, sameSide } from './Rules'
 import { gaussian, type Rng } from './Rng'
 
-const STEADINESS: Record<CpuLevel, number> = { pub: 0.45, league: 0.25, county: 0.12, pro: 0.04 }
+/** Each computer level's release spread; the page retunes it from the administrator's module tuning before a match starts. */
+export const CPU_STEADINESS: Record<CpuLevel, number> = { pub: 0.45, league: 0.25, county: 0.12, pro: 0.04 }
 
 export interface CpuChoice {
   bed: string
@@ -57,7 +58,7 @@ export function cpuThrow(state: GameState, player: Player, rng: Rng): CpuChoice 
   const bed = chooseBed(state, player)
   const { sector, multiplier } = parseBed(bed)
   const point = targetPoint(sector, multiplier, state.config.board === 'spider' ? 'spider' : 'steel')
-  const steady = STEADINESS[player.cpuLevel]
+  const steady = CPU_STEADINESS[player.cpuLevel]
   return {
     bed,
     intent: {

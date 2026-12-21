@@ -11,11 +11,12 @@ export const pcImageEngineLabels: Record<PcImageEngine, { label: string; hint: s
 }
 
 /** What a PC worker can report it can do: the picture engines plus `genealogy` (ChatGPT web research through Codex, worker 1.3.0 and later). */
-export const pcWorkerEngines = [...pcImageEngines, 'genealogy'] as const
+export const pcWorkerEngines = [...pcImageEngines, 'genealogy', 'excel'] as const
 export type PcWorkerEngine = (typeof pcWorkerEngines)[number]
 
 export function pcWorkerEngineLabel(engine: string) {
   if (engine === 'genealogy') return 'Genealogy research'
+  if (engine === 'excel') return 'Excel workbench'
   return engine in pcImageEngineLabels ? pcImageEngineLabels[engine as PcImageEngine].label : engine
 }
 

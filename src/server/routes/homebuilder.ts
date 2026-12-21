@@ -4,6 +4,7 @@ import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../ht
 import { currentUser, requireUser } from '../auth.js'
 import type { SessionUser } from '../auth.js'
 import { MODULE_PREFIX } from '../../lib/access'
+import { readLayout } from './module-layout.js'
 import {
   MAX_PROJECTS,
   MAX_PROJECT_BYTES,
@@ -44,12 +45,14 @@ function ensureTable(env: Env) {
   return tableReady
 }
 
-function canUse(user: SessionUser) {
-  return user.isAdmin || user.grants.includes(MODULE_GRANT)
+async function canUse(env: Env, user: SessionUser) {
+  if (user.isAdmin || user.grants.includes(MODULE_GRANT)) return true
+  const layout = await readLayout(env).catch(() => null)
+  return Boolean(layout?.released.includes('homebuilder'))
 }
 
-function requireAccess(user: SessionUser) {
-  if (!canUse(user)) throw new HttpError(403, 'Home Builder is not open to your account yet.')
+async function requireAccess(env: Env, user: SessionUser) {
+  if (!(await canUse(env, user))) throw new HttpError(403, 'Home Builder is not open to your account yet.')
 }
 
 function newId() {
@@ -83,7 +86,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
     const user = await currentUser(request, env)
     if (!user) return json({ signedIn: false, allowed: false, projects: [] })
     const key = await accountKey(user.id)
-    if (!canUse(user)) return json({ signedIn: true, allowed: false, accountKey: key, projects: [] })
+    if (!(await canUse(env, user))) return json({ signedIn: true, allowed: false, accountKey: key, projects: [] })
     const params = new URL(request.url).searchParams
     const expected = params.get('account')
     // Without the page's account key this is only the status check that hands the page its key.
@@ -104,7 +107,7 @@ export async function homebuilderProjects(request: Request, env: Env) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
   const user = await requireUser(request, env, 'Sign in to save projects to your account.')
-  requireAccess(user)
+  await requireAccess(env, user)
   await ensureTable(env)
   const input = actions.parse(await readJson(request, MAX_PROJECT_BYTES + PROJECT_ENVELOPE_BYTES))
   const now = Date.now()

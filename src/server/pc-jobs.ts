@@ -31,6 +31,13 @@ export function workerResearches(version: string | null | undefined) {
   return atLeast(version, pcResearchWorkerVersion)
 }
 
+/** The PC worker version that answers Excel workbench questions (kind `excel`) with Claude Code or ChatGPT. */
+export const pcExcelWorkerVersion = [1, 4, 0] as const
+
+export function workerExcels(version: string | null | undefined) {
+  return atLeast(version, pcExcelWorkerVersion)
+}
+
 /** The first worker whose person research asks for grandparents, grandchildren and survivor notices; only its answers are cached. */
 export const pcResearchPromptVersion = [1, 3, 1] as const
 
@@ -66,7 +73,7 @@ export function ensurePcTables(env: Pick<Env, 'DB'>) {
 
 export async function waitingPcJobs(env: Pick<Env, 'DB'>) {
   await ensurePcTables(env)
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running') AND IFNULL(kind, '') <> 'genealogy'").first<{ n: number }>()
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM pc_image_jobs WHERE status IN ('queued', 'running') AND IFNULL(kind, '') NOT IN ('genealogy', 'excel')").first<{ n: number }>()
   return row?.n ?? 0
 }
 
@@ -100,5 +107,14 @@ export async function queuePcPaint(env: Env, job: { prompt: string; link: PcPain
   const id = crypto.randomUUID()
   await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at, kind, paint) VALUES (?, ?, '3:2', 'chatgpt', 1, 'queued', ?, 'paint', ?)")
     .bind(id, job.prompt, Date.now(), JSON.stringify(job.link)).run()
+  return id
+}
+
+/** Queues an Excel workbench question for the PC: the full prompt (workbook structure only, never cell values) and the answer schema. Deleted once the page reads the answer. */
+export async function queuePcExcel(env: Pick<Env, 'DB'>, job: { engine: 'claude' | 'chatgpt'; prompt: string; schema: unknown }) {
+  await ensurePcTables(env)
+  const id = crypto.randomUUID()
+  await env.DB.prepare("INSERT INTO pc_image_jobs (id, prompt, aspect, engine, count, status, created_at, kind, research) VALUES (?, 'Excel workbench', '1:1', ?, 0, 'queued', ?, 'excel', ?)")
+    .bind(id, job.engine, Date.now(), JSON.stringify({ prompt: job.prompt, schema: job.schema })).run()
   return id
 }

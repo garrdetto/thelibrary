@@ -1,9 +1,23 @@
 const PI: f32 = 3.14159265359;
 
+struct SkyParams {
+  control: vec4f,
+  logLo: vec4f,
+  logHi: vec4f,
+  ground: vec4f,
+};
+
+// A point light: position and range, then colour times intensity.
+struct Lamp {
+  position: vec4f,
+  colour: vec4f,
+};
+
 struct Frame {
   viewProj: mat4x4f,
   invViewProj: mat4x4f,
   view: mat4x4f,
+  prevViewProj: mat4x4f,
   cameraPos: vec4f,
   sunDir: vec4f,
   sunColor: vec4f,
@@ -13,6 +27,19 @@ struct Frame {
   shadowParams: vec4f,
   viewport: vec4f,
   lighting: vec4f,
+  jitter: vec4f,
+  projection: vec4f,
+  lot: vec4f,
+  grass: vec4f,
+  lawn: vec4f,
+  terrain: vec4f,
+  dig: vec4f,
+  mow: vec4f,
+  overlay: vec4f,
+  sky: SkyParams,
+  // x: how many lamps are lit this frame; y: how far on they are (a dusk sensor: off in daylight).
+  lampState: vec4f,
+  lamps: array<Lamp, 24>,
 };
 
 fn luminance(c: vec3f) -> f32 {
@@ -69,4 +96,44 @@ fn distributionGGX(nDotH: f32, roughness: f32) -> f32 {
   let a2 = a * a;
   let d = nDotH * nDotH * (a2 - 1.0) + 1.0;
   return a2 / max(PI * d * d, 1e-7);
+}
+
+fn hash12(p: vec2f) -> f32 {
+  var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+fn hash22(p: vec2f) -> vec2f {
+  var p3 = fract(vec3f(p.x, p.y, p.x) * vec3f(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+fn valueNoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  let a = hash12(i);
+  let b = hash12(i + vec2f(1.0, 0.0));
+  let c = hash12(i + vec2f(0.0, 1.0));
+  let d = hash12(i + vec2f(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn fbm(p: vec2f) -> f32 {
+  var sum = 0.0;
+  var amplitude = 0.5;
+  var q = p;
+  for (var i = 0; i < 4; i++) {
+    sum += valueNoise(q) * amplitude;
+    q = q * 2.03 + vec2f(17.1, 9.7);
+    amplitude *= 0.5;
+  }
+  return sum;
+}
+
+fn interleavedGradientNoise(pixel: vec2f, frame: f32) -> f32 {
+  let p = pixel + 5.588238 * (frame % 64.0);
+  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }

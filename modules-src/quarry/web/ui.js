@@ -302,7 +302,9 @@
   // what this page load was started with (boot.js reads the saved settings; URL parameters override them)
   const gfxBoot = () => ({ shadow: window.Module.shadowRes, tex: window.Module.ultra ? '4k' : '2k' });
   const saveGfx = () => { try { localStorage.setItem('quarry.gfx', JSON.stringify(gfx)); } catch (e) {} };
-  const applyLive = () => { const q = new URLSearchParams(location.search); if (!q.has('scale') && !q.has('quality')) quarryCmd(`scale ${gfx.scale}`); $('hud').style.display = gfx.fps ? '' : 'none'; };
+  // the administrator's graphics limits (boot.js reads them from the Control center before the engine starts)
+  const limitGfx = () => { window.QLimits?.clamp(gfx); };
+  const applyLive = () => { limitGfx(); const q = new URLSearchParams(location.search); if (!q.has('scale') && !q.has('quality')) quarryCmd(`scale ${gfx.scale}`); $('hud').style.display = gfx.fps ? '' : 'none'; };
 
   // ------------------------------------------------------------------ appearance
   const SKIN = ['#f5ccb0', '#e6b594', '#d19975', '#b5805c', '#946647', '#734d33', '#593b29', '#402b1f'];
@@ -600,12 +602,20 @@
       if (window.QOpts) QOpts.render(B); else B.innerHTML = '<p class="sub">Options are not available.</p>';
     } else if (tab === 'Graphics') {
       const rs = window.quarryStats?.res || '';
+      const L = window.QLimits;
+      limitGfx();
+      if (L?.locked) {
+        B.innerHTML = `<h2>Graphics</h2><p class="sub">Graphics are set for everyone by the library: ${gfx.preset} preset, ${Math.round(gfx.scale * 100)}% resolution${rs ? ` · ${rs}` : ''}.</p>
+          <h3>Overlay</h3><div class="opts"><button class="${gfx.fps ? 'sel' : ''}" id="gFps">Frame-Rate Counter ${gfx.fps ? 'On' : 'Off'}</button></div>`;
+        $('gFps').onclick = () => { gfx.fps = !gfx.fps; saveGfx(); applyLive(); renderMenu(); };
+        return;
+      }
       B.innerHTML = `<h2>Graphics</h2>
-        <h3>Quality Preset</h3><div class="opts">${Object.keys(PRESETS).map(p => `<button class="${gfx.preset === p ? 'sel' : ''}" data-p="${p}">${p}</button>`).join('')}<button class="${gfx.preset === 'Custom' ? 'sel' : ''}" disabled>Custom</button></div>
+        <h3>Quality Preset</h3><div class="opts">${Object.keys(PRESETS).filter(p => !L || L.presets.includes(p)).map(p => `<button class="${gfx.preset === p ? 'sel' : ''}" data-p="${p}">${p}</button>`).join('')}<button class="${gfx.preset === 'Custom' ? 'sel' : ''}" disabled>Custom</button></div>
         <h3>Render Resolution <small>${Math.round(gfx.scale * 100)}% · ${rs}</small></h3>
-        <input type="range" id="gScale" min="0.4" max="1" step="0.05" value="${gfx.scale}"><p class="dim">Applies instantly. Lower it if the frame rate drops; the image is upscaled to your screen.</p>
-        <h3>Shadow Quality</h3><div class="opts">${[[1024, 'Low (1K)'], [2048, 'High (2K)'], [4096, 'Ultra (4K)']].map(([v, n]) => `<button class="${gfx.shadow === v ? 'sel' : ''}" data-sh="${v}">${n}</button>`).join('')}</div>
-        <h3>Texture Quality</h3><div class="opts">${[['2k', '2K (Less Video Memory)'], ['4k', '4K Scans']].map(([v, n]) => `<button class="${gfx.tex === v ? 'sel' : ''}" data-tx="${v}">${n}</button>`).join('')}</div>
+        <input type="range" id="gScale" min="0.4" max="${L?.scaleMax ?? 1}" step="0.05" value="${gfx.scale}"><p class="dim">Applies instantly. Lower it if the frame rate drops; the image is upscaled to your screen.</p>
+        <h3>Shadow Quality</h3><div class="opts">${[[1024, 'Low (1K)'], [2048, 'High (2K)'], [4096, 'Ultra (4K)']].filter(([v]) => v <= (L?.shadowMax ?? 4096)).map(([v, n]) => `<button class="${gfx.shadow === v ? 'sel' : ''}" data-sh="${v}">${n}</button>`).join('')}</div>
+        <h3>Texture Quality</h3><div class="opts">${[['2k', '2K (Less Video Memory)'], ['4k', '4K Scans']].filter(([v]) => v === '2k' || L?.texMax !== '2k').map(([v, n]) => `<button class="${gfx.tex === v ? 'sel' : ''}" data-tx="${v}">${n}</button>`).join('')}</div>
         <h3>Overlay</h3><div class="opts"><button class="${gfx.fps ? 'sel' : ''}" id="gFps">Frame-Rate Counter ${gfx.fps ? 'On' : 'Off'}</button></div>
         ${reloadNeeded() ? `<div class="reload"><span>Shadow and texture quality apply when the page reloads. Your progress is saved first.</span><button class="primary" id="gReload">Apply & Reload</button></div>` : ''}`;
       B.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { Object.assign(gfx, PRESETS[b.dataset.p], { preset: b.dataset.p }); saveGfx(); applyLive(); renderMenu(); });

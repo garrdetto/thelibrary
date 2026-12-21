@@ -9,7 +9,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "doc/Arch.h"
 #include "doc/Document.h"
+#include "doc/Terrain.h"
 #include "render/Material.h"
 
 namespace hb {
@@ -24,6 +26,7 @@ struct Transform {
 
 enum RenderFlags : uint32_t {
   RenderHighlight = 1u << 0,
+  RenderGround = 1u << 1,
 };
 
 struct MeshRenderer {
@@ -47,7 +50,7 @@ struct OrbitCamera {
   float distance = 9.0f;
   float fovY = 0.75f;
   float nearPlane = 0.05f;
-  float farPlane = 600.0f;
+  float farPlane = 4200.0f;
 
   glm::vec3 position() const;
   glm::mat4 view() const;
@@ -69,6 +72,16 @@ struct Sun {
 
 enum class BuiltinMesh : uint32_t { Sphere = 0, Ground = 1, Box = 2, Count = 3 };
 
+/** Mesh ids from here on are model parts: kModelMeshBase + the part's index in doc::modelPart. */
+constexpr uint32_t kModelMeshBase = 1u << 24;
+
+/** How walls on the active level show: all up, cut down on the camera's side, cut down, or only a footprint. */
+enum class WallView : uint32_t { Full = 0, Cutaway = 1, Low = 2, Hidden = 3 };
+
+struct ArchPartRef {
+  uint32_t index = 0;
+};
+
 class Scene {
 public:
   Scene();
@@ -81,16 +94,64 @@ public:
   const std::vector<Material>& materials() const { return materials_; }
 
   void syncDocument(const doc::Document& document, const std::unordered_set<doc::ObjectId>& dirty, bool all);
+  void setView(WallView view, uint32_t level);
+  WallView wallView() const { return view_; }
+  uint32_t activeLevel() const { return level_; }
+  /** Chooses each architecture part's visibility for the current view and camera. Call before drawing or picking. */
+  void updateVisibility();
+  const arch::Model& arch() const { return arch_; }
+  const std::vector<uint8_t>& partVisible() const { return partVisible_; }
+  /** Generated meshes, one per architecture part; a version changes whenever that part's mesh does. */
+  const std::vector<uint64_t>& dynamicVersions() const { return dynamicVersions_; }
+  const MeshData& dynamicMesh(size_t index) const { return arch_.parts[index].mesh; }
+  /** Items the current view leaves out (on a floor above, or on a wall that is cut down); picking skips them too. */
+  const std::unordered_set<doc::ObjectId>& hiddenItems() const { return hiddenItems_; }
+  /** Decks the current view shows: only their lamps light the scene. */
+  const std::unordered_set<doc::ObjectId>& shownDecks() const { return shownDecks_; }
+  /** How many items use each catalog model, indexed like doc::model. */
+  const std::vector<uint32_t>& modelUse() const { return modelUse_; }
   void setSelected(doc::ObjectId id);
   doc::ObjectId selected() const { return selected_; }
   void showLab(bool on);
   void frameLot(const doc::Lot& lot);
+  /** The lot on the ground: min x, min z, max x, max z, in metres. */
+  glm::vec4 lotRect() const { return lotRect_; }
+  /** Takes the lot's lawn and grading: rebuilds the ground when the grading changed. */
+  void syncLot(const doc::Document& document);
+  const doc::Lawn& lawn() const { return lawn_; }
+  const MeshData& groundMesh() const { return groundMesh_; }
+  const doc::HeightMap& heightMap() const { return heightMap_; }
+  /** The lowest and highest ground. */
+  glm::vec2 groundRange() const { return groundRange_; }
+  /** Changes whenever the ground mesh and height map do. */
+  uint64_t groundVersion() const { return groundVersion_; }
+  const doc::DigMap& digMap() const { return digMap_; }
+  uint64_t digVersion() const { return digVersion_; }
+  void setGroundOverlay(bool contours, glm::vec2 brush, float radius);
+  /** Contours on (1) or off (0), then the grading brush's centre x, z and radius (0 when hidden). */
+  glm::vec4 groundOverlay() const { return groundOverlay_; }
 
 private:
   uint32_t addMaterial(const Material& material);
   entt::entity add(BuiltinMesh mesh, uint32_t material, const Transform& transform, bool castsShadow = true);
   void buildMaterialTestScene();
   void applyObject(entt::entity entity, const doc::Object& object);
+  void rebuildArch(const doc::Document& document);
+  void applyArchHighlight();
+
+  struct ItemState {
+    uint32_t model = 0;
+    uint32_t level = 0;
+    doc::ObjectId host = doc::kNoObject;
+    float elevation = 0.0f;
+    float height = 0.0f;
+    bool placed = false;
+    bool valid = false;
+    std::vector<entt::entity> parts;
+  };
+  void applyItem(ItemState& state, const doc::Object& object, const doc::Document& document);
+  void removeItem(doc::ObjectId id);
+  void setItemFlags(doc::ObjectId id);
 
   entt::registry registry_;
   OrbitCamera camera_;
@@ -98,12 +159,42 @@ private:
   std::vector<Material> materials_;
   std::unordered_map<doc::ObjectId, entt::entity> objects_;
   doc::ObjectId selected_ = doc::kNoObject;
-  entt::entity lot_ = entt::null;
-  entt::entity surround_ = entt::null;
-  uint32_t lotMaterial_ = 0;
-  uint32_t surroundMaterial_ = 0;
+  entt::entity ground_ = entt::null;
+  uint32_t lawnMaterial_ = 0;
+  uint32_t deckFinishBase_ = 0;
+  uint32_t lampMaterial_ = 0;
+  glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
+  doc::Lawn lawn_;
+  doc::Terrain terrain_;
+  glm::vec2 lotSize_{0.0f};
+  MeshData groundMesh_;
+  doc::HeightMap heightMap_;
+  glm::vec2 groundRange_{0.0f};
+  uint64_t groundVersion_ = 1;
+  doc::DigMap digMap_;
+  uint64_t digVersion_ = 1;
+  std::vector<std::vector<glm::vec2>> dugRooms_;
+  std::vector<doc::DigWall> dugWalls_;
+  glm::vec2 dugLot_{0.0f};
+  bool digBuilt_ = false;
+  glm::vec4 groundOverlay_{0.0f};
+  void updateDig(const doc::Document& document);
   uint32_t finishBase_ = 0;
+  uint32_t modelMaterialBase_ = 0;
+  std::unordered_map<doc::ObjectId, ItemState> items_;
+  std::unordered_set<doc::ObjectId> hiddenItems_;
+  std::unordered_set<doc::ObjectId> shownDecks_;
+  std::vector<uint32_t> modelUse_;
   bool labVisible_ = false;
+
+  arch::Model arch_;
+  std::vector<entt::entity> archEntities_;
+  std::vector<uint64_t> dynamicVersions_;
+  uint64_t dynamicCounter_ = 0;
+  std::vector<uint8_t> partVisible_;
+  std::unordered_set<doc::ObjectId> archIds_;
+  WallView view_ = WallView::Cutaway;
+  uint32_t level_ = 0;
 };
 
 }

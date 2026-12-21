@@ -434,7 +434,7 @@ export class Presenter {
     this.envScale = (o.night ? CAL.nightPaint : CAL.paint) * CAL.env
     const eye = t.camera.matrixWorld.elements
     this.bridge.viewer.set(eye[12], eye[13], eye[14])
-    this.bridge.detail = VIEW_DETAIL * Math.tan((t.camera.fov * Math.PI) / 360) / Math.tan(Math.PI / 6)
+    this.bridge.detail = (this.tier === 'ultra' ? VIEW_DETAIL / 2 : VIEW_DETAIL) * Math.tan((t.camera.fov * Math.PI) / 360) / Math.tan(Math.PI / 6)
     this.bridge.sync(t.scene)
     this.debris?.update()
     if (t.sparks) this.sparks.draw(t.sparks, t.camera, this.engine.getRenderHeight())

@@ -4,7 +4,7 @@ import { json, parseStored, readJson, readText, requireSameOrigin } from '../htt
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
 import { saveStudioPicture, studioItemFor } from './studio.js'
-import { ensurePcTables, GENEALOGY_PAUSE_KEY, queuePcPicture, waitingPcJobs, workerPaints, workerPromptCurrent, workerResearches, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
+import { ensurePcTables, GENEALOGY_PAUSE_KEY, queuePcPicture, waitingPcJobs, workerExcels, workerPaints, workerPromptCurrent, workerResearches, type PcPaintLink, type PcStudioLink } from '../pc-jobs.js'
 import { acceptResearch, BRIDGE_RUN_TIMEOUT_MS, readMeta } from '../genealogy/bridge.js'
 import { kickResearch } from '../genealogy/research-do.js'
 import { SKIN_MAX_BYTES, plainLine, saveSkin, type SkinResult } from '../shorttrack-skins.js'
@@ -81,6 +81,7 @@ const syncInput = z.object({
     images: z.array(z.object({ type: z.enum(imageTypes), data: z.string().max(Math.ceil(maxImageBytes / 3) * 4 + 4) })).max(pcImageMaxCount),
     paint: paintBrief.optional(),
     research: z.unknown().optional(),
+    excel: z.unknown().optional(),
     usageLimit: z.object({ retryAfterMs: z.number().int().min(0).max(7 * 24 * 3_600_000) }).strict().optional(),
   }).strict().optional(),
   wantJob: z.boolean(),
@@ -136,7 +137,7 @@ async function hostState(env: Env, now: number) {
 async function view(env: Env): Promise<PcImagesView> {
   const now = Date.now()
   await failLostJobs(env, now)
-  const [host, jobs] = await Promise.all([hostState(env, now), env.DB.prepare("SELECT * FROM pc_image_jobs WHERE IFNULL(kind, '') <> 'genealogy' ORDER BY created_at DESC LIMIT 40").all<JobRow>()])
+  const [host, jobs] = await Promise.all([hostState(env, now), env.DB.prepare("SELECT * FROM pc_image_jobs WHERE IFNULL(kind, '') NOT IN ('genealogy', 'excel') ORDER BY created_at DESC LIMIT 40").all<JobRow>()])
   return { now, ...host, jobs: jobs.results.map(toJob) }
 }
 
@@ -144,7 +145,7 @@ async function view(env: Env): Promise<PcImagesView> {
 async function oneJob(env: Env, id: string) {
   const now = Date.now()
   await failLostJobs(env, now)
-  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') <> 'genealogy'").bind(id).first<JobRow>()
+  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') NOT IN ('genealogy', 'excel')").bind(id).first<JobRow>()
   if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
   const link = parseStored<PcStudioLink | null>(row.studio, null)
   const item = row.status === 'done' && link ? await studioItemFor(env, link.userId, link.creationId) : null
@@ -167,7 +168,7 @@ async function ownerAction(request: Request, env: Env) {
     await queuePcPicture(env, { prompt: input.prompt, aspect: input.aspect, engine: input.engine, count: input.count })
     return json(await view(env))
   }
-  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') <> 'genealogy'").bind(input.id).first<JobRow>()
+  const row = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE id = ? AND IFNULL(kind, '') NOT IN ('genealogy', 'excel')").bind(input.id).first<JobRow>()
   if (!row) return json({ error: 'That picture request no longer exists.' }, 404)
   if (input.action === 'cancel') {
     await env.DB.prepare("UPDATE pc_image_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued', 'running')").bind(now, input.id).run()
@@ -223,10 +224,23 @@ async function savePaintResult(env: Env, row: JobRow, result: NonNullable<z.infe
     .bind(JSON.stringify(note), result.costUsd, now, row.id).run()
 }
 
+/** An Excel workbench answer replaces the question in `research` (so the prompt is gone) until the page reads and deletes it. */
+async function saveExcelResult(env: Env, row: JobRow, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number) {
+  const answer = result.status === 'done' && result.excel && typeof result.excel === 'object' ? result.excel : null
+  const body = answer ? JSON.stringify({ answer }) : null
+  if (body && body.length > 400_000) {
+    await env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', research = NULL, error = ?, finished_at = ? WHERE id = ? AND status = 'running'").bind('The answer was too long. Ask about a smaller part.', now, row.id).run()
+    return
+  }
+  await env.DB.prepare("UPDATE pc_image_jobs SET status = ?, research = ?, error = ?, cost_usd = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+    .bind(body ? 'done' : 'failed', body, body ? null : (result.error || 'No answer came back from the PC.'), result.costUsd, now, row.id).run()
+}
+
 async function saveResult(env: Env, result: NonNullable<z.infer<typeof syncInput>['result']>, now: number, workerVersion: string) {
   const row = await env.DB.prepare('SELECT * FROM pc_image_jobs WHERE id = ?').bind(result.id).first<JobRow>()
   if (!row || row.status !== 'running') return
   if (row.kind === 'paint') { await savePaintResult(env, row, result, now); return }
+  if (row.kind === 'excel') { await saveExcelResult(env, row, result, now); return }
   if (row.kind === 'genealogy') {
     await acceptResearch(env, row, { status: result.status, error: result.error, research: result.research, usageLimit: result.usageLimit }, now, undefined, workerPromptCurrent(workerVersion))
     const treeId = readMeta(row.research)?.treeId
@@ -262,9 +276,10 @@ async function genealogyPaused(env: Env, now: number) {
  * paint); then genealogy research, pivoted branches first and then oldest, only to a worker that researches and only
  * while no usage limit has paused it.
  */
-async function claimNext(env: Env, host: string, now: number, paints: boolean, researches: boolean) {
+async function claimNext(env: Env, host: string, now: number, paints: boolean, researches: boolean, excels: string[]) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    let next = await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued' AND ${paints ? "(kind IS NULL OR kind = 'paint')" : 'kind IS NULL'} ORDER BY created_at LIMIT 1`).first<JobRow>()
+    let next = excels.length ? await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued' AND kind = 'excel' AND engine IN (${excels.map(() => '?').join(', ')}) ORDER BY created_at LIMIT 1`).bind(...excels).first<JobRow>() : null
+    next ??= await env.DB.prepare(`SELECT * FROM pc_image_jobs WHERE status = 'queued' AND ${paints ? "(kind IS NULL OR kind = 'paint')" : 'kind IS NULL'} ORDER BY created_at LIMIT 1`).first<JobRow>()
     if (!next && researches && !(await genealogyPaused(env, now))) {
       next = await env.DB.prepare("SELECT * FROM pc_image_jobs WHERE status = 'queued' AND kind = 'genealogy' ORDER BY IFNULL(json_extract(research, '$.priority'), 0) DESC, created_at LIMIT 1").first<JobRow>()
     }
@@ -272,6 +287,11 @@ async function claimNext(env: Env, host: string, now: number, paints: boolean, r
     const claimed = await env.DB.prepare("UPDATE pc_image_jobs SET status = 'running', host = ?, started_at = ?, heartbeat_at = ? WHERE id = ? AND status = 'queued'")
       .bind(host, now, now, next.id).run()
     if (!claimed.meta.changes) continue
+    if (next.kind === 'excel') {
+      const question = parseStored<{ prompt?: string; schema?: unknown } | null>(next.research, null)
+      if (!question?.prompt) { await env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', error = 'This question lost its text.', finished_at = ? WHERE id = ?").bind(now, next.id).run(); continue }
+      return { id: next.id, kind: 'excel' as const, prompt: '', aspect: next.aspect, engine: engineOf(next.engine), count: 0, source: false, excel: { prompt: question.prompt, schema: question.schema ?? null } }
+    }
     if (next.kind === 'genealogy') {
       const meta = readMeta(next.research)
       if (!meta) { await env.DB.prepare("UPDATE pc_image_jobs SET status = 'failed', error = 'This research job lost its request.', finished_at = ? WHERE id = ?").bind(now, next.id).run(); continue }
@@ -315,7 +335,8 @@ async function sync(request: Request, env: Env) {
     keepGoing = current?.status === 'running'
   }
   const researches = report.engines.includes('genealogy') && workerResearches(report.version)
-  const job = wantJob && !report.busy ? await claimNext(env, report.host, now, workerPaints(report.version), researches) : null
+  const excels = report.engines.includes('excel') && workerExcels(report.version) ? [report.claude ? 'claude' : '', report.engines.includes('chatgpt') ? 'chatgpt' : ''].filter(Boolean) : []
+  const job = wantJob && !report.busy ? await claimNext(env, report.host, now, workerPaints(report.version), researches, excels) : null
   return json({ ok: true, now, keepGoing, job })
 }
 

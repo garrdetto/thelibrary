@@ -1,4 +1,6 @@
 import { CAPTURE_HEIGHT, CAPTURE_WIDTH, captureFileName, download, encodePng, packRows } from './capture/Capture'
+import { AssetLoader, DEFAULT_SKY, skyChoices } from './assets/AssetLoader'
+import type { SkyKey } from './assets/AssetLoader'
 import { BuildEditor } from './editor/BuildEditor'
 import { CameraInput } from './input/CameraInput'
 import {
@@ -16,7 +18,7 @@ import {
 } from './save/ProjectStore'
 import type { AccountState } from './save/ProjectStore'
 import { Engine, canvasPixels } from './wasm/Engine'
-import type { Quality } from './wasm/Engine'
+import type { Quality, RoomLabel } from './wasm/Engine'
 import { ErrorCode, FeatureBits } from './wasm/Protocol'
 import type { EngineEvent, PickHit } from './wasm/Protocol'
 import { MAX_PROJECT_BYTES, PROJECT_ENVELOPE_BYTES, parseProjectFile } from '../shared/project'
@@ -24,7 +26,7 @@ import type { ProjectDocument } from '../shared/project'
 
 type CaptureStatus = { state: 'idle' | 'rendering' | 'encoding' | 'done' | 'failed'; width: number; height: number; bytes: number; verified: boolean; ms: number; message: string }
 
-type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; serialize?: () => string; startCapture?: () => void }
+type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; assets?: AssetLoader; serialize?: () => string; startCapture?: () => void }
 
 type HomeBuilderStatus = {
   state: 'loading' | 'ready' | 'failed' | 'lost'
@@ -49,6 +51,10 @@ type HomeBuilderStatus = {
   capture: CaptureStatus
   lastPick: PickHit | null
   restarts: number
+  level: number
+  view: string
+  tool: string
+  rooms: RoomLabel[]
 }
 
 declare global {
@@ -58,6 +64,7 @@ declare global {
 }
 
 const QUALITY_KEY = 'tl-homebuilder-quality'
+const SKY_KEY = 'tl-homebuilder-sky'
 const RECOVERY_DELAY_MS = 1200
 
 function readQuality(): Quality {
@@ -69,6 +76,23 @@ function readQuality(): Quality {
   } catch {}
   // Repo rule: 3D modules start on their lowest setting; the Graphics menu raises it per browser.
   return 'low'
+}
+
+function readSky(): SkyKey {
+  const valid = (value: string | null): value is SkyKey => skyChoices.some((choice) => choice.key === value)
+  const forced = new URLSearchParams(location.search).get('sky')
+  if (valid(forced)) return forced
+  try {
+    const stored = localStorage.getItem(SKY_KEY)
+    if (valid(stored)) return stored
+  } catch {}
+  return DEFAULT_SKY
+}
+
+function saveSky(sky: SkyKey) {
+  try {
+    localStorage.setItem(SKY_KEY, sky)
+  } catch {}
 }
 
 function saveQuality(quality: Quality) {
@@ -97,6 +121,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     revision: 0, objectCount: 0, selected: 0, canUndo: false, canRedo: false, projectId: null, saved: true,
     account: { reachable: false, signedIn: false, allowed: false, accountKey: '' },
     capture: { state: 'idle', width: 0, height: 0, bytes: 0, verified: false, ms: 0, message: '' }, lastPick: null, restarts: 0,
+    level: 0, view: 'Cutaway', tool: 'select', rooms: [],
   }
   const hooks: HomeBuilderStatus & HomeBuilderHooks = status
   window.__hb = hooks
@@ -118,6 +143,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const nameInput = byId<HTMLInputElement>('project-name')
   const qualitySelect = byId<HTMLSelectElement>('quality')
   const labSelect = byId<HTMLSelectElement>('lab')
+  const skySelect = byId<HTMLSelectElement>('sky')
   const sunHeight = byId<HTMLInputElement>('sun-height')
   const sunTurn = byId<HTMLInputElement>('sun-turn')
   const exposure = byId<HTMLInputElement>('exposure')
@@ -145,6 +171,12 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     return
   }
   engine.setQuality(quality)
+
+  const assets = new AssetLoader(engine, quality)
+  hooks.assets = assets
+  for (const choice of skyChoices) skySelect.add(new Option(choice.label, choice.key))
+  skySelect.value = readSky()
+  assets.setSky(skySelect.value as SkyKey)
 
   const editor = new BuildEditor(engine, canvas, {
     announce,
@@ -177,6 +209,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   }
 
   const currentDocument = (): ProjectDocument => {
+    editor.settle()
     const parsed = parseProjectFile(engine.serialize())
     if (!parsed.ok) throw new Error(parsed.message)
     return parsed.document
@@ -191,7 +224,8 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
 
   const scheduleRecovery = () => {
     window.clearTimeout(recoveryTimer)
-    recoveryTimer = window.setTimeout(writeDraft, RECOVERY_DELAY_MS)
+    // The draft waits for an edit in progress to end rather than cutting it short.
+    recoveryTimer = window.setTimeout(() => (editor.editing ? scheduleRecovery() : writeDraft()), RECOVERY_DELAY_MS)
   }
 
   const resize = () => {
@@ -208,7 +242,13 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     quality = qualitySelect.value as Quality
     saveQuality(quality)
     engine.setQuality(quality)
+    assets.setQuality(quality)
     resize()
+  })
+  skySelect.addEventListener('change', () => {
+    const sky = skySelect.value as SkyKey
+    saveSky(sky)
+    assets.setSky(sky)
   })
   labSelect.addEventListener('change', () => engine.showLab(labSelect.value === 'on'))
 
@@ -216,7 +256,16 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   sunHeight.addEventListener('input', sendSun)
   sunTurn.addEventListener('input', sendSun)
   sendSun()
-  const sendExposure = () => engine.setExposure(Number(exposure.value))
+  let skyExposureEv = 0
+  assets.onSkyChange = (active, elevation, exposureEv) => {
+    sunHeight.disabled = active
+    sunHeight.title = active ? 'The photographed sky sets the sun height. Choose “Simple” sky to change it.' : ''
+    if (active && elevation !== null) sunHeight.value = String(Math.round(elevation * 2) / 2)
+    skyExposureEv = exposureEv
+    sendSun()
+    sendExposure()
+  }
+  const sendExposure = () => engine.setExposure(Number(exposure.value) + skyExposureEv)
   exposure.addEventListener('input', sendExposure)
   sendExposure()
 
@@ -227,6 +276,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   }
 
   const loadDocument = (document: ProjectDocument, projectId: string | null, savedState: boolean) => {
+    editor.settle()
     const result = engine.load(JSON.stringify(document))
     if (!result.ok) {
       setSaveStatus(result.message || 'That project could not be opened.', 'bad')
@@ -399,6 +449,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   })
   byId<HTMLButtonElement>('btn-new').addEventListener('click', () => {
     if (!status.saved && !confirm('Start a new project? Unsaved changes to this one will be lost.')) return
+    editor.settle()
     engine.newDocument(30, 24)
     documentGeneration++
     status.projectId = null
@@ -529,6 +580,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       status.features = featureNames(event.features)
       status.maxTextureDimension2D = event.maxTextureDimension2D
       document.body.classList.remove('loading')
+      assets.attach()
     } else if (event.type === 'frame') {
       status.frames = event.frame + 1
       status.width = event.width
@@ -568,7 +620,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       }
     } else if (event.type === 'lost') {
       status.state = 'lost'
-      editor.cancelDrag()
+      editor.settle()
       lostCard.hidden = false
       byId<HTMLButtonElement>('btn-restart').focus()
       if (status.capture.state === 'rendering') {
@@ -585,6 +637,11 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     status.lastPick = editor.lastPick
     engine.input(cameraInput.take())
     engine.frame(now)
+    editor.updateOverlay()
+    status.level = editor.level
+    status.view = editor.view
+    status.tool = editor.placer.active ? 'place' : editor.tools.tool
+    status.rooms = editor.rooms
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
