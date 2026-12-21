@@ -251,6 +251,7 @@ export class FoxLakeTown implements GameExtension {
     host.ctx.resolution.setCap(d.lines)
     this.culler.setReach(d.cullReach)
     host.foliage.grass.setRange(d.grass)
+    host.foliage.grass.setFullness(d.grassFull)
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
