@@ -45,7 +45,7 @@ export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onCle
       <div className="sdk-stat"><small>Realized P&amp;L</small><strong className={realized >= 0 ? 'sdk-up' : 'sdk-down'}>{signedMoney(realized)}</strong></div>
       <div className="sdk-stat"><small>Hit rate · ROI</small><strong>{settled.length ? `${pct(wins / settled.length, 0)} · ${pct(staked ? realized / staked : 0, 1)}` : '—'}</strong></div>
     </div>
-    <p className="sdk-note" style={{ marginBottom: 8 }}>Paper tickets only. Nothing here reaches Kalshi; marks use the best bid on each open leg, and a slip settles when its matchups finish on the sim board.</p>
+    <p className="sdk-note" style={{ marginBottom: 8 }}>Paper tickets only. Nothing here reaches Kalshi; marks use the best bid on each open leg, and a slip settles when ESPN shows its matchups final.</p>
     {error ? <div className="sdk-warn" role="alert">{error}</div> : null}
     <div className="sdk-table-wrap" style={{ marginBottom: 12 }}>
       <table className="sdk-table">

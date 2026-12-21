@@ -4,6 +4,7 @@ import { feePerContract } from '../orderbook'
 import type { ProLeague } from './leagues'
 import { eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote, type MarketKind } from './markets'
 import { expectedScores, fitScoring, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame, type ScoringModel, type ScoreSimulation } from './scoring'
+import { rankResearch, researchTennis, type TennisResearch } from './research'
 import { nameKey, predictTennis, rateTennis, type Last10, type TennisMatch, type TennisPrediction } from './tennis'
 
 export interface WeatherReading { tempF: number; windMph: number; precipMm: number }
@@ -115,6 +116,8 @@ export interface FairBoard {
   rows: FairRow[]
   events: FairEvent[]
   tennis: TennisCard[]
+  /** Every priced tennis matchup researched for mispricing, best first. */
+  research: TennisResearch[]
   diagnostics: LeagueDiagnostics[]
   unmatched: number
 }
@@ -293,6 +296,7 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
     })
   }
   const byEvent = new Map(fixtures.map(match => [match.event ?? match.id, match]))
+  const books = new Map<string, { quote: KalshiQuote; yesIs: 1 | 2 }[]>()
   for (const { quote, kind } of input.quotes) {
     let match: TennisMatch | undefined
     let yesIs: 1 | 2 | null = null
@@ -316,6 +320,7 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
       const other = yesIs === 1 ? match.p2.short : match.p1.short
       const top = prediction.simulation.setScores[0]
       board.rows.push(...quoteRows({ ...base, projection: top ? `Likeliest ${top.score} (${Math.round(top.share * 100)}%)` : '' }, quote, p, `${name} to win`, `${other} to win`))
+      books.set(match.id, [...(books.get(match.id) ?? []), { quote, yesIs }])
       if (quote.yesAsk !== null) {
         if (yesIs === 1) card.ask1 = quote.yesAsk
         else card.ask2 = quote.yesAsk
@@ -333,11 +338,18 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
     else if (card.ask2 !== null && card.ask2 < 0.5 && 1 - pA - card.ask2 >= 0.07) card.underdog = 2
     board.tennis.push(card)
   }
+  const researched: TennisResearch[] = []
+  for (const match of fixtures) {
+    const prediction = predictions.get(match.id)
+    const sided = books.get(match.id)
+    if (prediction && sided?.length) researched.push(researchTennis(ratings, input.matches, match, prediction, now, sided, league.key))
+  }
+  board.research = rankResearch([...board.research, ...researched])
 }
 
 /** Prices every league: fits the scoring model, simulates every open matchup, rates tennis players, then turns each matched Kalshi quote into two rows. */
 export function buildFairBoard(input: BoardInput): FairBoard {
-  const board: FairBoard = { rows: [], events: [], tennis: [], diagnostics: [], unmatched: 0 }
+  const board: FairBoard = { rows: [], events: [], tennis: [], research: [], diagnostics: [], unmatched: 0 }
   const trials = input.trials ?? 20000
   for (const league of input.team) priceTeamLeague(league, input.now, trials, board)
   for (const league of input.tennis) priceTennisLeague(league, input.now, board)

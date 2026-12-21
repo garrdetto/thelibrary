@@ -2916,3 +2916,5 @@ html:has(.site-ribbon .ribbon-item:not([hidden])){--tl-ribbon-h:calc(42px + env(
 @media(hover:none){.chat-history-actions{opacity:1}}
 @media(max-width:650px){.chat-history{padding-top:12px}.chat-history-current{display:none}.chat-history-panel{width:100%}}
 @media(prefers-reduced-motion:reduce){.chat-history-panel{animation:none}}
+html[data-standalone] .site-ribbon{display:none!important}
+html[data-standalone] body{--tl-ribbon-h:0px}

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { LoaderCircle, TriangleAlert } from 'lucide-react'
 import { DEFAULT_REQUEST, rangeLegs, simulateCombo } from '@/lib/sports-desk/combos'
-import { fetchKalshiBook, fetchKalshiMarkets, fetchTickets, loadBooks, postTickets, runCombos, runSwap, type KalshiMarketRow, type Ticket, type TicketLeg } from '@/lib/sports-desk/client'
+import { fetchKalshiBook, fetchKalshiMarkets, fetchTickets, postTickets, runCombos, runSwap, type KalshiMarketRow, type Ticket, type TicketLeg } from '@/lib/sports-desk/client'
 import type { SportBook } from '@/lib/sports-desk/engine'
 import { hashSeed } from '@/lib/sports-desk/math'
-import { buildLegs, createDesk, homeProbability, tickDesk, TICK_MS, type DeskState } from '@/lib/sports-desk/market'
+import { buildLegs, homeProbability, type DeskState } from '@/lib/sports-desk/market'
 import { bidsFor } from '@/lib/sports-desk/orderbook'
 import { buildRealDesk } from '@/lib/sports-desk/real'
 import { loadRealSport, refreshBooks, refreshSlate, type RealSport } from '@/lib/sports-desk/realBoard'
@@ -55,14 +55,10 @@ function markTicket(ticket: Ticket, matchups: Map<string, Matchup>): Mark | null
   return { value, pnl: ticket.contracts * value - ticket.stake, live }
 }
 
-export default function SportsDesk() {
+export default function SportsDesk({ standalone = false }: { standalone?: boolean }) {
   const seed = useMemo(() => Math.floor(Date.now() / 86_400_000), [])
   const session = useMemo(sessionKey, [])
-  const [books, setBooks] = useState<Record<SportId, SportBook> | null>(null)
-  const [loading, setLoading] = useState<{ share: number; label: string }>({ share: 0, label: 'Building leagues' })
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [simDesk, setDesk] = useState<DeskState | null>(null)
-  const [board, setBoard] = useState<'sim' | 'real'>('sim')
+  const board = 'real' as const
   const [real, setReal] = useState<Partial<Record<SportId, RealSport>>>({})
   const [realProgress, setRealProgress] = useState<{ sport: SportId; share: number } | null>(null)
   const [realErrors, setRealErrors] = useState<Partial<Record<SportId, string>>>({})
@@ -71,7 +67,6 @@ export default function SportsDesk() {
   const [realClock, setRealClock] = useState(() => Date.now())
   const realStarted = useRef(false)
   const realPrevious = useRef<DeskState | undefined>(undefined)
-  const [tickMs, setTickMs] = useState<number | null>(null)
   const [bankroll, setBankroll] = useState(DEFAULT_REQUEST.bankroll)
   const [kelly, setKelly] = useState(DEFAULT_REQUEST.kellyMultiplier)
   const [request, setRequest] = useState<ComboRequest>(DEFAULT_REQUEST)
@@ -94,33 +89,11 @@ export default function SportsDesk() {
   const [trayMessage, setTrayMessage] = useState<string | null>(null)
   const [full, setFull] = useState(false)
   const [syncing, setSyncing] = useState(false)
-  const [source, setSource] = useState<'sim' | 'kalshi'>('sim')
+  const [source, setSource] = useState<'board' | 'kalshi'>('board')
   const [kalshi, setKalshi] = useState<{ sport: SportId; markets: KalshiMarketRow[]; loading: boolean; error: string | null; fetchedAt: string | null; latency: number | null }>({ sport: 'NBA', markets: [], loading: false, error: null, fetchedAt: null, latency: null })
   const settling = useRef(new Set<string>())
   const voided = useRef(false)
   const root = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    loadBooks(seed, (share, label) => { if (!cancelled) setLoading({ share, label: label ? `Trained ${label}` : 'Training models' }) })
-      .then(result => {
-        if (cancelled) return
-        setBooks(result)
-        setDesk(createDesk(seed, Date.now(), result))
-      })
-      .catch(error => { if (!cancelled) setLoadError(error instanceof Error ? error.message : 'The models could not be built.') })
-    return () => { cancelled = true }
-  }, [seed])
-
-  useEffect(() => {
-    if (!books) return
-    const timer = window.setInterval(() => {
-      const started = performance.now()
-      setDesk(current => current ? tickDesk(current, Date.now()) : current)
-      setTickMs(Math.max(1, Math.round(performance.now() - started)))
-    }, TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [books])
 
   const refreshTickets = useCallback(async () => {
     try {
@@ -133,7 +106,7 @@ export default function SportsDesk() {
   useEffect(() => { void refreshTickets() }, [refreshTickets])
 
   useEffect(() => {
-    if (board !== 'real' || realStarted.current) return
+    if (realStarted.current) return
     realStarted.current = true
     void (async () => {
       for (const sport of SPORT_IDS) {
@@ -150,10 +123,9 @@ export default function SportsDesk() {
       }
       setRealProgress(null)
     })()
-  }, [board])
+  }, [])
 
   useEffect(() => {
-    if (board !== 'real') return
     let busy = false
     const timer = window.setInterval(() => {
       if (busy) return
@@ -174,7 +146,7 @@ export default function SportsDesk() {
       })()
     }, 15_000)
     return () => window.clearInterval(timer)
-  }, [board, real, orderBooks])
+  }, [real, orderBooks])
 
   const realDesk = useMemo(() => {
     const loaded = Object.values(real).filter((item): item is RealSport => Boolean(item))
@@ -190,9 +162,9 @@ export default function SportsDesk() {
     realPrevious.current = next
     return next
   }, [real, orderBooks, realClock])
-  const desk = board === 'real' ? realDesk : simDesk
-  const activeBooks = (board === 'real' ? realDesk.books : books) ?? ({} as Record<SportId, SportBook>)
-  const allMatchups = useMemo(() => new Map([...(simDesk?.matchups ?? []), ...realDesk.matchups].map(matchup => [matchup.id, matchup])), [simDesk, realDesk])
+  const desk = realDesk
+  const activeBooks = (realDesk.books ?? {}) as Record<SportId, SportBook>
+  const allMatchups = useMemo(() => new Map(realDesk.matchups.map(matchup => [matchup.id, matchup])), [realDesk])
 
   const matchups = useMemo(() => new Map((desk?.matchups ?? []).map(matchup => [matchup.id, matchup])), [desk])
   const legs = useMemo(() => desk ? buildLegs(desk, bankroll, kelly) : [], [desk, bankroll, kelly])
@@ -213,18 +185,18 @@ export default function SportsDesk() {
   }, [tickets, allMatchups])
 
   useEffect(() => {
-    if (!simDesk || voided.current) return
+    if (voided.current) return
+    const stale = tickets.filter(ticket => ticket.status === 'open' && ticket.source === 'sim')
+    if (!stale.length) return
     voided.current = true
-    const stale = tickets.filter(ticket => ticket.status === 'open' && ticket.source === 'sim' && !ticket.id.startsWith(`${session}-`))
-    if (!stale.length) { voided.current = false; return }
     void Promise.all(stale.map(ticket => postTickets({ action: 'settle', id: ticket.id, status: 'void', pnl: 0, legs: ticket.legs })))
       .then(results => { const last = results[results.length - 1]; if (last) setTickets(last) })
-      .catch(() => undefined)
-  }, [simDesk, tickets, session])
+      .catch(() => { voided.current = false })
+  }, [tickets])
 
   useEffect(() => {
     for (const ticket of tickets) {
-      if (ticket.status !== 'open' || (ticket.source === 'sim' && !ticket.id.startsWith(`${session}-`)) || settling.current.has(ticket.id)) continue
+      if (ticket.status !== 'open' || ticket.source === 'sim' || settling.current.has(ticket.id)) continue
       const results = ticket.legs.map(leg => { const matchup = allMatchups.get(leg.matchupId); return matchup && (matchup.ticker === leg.ticker || matchup.ticker.startsWith('ESPN-')) ? legResult(matchup, leg.side) : null })
       const lost = results.includes('lost')
       const won = results.every(result => result === 'won')
@@ -235,7 +207,7 @@ export default function SportsDesk() {
         .then(setTickets)
         .catch(error => { settling.current.delete(ticket.id); setTicketError(error instanceof Error ? error.message : 'A ticket could not be settled.') })
     }
-  }, [allMatchups, tickets, session])
+  }, [allMatchups, tickets])
 
   const generate = useCallback(async () => {
     if (!desk || running) return
@@ -285,7 +257,7 @@ export default function SportsDesk() {
         action: 'add',
         tickets: chosen.map(slip => ({
           id: ticketId(session),
-          source: board === 'real' ? 'kalshi' : 'sim',
+          source: 'kalshi',
           stake: Math.round(contractsFor(slip) * slip.combo.stats.costPerContract * 100) / 100,
           contracts: contractsFor(slip),
           costPerContract: slip.combo.stats.costPerContract,
@@ -363,14 +335,16 @@ export default function SportsDesk() {
     return () => { document.body.style.overflow = previous }
   }, [full])
 
-  if (!books || !simDesk || !desk) {
-    return <div className="sdk" style={{ display: 'grid', gridTemplateRows: '1fr' }}>
+  const loadedReal = Object.values(real).filter((item): item is RealSport => Boolean(item))
+  if (!loadedReal.length) {
+    const failed = SPORT_IDS.every(sport => realErrors[sport])
+    return <div className={`sdk${standalone ? ' is-page' : ''}`} style={{ display: 'grid', gridTemplateRows: '1fr' }}>
       <div className="sdk-loading" role="status">
-        {loadError ? <><TriangleAlert size={20} className="sdk-down" aria-hidden/><strong>{loadError}</strong></> : <>
+        {failed ? <><TriangleAlert size={20} className="sdk-down" aria-hidden/><strong>ESPN could not be read for any sport right now.</strong><span>Reload the page to try again.</span></> : <>
           <LoaderCircle size={20} className="spin" aria-hidden/>
-          <strong>{loading.label}…</strong>
-          <div className="sdk-progress"><span style={{ width: `${Math.round(loading.share * 100)}%` }}/></div>
-          <span>Simulating six leagues, rating every team with Glicko-2 and training the boosted models</span>
+          <strong>Reading {realProgress?.sport ?? 'ESPN'} results…</strong>
+          <div className="sdk-progress"><span style={{ width: `${Math.round((realProgress?.share ?? 0) * 100)}%` }}/></div>
+          <span>Rating every real team from ESPN results with Glicko-2 and the boosted model, then pricing them on Kalshi's live books</span>
         </>}
       </div>
     </div>
@@ -379,15 +353,10 @@ export default function SportsDesk() {
   const live = desk.matchups.filter(matchup => matchup.state === 'LIVE').length
   const open = desk.matchups.filter(matchup => matchup.state !== 'FINAL').length
   const stagedKeys = new Set(staged.map(slip => slip.key))
-  const loadedReal = Object.values(real).filter((item): item is RealSport => Boolean(item))
-  const feed = board === 'real'
-    ? { source: 'real' as const, connected: loadedReal.length > 0, latency: realLatency, tick: desk.tick }
-    : source === 'sim'
-      ? { source, connected: true, latency: tickMs, tick: desk.tick }
-      : { source, connected: !kalshi.error && kalshi.fetchedAt !== null, latency: kalshi.latency, tick: desk.tick }
+  const feed = { source: 'real' as const, connected: loadedReal.length > 0, latency: realLatency, tick: desk.tick }
 
-  return <div ref={root} tabIndex={-1} className={`sdk${full ? ' is-full' : ''}`} onKeyDown={onKey} aria-label="Quant sports desk">
-    <DeskHeader board={board} onBoard={next => { setBoard(next); setCombos([]); setStaged([]); setDraft([]); setTarget(null); setGame(null) }} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing}
+  return <div ref={root} tabIndex={-1} className={`sdk${standalone ? ' is-page' : ''}${full ? ' is-full' : ''}`} onKeyDown={onKey} aria-label="Quant sports desk">
+    <DeskHeader standalone={standalone} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing}
       onBankroll={setBankroll} onKelly={setKelly} onSync={() => void sync()} onFull={() => setFull(value => !value)}/>
     <div className="sdk-body">
       <ControlRail request={request} counts={counts} eligible={eligibleCount} running={running} progress={progress} note={note}
@@ -397,7 +366,7 @@ export default function SportsDesk() {
           {TABS.map((item, position) => <button key={item.id} type="button" role="tab" id={`sdk-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="sdk-pane" onClick={() => setTab(item.id)}>{item.label}<kbd>{position + 1}</kbd></button>)}
         </div>
         <div className="sdk-pane" id="sdk-pane" role="tabpanel" aria-labelledby={`sdk-tab-${tab}`}>
-          {board === 'real' ? <RealBanner real={real} errors={realErrors} progress={realProgress} desk={desk}/> : null}
+          <RealBanner real={real} errors={realErrors} progress={realProgress} desk={desk}/>
           {tab === 'combos' ? (combos.length ? <>
             <p className="sdk-note" style={{ marginBottom: 8 }}>{combos.length} slip{combos.length === 1 ? '' : 's'} solved at tick {count(generatedAt ?? 0)}; prices and probabilities shown are from that moment. Press G or SYNC to re-solve.</p>
             <div className="sdk-grid">

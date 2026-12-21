@@ -1,6 +1,7 @@
 .sdk{--sdk-void:#06090f;--sdk-panel:#0d131f;--sdk-raised:#141c2b;--sdk-line:#1e293b;--sdk-line-2:#26344b;--sdk-text:#d7e0ee;--sdk-dim:#8090a8;--sdk-faint:#55637a;--sdk-up:#10b981;--sdk-up-soft:rgba(16,185,129,.14);--sdk-down:#f43f5e;--sdk-down-soft:rgba(244,63,94,.14);--sdk-amber:#f59e0b;--sdk-blue:#38bdf8;--sdk-violet:#a78bfa;--sdk-mono:'TL Fox Dollar','JetBrains Mono','SFMono-Regular',ui-monospace,Menlo,Consolas,monospace;
   position:relative;display:grid;grid-template-rows:48px minmax(0,1fr) auto;height:min(920px,calc(100dvh - 120px));min-height:640px;background:var(--sdk-void);color:var(--sdk-text);border:1px solid var(--sdk-line);border-radius:10px;overflow:hidden;font:13px/1.35 var(--sdk-mono);font-variant-numeric:tabular-nums}
 .sdk.is-full{position:fixed;inset:0;z-index:1200;height:100dvh;border-radius:0;border:0}
+.sdk.is-page{height:100dvh;min-height:100dvh;border:0;border-radius:0}
 .sdk *{box-sizing:border-box}
 .sdk button,.sdk input,.sdk select{font:inherit;color:inherit}
 .sdk button{cursor:pointer}
@@ -202,6 +203,6 @@
 .sdk-plays li{display:grid;grid-template-columns:64px 1fr auto;gap:6px;padding:4px 6px;border:1px solid var(--sdk-line);border-radius:4px;background:var(--sdk-void)}
 .sdk-plays li.is-scoring{border-color:rgba(16,185,129,.45)}
 @media(max-width:1300px){.sdk-sb-body.has-detail{grid-template-columns:1fr}.sdk-sb-detail{position:static;order:-1}.sdk-sb-detail .sdk-drawer-body{max-height:none}}
-@media(max-width:1100px){.sdk-body{grid-template-columns:1fr}.sdk-rail{border-right:0;border-bottom:1px solid var(--sdk-line);max-height:none}.sdk{height:auto;grid-template-rows:48px auto auto}.sdk-center{min-height:560px}.sdk-tray-body{grid-template-columns:1fr}}
+@media(max-width:1100px){.sdk.is-page{height:auto}.sdk-body{grid-template-columns:1fr}.sdk-rail{border-right:0;border-bottom:1px solid var(--sdk-line);max-height:none}.sdk{height:auto;grid-template-rows:48px auto auto}.sdk-center{min-height:560px}.sdk-tray-body{grid-template-columns:1fr}}
 @media(max-width:650px){.sdk-kpis{grid-template-columns:repeat(2,1fr)}.sdk-split{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.sdk *{animation:none!important;transition:none!important}}
