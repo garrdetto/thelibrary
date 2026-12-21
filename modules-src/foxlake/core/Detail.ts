@@ -8,7 +8,7 @@
  * same at both levels.
  *
  * High is the sharp picture: edges smoothed with 4x multisampling (MSAA) like Home Builder's, grass out to 140 % of its
- * usual reach (about 118 m) and full trees kept to 160 m with low trees out to 820 m, just inside where town cells are
+ * usual reach (about 118 m) with whole clumps drawn 60 % farther before they thin out, and full trees kept to 200 m with low trees out to 820 m, just inside where town cells are
  * switched off, with cascaded sun shadows (soft-edged, on the grass and leaves too) and a stronger sun.
  */
 
@@ -21,6 +21,8 @@ export interface DetailSettings {
   cullReach: number
   /** Share of the grass's usual reach. */
   grass: number
+  /** How far whole grass clumps reach before they thin out, as a share of the usual distance (`GrassField.setFullness`). */
+  grassFull: number
   /** Trees swap to their low model and then out at these distances, metres. */
   treeLow: number
   treeOut: number
@@ -34,8 +36,8 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, shadows: true, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, grassFull: 1, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, grassFull: 1.6, treeLow: 200, treeOut: 820, bloom: true, msaa: 4, shadows: true, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'

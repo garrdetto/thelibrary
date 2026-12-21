@@ -59,6 +59,8 @@ export class GrassField {
   private restored: Nullable<Observer<AbstractEngine>>
   /** How far the grass reaches, as a share of `GRASS`'s distances (a host's lighter detail level draws less of it). */
   private range = 1
+  /** How far the fuller blade tiers reach, as a share of `GRASS.near` and `GRASS.mid` (a host's best detail level draws whole clumps farther). */
+  private fullness = 1
 
   constructor(private readonly ctx: EngineContext, terrain: Terrain, private readonly template: Mesh, private readonly shading: FoliageShading, holes: readonly GrassHole[], lakeLook = false) {
     this.builder = new GrassBuilder(terrain, holes, lakeLook)
@@ -81,6 +83,16 @@ export class GrassField {
     this.range = k
     this.shading.fade.z = GRASS.fadeStart * k
     this.shading.fade.w = 1 / ((GRASS.fadeEnd - GRASS.fadeStart) * k)
+    this.settled = false
+    this.scanned.set(1e9, 0, 1e9)
+  }
+
+  /** Draws whole clumps out to `share` of their usual distance, and the thinned ones a little farther (1 to 2). */
+  setFullness(share: number): void {
+    const k = Math.max(1, Math.min(2, share))
+    if (k === this.fullness) return
+    this.fullness = k
+    for (const chunk of this.chunks) chunk.tier = -1
     this.settled = false
     this.scanned.set(1e9, 0, 1e9)
   }
@@ -162,8 +174,8 @@ export class GrassField {
       const chunk = this.chunks[i]
       const d = Math.hypot((chunk.cx + 0.5) * size - center.x, (chunk.cz + 0.5) * size - center.z)
       let tier = chunk.tier
-      const near = GRASS.near * this.range
-      const mid = GRASS.mid * this.range
+      const mid = Math.min(GRASS.mid * this.range * (1 + (this.fullness - 1) * 0.5), GRASS.fadeStart * this.range)
+      const near = Math.min(GRASS.near * this.range * this.fullness, mid - LOD_SLACK * 2)
       if (tier < 0) tier = d < near ? 0 : d < mid ? 1 : 2
       else if (tier === 0 && d > near + LOD_SLACK) tier = 1
       else if (tier === 1 && d < near - LOD_SLACK) tier = 0
