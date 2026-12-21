@@ -114,6 +114,27 @@ export function withFrontstretchScorers(layout: DellsLayout, b: Bends): DellsLay
   return { ...layout, items }
 }
 
+const DELLS_PHOTO_BOOTH = 'pressbox'
+const DELLS_PHOTO_PAVILION = 'frontstretch-entry'
+
+export function dellsRaceSceneLayout(layout: DellsLayout, b: Bends): DellsLayout {
+  const restored = withFrontstretchScorers(layout, b)
+  const isScorer = (it: SceneryItem) => it.kind === 'pressbox' && it.lat > b.HW && it.q < 1
+  const scorer = restored.items!.find(it => isScorer(it) && it.id === DELLS_PHOTO_BOOTH)
+    ?? restored.items!.filter(isScorer).sort((a, z) => Math.abs(a.q - 0.6) - Math.abs(z.q - 0.6))[0]
+  const items = restored.items!.map(it => {
+    if (it === scorer) return { ...it, name: 'Scorers’ booth', q: it.q === 0.5 ? 0.64 : it.q, w: Math.max(24, Math.min(37, it.w)), d: 6.5, h: 4.2, color: '#65472e' }
+    if (isScorer(it) && it.id.startsWith('pressbox-') && it.color.toLowerCase() === '#cb7b0b') {
+      return { ...it, w: Math.min(it.w, 19), d: Math.min(it.d, 7), h: 2.8, color: '#403e30' }
+    }
+    return it
+  })
+  if (!items.some(it => it.id === DELLS_PHOTO_PAVILION)) {
+    items.push({ id: DELLS_PHOTO_PAVILION, kind: 'building', name: 'Front-stretch pavilion', q: 0.5, lat: hillFoot(b) + 19, yaw: 0, w: 8.4, d: 5.4, h: 2.75, rise: 0, color: '#304538', surface: 'concrete' })
+  }
+  return { ...restored, items, metal: { ...layout.metal, height: layout.metal.height * 0.7 } }
+}
+
 /** The items the scenery builds: the layout's own, less any drawn inside the track (the infield is built from the
  * real track's aerial photo instead, the owner 2026-11-30). */
 export function shownItems(layout: DellsLayout, b: Bends): SceneryItem[] {

@@ -12,7 +12,8 @@ import { pavement, dellsModels } from '../dells-models.js';
 import { smoothPaint, dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
-import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns } from '../dells-raceway.js';
+import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns, DELLS_TURN_EDGE } from '../dells-raceway.js';
+import { dellsGrassSurface, makeDellsGrass } from '../dells-grass.js';
 import { DELLS_LAYOUT, normalizeDellsLayout, quarterOf } from '../shared/DellsScenery';
 import { dellsTrackPaint } from '../dells-paint.js';
 import { dellsGrassTexture, planar } from '../dells-geo.js';
@@ -1109,6 +1110,13 @@ const flagMat=new THREE.MeshBasicMaterial({color:0xffcc00,side:DS});
 details?.finish();
 const BATCH=new URLSearchParams(location.search).get('batch')!=='0';
 if(BATCH)batchStatic(scene,[sky,skyDay,clouds]);
+const dellsGrass=dellsRace&&DELLS_SET?makeDellsGrass({P,HW,center,sample(s,lat){
+  if(lat>HW)return DELLS_SET.inPits(s,lat)?null:DELLS_SET.ground(s,lat)-0.02;
+  const apron=(DELLS_EDGE?.k(s)||0)*(DELLS_TURN_EDGE.strip+DELLS_TURN_EDGE.dirt);
+  return dellsGrassSurface(DELLS_SET.infield,HW,s,lat,apron);
+}}):null;
+if(dellsGrass)scene.add(dellsGrass.root);
+
 let parkScenery=null;
 
 await bootStep('setting up the infield',0.68);
@@ -2103,6 +2111,7 @@ function setResolution(){
 }
 function applyQuality(){
   if(!READY)return;const q=quality;
+  dellsGrass?.setQuality(q);
   setResolution();
   const sh=q!=='low';if(renderer.shadowMap.enabled!==sh){renderer.shadowMap.enabled=sh;scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true);});}
   const ms=dellsHD()?4096:q==='high'?2048:1024;if(sun.shadow.mapSize.x!==ms){sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
@@ -2235,7 +2244,7 @@ function frame(now){
   if(LABT){if(LABT.replaying())LABT.replayFrame(dt);LABT.hud(dt);}
   aiPracticeFrame();
   cars.forEach(c=>carVisual(c,dt));if(menuCar&&menuCar.m.root.visible)carVisual(menuCar,dt);
-  updSparks(dt);updSmoke(dt);updCamera(dt);audioUpdate();netTick(dt);
+  updSparks(dt);updSmoke(dt);updCamera(dt);dellsGrass?.update(camera.position.x,camera.position.z);audioUpdate();netTick(dt);
   if(mode==='race'||mode==='paused'){spotter(dt);hudT+=dt;if(hudT>0.1){hudT=0;hudUpdate();}speedHud();}
   if(simOn){pylonT+=dt;if(pylonT>0.5){pylonT=0;drawPylon(standings());}}
   const focus=player&&simOn?player:menuCar;

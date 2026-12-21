@@ -84,3 +84,16 @@ test('Dells race scenery puts the scorers above the start line and restores miss
   const ownerBooth = { ...booth, id: 'my-pressbox', q: 0.6, w: 12 }
   assert.deepEqual(withFrontstretchScorers({ ...DELLS_LAYOUT, items: [ownerBooth] }, b).items, [ownerBooth])
 })
+
+test('Dells race scene reduces the grandstand height by 30% without shrinking the footprint or editing the saved layout', async () => {
+  const { dellsRaceSceneLayout } = await import('../shared/DellsScenery')
+  for (const height of [20, 11.5]) {
+    const saved = { ...DELLS_LAYOUT, metal: { ...DELLS_LAYOUT.metal, height } }
+    const race = dellsRaceSceneLayout(saved, b)
+    assert.equal(race.metal.height, height * 0.7)
+    assert.equal(race.metal.width, saved.metal.width)
+    assert.equal(saved.metal.height, height)
+    assert.ok(race.items!.some(i => i.id === 'frontstretch-entry'))
+    assert.ok(race.items!.some(i => i.name === 'Scorers’ booth' && i.q > 0.5 && i.color === '#65472e'))
+  }
+})

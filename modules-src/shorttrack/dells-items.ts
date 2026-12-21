@@ -129,6 +129,54 @@ function lapSiding(color: string) {
   return new THREE.MeshStandardMaterial({ color, map, roughness: 1, metalness: 0 })
 }
 
+function frontstretchScorers(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const W = it.w, D = it.d, H = it.h, front = -D / 2, sill = H * 0.44, winH = H * 0.36
+  const wood = mat(ctx, 'dellsScorersWood', () => lapSiding('#65472e'))
+  const roof = mat(ctx, 'dellsScorersRoof', () => matte(0xc2c1b5))
+  const trim = mat(ctx, 'dellsScorersTrim', () => matte(0x89816d))
+  const dark = mat(ctx, 'dellsScorersDark', () => matte(0x393a30))
+  const window = mat(ctx, 'dellsScorersGlass', () => ctx.glassMat)
+  part(g, new THREE.BoxGeometry(W - 0.2, 0.85, D - 0.15), dark, 0, -0.38, 0)
+  part(g, new THREE.BoxGeometry(W, sill, D), wood, 0, sill / 2, 0)
+  part(g, new THREE.BoxGeometry(W, H - sill - winH, D), wood, 0, (H + sill + winH) / 2, 0)
+  part(g, new THREE.BoxGeometry(W, winH, 0.16), wood, 0, sill + winH / 2, D / 2 - 0.08)
+  for (const x of [-W / 2 + 0.075, W / 2 - 0.075]) part(g, new THREE.BoxGeometry(0.15, winH, D), wood, x, sill + winH / 2, 0)
+  const bays = [0.23, 0.18, 0.15, 0.21, 0.23]
+  let x = -W / 2
+  for (const [i, share] of bays.entries()) {
+    const span = W * share, solid = i === 0 ? 0.24 : 0.13, jamb = span * solid
+    part(g, new THREE.BoxGeometry(jamb, winH, 0.17), wood, x + jamb / 2, sill + winH / 2, front + 0.085)
+    part(g, new THREE.BoxGeometry(span - jamb, winH, 0.065), window, x + (span + jamb) / 2, sill + winH / 2, front + 0.105)
+    for (const frac of [solid, (1 + solid) / 2, 1]) part(g, new THREE.BoxGeometry(0.085, winH, 0.08), trim, x + frac * span, sill + winH / 2, front + 0.053)
+    x += span
+  }
+  for (const y of [sill, sill + winH]) part(g, new THREE.BoxGeometry(W + 0.05, 0.095, 0.21), trim, 0, y, front - 0.015)
+  const cap = part(g, new THREE.BoxGeometry(W + 1.25, 0.17, D + 1.45), roof, 0, H + 0.07, -0.25)
+  cap.rotation.x = -0.035
+  part(g, new THREE.BoxGeometry(W + 1.25, 0.2, 0.1), dark, 0, H - 0.035, front - 0.93)
+}
+
+function frontstretchPavilion(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
+  const W = it.w, D = it.d, H = it.h, rise = 1.38
+  const walls = mat(ctx, 'frontstretchGreenWall', () => lapSiding('#405044'))
+  const roof = mat(ctx, 'frontstretchGreenRoof', () => matte(0x28392f))
+  const dark = mat(ctx, 'frontstretchDoor', () => matte(0x28332c))
+  part(g, new THREE.BoxGeometry(W, H, D), walls, 0, H / 2, 0)
+  for (const z of [-D / 2, D / 2]) {
+    const gable = new THREE.BufferGeometry()
+    gable.setAttribute('position', new THREE.Float32BufferAttribute([-W / 2, H, z, W / 2, H, z, 0, H + rise, z], 3))
+    gable.computeVertexNormals()
+    const m = mat(ctx, 'frontstretchGableEnd', () => new THREE.MeshStandardMaterial({color:0x34463b,side:THREE.DoubleSide,roughness:1}))
+    part(g, gable, m, 0, 0, 0)
+  }
+  for (const side of [-1, 1]) {
+    const sheet = part(g, new THREE.BoxGeometry(Math.hypot(W / 2, rise) + 0.4, 0.11, D + 0.74), roof, side * W / 4, H + rise / 2 + 0.04, 0)
+    sheet.rotation.z = -side * Math.atan2(rise, W / 2)
+  }
+  part(g, new THREE.BoxGeometry(1.25, 2.15, 0.08), dark, -W * 0.29, 1.075, -D / 2 - 0.04)
+  part(g, new THREE.BoxGeometry(W * 0.41, 0.92, 0.08), ctx.glassMat, W * 0.17, 1.57, -D / 2 - 0.045)
+}
+
 function pressbox(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const wall = mat(ctx, `lapSiding${it.color}`, () => lapSiding(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
   const trim = mat(ctx, 'pbTrim', () => matte(0xf2f2ee)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
@@ -157,7 +205,9 @@ const BUILDERS = { building, spotter, concession, pressbox, parking: surfacePad,
 /** One placed item as a group at its spot, standing on the levelled ground (`base` is the wall-top walkway height). */
 export function buildItem(it: SceneryItem, layout: DellsLayout, b: Bends, base: (s: number) => number, ctx: Ctx): THREE.Group {
   const g = new THREE.Group(), pose = itemPose(it, b)
-  BUILDERS[it.kind](g, it, ctx)
+  if (it.id === 'frontstretch-entry') frontstretchPavilion(g, it, ctx)
+  else if (it.kind === 'pressbox' && it.name === 'Scorers’ booth') frontstretchScorers(g, it, ctx)
+  else BUILDERS[it.kind](g, it, ctx)
   const y = it.kind === 'infield' || it.kind === 'parking' ? 0.05 : 0
   g.position.set(pose.x, itemBaseY(it, base(it.q), layout, b) + y, pose.z); g.rotation.y = pose.yaw
   g.userData.itemId = it.id

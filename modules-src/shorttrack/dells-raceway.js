@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, shownItems, itemPose, trackPoint, withFrontstretchScorers } from './shared/DellsScenery';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, shownItems, itemPose, trackPoint, dellsRaceSceneLayout } from './shared/DellsScenery';
 import { buildDellsItems, buildItem } from './dells-items';
 import { buildDellsInfield } from './dells-infield.js';
 import { canvasTexture, faceUp, planar, seeded, sheetGeometry, bothSides } from './dells-geo.js';
@@ -187,7 +187,7 @@ export function dellsApron({ addMesh, ribbon, center, heightAt, P, L, TURN, HW, 
  */
 export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, TURN, HW, S_LINE = 0, TEX, glassMat, layout = DELLS_LAYOUT, models, builder = false }) {
   const b = { L, TURN, P, HW }, scene = new THREE.Group();
-  if (!builder) layout = withFrontstretchScorers(layout, b);
+  if (!builder) layout = dellsRaceSceneLayout(layout, b);
   const ground = (s, lat) => groundY(s, lat, wallTop(s), layout, b);
   const at = (s, lat, y) => { const c = center(s); return [c.x + c.nx * lat, y, c.z + c.nz * lat]; };
   const add = (geo, mat, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = shadow; scene.add(m); return m; };
@@ -375,7 +375,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   const items = buildDellsItems(scene, layout, b, q => wallTop(quarterS(q, b)), glassMat);
   if (models) for (const item of shownItems(layout,b)) {
     const g = items.get(item.id);
-    if (!g || !['concession','pressbox','building'].includes(item.kind)) continue;
+    if (!g || item.id === 'frontstretch-entry' || !['concession','pressbox','building'].includes(item.kind)) continue;
     const y = item.kind === 'concession' ? item.h * 4.1 / 3.4 : item.h + (item.kind === 'pressbox' ? 0.22 : 0.3);
     models.place('vent', [g.position.x,g.position.y+y,g.position.z], g.rotation.y);
   }
