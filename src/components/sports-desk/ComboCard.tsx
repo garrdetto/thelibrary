@@ -43,15 +43,15 @@ export function ComboCard({ combo, matchups, now, staged, swapping, onStage, onS
       {combo.legs.map(leg => {
         const matchup = matchups.get(leg.matchupId)
         return <button type="button" key={leg.id} className="sdk-leg" onClick={() => onAudit(leg.matchupId)} title="Open the L5 forensic audit for this matchup">
-          <span><span className="sdk-sport-tag">{leg.sport}</span> <StateTag matchup={matchup}/></span>
-          <span>{leg.label}{leg.injuryFlag ? <span className="sdk-inj" title="A key player is out or questionable"> <TriangleAlert size={11} aria-label="Injury alert"/></span> : null}<br/><small>{legClock(matchup, now)}</small></span>
-          <span><small>P</small> {pct(leg.prob.p)}<br/><small>{signedPct(leg.edge)}</small></span>
-          <span><small>B/A</small> {cents(leg.bestBid)}/{cents(leg.bestAsk)}</span>
+          <span className="sdk-leg-tags"><span className="sdk-sport-tag">{leg.sport}</span><StateTag matchup={matchup}/></span>
+          <span className="sdk-leg-label" title={leg.label}>{leg.label}{leg.injuryFlag ? <span className="sdk-inj" title="A key player is out or questionable"> <TriangleAlert size={11} aria-label="Injury alert"/></span> : null}<br/><small>{legClock(matchup, now)}</small></span>
+          <span className="sdk-leg-num"><small>P</small> {pct(leg.prob.p)}<br/><small>{signedPct(leg.edge)}</small></span>
+          <span className="sdk-leg-num"><small>B/A</small> {cents(leg.bestBid)}/{cents(leg.bestAsk)}<br/><small>pays {leg.bestAsk > 0 ? `${(1 / leg.bestAsk).toFixed(2)}x` : '—'}</small></span>
         </button>
       })}
     </div>
     <div className="sdk-actions">
-      <button type="button" className="sdk-btn is-primary sdk-mini" onClick={onStage} disabled={staged}><Send size={11} aria-hidden/> {staged ? 'Staged' : 'Stage to execution tray'}</button>
+      <button type="button" className="sdk-btn is-primary sdk-mini sdk-stage-btn" onClick={onStage} disabled={staged}><Send size={11} aria-hidden/> {staged ? 'Staged' : 'Stage to execution tray'}</button>
       <button type="button" className="sdk-btn sdk-mini" onClick={onSwap} disabled={swapping}><RefreshCcw size={11} className={swapping ? 'spin' : undefined} aria-hidden/> Swap weakest leg</button>
       <button type="button" className="sdk-btn sdk-mini" onClick={() => onAudit()}><Microscope size={11} aria-hidden/> Open L5 forensic audit</button>
     </div>

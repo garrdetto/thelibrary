@@ -29,6 +29,8 @@ interface Props {
   onSelect: (id: string | null) => void
   onAudit: (id: string) => void
   probabilityOf: (matchup: Matchup) => Probability
+  extra: string | null
+  onExtra: (league: string | null) => void
 }
 
 const teamOf = (books: Props['books'], matchup: Matchup, id: string): Team | undefined => books[matchup.sport]?.index.teamById[id]
@@ -140,9 +142,8 @@ function Quotes({ matchup, legs, books }: { matchup: Matchup; legs: Map<string, 
   return <div className="sdk-quotes">{one(label(matchup.away), no)}{one(label(matchup.home), yes)}</div>
 }
 
-export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, selected, onSelect, onAudit, probabilityOf }: Props) {
+export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, selected, onSelect, onAudit, probabilityOf, extra, onExtra: setExtra }: Props) {
   const [filter, setFilter] = useState<StateFilter>('all')
-  const [extra, setExtra] = useState<string | null>(null)
   const records = useRecords(books, board)
   const legMap = useMemo(() => new Map(legs.map(leg => [leg.id, leg])), [legs])
   const counts = useMemo(() => Object.fromEntries(SPORT_IDS.map(id => {
@@ -163,7 +164,7 @@ export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, 
           {id} <small>{counts[id].total}{counts[id].live ? <span className="sdk-up"> · {counts[id].live} live</span> : null}</small>
         </button>)}
         <span className="sdk-sb-sep" aria-hidden/>
-        {MORE_LEAGUES.map(league => <button key={league.key} type="button" role="tab" aria-selected={extra === league.key} title={`${league.label}: ESPN scores and schedule`} onClick={() => { setExtra(league.key); onSelect(null) }}>{league.short}</button>)}
+        {MORE_LEAGUES.map(league => <button key={league.key} type="button" role="tab" aria-selected={extra === league.key} title={`${league.label}: Kalshi prices, the analyzer's chance and ESPN scores`} onClick={() => { setExtra(league.key); onSelect(null) }}>{league.short}</button>)}
       </div>
       <span className="sdk-spacer"/>
       {extra ? null : <div className="sdk-seg" role="group" aria-label="Matchup state">

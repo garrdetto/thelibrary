@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { LoaderCircle, TriangleAlert } from 'lucide-react'
+import { ExternalLink, LoaderCircle, TriangleAlert } from 'lucide-react'
 import type { EspnEvent, EspnSide } from '@/lib/sports-desk/espn'
 import { easternDay, shiftDay } from '@/lib/sports-desk/espn'
+import { loadLeague, priceBoard, refreshLeague, type LoadedLeague } from '@/lib/sports-desk/fair/client'
+import { buildEventCards, type EventCard } from '@/lib/sports-desk/fair/events'
 import { LEAGUE_BY_KEY, PRO_LEAGUES } from '@/lib/sports-desk/fair/leagues'
+import { payout } from '../kalshi-pro/ui'
 import type { TennisMatch } from '@/lib/sports-desk/fair/tennis'
 import { startsIn } from './format'
 
-/** The leagues the desk does not model but whose ESPN scoreboards it shows: soccer and tennis. */
+/** The leagues the desk's combo solver does not model: tennis, soccer and the rest. Their Kalshi prices and the analyzer's chance are shown beside ESPN's scores. */
 export const MORE_LEAGUES = PRO_LEAGUES.filter(league => !league.sport)
 
 type Board = { events?: EspnEvent[]; matches?: TennisMatch[] }
@@ -57,6 +60,102 @@ function useBoards(league: string) {
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [league, live])
   return state
+}
+
+type Priced = { cards: EventCard[]; loading: boolean; share: number; error: string | null; readAt: number | null }
+
+async function priceLoaded(loaded: LoadedLeague, now: number) {
+  const board = await priceBoard({ now, team: loaded.kind === 'team' ? [loaded.input] : [], tennis: loaded.kind === 'tennis' ? [loaded.input] : [] })
+  return buildEventCards(board, loaded.live, { minEdge: 0.03, now }).filter(card => card.state !== 'post')
+}
+
+/** Kalshi's open markets for one league, priced by the Pro Analyzer's model, refreshed every 15 seconds while a matchup is live, else every minute. */
+function useKalshiLeague(league: string) {
+  const [state, setState] = useState<Priced>({ cards: [], loading: true, share: 0, error: null, readAt: null })
+  const live = state.cards.some(card => card.state === 'in')
+  const [loaded, setLoaded] = useState<LoadedLeague | null>(null)
+  useEffect(() => {
+    const info = LEAGUE_BY_KEY[league]
+    let cancelled = false
+    setState({ cards: [], loading: true, share: 0, error: null, readAt: null })
+    setLoaded(null)
+    if (!info) return
+    void loadLeague(info, Date.now(), share => { if (!cancelled) setState(current => ({ ...current, share })) })
+      .then(async result => {
+        if (cancelled) return
+        setLoaded(result)
+        const cards = await priceLoaded(result, Date.now())
+        if (!cancelled) setState({ cards, loading: false, share: 1, error: result.quoteError, readAt: Date.now() })
+      })
+      .catch(error => { if (!cancelled) setState(current => ({ ...current, loading: false, error: error instanceof Error ? error.message : 'Kalshi could not be read right now.' })) })
+    return () => { cancelled = true }
+  }, [league])
+  useEffect(() => {
+    if (!loaded) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      void refreshLeague(loaded, Date.now(), true).then(async next => {
+        if (cancelled) return
+        const cards = await priceLoaded(next, Date.now())
+        if (!cancelled) { setLoaded(next); setState({ cards, loading: false, share: 1, error: next.quoteError, readAt: Date.now() }) }
+      }).catch(() => undefined)
+    }, live ? 15_000 : 60_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [loaded, live])
+  return state
+}
+
+const pctText = (value: number | null | undefined) => value === null || value === undefined || !Number.isFinite(value) ? '—' : `${Math.round(value * 100)}%`
+const centsText = (value: number | null | undefined) => value === null || value === undefined || !Number.isFinite(value) ? '—' : `${Math.round(value * 100)}¢`
+
+function KalshiPrices({ league, now }: { league: string; now: number }) {
+  const { cards, loading, share, error, readAt } = useKalshiLeague(league)
+  const [limit, setLimit] = useState(30)
+  const shown = cards.slice(0, limit)
+  return <section className="sdk-kx">
+    <div className="sdk-toolbar" style={{ marginBottom: 0 }}>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Kalshi prices <small className="sdk-faint" style={{ fontWeight: 600 }}>{cards.length} open{readAt ? ` · read ${Math.max(0, Math.round((now - readAt) / 1000))}s ago` : ''}</small></h3>
+      <span className="sdk-spacer"/>
+      <a className="sdk-btn sdk-mini" href="/kalshi-pro-analyzer" title="Open the Pro Analyzer for order books, charts, research and the slip"><ExternalLink size={12} aria-hidden/> Pro Analyzer</a>
+    </div>
+    {loading && !cards.length ? <div className="sdk-note"><LoaderCircle size={12} className="spin" aria-hidden/> Reading Kalshi and rating the field… {Math.round(share * 100)}%
+      <div className="sdk-progress" aria-hidden><span style={{ width: `${Math.round(share * 100)}%` }}/></div></div> : null}
+    {error && !cards.length ? <div className="sdk-warn"><TriangleAlert size={14} aria-hidden/> {error}</div> : null}
+    {!loading && !cards.length && !error ? <p className="sdk-note">Kalshi has no open matchup in this league right now.</p> : null}
+    {shown.length ? <div className="sdk-table-wrap">
+      <table className="sdk-table sdk-kx-table">
+        <thead><tr>
+          <th className="is-left"><button type="button" tabIndex={-1}>Matchup</button></th>
+          <th className="is-left"><button type="button" tabIndex={-1}>Outcome</button></th>
+          <th><button type="button" tabIndex={-1} title="The chance Kalshi's price implies (bid–ask midpoint)">Kalshi</button></th>
+          <th><button type="button" tabIndex={-1} title="Price to buy Yes">Yes</button></th>
+          <th><button type="button" tabIndex={-1} title="What each $1 returns if it wins, after the fee">Pays</button></th>
+          <th><button type="button" tabIndex={-1} title="The Pro Analyzer's chance">Model</button></th>
+          <th><button type="button" tabIndex={-1} title="Model chance minus the Yes price">Edge</button></th>
+        </tr></thead>
+        <tbody>{shown.flatMap(card => card.sides.map((side, index) => {
+          const edge = side.yes ? side.yes.edge : null
+          return <tr key={`${card.id}:${side.key}`} className={index === 0 ? 'sdk-kx-first' : undefined} style={{ cursor: 'default' }}>
+            <td className="is-left sdk-kx-match" title={card.title}>{index === 0 ? <>{card.state === 'in' ? <span className="sdk-live-tag">LIVE</span> : <small className="sdk-faint">{startsLabel(card, now)}</small>}<span>{card.title}</span></> : null}</td>
+            <td className="is-left sdk-kx-side" title={side.name}>{side.name}</td>
+            <td>{pctText(side.chance)}</td>
+            <td><b>{centsText(side.ask)}</b></td>
+            <td>{payout(side.ask)}</td>
+            <td>{card.priced ? pctText(side.model) : <span className="sdk-faint">—</span>}</td>
+            <td className={edge === null ? 'sdk-faint' : edge >= 0 ? 'sdk-up' : 'sdk-down'}>{edge === null ? '—' : `${edge >= 0 ? '+' : '−'}${Math.abs(edge * 100).toFixed(1)}`}</td>
+          </tr>
+        }))}</tbody>
+      </table>
+    </div> : null}
+    {cards.length > limit ? <button type="button" className="sdk-btn sdk-mini" onClick={() => setLimit(current => current + 30)}>Show {Math.min(30, cards.length - limit)} more matchups</button> : null}
+  </section>
+}
+
+function startsLabel(card: EventCard, now: number) {
+  if (!Number.isFinite(card.startsAt) || !card.startsAt) return 'Upcoming'
+  const time = new Date(card.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return card.startsAt > now ? time : 'Starting'
 }
 
 function status(item: Item, now: number) {
@@ -134,7 +233,9 @@ export function MoreBoards({ league, now }: { league: string; now: number }) {
         {FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}
       </div>
     </div>
-    <p className="sdk-note">ESPN scores and schedule for yesterday, today and tomorrow (display only; the desk does not model this league). For Kalshi prices and the analyzer&apos;s fair value, open it in the Pro Analyzer.{readAt ? ` Read ${Math.max(0, Math.round((now - readAt) / 1000))}s ago${live ? ', refreshes every 15 seconds' : ', refreshes every minute'}.` : ''}</p>
+    <KalshiPrices league={league} now={now}/>
+    <h3 style={{ margin: '6px 0 0', fontSize: 15 }}>ESPN scores</h3>
+    <p className="sdk-note">ESPN scores and schedule for yesterday, today and tomorrow. The combo solver does not use this league; the prices above come from the Pro Analyzer&apos;s model.{readAt ? ` Read ${Math.max(0, Math.round((now - readAt) / 1000))}s ago${live ? ', refreshes every 15 seconds' : ', refreshes every minute'}.` : ''}</p>
     {loading && !items.length ? <p className="sdk-note"><LoaderCircle size={12} className="spin" aria-hidden/> Reading ESPN…</p> : null}
     {error && !items.length ? <div className="sdk-warn"><TriangleAlert size={14} aria-hidden/> {error}</div> : null}
     {!loading && !error && !shown.length ? <div className="sdk-empty"><strong>No matchups here</strong><span>ESPN lists nothing for this league and filter from yesterday to tomorrow.</span></div> : null}
