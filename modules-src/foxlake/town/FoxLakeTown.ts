@@ -168,7 +168,7 @@ export class FoxLakeTown implements GameExtension {
       saveDetail(this.level)
       this.applyDetail()
     },
-    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p), farther, with more grass, trees and glow.',
+    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges, farther, with more grass, trees and glow.',
   }
   private readonly casino = new CasinoHost()
   private casinoMounted = false
@@ -240,7 +240,7 @@ export class FoxLakeTown implements GameExtension {
 
   // ------------------------------------------------------------ detail
 
-  /** Puts the current detail level into effect: render size, how far town and woods are drawn, grass, trees and bloom. */
+  /** Puts the current detail level into effect: render size, how far town and woods are drawn, grass, trees, bloom and edge smoothing. */
   private applyDetail(): void {
     const host = this.host
     if (!host) return
@@ -250,6 +250,8 @@ export class FoxLakeTown implements GameExtension {
     host.foliage.grass.setRange(d.grass)
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
+    if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
+    host.ctx.pipeline.fxaaEnabled = d.msaa < 2
     this.culler.update(0, host.ctx.camera.globalPosition, true)
   }
 
