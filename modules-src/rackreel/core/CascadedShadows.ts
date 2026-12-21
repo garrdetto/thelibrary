@@ -16,6 +16,7 @@ import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { CascadedShadowGenerator } from '@babylonjs/core/Lights/Shadows/cascadedShadowGenerator'
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent'
+import { Material } from '@babylonjs/core/Materials/material'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShadowLayers } from './ShadowLayers'
@@ -26,6 +27,9 @@ export interface CascadeOptions {
   /** Number of cascades (2 to 4). */
   cascades: number
 }
+
+/** Frames frozen materials stay thawed after shadows are switched, long enough for their shaders to be rebuilt. */
+const REFREEZE_FRAMES = 90
 
 export const CASCADE_DEFAULTS: CascadeOptions = { reach: 240, cascades: 3 }
 
@@ -84,6 +88,17 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
       enabled = on
       scene.shadowsEnabled = on
       sun.shadowEnabled = on
+      // Frozen materials keep the shader they were built with, so thaw them until they have been rebuilt with or
+      // without the shadow lookups, then freeze them again.
+      const thawed = scene.materials.filter((m) => m.isFrozen)
+      for (const m of thawed) m.unfreeze()
+      for (const m of scene.materials) m.markAsDirty(Material.LightDirtyFlag)
+      let frames = 0
+      const observer = scene.onAfterRenderObservable.add(() => {
+        if (++frames < REFREEZE_FRAMES) return
+        scene.onAfterRenderObservable.remove(observer)
+        for (const m of thawed) if (scene.materials.includes(m)) m.freeze()
+      })
     },
   }
 }

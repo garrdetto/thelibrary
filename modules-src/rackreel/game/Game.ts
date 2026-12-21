@@ -626,8 +626,9 @@ export class Game {
     this.online.id = this.sessionKey
     this.online.carry(this.avatar.root)
     this.ctx.sensitivity = loadSensitivity()
-    // With cascaded shadows the host world switches them with its own detail level (`ext.ready` comes after this).
-    this.ctx.shadowLayers.setEnabled(this.options.shadows !== false && !this.options.cascadedShadows && loadGraphics().shadows)
+    // Cascaded shadows start on, so every material is first built with them; the host world then switches them with its
+    // own detail level (`ext.ready` comes after this).
+    this.ctx.shadowLayers.setEnabled(this.options.shadows !== false && (this.options.cascadedShadows === true || loadGraphics().shadows))
     const cam = this.ctx.camera
     cam.keysUp = []
     cam.keysDown = []
