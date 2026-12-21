@@ -139,6 +139,16 @@ test('ESPN tennis scoreboards read singles matches, sets and winners', () => {
   assert.deepEqual(matches[0].sets, [[6, 3], [7, 6], [6, 4]])
   assert.equal(matches[0].winner, 1)
   assert.equal(matches[0].surface, 'hard')
+  // ESPN's real ATP feed says five periods on a best-of-three 250 (Stockholm, November 2026).
+  const [stockholm] = parseTennisScoreboard({ events: [{ name: 'Bybit Stockholm Open', groupings: [
+    { grouping: { slug: 'mens-singles', displayName: "Men's Singles" }, competitions: [{ id: '187447', date: '2026-11-07T11:30Z', format: { regulation: { periods: 5 } }, status: { type: { state: 'post', shortDetail: 'Final' } }, round: { displayName: 'Qualifying 1st Round' },
+      competitors: [{ id: '3052', order: 2, winner: true, athlete: athlete('3052', 'Lorenzo Sonego'), linescores: [{ value: 6 }, { value: 7, tiebreak: 8 }] }, { id: '16687', order: 1, winner: false, athlete: athlete('16687', 'Olle Wallin'), linescores: [{ value: 4 }, { value: 6, tiebreak: 6 }] }] }] },
+  ] }] }, 'ATP')
+  assert.equal(stockholm.bestOf, 3, 'an ATP 250 is best of three whatever ESPN says about periods')
+  assert.equal(stockholm.p1.name, 'Olle Wallin')
+  assert.deepEqual(stockholm.sets, [[4, 6], [6, 7]])
+  assert.equal(stockholm.winner, 2)
+  assert.equal(stockholm.surface, 'indoor')
 })
 
 const team = (id: string, location: string, name: string, abbr: string) => ({ id, abbr, name, location, displayName: `${location} ${name}`, shortName: name, score: 0 })
