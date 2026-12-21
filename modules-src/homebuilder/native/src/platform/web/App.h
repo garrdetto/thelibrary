@@ -6,6 +6,7 @@
 
 #include <webgpu/webgpu_cpp.h>
 
+#include "core/Protocol.h"
 #include "core/Ring.h"
 #include "doc/Editor.h"
 #include "doc/Pick.h"
@@ -33,6 +34,9 @@ public:
   uint32_t rooms();
   float ceiling(uint32_t level, float x, float z);
   const float* roomData() const { return roomData_.data(); }
+  /** Roofs that would cover `level` (arch::autoRoofs) as object records; returns the count. Nothing is added to the document. */
+  uint32_t autoRoof(uint32_t level, uint32_t style);
+  const ObjectRecord* autoRoofData() const { return autoRoofData_.data(); }
   uint32_t serialize();
   const char* documentText() const { return documentText_.c_str(); }
   uint32_t load(const char* text, uint32_t length);
@@ -96,6 +100,7 @@ private:
   std::string message_;
   std::string historyText_;
   std::vector<float> roomData_;
+  std::vector<ObjectRecord> autoRoofData_;
 
   uint32_t captureWidth_ = 0;
   uint32_t captureHeight_ = 0;

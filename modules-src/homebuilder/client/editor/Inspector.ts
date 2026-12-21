@@ -1,4 +1,4 @@
-import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, copyRecord } from '../wasm/Protocol'
+import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, RoofFlag, RoofStyle, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
 import { finishGroups, finishIndexOf, finishes } from './finishes'
@@ -33,11 +33,16 @@ type ValueField = NumberField | ChoiceField
 const section = (label: string, closed = false): SectionField => ({ type: 'section', label, closed })
 
 const finishOptions = finishes.map((finish, index) => ({ value: index, label: finish.label }))
-const roofStyleOptions = [
-  { value: 0, label: 'Gable' },
-  { value: 1, label: 'Hip' },
-  { value: 2, label: 'Shed' },
-  { value: 3, label: 'Flat' },
+export const roofStyleOptions = [
+  { value: RoofStyle.Gable, label: 'Gable' },
+  { value: RoofStyle.Hip, label: 'Hip' },
+  { value: RoofStyle.DutchGable, label: 'Dutch gable' },
+  { value: RoofStyle.Gambrel, label: 'Gambrel (barn)' },
+  { value: RoofStyle.Mansard, label: 'Mansard' },
+  { value: RoofStyle.Saltbox, label: 'Saltbox' },
+  { value: RoofStyle.Shed, label: 'Shed' },
+  { value: RoofStyle.Butterfly, label: 'Butterfly' },
+  { value: RoofStyle.Flat, label: 'Flat' },
 ] as const
 
 const kindNames: Record<number, string> = {
@@ -58,7 +63,7 @@ export const recordName = (record: ObjectRecord) => (record.kind === ObjectKind.
 
 const groupOptions = (group: FinishGroup) => finishGroups[group].map((key) => ({ value: finishIndexOf(key), label: finishes[finishIndexOf(key)].label }))
 
-const finish = (label: string, which: 'finish' | 'finish2', group?: FinishGroup): ChoiceField => ({
+const finish = (label: string, which: 'finish' | 'finish2' | 'finish3', group?: FinishGroup): ChoiceField => ({
   type: 'choice',
   label,
   options: group ? groupOptions(group) : finishOptions,
@@ -215,6 +220,16 @@ const styleBit = (label: string, bit: number): ChoiceField => ({
   get: (record) => (record.style & bit ? 1 : 0),
   set: (record, value) => {
     record.style = value ? record.style | bit : record.style & ~bit
+  },
+})
+
+const roofFlag = (label: string, bit: number): ChoiceField => ({
+  type: 'choice',
+  label,
+  options: yesNo,
+  get: (record) => (record.flags & bit ? 1 : 0),
+  set: (record, value) => {
+    record.flags = value ? record.flags | bit : record.flags & ~bit
   },
 })
 
@@ -474,6 +489,7 @@ const fieldsByKind: Record<string, Field[]> = {
     axis('From wall start (m)', 'position', 0, 0.05, 0),
   ],
   [ObjectKind.Roof]: [
+    section('Style'),
     {
       type: 'choice',
       label: 'Style',
@@ -505,14 +521,30 @@ const fieldsByKind: Record<string, Field[]> = {
         record.overhang = value
       },
     },
+    section('Size and place'),
     axis('Length (m)', 'size', 0, 0.05, 0.5, 120),
     axis('Span (m)', 'size', 2, 0.05, 0.5, 120),
     axis('X (m)', 'position', 0, 0.05),
     axis('Z (m)', 'position', 2, 0.05),
     axis('Eave height (m)', 'position', 1, 0.05),
     yaw,
-    finish('Roofing', 'finish'),
-    finish('Gable ends', 'finish2'),
+    section('Finishes'),
+    finish('Roofing', 'finish', 'roofing'),
+    finish('Gable ends and dormer walls', 'finish2', 'exterior'),
+    finish('Trim and gutters', 'finish3', 'trim'),
+    section('Details'),
+    roofFlag('Ridge and hip caps', RoofFlag.RidgeCaps),
+    roofFlag('Gutters', RoofFlag.Gutters),
+    {
+      type: 'choice',
+      label: 'Dormer (walls down to the roof below)',
+      options: yesNo,
+      get: (record) => (record.flags & RoofFlag.Dormer ? 1 : 0),
+      set: (record, value) => {
+        record.flags = value ? record.flags | RoofFlag.Dormer | RoofFlag.DormerWindow : record.flags & ~(RoofFlag.Dormer | RoofFlag.DormerWindow)
+      },
+    },
+    roofFlag('Dormer window', RoofFlag.DormerWindow),
   ],
 }
 

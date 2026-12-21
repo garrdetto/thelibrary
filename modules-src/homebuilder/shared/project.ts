@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 7
+export const PROJECT_SCHEMA_VERSION = 8
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -77,11 +77,14 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     yaw: finite,
     length: finite,
     span: finite,
-    style: z.enum(['gable', 'hip', 'shed', 'flat']),
+    style: z.enum(['gable', 'hip', 'shed', 'flat', 'gambrel', 'mansard', 'saltbox', 'dutch-gable', 'butterfly']),
     pitch: finite,
     overhang: finite,
     finish,
     gable: finish,
+    // Schema 8: trim finish and features (doc::kRoofRidgeCaps…); older roofs have neither.
+    trim: finish.optional(),
+    features: z.array(z.enum(['ridge-caps', 'gutters', 'dormer', 'dormer-window'])).max(4).optional(),
   }),
   // Furniture and decor from the catalog (shared/assets.json models): free (level, position, yaw) or on a wall (host, offset, elevation, side).
   z.object({

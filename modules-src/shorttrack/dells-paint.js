@@ -32,7 +32,7 @@ export function dellsOuterDash(q) {
  * faded painted lines. Returns the meshes' material so the caller can adjust it for night.
  */
 export function dellsTrackPaint({ addMesh, ribbon, center, heightAt, quarterOf, P, L, TURN, HW, S_LINE, detail = 1 }) {
-  const D = DELLS_LINES, parts = 4, len = P / parts, W = detail >= 1 ? 512 : 256, H = detail >= 1 ? 2048 : 1024, wide = 2 * HW;
+  const D = DELLS_LINES, parts = 4, len = P / parts, W = detail >= 2 ? 1024 : detail >= 1 ? 512 : 256, H = W * 4, wide = 2 * HW;
   const sx = W / wide, sy = H / len;
   const material = (tex) => new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const turnAt = (s) => { const q = quarterOf(mod(s, P)); return (q > 1 && q < 2) || q > 3 ? 1 : 0; };

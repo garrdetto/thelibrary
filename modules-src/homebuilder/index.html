@@ -55,6 +55,7 @@
       #palette .panel-body{display:flex;flex-direction:column;gap:8px}
       #palette h3{margin:4px 2px 2px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
       #palette .tools{display:grid;grid-template-columns:1fr;gap:2px}
+      #roof-style-field{margin:4px 2px 0}
       #palette .tools button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
       #palette .tools button:hover:not(:disabled){background:rgba(255,255,255,.08)}
       #palette .tools button[aria-pressed=true],#palette .tools button[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent-line)}
@@ -209,8 +210,10 @@
               <button type="button" id="tool-door" data-name="Door" title="Put a door in a wall (D)" aria-pressed="false"><span>Door</span><kbd>D</kbd></button>
               <button type="button" id="tool-garage" data-name="Garage door" title="Put a garage door in a wall (G)" aria-pressed="false"><span>Garage door</span><kbd>G</kbd></button>
               <button type="button" id="tool-window" data-name="Window" title="Put a window in a wall (N)" aria-pressed="false"><span>Window</span><kbd>N</kbd></button>
-              <button type="button" id="btn-roof" title="Add a roof over the walls of this floor"><span>Roof</span><kbd>+</kbd></button>
+              <button type="button" id="btn-roof" title="Roof this floor: its outline is split into roofs that join in valleys (replaces the floor's roofs, keeps dormers)"><span>Roof</span><kbd>+</kbd></button>
+              <button type="button" id="tool-dormer" data-name="Dormer" title="Click a roof slope to add a dormer with a window (O)" aria-pressed="false"><span>Dormer</span><kbd>O</kbd></button>
             </div>
+            <label class="field" id="roof-style-field"><span>New roof style</span><select id="roof-style"></select></label>
           </div>
           <div>
             <h3 id="palette-outdoor">Outdoors</h3>

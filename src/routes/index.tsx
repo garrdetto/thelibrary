@@ -24,6 +24,7 @@ import { AdminRecordResetButton, RecordResetProvider } from '@/components/AdminR
 import { hasScoreBoard, isScoredModule } from '@/lib/module-scores'
 import { embeddedModules, isEmbeddedModuleId, isModuleAvailable, learningModules } from '@/lib/modules'
 import { moduleLayoutLoaded, useModuleLayout } from '@/lib/use-module-layout'
+import { recordModulePlay, useModuleAccess } from '@/lib/use-module-access'
 import { studioRendererLabels, studioRenderers, type StudioRenderer } from '@/lib/pc-images'
 import { waitForPcPicture } from '@/lib/pc-wait'
 import { standaloneModulePages } from '@/lib/module-layout'
@@ -78,8 +79,12 @@ function BrandMark({ small = false }: { small?: boolean }) {
 
 function Studio() {
   const moduleLayout = useModuleLayout()
+  const moduleAccess = useModuleAccess()
   const [view, setView] = useState<View>('home')
   const [access, setAccess] = useState<{ username: string | null; isAdmin: boolean; isOwner?: boolean; pages: string[]; radar?: boolean; settings: { theme?: string } }>({ username: null, isAdmin: false, pages: [], settings: {} })
+  useEffect(() => {
+    if (access.username && learningModules.some(item => item.id === view)) recordModulePlay(view)
+  }, [access.username, view])
   const [accountReady, setAccountReady] = useState(false)
   const [playRoom, setPlayRoom] = useState<string | null>(null)
   const [devPlay, setDevPlay] = useState(false)
@@ -500,6 +505,7 @@ function Studio() {
   const activePlay = playLinks.find(item => item.id === view)
   const devPlayActive = devPlay && access.isAdmin && activePlay?.id === 'maplestreet'
   const mobileFull = useMobileFullPlay(activePlay?.id, playFrame)
+  const playClosed = activePlay ? moduleAccess[activePlay.id] : undefined
   const playSrc = activePlay ? `${activePlay.src}?${new URLSearchParams({ ...(access.username ? { name: access.username } : {}), ...(devPlayActive ? { dev: '1', solo: '1', panel: '1' } : playRoom ? { room: playRoom } : {}) })}`.replace(/\?$/, '') : ''
   function openDevPanel() {
     if (activePlay?.id === 'foxlake') { playFrame.current?.contentWindow?.postMessage({ type: 'tl-dev-panel' }, window.location.origin); return }
@@ -548,7 +554,7 @@ function Studio() {
 
         {view === 'home' && access.username && <ScoreNotices username={access.username} onOpen={id => switchView(id)}/>}
         {view === 'home' && <ModuleHub username={access.username} onLaunch={id => switchView(id)} account={null} online={null}/>}
-        {activePlay && <section className={`play-frame${mobileFull.full ? ' is-mobile-full' : ''}`} aria-label={activePlay.label}>{mobileFull.full && !mobileFull.ack && <button type="button" className="play-full-exit" onClick={mobileFull.exit} aria-label="Exit full screen"><Minimize2 size={18}/></button>}<div className="play-frame-bar"><button type="button" className="play-frame-menu" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={18}/></button><strong>{activePlay.label}{devPlayActive && <span className="play-dev-tag">Developer instance</span>}</strong><div className="play-frame-actions">{access.isAdmin && activePlay.id === 'maplestreet' && <>{devPlayActive && <button type="button" className="play-dev-exit" onClick={() => setDevPlay(false)}>Exit developer instance</button>}<button type="button" className="play-dev-button" onClick={openDevPanel} aria-pressed={devPlayActive}><Wrench size={14}/> Developer Panel</button></>}{access.isAdmin && activePlay.id === 'foxlake' && <button type="button" className="play-dev-button" onClick={openDevPanel} title="Opens Life Sim's developer panel (F8 inside the world does the same)"><Wrench size={14}/> Developer Panel</button>}{mobileFull.available && !mobileFull.full && <button type="button" className="play-dev-button" onClick={mobileFull.enter}><Maximize2 size={14}/> Full screen</button>}<a href={devPlayActive ? `${activePlay.src}?dev=1&solo=1&panel=1` : activePlay.src} target="_blank" rel="noopener" aria-label="Open full screen in a new tab"><ExternalLink size={14} aria-hidden="true"/><span className="play-frame-open-label">Open full screen</span></a></div></div><iframe ref={playFrame} key={`${activePlay.id}:${playRoom ?? ''}:${devPlayActive ? 'dev' : ''}`} src={playSrc} title={activePlay.label} onLoad={(event) => event.currentTarget.focus({ preventScroll: true })} allow="autoplay; fullscreen; gamepad" allowFullScreen/></section>}
+        {activePlay && <section className={`play-frame${mobileFull.full ? ' is-mobile-full' : ''}`} aria-label={activePlay.label}>{mobileFull.full && !mobileFull.ack && <button type="button" className="play-full-exit" onClick={mobileFull.exit} aria-label="Exit full screen"><Minimize2 size={18}/></button>}<div className="play-frame-bar"><button type="button" className="play-frame-menu" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={18}/></button><strong>{activePlay.label}{devPlayActive && <span className="play-dev-tag">Developer instance</span>}{playClosed && access.isAdmin && <span className="play-dev-tag">Closed to players</span>}</strong><div className="play-frame-actions">{access.isAdmin && activePlay.id === 'maplestreet' && <>{devPlayActive && <button type="button" className="play-dev-exit" onClick={() => setDevPlay(false)}>Exit developer instance</button>}<button type="button" className="play-dev-button" onClick={openDevPanel} aria-pressed={devPlayActive}><Wrench size={14}/> Developer Panel</button></>}{access.isAdmin && activePlay.id === 'foxlake' && <button type="button" className="play-dev-button" onClick={openDevPanel} title="Opens Life Sim's developer panel (F8 inside the world does the same)"><Wrench size={14}/> Developer Panel</button>}{mobileFull.available && !mobileFull.full && <button type="button" className="play-dev-button" onClick={mobileFull.enter}><Maximize2 size={14}/> Full screen</button>}<a href={devPlayActive ? `${activePlay.src}?dev=1&solo=1&panel=1` : activePlay.src} target="_blank" rel="noopener" aria-label="Open full screen in a new tab"><ExternalLink size={14} aria-hidden="true"/><span className="play-frame-open-label">Open full screen</span></a></div></div>{playClosed && !access.isAdmin ? <div className="play-closed" role="status"><p>{playClosed.message}</p></div> : <iframe ref={playFrame} key={`${activePlay.id}:${playRoom ?? ''}:${devPlayActive ? 'dev' : ''}`} src={playSrc} title={activePlay.label} onLoad={(event) => event.currentTarget.focus({ preventScroll: true })} allow="autoplay; fullscreen; gamepad" allowFullScreen/>}</section>}
         {activePlay?.id === 'shorttrack' && <LapRecordBoard track="prison-v2" trackName="Prison Speedway (0.29 mi)" modes={shortTrackModes} modeNames={shortTrackModeNames} trackOptions={shortTrackTracks}/>}
         {activePlay?.id === 'fairway' && <FairwayRecordBoard/>}
         {activePlay?.id === 'rackreel' && <RackReelRecordBoard/>}

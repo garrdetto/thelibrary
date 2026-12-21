@@ -8,6 +8,8 @@ Babylon fishing and hunting module; Life Sim runs on its code. Moved out of AGEN
 - `GameExtension.claimsKey(code)` (a key the host uses itself right now, checked after the key joins `keys` and before the game's own action for it; Life Sim claims Truck Simulator's driving keys while the rig is driven).
 - `GameExtension.claimsInteract()` (E in a vehicle: the host keeps the press instead of getting the player out) and `GameExtension.vehiclePrompt()` (the prompt line while driving a land vehicle) let Life Sim's trucks use E for truck prompts and show them in the cab.
 
+- Module tuning: `index.ts` runs `prepareModuleTuning` (`engine/tuning/client.ts`) before `new Game`, writing the Control center settings (Admin → Module settings → Control center, fields in `engine/tuning/spec.ts`) into `ATV_TUNING`, `BOAT_TUNING`, `REEL_TUNING`, `SWAY_TUNING` and `DEFAULT_GRAPHICS`; a closed module shows its message instead of booting. Life Sim's lake builds its own `Game` and is not tuned. Keep those tables as mutable objects read at runtime; `scripts/module-tuning/tuning.test.ts` checks every target.
+
 ### Lake rendering
 
 Standalone Rack & Reel enables RR_LAKE in World.ts for the GLSL and WGSL sky and water shaders. Keep the two versions in sync. The reflected clouds approximate the first two noise octaves of the sky without a reflection pass. Terrain vertex colors bake shoreline dampness and local occlusion. Hosts supplying a site or terrain keep their own look.

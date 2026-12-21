@@ -74,9 +74,9 @@ export class GrassField {
     this.restored = ctx.engine.onContextRestoredObservable.add(() => this.reset())
   }
 
-  /** Draws the grass out to `share` of its usual distances (fading, dropping and thinning all move in together). */
+  /** Draws the grass out to `share` of its usual distances (fading, dropping and thinning all move together; 0.3 to 1.5). */
   setRange(share: number): void {
-    const k = Math.max(0.3, Math.min(1, share))
+    const k = Math.max(0.3, Math.min(1.5, share))
     if (k === this.range) return
     this.range = k
     this.shading.fade.z = GRASS.fadeStart * k

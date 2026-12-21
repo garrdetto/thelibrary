@@ -1,13 +1,13 @@
 import type { Engine } from '../wasm/Engine'
-import { DoorStyle, ObjectKind, PickKind, copyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, PickKind, RoofFlag, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
 import { deckCorners, deckHitsHouse, fitDeck, freeDeck, ledgerDeck, wallSide, yawAlong } from './deck'
 import { defaultPath, defaultPathSettings, smoothBends, snapPathPoint } from './path'
 import type { PathSettings, PathSnap } from './path'
-import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint, turnFrom, wallEndingAt } from './plan'
+import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, dormerOn, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint, turnFrom, wallEndingAt } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'deck' | 'path'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'dormer' | 'deck' | 'path'
 
 type DeckStart = { kind: 'free'; corner: Point; yaw: number } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
 
@@ -51,6 +51,7 @@ const toolHints: Record<ToolName, string> = {
   door: 'Door: click a wall to put a door in it. Choose its style in the panel.',
   garage: 'Garage door: click a wall to put a garage door in it. Choose its style in the panel.',
   window: 'Window: click a wall to put a window in it. Choose its style in the panel.',
+  dormer: 'Dormer: click a roof slope where the dormer\'s front wall should stand. It gets a window; size and pitch are in the panel.',
   deck: 'Deck: drag out from the face of a wall for a deck on a ledger there, or across open ground for a free-standing one (clicking both corners works too). Decks stop at the house and line up with angled walls. Escape stops.',
   path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
 }
@@ -168,6 +169,7 @@ export class DrawTools {
     if (this.tool === 'wall') this.hoverWall(ground, free)
     else if (this.tool === 'room') this.hoverRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.hoverOpening(ground, hit)
+    else if (this.tool === 'dormer') this.hoverDormer(hit)
     else if (this.tool === 'deck') this.hoverDeck(ground, free, hit)
     else if (this.tool === 'path') this.hoverPath(ground, free)
   }
@@ -176,6 +178,7 @@ export class DrawTools {
     if (this.tool === 'wall') this.clickWall(ground, free)
     else if (this.tool === 'room') this.clickRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.clickOpening(ground, hit)
+    else if (this.tool === 'dormer') this.clickDormer(hit)
     else if (this.tool === 'deck') this.clickDeck(ground, free, hit)
     else if (this.tool === 'path') this.clickPath(ground, free)
   }
@@ -361,6 +364,39 @@ export class DrawTools {
     if (!id) return
     this.host.select(id)
     this.host.announce(`${name} added, ${round(record.size[0])} m wide.`)
+  }
+
+  /** The roof under the pointer that a dormer can stand on (not another dormer). */
+  private hostRoof(hit: PickHit | null): ObjectRecord | null {
+    if (!hit || hit.kind !== PickKind.Object) return null
+    const record = this.host.plan().records.find((candidate) => candidate.id === hit.id)
+    return record && record.kind === ObjectKind.Roof && !(record.flags & RoofFlag.Dormer) ? record : null
+  }
+
+  private hoverDormer(hit: PickHit | null) {
+    const roof = this.hostRoof(hit)
+    if (!roof || !hit) {
+      this.host.status(toolHints.dormer)
+      return
+    }
+    this.host.status(dormerOn(roof, hit.point, hit.normal) ? `Click to add a dormer to roof #${roof.id} here.` : 'Too flat, or too near the ridge, for a dormer here.')
+  }
+
+  private clickDormer(hit: PickHit | null) {
+    const roof = this.hostRoof(hit)
+    if (!roof || !hit) {
+      this.host.announce('Dormers stand on a roof. Click a roof slope.')
+      return
+    }
+    const record = dormerOn(roof, hit.point, hit.normal)
+    if (!record) {
+      this.host.announce('There is no room for a dormer there: pick a steeper slope, further from the ridge.')
+      return
+    }
+    const id = this.host.createNow(record)
+    if (!id) return
+    this.host.select(id)
+    this.host.announce(`Dormer added, ${record.size[2]} m wide with a window.`)
   }
 
   /** The deck from its start to the cursor, trimmed so it stays out of the house. */

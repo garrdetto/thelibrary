@@ -57,6 +57,10 @@ EMSCRIPTEN_KEEPALIVE float hb_ceiling(uint32_t level, float x, float z) { return
 
 EMSCRIPTEN_KEEPALIVE const float* hb_room_data() { return app().roomData(); }
 
+EMSCRIPTEN_KEEPALIVE uint32_t hb_auto_roof(uint32_t level, uint32_t style) { return app().autoRoof(level, style); }
+
+EMSCRIPTEN_KEEPALIVE const hb::ObjectRecord* hb_auto_roof_data() { return app().autoRoofData(); }
+
 EMSCRIPTEN_KEEPALIVE uint32_t hb_doc_serialize() { return app().serialize(); }
 
 EMSCRIPTEN_KEEPALIVE const char* hb_doc_text() { return app().documentText(); }
