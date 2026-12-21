@@ -65,6 +65,7 @@ modules-src/quarry/web/data/
 .homebuilder-qa/
 .homebuilder-assets/
 public/modules/homebuilder/assets/
+.lifesim-build/
 
 # Android app (Capacitor): web files built by scripts/android-web.ts
 android-web/
