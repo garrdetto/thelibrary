@@ -19,7 +19,7 @@ interface Props {
   onClear: () => void
 }
 
-const tooltipStyle = { background: '#0d131f', border: '1px solid #26344b', borderRadius: 4, fontSize: 11, color: '#d7e0ee' }
+const tooltipStyle = { background: 'var(--sdk-panel)', border: '1px solid var(--sdk-line-2)', borderRadius: 10, fontSize: 12, color: 'var(--sdk-text)', boxShadow: '0 6px 20px rgba(16,24,40,.14)' }
 
 export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onClear }: Props) {
   const [sport, setSport] = useState<SportId>('NBA')
@@ -95,13 +95,13 @@ export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onCle
     <div className="sdk-chart">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart margin={{ top: 8, right: 12, bottom: 0, left: -10 }}>
-          <CartesianGrid stroke="#1e293b" strokeDasharray="2 3"/>
-          <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: '#8090a8', fontSize: 10 }} tickFormatter={value => pct(value, 0)}/>
-          <YAxis type="number" domain={[0, 1]} tick={{ fill: '#8090a8', fontSize: 10 }} tickFormatter={value => pct(value, 0)}/>
+          <CartesianGrid stroke="rgba(128,140,160,.28)" strokeDasharray="2 3"/>
+          <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: '#7d8796', fontSize: 10 }} tickFormatter={value => pct(value, 0)}/>
+          <YAxis type="number" domain={[0, 1]} tick={{ fill: '#7d8796', fontSize: 10 }} tickFormatter={value => pct(value, 0)}/>
           <Tooltip contentStyle={tooltipStyle} formatter={(value: unknown) => pct(Number(value))} labelFormatter={label => `Predicted ${pct(Number(label))}`}/>
           <Line data={calibration.diagonal} dataKey="diagonal" name="Perfect" stroke="#55637a" strokeDasharray="4 4" dot={false} isAnimationActive={false}/>
-          <Line data={calibration.model} dataKey="model" name={`${sport} model, out of sample`} stroke="#38bdf8" dot={{ r: 3 }} isAnimationActive={false}/>
-          <Scatter data={calibration.paper} dataKey="paper" name="Settled paper legs" fill="#10b981" isAnimationActive={false}/>
+          <Line data={calibration.model} dataKey="model" name={`${sport} model, out of sample`} stroke="#257de0" dot={{ r: 3 }} isAnimationActive={false}/>
+          <Scatter data={calibration.paper} dataKey="paper" name="Settled paper legs" fill="#0a9d6c" isAnimationActive={false}/>
           <Legend wrapperStyle={{ fontSize: 10 }}/>
         </ComposedChart>
       </ResponsiveContainer>

@@ -133,7 +133,7 @@ export function ControlRail({ request, counts, eligible, running, progress, note
     </details>
     <section style={{ display: 'grid', gap: 8 }}>
       <button type="button" className="sdk-btn is-primary sdk-cta" onClick={onGenerate} disabled={running}>
-        {running ? <LoaderCircle size={14} className="spin" aria-hidden/> : <Zap size={14} aria-hidden/>} GENERATE QUANT COMBOS
+        {running ? <LoaderCircle size={14} className="spin" aria-hidden/> : <Zap size={14} aria-hidden/>} Generate quant combos
       </button>
       <div className="sdk-progress" aria-hidden><span style={{ width: `${Math.round(progress * 100)}%` }}/></div>
       <p className="sdk-note" role="status">{running ? `Solving and running ${count(request.trials)} trials per slip… ${Math.round(progress * 100)}%` : `${eligible} matchups have a leg that passes the filters right now. Press G to generate.`}</p>

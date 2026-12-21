@@ -6,13 +6,14 @@ import { fetchSummary } from '@/lib/sports-desk/realBoard'
 import { SPORTS, SPORT_IDS } from '@/lib/sports-desk/sports'
 import type { Leg, Matchup, MetricDef, Probability, SportId, Team } from '@/lib/sports-desk/types'
 import { cents, clock, count, fixed, pct, signed, startsIn } from './format'
+import { MORE_LEAGUES, MoreBoards } from './MoreBoards'
 
 type StateFilter = 'all' | 'LIVE' | 'PRE' | 'FINAL'
 const FILTERS: { id: StateFilter; label: string }[] = [
-  { id: 'all', label: 'ALL' },
-  { id: 'LIVE', label: 'LIVE' },
-  { id: 'PRE', label: 'UPCOMING' },
-  { id: 'FINAL', label: 'FINAL' },
+  { id: 'all', label: 'All' },
+  { id: 'LIVE', label: 'Live' },
+  { id: 'PRE', label: 'Upcoming' },
+  { id: 'FINAL', label: 'Final' },
 ]
 const ORDER = { LIVE: 0, PRE: 1, FINAL: 2 } as const
 
@@ -141,6 +142,7 @@ function Quotes({ matchup, legs, books }: { matchup: Matchup; legs: Map<string, 
 
 export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, selected, onSelect, onAudit, probabilityOf }: Props) {
   const [filter, setFilter] = useState<StateFilter>('all')
+  const [extra, setExtra] = useState<string | null>(null)
   const records = useRecords(books, board)
   const legMap = useMemo(() => new Map(legs.map(leg => [leg.id, leg])), [legs])
   const counts = useMemo(() => Object.fromEntries(SPORT_IDS.map(id => {
@@ -156,17 +158,19 @@ export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, 
   return <div className="sdk-sb">
     <div className="sdk-toolbar">
       <div className="sdk-sb-sports" role="tablist" aria-label="Sport">
-        <button type="button" role="tab" aria-selected={sport === 'all'} onClick={() => onSport('all')}>ALL <small>{matchups.length}{live ? ` · ${live} live` : ''}</small></button>
-        {SPORT_IDS.map(id => <button key={id} type="button" role="tab" aria-selected={sport === id} title={SPORTS[id].label} onClick={() => onSport(id)} disabled={!counts[id].total}>
+        <button type="button" role="tab" aria-selected={!extra && sport === 'all'} onClick={() => { setExtra(null); onSport('all') }}>All <small>{matchups.length}{live ? ` · ${live} live` : ''}</small></button>
+        {SPORT_IDS.map(id => <button key={id} type="button" role="tab" aria-selected={!extra && sport === id} title={SPORTS[id].label} onClick={() => { setExtra(null); onSport(id) }} disabled={!counts[id].total}>
           {id} <small>{counts[id].total}{counts[id].live ? <span className="sdk-up"> · {counts[id].live} live</span> : null}</small>
         </button>)}
+        <span className="sdk-sb-sep" aria-hidden/>
+        {MORE_LEAGUES.map(league => <button key={league.key} type="button" role="tab" aria-selected={extra === league.key} title={`${league.label}: ESPN scores and schedule`} onClick={() => { setExtra(league.key); onSelect(null) }}>{league.short}</button>)}
       </div>
       <span className="sdk-spacer"/>
-      <div className="sdk-seg" role="group" aria-label="Matchup state">
+      {extra ? null : <div className="sdk-seg" role="group" aria-label="Matchup state">
         {FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}
-      </div>
+      </div>}
     </div>
-    <div className={`sdk-sb-body${current ? ' has-detail' : ''}`}>
+    {extra ? <MoreBoards key={extra} league={extra} now={now}/> : <div className={`sdk-sb-body${current ? ' has-detail' : ''}`}>
       <div className="sdk-sb-grid">
         {shown.length ? shown.map(matchup => {
           const home = teamOf(books, matchup, matchup.home)
@@ -193,7 +197,7 @@ export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, 
         </div>}
       </div>
       {current ? <GameDetail key={current.id} board={board} matchup={current} books={books} records={records} legs={legMap} now={now} probability={probabilityOf(current)} onClose={() => onSelect(null)} onAudit={() => onAudit(current.id)}/> : null}
-    </div>
+    </div>}
   </div>
 }
 
