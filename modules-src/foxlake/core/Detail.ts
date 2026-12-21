@@ -9,7 +9,7 @@
  *
  * High is the sharp picture: edges smoothed with 4x multisampling (MSAA) like Home Builder's, grass out to 140 % of its
  * usual reach (about 118 m) and full trees kept to 160 m with low trees out to 820 m, just inside where town cells are
- * switched off, and soft ambient occlusion in creases and under eaves (`?ao=off` leaves it out for one visit).
+ * switched off.
  */
 
 export type DetailLevel = 'standard' | 'high'
@@ -27,8 +27,6 @@ export interface DetailSettings {
   bloom: boolean
   /** Multisampled edges: 4 on High (the blur filter is then off), 1 on Standard (the blur filter smooths edges instead). */
   msaa: number
-  /** Ambient occlusion in creases, eaves and where walls meet the ground (`rackreel/core/Occlusion.ts`). */
-  occlusion: boolean
   /** Cascaded sun shadows, where the page was started with them (`?shadows=on` while they are tuned). */
   shadows: boolean
   /** Texture size other people's tailored clothes are painted at. */
@@ -36,8 +34,8 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, occlusion: false, shadows: false, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, occlusion: true, shadows: true, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, shadows: true, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'
