@@ -16,7 +16,9 @@ import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { CascadedShadowGenerator } from '@babylonjs/core/Lights/Shadows/cascadedShadowGenerator'
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent'
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Material } from '@babylonjs/core/Materials/material'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShadowLayers } from './ShadowLayers'
@@ -27,6 +29,11 @@ export interface CascadeOptions {
   /** Number of cascades (2 to 4). */
   cascades: number
 }
+
+/** How far past the shadow reach casters still count, and how far below and above the camera. */
+const CASTER_MARGIN = 80
+const CASTER_BELOW = 120
+const CASTER_ABOVE = 160
 
 /** Frames frozen materials stay thawed after shadows are switched, long enough for their shaders to be rebuilt. */
 const REFREEZE_FRAMES = 90
@@ -51,6 +58,22 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
   csm.setDarkness(0.45)
   const map = csm.getShadowMap()!
   map.renderList = []
+  // The cascades take their depth range from the casters' bounds, which in Life Sim reach across the whole 8 km map
+  // (the sealed lake country, far town proxies), so a bias big enough to stop acne swallowed every small shadow. Keep the
+  // bounds to a box round the camera instead.
+  csm.freezeShadowCastersBoundingInfo = true
+  const boxMin = new Vector3()
+  const boxMax = new Vector3()
+  const box = new BoundingInfo(boxMin, boxMax)
+  scene.onBeforeRenderObservable.add(() => {
+    const eye = scene.activeCamera?.globalPosition
+    if (!eye) return
+    const r = options.reach + CASTER_MARGIN
+    boxMin.set(eye.x - r, eye.y - CASTER_BELOW, eye.z - r)
+    boxMax.set(eye.x + r, eye.y + CASTER_ABOVE, eye.z + r)
+    box.reConstruct(boxMin, boxMax)
+    csm.shadowCastersBoundingInfo = box
+  })
 
   const drawn = { fixed: 0, moving: 0 }
   let fixed: AbstractMesh[] = []
