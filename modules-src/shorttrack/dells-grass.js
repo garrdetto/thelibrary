@@ -28,7 +28,7 @@ export function dellsGrassSurface(field, HW, s, lat, apron) {
 export function makeDellsGrass({ P, HW, center, sample }) {
   const root = new THREE.Group();
   root.name = 'Dells grass blades';
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, emissive: 0x314521, emissiveIntensity: 0.52 });
   const dark = new THREE.Color(0x37462a), dry = new THREE.Color(0x857e52), green = new THREE.Color(0x617944);
   const patches = [];
   const n = Math.ceil(P / 14);
@@ -58,7 +58,7 @@ export function makeDellsGrass({ P, HW, center, sample }) {
       for (let j = 0; j < 4; j++) {
         const a = r() * TAU, dx = Math.cos(a), dz = Math.sin(a);
         const rx = (r() - 0.5) * 0.16, rz = (r() - 0.5) * 0.16;
-        const h = 0.045 + r() ** 1.6 * 0.135, w = 0.012 + r() * 0.016, lean = h * (0.22 + r() * 0.45);
+        const h = 0.028 + r() ** 1.6 * 0.093, w = 0.006 + r() * 0.010, lean = h * (0.22 + r() * 0.45);
         positions.push(x + rx - dz * w, y - 0.012, z + rz + dx * w, x + rx + dz * w, y - 0.012, z + rz - dx * w, x + rx + dx * lean, y + h, z + rz + dz * lean);
         tint.copy(dark).multiplyScalar(stripe * (0.83 + r() * 0.28));
         colors.push(tint.r, tint.g, tint.b, tint.r, tint.g, tint.b);
