@@ -4,7 +4,7 @@ import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../ht
 import { requireUser } from '../auth.js'
 import { easternDay, espnPathUrl, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
 import { EXTRA_ESPN_PATHS } from '../../lib/sports-desk/fair/leagues'
-import { competitionOf } from '../../lib/sports-desk/fair/markets'
+import { competitionOf, settledMatches, TENNIS_RESULT_SERIES, type KalshiResult, type SettledMarket } from '../../lib/sports-desk/fair/markets'
 import { parseTennisScoreboard, type TennisMatch } from '../../lib/sports-desk/fair/tennis'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
 import { KALSHI_SERIES } from '../../lib/sports-desk/sports'
@@ -138,6 +138,35 @@ const SNAPSHOT_EVERY = 5 * 60_000
 const SNAPSHOT_KEEP = 3 * 86_400_000
 
 /** Both sides' quotes, the strike and the 24-hour reference price, for the analyzer. */
+const RESULT_SERIES = new Set(Object.values(TENNIS_RESULT_SERIES).flat())
+
+/**
+ * One month of a Kalshi tennis series' settled match markets, grouped into results (`settledMatches`), paged up to 12,000 markets. A month that has
+ * ended never changes, so it is kept in KV.
+ */
+async function kalshiResults(env: Env, series: string, month: string): Promise<KalshiResult[]> {
+  const key = `sports-desk/kalshi-results/v1/${series}/${month}`
+  const stored = await env.FILES.get(key, 'text').catch(() => null)
+  const cached = stored ? parseStored<KalshiResult[] | null>(stored, null) : null
+  if (cached) return cached
+  const year = Number(month.slice(0, 4))
+  const index = Number(month.slice(4, 6)) - 1
+  const from = Date.UTC(year, index, 1) / 1000
+  const to = Date.UTC(year, index + 1, 1) / 1000 - 1
+  const markets: SettledMarket[] = []
+  let cursor = ''
+  for (let page = 0; page < 12; page++) {
+    const data = await kalshi(`/markets?series_ticker=${series}&status=settled&limit=1000&min_close_ts=${from}&max_close_ts=${to}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, 3600) as { markets?: KalshiMarket[]; cursor?: string }
+    for (const market of data.markets ?? []) markets.push({ event: String(market.event_ticker ?? ''), side: String(market.yes_sub_title ?? '').slice(0, 80), result: String(market.result ?? ''), competition: competitionOf(market.rules_primary), closes: market.close_time ?? null })
+    cursor = typeof data.cursor === 'string' ? data.cursor : ''
+    if (!cursor || !(data.markets ?? []).length) break
+  }
+  const results = settledMatches(markets)
+  const current = new Date().toISOString().slice(0, 7).replace('-', '')
+  if (month < current) await env.FILES.put(key, JSON.stringify(results), { expirationTtl: 180 * 86400 }).catch(() => undefined)
+  return results
+}
+
 function readQuote(market: KalshiMarket, series: string) {
   const base = readMarket(market)
   const strike = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -148,6 +177,7 @@ function readQuote(market: KalshiMarket, series: string) {
     noAsk: num(market.no_ask_dollars),
     previous: num(market.previous_price_dollars),
     expires: typeof market.expected_expiration_time === 'string' ? market.expected_expiration_time.slice(0, 40) : null,
+    starts: typeof market.occurrence_datetime === 'string' ? market.occurrence_datetime.slice(0, 40) : null,
     strikeType: typeof market.strike_type === 'string' ? market.strike_type.slice(0, 24) : null,
     competition: competitionOf(market.rules_primary),
     floor: strike(market.floor_strike),
@@ -240,6 +270,8 @@ async function weather(city: string, region: string, at: number) {
 }
 
 interface KalshiMarket {
+  result?: string
+  occurrence_datetime?: string
   expected_expiration_time?: string
   rules_primary?: string
   no_bid_dollars?: string
@@ -331,6 +363,12 @@ export async function sportsDesk(request: Request, env: Env) {
       const quotes = (data.markets ?? []).map(market => readQuote(market, seriesTicker)).filter(quote => tickerPattern.test(quote.ticker))
       const hourAgo = await snapshot(env, seriesTicker, quotes)
       return json({ series: seriesTicker, quotes: quotes.map(quote => ({ ...quote, hourAgo: hourAgo[quote.ticker] ?? null })), latency: Date.now() - started, fetchedAt: new Date().toISOString() })
+    }
+    const resultSeries = url.searchParams.get('kalshiresults')
+    if (resultSeries) {
+      const month = url.searchParams.get('month') ?? ''
+      if (!RESULT_SERIES.has(resultSeries) || !/^20\d{2}(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Choose a tennis series and month.')
+      return json({ series: resultSeries, month, results: await kalshiResults(env, resultSeries, month) })
     }
     const proLeague = url.searchParams.get('pro')
     if (proLeague) {

@@ -6,7 +6,7 @@ import { loadRealSport } from '../realBoard'
 import type { BoardInput, FairBoard, TeamLeagueInput, TennisLeagueInput, WeatherReading } from './board'
 import { buildFairBoard } from './board'
 import type { ProLeague } from './leagues'
-import { classifySeries, type KalshiQuote, type KalshiSeries, type MarketKind } from './markets'
+import { classifySeries, resultsToMatches, TENNIS_RESULT_SERIES, type KalshiQuote, type KalshiResult, type KalshiSeries, type MarketKind } from './markets'
 import { mergeMatches, parseSackmannCsv, type TennisMatch, type Tour } from './tennis'
 
 async function get<T>(query: string): Promise<T> {
@@ -89,6 +89,29 @@ export async function tennisStats(tour: Tour, now: number): Promise<{ matches: T
   return { matches: [], source: null, error: tour === 'WTA' ? null : 'The TennisMyLife statistics file could not be read, so the men use a year of ESPN results without serve stats.' }
 }
 
+/** This month and the four before it, as YYYYMM. */
+export function resultMonths(now: number) {
+  const date = new Date(now)
+  return Array.from({ length: 5 }, (_, back) => {
+    const month = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - back, 1))
+    return `${month.getUTCFullYear()}${String(month.getUTCMonth() + 1).padStart(2, '0')}`
+  })
+}
+
+/**
+ * Kalshi's own settled singles matches for a tour over five months (tour, Challenger and ITF), as finished matches without a score. ESPN has no
+ * Challenger or ITF results, and Sofascore refuses automated reads, so these are what rate the players on most of Kalshi's tennis board.
+ */
+export async function kalshiTennisResults(tour: Tour, now: number) {
+  const requests = TENNIS_RESULT_SERIES[tour].flatMap(series => resultMonths(now).map(month => ({ series, month })))
+  const results: KalshiResult[] = []
+  for (const group of chunks(requests, 4)) {
+    const replies = await Promise.all(group.map(({ series, month }) => get<{ results: KalshiResult[] }>(`?kalshiresults=${series}&month=${month}`).catch(() => ({ results: [] }))))
+    for (const reply of replies) results.push(...reply.results)
+  }
+  return resultsToMatches(results, tour)
+}
+
 /** The Next Gen finals play sets to four games, which would skew the game-share ratings. */
 const SHORT_SETS = /next gen/i
 
@@ -119,11 +142,12 @@ export async function loadLeague(league: ProLeague, leagues: readonly ProLeague[
   if (league.kind === 'tennis') {
     const tour: Tour = league.key === 'WTA' ? 'WTA' : 'ATP'
     const recent = Array.from({ length: 29 }, (_, index) => shiftDay(today, index - 21))
-    const [boards, older, stats] = await Promise.all([proDays(league.key, recent).catch(() => []), proDays(league.key, tennisHistoryDays(today)).catch(() => []), tennisStats(tour, now)])
+    const [boards, older, stats, settled] = await Promise.all([proDays(league.key, recent).catch(() => []), proDays(league.key, tennisHistoryDays(today)).catch(() => []), tennisStats(tour, now), kalshiTennisResults(tour, now).catch(() => [])])
     onProgress?.(0.8)
     const espn = dedupe(boards.flatMap(entry => entry.board?.matches ?? []))
     const history = dedupe([...espn, ...older.flatMap(entry => entry.board?.matches ?? [])]).filter(match => match.state === 'post' && !SHORT_SETS.test(match.tournament))
-    const matches = mergeMatches(stats.matches, history)
+    // Scored matches first: a Kalshi result for a match ESPN or the statistics file already has is dropped.
+    const matches = mergeMatches(mergeMatches(stats.matches, history), settled.filter(match => !SHORT_SETS.test(match.tournament)))
     const market = await quotes
     onProgress?.(1)
     return { kind: 'tennis', input: { league, matches, espn, quotes: market.quotes, statsSource: stats.source }, series: market.series, quoteError: market.error ?? stats.error }
