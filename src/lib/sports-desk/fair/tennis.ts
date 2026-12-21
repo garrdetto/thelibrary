@@ -99,7 +99,7 @@ export function parseTennisScoreboard(raw: unknown, tour: Tour): TennisMatch[] {
         const sets: [number, number][] = lines[0].map((games, index) => [games, lines[1][index] ?? 0])
         const winner = ordered[0].winner === true ? 1 : ordered[1].winner === true ? 2 : null
         const date = text(competition.date ?? competition.startDate ?? event.date, 40)
-        const periods = num(obj(obj(competition.format).regulation).periods)
+        // ESPN reports format.regulation.periods = 5 on every ATP match, best of three or not, so only the men's slams are best of five.
         const mensSlam = tour === 'ATP' && /australian open|roland|french open|wimbledon|us open/i.test(tournament)
         out.push({
           id: text(competition.id, 24),
@@ -110,7 +110,7 @@ export function parseTennisScoreboard(raw: unknown, tour: Tour): TennisMatch[] {
           date,
           at: Date.parse(date) || 0,
           state,
-          bestOf: periods === 5 || (periods !== 3 && mensSlam) ? 5 : 3,
+          bestOf: mensSlam ? 5 : 3,
           p1,
           p2,
           sets,
