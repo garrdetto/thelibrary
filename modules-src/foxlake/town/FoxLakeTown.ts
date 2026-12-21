@@ -61,8 +61,11 @@ import { findMainStreet, type StreetSpot } from '../lake/Spawn'
 import type { LakeSite } from '../lake/LakeSite'
 import { LAKE_COUNTRY_MESHES, LAKE_COUNTRY_REACH, TOWN_OFFSET, headingToTownYaw, sceneToTown, townToScene } from '../region'
 import { Places } from '../places/Places'
+import { createOcclusion, type Occlusion } from '../../rackreel/core/Occlusion'
 
 const STEP = 1 / 60
+/** `?ao=off` leaves High detail's ambient occlusion out for one visit (to compare, or on a slow computer). */
+const OCCLUSION_ALLOWED = typeof location === 'undefined' || new URLSearchParams(location.search).get('ao') !== 'off'
 /**
  * Town cells, ground chunks and tree stands farther than this are switched off. The day fog (exp², 0.0024) still lets
  * about 9 % of a building through at 640 m, so switching there made distant buildings pop in and out as you drove; at
@@ -173,6 +176,7 @@ export class FoxLakeTown implements GameExtension {
     note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges, farther, with more grass, trees and glow.',
   }
   private readonly casino = new CasinoHost()
+  private occlusion: Occlusion | null = null
   private casinoMounted = false
   /** The developer panel and the spawned vehicles anyone can drive (dev/). */
   dev: FoxLakeDev | null = null
@@ -252,7 +256,12 @@ export class FoxLakeTown implements GameExtension {
     host.foliage.grass.setRange(d.grass)
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
-    if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
+    // With occlusion on, the scene is drawn into the occlusion pass's target, which then carries the multisampling.
+    if (!this.occlusion) this.occlusion = createOcclusion(host.ctx.scene, host.ctx.camera, host.ctx.pipeline)
+    this.occlusion.setSamples(d.msaa)
+    const occluded = this.occlusion.setEnabled(d.occlusion && OCCLUSION_ALLOWED)
+    const samples = occluded ? 1 : d.msaa
+    if (host.ctx.pipeline.samples !== samples) host.ctx.pipeline.samples = samples
     host.ctx.pipeline.fxaaEnabled = d.msaa < 2
     if (this.opts.shadows) host.ctx.shadowLayers.setEnabled(d.shadows)
     this.culler.update(0, host.ctx.camera.globalPosition, true)
