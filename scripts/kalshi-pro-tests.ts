@@ -5,6 +5,7 @@ import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
 import { classifySeries, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
 import { gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
+import { fatigueShift, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
 import { mulberry32, normal } from '../src/lib/sports-desk/math'
 import type { EspnEvent } from '../src/lib/sports-desk/espn'
 
@@ -300,4 +301,32 @@ test('tennis matchups come from Kalshi match events, with ESPN supplying the sta
   assert.equal(board.tennis[0].ask1 !== null || board.tennis[0].ask2 !== null, true)
   assert.equal(board.rows.filter(row => row.league === 'ATP').length, 4)
   assert.equal(board.unmatched, 1)
+})
+
+test('tennis research flags a player Kalshi underprices and calls a fair price fair', () => {
+  const season = tennisSeason(11)
+  const ratings = rateTennis(season)
+  const now = season[season.length - 1].at + 3_600_000
+  const upcoming: TennisMatch = { ...season[0], id: 'next', state: 'pre', at: now + 3_600_000, date: new Date(now + 3_600_000).toISOString(), winner: null, sets: [], p1: { id: 'p23', name: 'Player 23 Alpha23', short: 'P. Alpha23' }, p2: { id: 'p0', name: 'Player 0 Beta0', short: 'P. Beta0' } }
+  const prediction = predictTennis(ratings, season, upcoming, now)
+  const book = (yesAsk: number, yesBid: number) => [{ quote: quote({ ticker: 'KXATPMATCH-X-A', event: 'KXATPMATCH-X', series: 'KXATPMATCH', side: 'Player 23 Alpha23', yesAsk, yesBid, noAsk: 1 - yesBid, noBid: 1 - yesAsk, last: yesAsk, hourAgo: yesAsk, previous: yesAsk }), yesIs: 1 as const }]
+  const cheap = researchTennis(ratings, season, upcoming, prediction, now, book(0.45, 0.43), 'ATP')
+  assert.ok(cheap.signals.length >= 3, 'form, surface Elo and surface record at least')
+  assert.ok(cheap.signals.every(signal => signal.pA > 0.5), 'every model favours the stronger player')
+  assert.ok(cheap.fair > 0.6 && cheap.sigma > 0 && cheap.sigma < 0.2, `${cheap.fair} ± ${cheap.sigma}`)
+  assert.equal(cheap.pick, 1)
+  assert.equal(cheap.verdict, 'underestimated')
+  assert.equal(cheap.agree, cheap.signals.length)
+  assert.ok(cheap.grade === 'A' || cheap.grade === 'B', `grade ${cheap.grade}`)
+  assert.ok(cheap.kelly > 0 && cheap.kelly <= 0.05)
+  close(cheap.market.devig ?? 0, 0.44, 1e-9)
+  assert.ok(cheap.flags.some(flag => flag.includes('models price')))
+  const fairAsk = Math.round(cheap.fair * 100) / 100
+  const fair = researchTennis(ratings, season, upcoming, prediction, now, book(fairAsk + 0.01, fairAsk - 0.01), 'ATP')
+  assert.equal(fair.verdict, 'fair')
+  assert.equal(fair.pick, null, 'no positive side once the fee is paid')
+  assert.deepEqual(rankResearch([fair, cheap]).map(item => item.ev), [cheap.ev, fair.ev])
+  const rested = { matches6d: 0, sets6d: 0, restDays: 5, rated: 40 }
+  assert.equal(fatigueShift({ matches6d: 4, sets6d: 10, restDays: 0.5, rated: 40 }, rested), -40)
+  assert.equal(fatigueShift(rested, { ...rested, restDays: 60 }), 25)
 })

@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { LoaderCircle } from 'lucide-react'
+import { useStandalonePage } from '@/lib/standalone-page'
 
 const ProAnalyzer = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('@/components/kalshi-pro/ProAnalyzer'))
 
@@ -18,6 +19,7 @@ function Gate({ children }: { children: ReactNode }) {
 }
 
 function KalshiProPage() {
+  useStandalonePage()
   const [viewer, setViewer] = useState<Viewer>({ state: 'loading' })
   useEffect(() => {
     let active = true

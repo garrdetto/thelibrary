@@ -9,13 +9,15 @@ import { PanelBoundary, Skeleton } from './PanelBoundary'
 import { ComboControls, SinglePicks, SmartCombos, TrendingPicks } from './Picks'
 import { Projections } from './Projections'
 import { TennisPanel } from './TennisPanel'
+import { TennisResearchPanel } from './TennisResearch'
 import './kalshi-pro.css'
 
-type Tab = 'picks' | 'table' | 'tennis' | 'projections'
+type Tab = 'picks' | 'table' | 'research' | 'tennis' | 'projections'
 type KindFilter = 'all' | FairRow['kind']
 const TABS: { id: Tab; label: string }[] = [
   { id: 'picks', label: 'SUGGESTED PICKS & SMART COMBOS' },
   { id: 'table', label: 'UNDERESTIMATED ODDS' },
+  { id: 'research', label: 'TENNIS RESEARCH' },
   { id: 'tennis', label: 'TENNIS LAST-10' },
   { id: 'projections', label: 'PROJECTIONS' },
 ]
@@ -130,6 +132,7 @@ export default function ProAnalyzer() {
   const combos = useMemo(() => smartCombos(rows, { ...comboFilter, minLegEdge: minEdge }), [rows, comboFilter, minEdge])
   const trending = useMemo(() => trendingPicks(rows), [rows])
   const tennis = useMemo(() => (board?.tennis ?? []).filter(card => selected.has(card.league)), [board, selected])
+  const research = useMemo(() => (board?.research ?? []).filter(item => selected.has(item.league)), [board, selected])
   const events = useMemo(() => (board?.events ?? []).filter(event => selected.has(event.league)), [board, selected])
   const inSlip = useMemo(() => new Set(slip.map(leg => leg.id)), [slip])
   const add = (row: FairRow) => setSlip(current => current.some(leg => leg.id === row.id) ? current : [...current.filter(leg => !(leg.league === row.league && leg.eventId === row.eventId && leg.kind === row.kind)), row])
@@ -147,7 +150,7 @@ export default function ProAnalyzer() {
       <span className="kpa-spacer"/>
       <button type="button" className="kpa-btn" onClick={() => void refresh()} disabled={pricing || !Object.keys(loaded).length} title="Re-read every Kalshi market and re-price"><RefreshCcw size={12} aria-hidden className={pricing ? 'spin' : undefined}/> Refresh</button>
       <button type="button" className="kpa-btn is-ghost" onClick={() => setShowMath(value => !value)} aria-expanded={showMath}><BookOpen size={12} aria-hidden/> How prices are made</button>
-      <a className="kpa-btn is-ghost" href="/#admin/sports-desk"><ArrowLeft size={12} aria-hidden/> Sports Desk</a>
+      <a className="kpa-btn is-ghost" href="/sports-desk"><ArrowLeft size={12} aria-hidden/> Quant desk</a>
     </header>
     <nav className="kpa-filters" aria-label="Filters">
       <div className="kpa-leagues" role="group" aria-label="Leagues">
@@ -200,6 +203,7 @@ export default function ProAnalyzer() {
             </PanelBoundary>
           </div> : null}
           {board && tab === 'table' ? <PanelBoundary name="Underestimated odds"><OddsTable rows={rows} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
+          {board && tab === 'research' ? <PanelBoundary name="Tennis research"><TennisResearchPanel items={research} cards={tennis} rows={rows} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
           {board && tab === 'tennis' ? <PanelBoundary name="Tennis"><TennisPanel cards={tennis} rows={rows} notes={(board.diagnostics ?? []).filter(item => (item.league === 'ATP' || item.league === 'WTA') && selected.has(item.league)).map(item => `${item.league}: ${item.note ?? ''}`)} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
           {board && tab === 'projections' ? <PanelBoundary name="Projections"><Projections events={events} diagnostics={(board.diagnostics ?? []).filter(item => selected.has(item.league))}/></PanelBoundary> : null}
           {board && board.unmatched ? <p className="kpa-note">{board.unmatched} Kalshi markets could not be matched to a listed matchup or line (props, futures, finished matchups or names spelled differently) and are left out.</p> : null}
