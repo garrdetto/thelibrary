@@ -7,6 +7,7 @@ import type { Ticket } from '@/lib/sports-desk/client'
 import { SPORT_IDS } from '@/lib/sports-desk/sports'
 import type { SportId } from '@/lib/sports-desk/types'
 import { cents, count, money, pct, signedMoney } from './format'
+import type { DeskBlotterView } from './views'
 
 export interface Mark { value: number; pnl: number; live: boolean }
 
@@ -17,11 +18,12 @@ interface Props {
   error: string | null
   onRemove: (id: string) => void
   onClear: () => void
+  show: Record<DeskBlotterView, boolean>
 }
 
 const tooltipStyle = { background: 'var(--sdk-panel)', border: '1px solid var(--sdk-line-2)', borderRadius: 10, fontSize: 12, color: 'var(--sdk-text)', boxShadow: '0 6px 20px rgba(16,24,40,.14)' }
 
-export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onClear }: Props) {
+export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onClear, show }: Props) {
   const [sport, setSport] = useState<SportId>('NBA')
   const open = tickets.filter(ticket => ticket.status === 'open')
   const settled = tickets.filter(ticket => ticket.status === 'won' || ticket.status === 'lost')
@@ -39,12 +41,12 @@ export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onCle
   }, [books, sport, legPairs])
 
   return <div>
-    <div className="sdk-kpis">
+    {show.kpis ? <div className="sdk-kpis">
       <div className="sdk-stat"><small>Open exposure</small><strong>{money(exposure)}</strong></div>
       <div className="sdk-stat"><small>Unrealized P&amp;L</small><strong className={unrealized >= 0 ? 'sdk-up' : 'sdk-down'}>{signedMoney(unrealized)}</strong></div>
       <div className="sdk-stat"><small>Realized P&amp;L</small><strong className={realized >= 0 ? 'sdk-up' : 'sdk-down'}>{signedMoney(realized)}</strong></div>
       <div className="sdk-stat"><small>Hit rate · ROI</small><strong>{settled.length ? `${pct(wins / settled.length, 0)} · ${pct(staked ? realized / staked : 0, 1)}` : '—'}</strong></div>
-    </div>
+    </div> : null}
     <p className="sdk-note" style={{ marginBottom: 8 }}>Paper tickets only. Nothing here reaches Kalshi; marks use the best bid on each open leg, and a slip settles when ESPN shows its matchups final.</p>
     {error ? <div className="sdk-warn" role="alert">{error}</div> : null}
     <div className="sdk-table-wrap" style={{ marginBottom: 12 }}>
@@ -85,13 +87,16 @@ export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onCle
       </table>
     </div>
     <div className="sdk-toolbar">
+      {show.calibration ? <>
       <p className="sdk-label" style={{ margin: 0 }}>Calibration · predicted vs observed</p>
       <div className="sdk-seg" role="group" aria-label="Calibration sport">
         {SPORT_IDS.map(item => <button key={item} type="button" aria-pressed={sport === item} onClick={() => setSport(item)}>{item}</button>)}
       </div>
+      </> : null}
       <span className="sdk-spacer"/>
       <button type="button" className="sdk-btn is-danger sdk-mini" onClick={onClear} disabled={!tickets.some(ticket => ticket.status !== 'open')}>Clear settled</button>
     </div>
+    {show.calibration ? <>
     <div className="sdk-chart">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart margin={{ top: 8, right: 12, bottom: 0, left: -10 }}>
@@ -107,6 +112,7 @@ export function ExecutionBlotter({ tickets, marks, books, error, onRemove, onCle
       </ResponsiveContainer>
     </div>
     <p className="sdk-note">{legPairs.length ? `${legPairs.length} settled paper legs across every sport.` : 'Green points appear as paper legs settle.'}</p>
+    </> : null}
   </div>
 }
 

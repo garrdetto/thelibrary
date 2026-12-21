@@ -7,6 +7,7 @@ import { SPORTS, SPORT_IDS } from '@/lib/sports-desk/sports'
 import type { Leg, Matchup, MetricDef, Probability, SportId, Team } from '@/lib/sports-desk/types'
 import { cents, clock, count, fixed, pct, signed, startsIn } from './format'
 import { MORE_LEAGUES, MoreBoards } from './MoreBoards'
+import type { DeskScoreView } from './views'
 
 type StateFilter = 'all' | 'LIVE' | 'PRE' | 'FINAL'
 const FILTERS: { id: StateFilter; label: string }[] = [
@@ -29,6 +30,7 @@ interface Props {
   onSelect: (id: string | null) => void
   onAudit: (id: string) => void
   probabilityOf: (matchup: Matchup) => Probability
+  show: Record<DeskScoreView, boolean>
 }
 
 const teamOf = (books: Props['books'], matchup: Matchup, id: string): Team | undefined => books[matchup.sport]?.index.teamById[id]
@@ -80,7 +82,7 @@ function statusText(matchup: Matchup, now: number) {
   return matchup.startsAt > now ? `${time} · ${startsIn(matchup.startsAt, now)}` : time
 }
 
-function LineScore({ matchup, books, records, compact }: { matchup: Matchup; books: Props['books']; records: Record<string, string>; compact?: boolean }) {
+function LineScore({ matchup, books, records, compact, showRecords = true }: { matchup: Matchup; books: Props['books']; records: Record<string, string>; compact?: boolean; showRecords?: boolean }) {
   const lines = lineScores(matchup)
   const labels = periodLabels(matchup, lines.played)
   const started = matchup.state !== 'PRE'
@@ -91,7 +93,7 @@ function LineScore({ matchup, books, records, compact }: { matchup: Matchup; boo
     const teamId = side === 'home' ? matchup.home : matchup.away
     const team = teamOf(books, matchup, teamId)
     const extra = matchup.board?.[side]
-    const record = extra?.record ?? records[teamId]
+    const record = showRecords ? extra?.record ?? records[teamId] : undefined
     const line = side === 'home' ? lines.home : lines.away
     const total = score(side)
     const has = matchup.state === 'LIVE' && matchup.live?.possession === side
@@ -125,7 +127,7 @@ function ProbabilityBar({ home, homeAbbr, awayAbbr }: { home: number; homeAbbr: 
 function sideQuote(legs: Map<string, Leg>, matchup: Matchup, side: 'yes' | 'no') {
   const leg = legs.get(`${matchup.id}:${side}`)
   if (!leg) return null
-  return { ask: leg.bestAsk, payout: leg.costPerContract > 0 ? 1 / leg.costPerContract : NaN, edge: leg.edge }
+  return { ask: leg.bestAsk, payout: leg.bestAsk > 0 ? 1 / leg.bestAsk : NaN, afterFee: leg.costPerContract > 0 ? 1 / leg.costPerContract : NaN, edge: leg.edge }
 }
 
 function Quotes({ matchup, legs, books }: { matchup: Matchup; legs: Map<string, Leg>; books: Props['books'] }) {
@@ -135,12 +137,12 @@ function Quotes({ matchup, legs, books }: { matchup: Matchup; legs: Map<string, 
   if (!yes && !no) return <p className="sdk-note">No Kalshi market for this matchup.</p>
   const label = (teamId: string) => teamOf(books, matchup, teamId)?.abbr ?? teamId
   const one = (team: string, quote: ReturnType<typeof sideQuote>) => quote
-    ? <span title="Best ask, payout per dollar after the fee, and net edge"><b>{team}</b> {cents(quote.ask)} · {fixed(quote.payout, 2)}x <span className={quote.edge >= 0 ? 'sdk-up' : 'sdk-down'}>{signed(quote.edge * 100, 1)}%</span></span>
+    ? <span title={`Best ask ${cents(quote.ask)} (Kalshi's ${pct(quote.ask, 0)}), Kalshi pays ${fixed(quote.payout, 2)}x per dollar (${fixed(quote.afterFee, 2)}x after the fee), net edge ${signed(quote.edge * 100, 1)}%`}><b>{team}</b> {cents(quote.ask)} · {pct(quote.ask, 0)} · {fixed(quote.payout, 2)}x <span className={quote.edge >= 0 ? 'sdk-up' : 'sdk-down'}>{signed(quote.edge * 100, 1)}%</span></span>
     : <span className="sdk-dim">{team} —</span>
   return <div className="sdk-quotes">{one(label(matchup.away), no)}{one(label(matchup.home), yes)}</div>
 }
 
-export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, selected, onSelect, onAudit, probabilityOf }: Props) {
+export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, selected, onSelect, onAudit, probabilityOf, show }: Props) {
   const [filter, setFilter] = useState<StateFilter>('all')
   const [extra, setExtra] = useState<string | null>(null)
   const records = useRecords(books, board)
@@ -184,12 +186,12 @@ export function Scoreboard({ board, matchups, books, legs, now, sport, onSport, 
               <span className="sdk-sport-tag">{matchup.sport}</span>
               {matchup.state === 'LIVE' ? <span className="sdk-live-tag">LIVE</span> : null}
               <span className="sdk-sb-status">{statusText(matchup, now)}</span>
-              {matchup.board?.broadcast ? <span className="sdk-dim sdk-sb-tv">{matchup.board.broadcast}</span> : null}
+              {show.broadcast && matchup.board?.broadcast ? <span className="sdk-dim sdk-sb-tv">{matchup.board.broadcast}</span> : null}
             </span>
-            <LineScore matchup={matchup} books={books} records={records} compact/>
-            {matchup.state !== 'FINAL' ? <ProbabilityBar home={probability.p} homeAbbr={home?.abbr ?? 'HOME'} awayAbbr={away?.abbr ?? 'AWAY'}/> : null}
-            <Quotes matchup={matchup} legs={legMap} books={books}/>
-            {matchup.board?.note ? <span className="sdk-note sdk-sb-note">{matchup.board.note}</span> : null}
+            <LineScore matchup={matchup} books={books} records={records} compact showRecords={show.records}/>
+            {show.probability && matchup.state !== 'FINAL' ? <ProbabilityBar home={probability.p} homeAbbr={home?.abbr ?? 'HOME'} awayAbbr={away?.abbr ?? 'AWAY'}/> : null}
+            {show.quotes ? <Quotes matchup={matchup} legs={legMap} books={books}/> : null}
+            {show.note && matchup.board?.note ? <span className="sdk-note sdk-sb-note" title={matchup.board.note}>{matchup.board.note}</span> : null}
           </div>
         }) : <div className="sdk-empty">
           <strong>No matchups here</strong>

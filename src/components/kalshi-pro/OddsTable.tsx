@@ -3,6 +3,8 @@ import { Plus } from 'lucide-react'
 import type { FairRow } from '@/lib/sports-desk/fair/board'
 import { cents, count, pct, signedPct } from '../sports-desk/format'
 import { kindLabel, startTime } from './Picks'
+import { implied, payout } from './ui'
+import type { MarketsView } from './views'
 
 type SortKey = 'league' | 'event' | 'market' | 'ask' | 'fair' | 'edge' | 'ev' | 'volume' | 'starts'
 const COLUMNS: { key: SortKey; label: string; title?: string; left?: boolean }[] = [
@@ -32,7 +34,8 @@ const value = (row: FairRow, key: SortKey): number | string => {
 }
 
 /** Every priced side, sortable, with the projection the price came from. "Underestimated only" keeps the sides Kalshi prices below the model. */
-export function OddsTable({ rows, onAdd, inSlip }: { rows: FairRow[]; onAdd: (row: FairRow) => void; inSlip: Set<string> }) {
+export function OddsTable({ rows, onAdd, inSlip, show }: { rows: FairRow[]; onAdd: (row: FairRow) => void; inSlip: Set<string>; show: Record<MarketsView, boolean> }) {
+  const columns = COLUMNS.filter(column => (column.key !== 'volume' || show.volume) && (column.key !== 'starts' || show.starts))
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'ev', descending: true })
   const [underOnly, setUnderOnly] = useState(true)
   const [limit, setLimit] = useState(150)
@@ -53,24 +56,24 @@ export function OddsTable({ rows, onAdd, inSlip }: { rows: FairRow[]; onAdd: (ro
     <div className="kpa-table-wrap">
       <table className="kpa-table">
         <thead><tr>
-          {COLUMNS.map(column => <th key={column.key} className={column.left ? 'is-left' : undefined} aria-sort={sort.key === column.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
+          {columns.map(column => <th key={column.key} className={column.left ? 'is-left' : undefined} aria-sort={sort.key === column.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
             <button type="button" title={column.title} onClick={() => setSort(current => ({ key: column.key, descending: current.key === column.key ? !current.descending : column.key !== 'league' && column.key !== 'event' && column.key !== 'market' && column.key !== 'starts' }))}>{column.label}</button>
           </th>)}
-          <th className="is-left"><button type="button" tabIndex={-1}>PROJECTION</button></th>
+          {show.projection ? <th className="is-left"><button type="button" tabIndex={-1}>PROJECTION</button></th> : null}
           <th><span className="kpa-sr">Add</span></th>
         </tr></thead>
         <tbody>
           {sorted.slice(0, limit).map(row => <tr key={row.id} className={row.underdog ? 'is-dog' : undefined}>
             <td className="is-left"><span className="kpa-tag">{row.leagueLabel}</span></td>
-            <td className="is-left">{row.event}{row.state === 'in' ? <span className="kpa-live"> LIVE</span> : null}</td>
+            <td className="is-left kpa-cell-clip" title={row.event}>{row.event}{row.state === 'in' ? <span className="kpa-live"> LIVE</span> : null}</td>
             <td className="is-left">{row.market} <small className="kpa-dim">{kindLabel[row.kind]}</small>{row.underdog ? <span className="kpa-tag is-dog">DOG</span> : null}</td>
-            <td>{cents(row.ask)}</td>
+            <td>{cents(row.ask)}{show.odds ? <small className="kpa-dim kpa-cell-odds" title="Kalshi's implied chance and payout per dollar">{implied(row.ask)} · {payout(row.ask)}</small> : null}</td>
             <td><b>{row.fair}¢</b> <small className="kpa-dim">{pct(row.modelP, 0)}</small></td>
             <td className={row.edge >= 0 ? 'kpa-up' : 'kpa-down'}>{row.edge >= 0 ? '+' : ''}{(row.edge * 100).toFixed(1)}</td>
             <td className={row.ev >= 0 ? 'kpa-up' : 'kpa-down'}>{signedPct(row.ev)}</td>
-            <td>{count(row.volume24h)}</td>
-            <td>{startTime(row.startsAt, row.state)}</td>
-            <td className="is-left kpa-dim">{row.projection}</td>
+            {show.volume ? <td>{count(row.volume24h)}</td> : null}
+            {show.starts ? <td>{startTime(row.startsAt, row.state)}</td> : null}
+            {show.projection ? <td className="is-left kpa-dim kpa-cell-clip" title={row.projection}>{row.projection}</td> : null}
             <td><button type="button" className="kpa-btn kpa-mini" disabled={inSlip.has(row.id)} onClick={() => onAdd(row)} aria-label={`Add ${row.market} to the slip`}><Plus size={11} aria-hidden/></button></td>
           </tr>)}
         </tbody>

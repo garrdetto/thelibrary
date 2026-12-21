@@ -4,6 +4,9 @@ import type { FairRow, TennisCard } from '@/lib/sports-desk/fair/board'
 import type { TennisResearch, Workload } from '@/lib/sports-desk/fair/research'
 import { cents, pct } from '../sports-desk/format'
 import { startTime } from './Picks'
+import { InfoTip } from './ViewSettings'
+import { implied, payout } from './ui'
+import type { ResearchView } from './views'
 
 type Filter = 'all' | 'underestimated' | 'graded'
 
@@ -28,17 +31,26 @@ function headline(item: TennisResearch) {
   return `Research fair ${pct(item.fair, 0)} for ${item.p1}; Kalshi has no usable price yet.`
 }
 
-export function TennisResearchPanel({ items, cards, rows, onAdd, inSlip }: { items: TennisResearch[]; cards: TennisCard[]; rows: FairRow[]; onAdd: (row: FairRow) => void; inSlip: Set<string> }) {
+function researchPoints(item: TennisResearch) {
+  const out = [headline(item)]
+  out.push(`Research ${pct(item.fair, 1)} for ${item.p1} (± ${pct(item.sigma, 0)}), a weighted blend of ${item.signals.length} models: ${item.signals.map(signal => `${signal.label} ${pct(signal.pA, 0)}`).join(', ')}.`)
+  if (item.market.ask1 !== null || item.market.ask2 !== null) out.push(`Kalshi asks ${item.market.ask1 !== null ? `${cents(item.market.ask1)} (${payout(item.market.ask1)})` : '—'} for ${item.p1} and ${item.market.ask2 !== null ? `${cents(item.market.ask2)} (${payout(item.market.ask2)})` : '—'} for ${item.p2}.`)
+  if (item.pick) out.push(`EV +${pct(item.ev, 1)} per dollar after the fee, z ${item.z.toFixed(2)}, quarter-Kelly stake ${pct(item.kelly, 1)}.`)
+  if (item.fatigueElo) out.push(`Workload and rust move ${Math.round(Math.abs(item.fatigueElo))} Elo ${item.fatigueElo > 0 ? 'toward' : 'away from'} ${item.p1}.`)
+  return [...new Set([...out, ...item.flags])]
+}
+
+export function TennisResearchPanel({ items, cards, rows, onAdd, inSlip, show }: { items: TennisResearch[]; cards: TennisCard[]; rows: FairRow[]; onAdd: (row: FairRow) => void; inSlip: Set<string>; show: Record<ResearchView, boolean> }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [open, setOpen] = useState<string | null>(null)
   const shown = items.filter(item => filter === 'all' || (filter === 'underestimated' ? item.verdict === 'underestimated' : item.grade !== null))
   const underCount = items.filter(item => item.verdict === 'underestimated').length
   if (!items.length) return <p className="kpa-note">No Kalshi tennis match has a price the research can check right now. Kalshi lists ATP and WTA matches a day or two before they start.</p>
   return <div className="kpa-tennis">
-    <p className="kpa-note">
+    {show.about ? <p className="kpa-note">
       Each match is checked five ways from both players' previous matches: the form model, surface Elo alone, serve and return points, surface record and head to head, then adjusted for workload and rust.
       The verdict compares that research with Kalshi's price after its fee. {underCount ? `${underCount} of ${items.length} matches look underestimated.` : `None of the ${items.length} matches looks underestimated right now.`}
-    </p>
+    </p> : null}
     <div className="kpa-toolbar">
       <div className="kpa-seg" role="group" aria-label="Show">
         {([['all', 'ALL'], ['underestimated', 'UNDERESTIMATED'], ['graded', '+EV ONLY']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
@@ -57,18 +69,20 @@ export function TennisResearchPanel({ items, cards, rows, onAdd, inSlip }: { ite
           <span className={`kpa-tag kpa-verdict is-${item.verdict}`}>{VERDICT_TEXT[item.verdict]}{item.grade ? ` · GRADE ${item.grade}` : ''}</span>
         </button>
         <div className="kpa-research-body">
-          <p className="kpa-research-line">{headline(item)}</p>
+          <p className="kpa-research-line">{headline(item)}<InfoTip prefix="kpa" title="Key points behind this research" points={researchPoints(item)}/></p>
           <div className="kpa-kv">
             <span title="Weighted blend of the models, adjusted for workload">Research {item.p1.split(' ').pop()} <b>{pct(item.fair, 1)}</b> ± {pct(item.sigma, 0)}</span>
             <span title="Kalshi's chance for player 1 with its margin taken out">Kalshi no-margin <b>{item.market.devig !== null ? pct(item.market.devig, 1) : '—'}</b></span>
             <span>Asks <b>{item.market.ask1 !== null ? cents(item.market.ask1) : '—'} / {item.market.ask2 !== null ? cents(item.market.ask2) : '—'}</b></span>
-            {item.pick ? <span title="Expected value per dollar after Kalshi's fee">EV <b className="kpa-up">+{pct(item.ev, 1)}</b></span> : null}
-            {item.pick ? <span title="Edge divided by the research uncertainty">z <b>{item.z.toFixed(2)}</b></span> : null}
-            {item.pick ? <span title="Quarter Kelly, capped at 5% of bankroll">Stake <b>{pct(item.kelly, 1)}</b></span> : null}
+            {show.odds ? <span title="Kalshi's payout per dollar at each player's ask">Kalshi odds <b>{payout(item.market.ask1)} / {payout(item.market.ask2)}</b></span> : null}
+            {show.odds ? <span title="Kalshi's ask read as a chance, for each player">Kalshi % <b>{implied(item.market.ask1)} / {implied(item.market.ask2)}</b></span> : null}
+            {show.stats && item.pick ? <span title="Expected value per dollar after Kalshi's fee">EV <b className="kpa-up">+{pct(item.ev, 1)}</b></span> : null}
+            {show.stats && item.pick ? <span title="Edge divided by the research uncertainty">z <b>{item.z.toFixed(2)}</b></span> : null}
+            {show.stats && item.pick ? <span title="Quarter Kelly, capped at 5% of bankroll">Stake <b>{pct(item.kelly, 1)}</b></span> : null}
             <span>Volume 24h <b>{item.market.volume24h.toLocaleString()}</b></span>
           </div>
-          {item.flags.length ? <ul className="kpa-flags">{item.flags.map(flag => <li key={flag}>{flag}</li>)}</ul> : null}
-          {row ? <button type="button" className="kpa-btn kpa-mini" disabled={inSlip.has(row.id)} onClick={() => onAdd(row)}><Plus size={11} aria-hidden/> {row.market} at {cents(row.ask)}</button> : null}
+          {show.flags && item.flags.length ? <ul className="kpa-flags">{item.flags.map(flag => <li key={flag}>{flag}</li>)}</ul> : null}
+          {row ? <button type="button" className="kpa-btn kpa-mini" disabled={inSlip.has(row.id)} onClick={() => onAdd(row)}><Plus size={11} aria-hidden/> {row.market} at {cents(row.ask)} · {payout(row.ask)}</button> : null}
         </div>
         {expanded ? <div className="kpa-research-detail">
           <div className="kpa-table-wrap">

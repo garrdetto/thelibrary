@@ -22,6 +22,8 @@ import { MarketScannerTable } from './MarketScannerTable'
 import { Scoreboard } from './Scoreboard'
 import { StagingTray, contractsFor, type StagedSlip } from './StagingTray'
 import { count } from './format'
+import { useViewPrefs, ViewSettings } from '../kalshi-pro/ViewSettings'
+import { DESK_BLOTTER_DEFAULTS, DESK_BLOTTER_OPTIONS, DESK_COMBOS_DEFAULTS, DESK_COMBOS_OPTIONS, DESK_SCAN_DEFAULTS, DESK_SCAN_OPTIONS, DESK_SCORE_DEFAULTS, DESK_SCORE_OPTIONS } from './views'
 import './sports-desk.css'
 
 const MODE_KEY = 'kpa-mode'
@@ -87,6 +89,10 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const [note, setNote] = useState<string | null>(null)
   const [swapping, setSwapping] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('combos')
+  const combosView = useViewPrefs('desk.combos', DESK_COMBOS_DEFAULTS)
+  const scoreView = useViewPrefs('desk.scoreboard', DESK_SCORE_DEFAULTS)
+  const scanView = useViewPrefs('desk.scanner', DESK_SCAN_DEFAULTS)
+  const blotterView = useViewPrefs('desk.blotter', DESK_BLOTTER_DEFAULTS)
   const [target, setTarget] = useState<DrawerTarget | null>(null)
   const [scoreSport, setScoreSport] = useState<SportId | 'all'>('all')
   const [game, setGame] = useState<string | null>(null)
@@ -372,15 +378,21 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
       <ControlRail request={request} counts={counts} eligible={eligibleCount} running={running} progress={progress} note={note}
         onChange={next => setRequest(current => ({ ...current, ...next }))} onGenerate={() => void generate()}/>
       <div className="sdk-center">
-        <div className="sdk-tabs" role="tablist" aria-label="Workspace">
-          {TABS.map((item, position) => <button key={item.id} type="button" role="tab" id={`sdk-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="sdk-pane" onClick={() => setTab(item.id)}>{item.label}<kbd>{position + 1}</kbd></button>)}
+        <div className="sdk-tabbar">
+          <div className="sdk-tabs" role="tablist" aria-label="Workspace">
+            {TABS.map((item, position) => <button key={item.id} type="button" role="tab" id={`sdk-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="sdk-pane" onClick={() => setTab(item.id)}>{item.label}<kbd>{position + 1}</kbd></button>)}
+          </div>
+          {tab === 'combos' ? <ViewSettings prefix="sdk" title="Combos" options={DESK_COMBOS_OPTIONS} prefs={combosView.prefs} onChange={combosView.update} onReset={combosView.reset}/>
+            : tab === 'scoreboard' ? <ViewSettings prefix="sdk" title="Scoreboard" options={DESK_SCORE_OPTIONS} prefs={scoreView.prefs} onChange={scoreView.update} onReset={scoreView.reset}/>
+            : tab === 'scanner' ? <ViewSettings prefix="sdk" title="Order book scanner" options={DESK_SCAN_OPTIONS} prefs={scanView.prefs} onChange={scanView.update} onReset={scanView.reset}/>
+            : <ViewSettings prefix="sdk" title="Paper blotter" options={DESK_BLOTTER_OPTIONS} prefs={blotterView.prefs} onChange={blotterView.update} onReset={blotterView.reset}/>}
         </div>
         <div className="sdk-pane" id="sdk-pane" role="tabpanel" aria-labelledby={`sdk-tab-${tab}`}>
           <RealBanner real={real} errors={realErrors} progress={realProgress} desk={desk}/>
           {tab === 'combos' ? (combos.length ? <>
-            <p className="sdk-note" style={{ marginBottom: 8 }}>{combos.length} slip{combos.length === 1 ? '' : 's'} solved at tick {count(generatedAt ?? 0)}; prices and probabilities shown are from that moment. Press G or Sync to re-solve.</p>
+            {combosView.prefs.note ? <p className="sdk-note" style={{ marginBottom: 8 }}>{combos.length} slip{combos.length === 1 ? '' : 's'} solved at tick {count(generatedAt ?? 0)}; prices and probabilities shown are from that moment. Press G or Sync to re-solve.</p> : null}
             <div className="sdk-grid">
-              {combos.map(combo => <ComboCard key={combo.id} combo={combo} matchups={matchups} now={desk.now} staged={stagedKeys.has(combo.id)} swapping={swapping === combo.id}
+              {combos.map(combo => <ComboCard key={combo.id} show={combosView.prefs} combo={combo} matchups={matchups} now={desk.now} staged={stagedKeys.has(combo.id)} swapping={swapping === combo.id}
                 onStage={() => stage(combo)} onSwap={() => void swap(combo)} onAudit={matchupId => setTarget({ kind: 'matchups', ids: matchupId ? [matchupId] : combo.legs.map(leg => leg.matchupId) })}/>)}
             </div>
           </> : <div className="sdk-empty">
@@ -388,14 +400,14 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
             <span>Set the filters on the left and press Generate quant combos (or G).</span>
             <span className="sdk-dim">{eligibleCount} matchups have a leg that passes the filters and can fit a combo paying {request.payoutMin.toFixed(2)}x to {request.payoutMax.toFixed(2)}x.</span>
           </div>) : null}
-          {tab === 'scoreboard' ? <Scoreboard board={board} matchups={desk.matchups} books={activeBooks} legs={legs} now={desk.now} sport={scoreSport} onSport={setScoreSport}
+          {tab === 'scoreboard' ? <Scoreboard show={scoreView.prefs} board={board} matchups={desk.matchups} books={activeBooks} legs={legs} now={desk.now} sport={scoreSport} onSport={setScoreSport}
             selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)}/> : null}
-          {tab === 'scanner' ? <MarketScannerTable legs={legs} matchups={matchups} now={desk.now} tick={desk.tick} selected={target?.kind === 'matchups' && target.ids.length === 1 ? target.ids[0] : null}
+          {tab === 'scanner' ? <MarketScannerTable show={scanView.prefs} legs={legs} matchups={matchups} now={desk.now} tick={desk.tick} selected={target?.kind === 'matchups' && target.ids.length === 1 ? target.ids[0] : null}
             draft={new Set(draft.map(leg => leg.id))} onSelect={id => setTarget({ kind: 'matchups', ids: [id] })}
             onAdd={leg => { setDraft(current => current.length >= 6 || current.some(item => item.matchupId === leg.matchupId) ? current : [...current, leg]); setTrayOpen(true) }}
             source={source} onSource={next => { setSource(next); if (next === 'kalshi' && !kalshi.fetchedAt) void loadKalshi(kalshi.sport) }}
             kalshi={kalshi} onKalshiSport={sport => void loadKalshi(sport)} onKalshiBook={market => void openKalshiBook(market)} kalshiSelected={target?.kind === 'kalshi' ? target.ticker : null}/> : null}
-          {tab === 'blotter' ? <ExecutionBlotter tickets={tickets} marks={marks} books={activeBooks} error={ticketError}
+          {tab === 'blotter' ? <ExecutionBlotter show={blotterView.prefs} tickets={tickets} marks={marks} books={activeBooks} error={ticketError}
             onRemove={id => void postTickets({ action: 'remove', id }).then(setTickets).catch(error => setTicketError(error instanceof Error ? error.message : 'That ticket could not be removed.'))}
             onClear={() => void postTickets({ action: 'clear' }).then(setTickets).catch(error => setTicketError(error instanceof Error ? error.message : 'The blotter could not be cleared.'))}/> : null}
         </div>

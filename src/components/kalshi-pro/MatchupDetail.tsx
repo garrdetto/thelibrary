@@ -5,7 +5,8 @@ import type { EventCard } from '@/lib/sports-desk/fair/events'
 import type { OrderBook } from '@/lib/sports-desk/types'
 import { TradeButton, type CardActions } from './MatchupCard'
 import { PriceChart, type ChartSeries } from './PriceChart'
-import { chance, flagText, points, price, sideColor, volume, when } from './ui'
+import { InfoTip } from './ViewSettings'
+import { chance, flagPoints, flagText, implied, payout, payoutAfterFee, points, price, sideColor, suggestionPoints, volume, when } from './ui'
 
 const RANGES: { id: HistoryRange; label: string }[] = [{ id: '6h', label: '6H' }, { id: '1d', label: '1D' }, { id: '1w', label: '1W' }, { id: '1m', label: '1M' }, { id: 'all', label: 'ALL' }]
 
@@ -154,17 +155,19 @@ export function MatchupDetail({ card, now, actions, onClose }: { card: EventCard
         </dl>
       </section>
       {card.suggestion ? <section className="kpa-detail-suggest">
-        <h3><Star size={14} aria-hidden/> Suggested{card.suggestion.grade ? ` · grade ${card.suggestion.grade}` : ''}</h3>
+        <h3><Star size={14} aria-hidden/> Suggested{card.suggestion.grade ? ` · grade ${card.suggestion.grade}` : ''}<InfoTip prefix="kpa" title="Why it is suggested" points={suggestionPoints(card)}/></h3>
         <p><strong>{card.suggestion.headline}</strong></p>
         <ul>{card.suggestion.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
-        <button type="button" className="kpa-btn is-accent" disabled={actions.inSlip.has(card.suggestion.row.id)} onClick={() => actions.onAdd(card.suggestion!.row)}><Plus size={13} aria-hidden/> Add {card.suggestion.row.market} at {price(card.suggestion.row.ask)}</button>
+        <button type="button" className="kpa-btn is-accent" disabled={actions.inSlip.has(card.suggestion.row.id)} onClick={() => actions.onAdd(card.suggestion!.row)}><Plus size={13} aria-hidden/> Add {card.suggestion.row.market} at {price(card.suggestion.row.ask)} · {payout(card.suggestion.row.ask)}</button>
       </section> : null}
       {flags.length ? <section className="kpa-detail-flags">
         <h3>Underestimated odds (+EV)</h3>
         {flags.map(flag => <article key={flag.id} className="kpa-flag">
-          <p><strong>{flag.market}</strong> <span className="kpa-flag-ask">{price(flag.ask)}</span></p>
+          <p><strong>{flag.market}</strong> <span className="kpa-flag-ask">{price(flag.ask)}</span><InfoTip prefix="kpa" title="Key points behind this estimate" points={flagPoints(flag, card)}/></p>
           <p className="kpa-note">{flagText(flag)}</p>
           <dl className="kpa-stats">
+            <div><dt>Kalshi odds</dt><dd>{payout(flag.ask)} <small className="kpa-faint">{payoutAfterFee(flag.ask)} after fee</small></dd></div>
+            <div><dt>Kalshi %</dt><dd>{implied(flag.ask)}</dd></div>
             <div><dt>Est. true</dt><dd>{chance(flag.estimated_true_prob)}</dd></div>
             <div><dt>EV per $1</dt><dd className="kpa-up">{(flag.ev_per_dollar * 100).toFixed(1)}%</dd></div>
             <div><dt>¼ Kelly</dt><dd>{(flag.kelly_fraction * 100).toFixed(1)}%</dd></div>
@@ -178,10 +181,10 @@ export function MatchupDetail({ card, now, actions, onClose }: { card: EventCard
         <h3>Spreads, totals and games</h3>
         <div className="kpa-table-wrap">
           <table className="kpa-table is-compact">
-            <thead><tr><th className="is-left">Market</th><th>Ask</th><th>Bid</th><th>Model</th><th>Edge</th><th>EV</th><th/></tr></thead>
+            <thead><tr><th className="is-left">Market</th><th>Ask</th><th>Odds</th><th>Bid</th><th>Model</th><th>Edge</th><th>EV</th><th/></tr></thead>
             <tbody>
               {[...card.markets].sort((a, b) => a.market.localeCompare(b.market, undefined, { numeric: true })).map(row => <tr key={row.id} className={actions.flags.get(row.id)?.is_underestimated ? 'is-flag' : undefined}>
-                <td className="is-left">{row.market}</td><td><b>{price(row.ask)}</b></td><td>{price(row.bid)}</td><td>{chance(row.modelP)}</td>
+                <td className="is-left">{row.market}</td><td><b>{price(row.ask)}</b></td><td>{payout(row.ask)}</td><td>{price(row.bid)}</td><td>{chance(row.modelP)}</td>
                 <td className={row.edge >= 0 ? 'kpa-up' : 'kpa-down'}>{points(row.edge)}</td><td className={row.ev >= 0 ? 'kpa-up' : 'kpa-down'}>{(row.ev * 100).toFixed(1)}%</td>
                 <td><button type="button" className="kpa-btn kpa-mini" disabled={actions.inSlip.has(row.id)} onClick={() => actions.onAdd(row)} aria-label={`Add ${row.market}`}><Plus size={11} aria-hidden/></button></td>
               </tr>)}

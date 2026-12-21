@@ -5,8 +5,9 @@ import type { Leg, Matchup, SportId } from '@/lib/sports-desk/types'
 import type { KalshiMarketRow } from '@/lib/sports-desk/client'
 import { cents, count, money, pct, signed, signedPct } from './format'
 import { legClock, StateTag } from './LegStatus'
+import type { DeskScanView } from './views'
 
-type Column = 'sport' | 'label' | 'state' | 'prob' | 'bid' | 'ask' | 'vwap' | 'edge' | 'kelly' | 'eff' | 'volume'
+type Column = 'sport' | 'label' | 'state' | 'prob' | 'bid' | 'ask' | 'odds' | 'vwap' | 'edge' | 'kelly' | 'eff' | 'volume'
 
 interface Props {
   legs: Leg[]
@@ -23,6 +24,7 @@ interface Props {
   onKalshiSport: (sport: SportId) => void
   onKalshiBook: (market: KalshiMarketRow) => void
   kalshiSelected: string | null
+  show: Record<DeskScanView, boolean>
 }
 
 const columns: { id: Column; label: string; left?: boolean; title?: string }[] = [
@@ -32,6 +34,7 @@ const columns: { id: Column; label: string; left?: boolean; title?: string }[] =
   { id: 'prob', label: 'MODEL P', title: 'Posterior win probability with its 90% credible interval' },
   { id: 'bid', label: 'BID' },
   { id: 'ask', label: 'ASK' },
+  { id: 'odds', label: 'ODDS', title: "Kalshi's payout per dollar at the ask (1 ÷ ask), with the ask read as a chance" },
   { id: 'vwap', label: 'VWAP', title: 'Average price for the Kelly stake after walking the book' },
   { id: 'edge', label: 'NET EV', title: 'Expected value per dollar after the fee and slippage' },
   { id: 'kelly', label: 'KELLY $' },
@@ -47,6 +50,7 @@ const value = (leg: Leg, column: Column, matchup?: Matchup): number | string => 
     case 'prob': return leg.prob.p
     case 'bid': return leg.bestBid
     case 'ask': return leg.bestAsk
+    case 'odds': return leg.bestAsk > 0 ? 1 / leg.bestAsk : 0
     case 'vwap': return leg.vwap
     case 'edge': return leg.edge
     case 'kelly': return leg.kelly
@@ -56,7 +60,8 @@ const value = (leg: Leg, column: Column, matchup?: Matchup): number | string => 
 }
 
 export function MarketScannerTable(props: Props) {
-  const { legs, matchups, now, tick, selected, draft, onSelect, onAdd, source, onSource, kalshi } = props
+  const { legs, matchups, now, tick, selected, draft, onSelect, onAdd, source, onSource, kalshi, show } = props
+  const visible = columns.filter(column => (column.id !== 'odds' || show.odds) && (column.id !== 'vwap' || show.vwap) && (column.id !== 'kelly' || show.kelly) && (column.id !== 'eff' || show.eff) && (column.id !== 'volume' || show.volume))
   const [sort, setSort] = useState<{ column: Column; descending: boolean }>({ column: 'edge', descending: true })
   const [query, setQuery] = useState('')
   const [positiveOnly, setPositiveOnly] = useState(false)
@@ -142,7 +147,7 @@ export function MarketScannerTable(props: Props) {
     <div className="sdk-table-wrap">
       <table className="sdk-table">
         <thead><tr>
-          {columns.map(column => <th key={column.id} className={column.left ? 'is-left' : undefined} title={column.title} aria-sort={sort.column === column.id ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
+          {visible.map(column => <th key={column.id} className={column.left ? 'is-left' : undefined} title={column.title} aria-sort={sort.column === column.id ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
             <button type="button" onClick={() => setSort(current => ({ column: column.id, descending: current.column === column.id ? !current.descending : !column.left }))}>
               {column.label}{sort.column === column.id ? (sort.descending ? <ArrowDown size={10} aria-hidden/> : <ArrowUp size={10} aria-hidden/>) : null}
             </button>
@@ -156,20 +161,21 @@ export function MarketScannerTable(props: Props) {
             const flashClass = flash ? (flash.direction === 'up' ? 'sdk-flash-up' : 'sdk-flash-down') : undefined
             return <tr key={leg.id} className={selected === leg.matchupId ? 'is-selected' : undefined} onClick={() => onSelect(leg.matchupId)} tabIndex={0} onKeyDown={event => { if (event.key === 'Enter') onSelect(leg.matchupId) }}>
               <td><span className="sdk-sport-tag">{leg.sport}</span></td>
-              <td className="is-left">{leg.label}{leg.injuryFlag ? <span className="sdk-inj" title="Key player out or questionable"> <TriangleAlert size={11} aria-label="Injury alert"/></span> : null}</td>
+              <td className="is-left sdk-cell-clip" title={leg.label}>{leg.label}{leg.injuryFlag ? <span className="sdk-inj" title="Key player out or questionable"> <TriangleAlert size={11} aria-label="Injury alert"/></span> : null}</td>
               <td className="is-left"><StateTag matchup={matchup}/> <small className="sdk-dim">{legClock(matchup, now)}</small></td>
-              <td>{pct(leg.prob.p)} <small className="sdk-dim">[{pct(leg.prob.low, 0)}–{pct(leg.prob.high, 0)}]</small></td>
+              <td>{pct(leg.prob.p)}{show.interval ? <small className="sdk-dim"> [{pct(leg.prob.low, 0)}–{pct(leg.prob.high, 0)}]</small> : null}</td>
               <td>{cents(leg.bestBid)}</td>
               <td><span key={flash?.tick ?? 'still'} className={flashClass}>{cents(leg.bestAsk)}</span></td>
-              <td>{cents(leg.vwap)}</td>
+              {show.odds ? <td>{leg.bestAsk > 0 ? `${(1 / leg.bestAsk).toFixed(2)}x` : '—'} <small className="sdk-dim">{pct(leg.bestAsk, 0)}</small></td> : null}
+              {show.vwap ? <td>{cents(leg.vwap)}</td> : null}
               <td className={leg.edge >= 0 ? 'sdk-up' : 'sdk-down'}>{signedPct(leg.edge)}</td>
-              <td>{leg.kelly > 0 ? money(leg.kelly) : '—'}</td>
-              <td className={leg.netEfficiency >= 0 ? 'sdk-up' : 'sdk-down'}>{signed(leg.netEfficiency)}</td>
-              <td className="sdk-dim">{count(matchup?.volume ?? 0)}</td>
+              {show.kelly ? <td>{leg.kelly > 0 ? money(leg.kelly) : '—'}</td> : null}
+              {show.eff ? <td className={leg.netEfficiency >= 0 ? 'sdk-up' : 'sdk-down'}>{signed(leg.netEfficiency)}</td> : null}
+              {show.volume ? <td className="sdk-dim">{count(matchup?.volume ?? 0)}</td> : null}
               <td><button type="button" className="sdk-btn sdk-mini" disabled={draft.has(leg.id) || [...draft].some(id => id.split(':')[0] === leg.matchupId)} onClick={event => { event.stopPropagation(); onAdd(leg) }} title="Add this leg to the custom slip in the staging tray"><Plus size={10} aria-hidden/> Add leg</button></td>
             </tr>
           })}
-          {!rows.length ? <tr><td colSpan={columns.length + 1} className="is-left sdk-dim">No markets match.</td></tr> : null}
+          {!rows.length ? <tr><td colSpan={visible.length + 1} className="is-left sdk-dim">No markets match.</td></tr> : null}
         </tbody>
       </table>
     </div>
