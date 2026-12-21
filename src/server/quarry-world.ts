@@ -23,10 +23,18 @@ const BRICKS_PER_SECOND = 1500
 const FLUSH_MS = 4000
 const RETURN_AFTER_S = 3600
 const JOIN_BATCH = 256
+// tyre and track imprints: 64 x 64-texel tiles (8 m) of height and compaction, 64 x 64 of them over the site. Each
+// arrives compressed on its own (u32 index, u32 length, deflate-raw bytes) and is stored and forwarded as it came.
+const IMPRINT_TILES = 64 * 64
+const IMPRINT_TILE_BYTES = 64 * 64 * 2
+const IMPRINT_TEXT_LIMIT = 600_000
+const IMPRINTS_PER_SECOND = 40
+const IMPRINT_JOIN_BATCH = 48
 
 export const identitySchema = z.object({ key: z.string().regex(/^(member:[A-Za-z0-9-]{1,64}|guest:[A-Za-z0-9]{12,64})$/), name: z.string().min(1).max(40), member: z.boolean() })
 const stateMessage = z.object({ t: z.literal('s'), d: z.string().max(STATE_LIMIT) })
 const brickMessage = z.object({ t: z.literal('b'), d: z.string().max(BRICK_TEXT_LIMIT).regex(/^[A-Za-z0-9+/]*={0,2}$/) })
+const imprintMessage = z.object({ t: z.literal('i'), d: z.string().min(1).max(IMPRINT_TEXT_LIMIT).regex(/^[A-Za-z0-9+/]*={0,2}$/) })
 const chatMessage = z.object({ t: z.literal('c'), text: z.string().max(400) })
 const CHAT_LIMIT = 200
 const CHAT_HISTORY = 40
@@ -43,7 +51,7 @@ const DELIVER_PER_S = 0.6
 const PLANT_TICK_MS = 10_000
 const lineNumber = /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i
 
-type Player = QuarryIdentity & { socket: ServerSocket; joined: number; tokens: number; refilled: number; chatTokens: number; chatAt: number; haul: number; haulAt: number; fixtures: number; fixturesAt: number }
+type Player = QuarryIdentity & { socket: ServerSocket; joined: number; tokens: number; refilled: number; chatTokens: number; chatAt: number; haul: number; haulAt: number; fixtures: number; fixturesAt: number; imprints?: number; imprintsAt?: number }
 export type ChatLine = { name: string; text: string; at: number; member: boolean }
 type Account = { key: string; name: string; lastSeen: number }
 
@@ -57,6 +65,34 @@ function base64Bytes(text: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(raw.length)
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
   return out
+}
+
+function bytesBase64(bytes: Uint8Array) {
+  let raw = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) raw += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(raw)
+}
+
+/** Splits an imprint packet into its tiles, or null when any record is malformed (index, length or tile size). */
+export async function imprintTiles(packet: Uint8Array<ArrayBuffer>) {
+  const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
+  const tiles: Array<[number, Uint8Array<ArrayBuffer>]> = []
+  let at = 0
+  while (at < packet.byteLength) {
+    if (at + 8 > packet.byteLength) return null
+    const idx = view.getUint32(at, true)
+    const length = view.getUint32(at + 4, true)
+    if (idx >= IMPRINT_TILES || length === 0 || at + 8 + length > packet.byteLength) return null
+    const data = packet.slice(at + 8, at + 8 + length)
+    try {
+      if ((await inflate(data, IMPRINT_TILE_BYTES)).byteLength !== IMPRINT_TILE_BYTES) return null
+    } catch {
+      return null
+    }
+    tiles.push([idx, data])
+    at += 8 + length
+  }
+  return tiles.length ? tiles : null
 }
 
 async function inflate(packet: Uint8Array<ArrayBuffer>, limit: number) {
@@ -109,8 +145,9 @@ export function restoreLine(line: string) {
 /**
  * One shared quarry for everyone. Clients simulate the world themselves; this object relays their state lines,
  * decides the host (the client that runs the crew and unclaimed machines), owns the list of who has which machine,
- * and keeps the dug and built terrain as 8x8x8-voxel bricks so the pit stays as players left it.
- * Saved state lives in D1 (`quarry_bricks`, `quarry_machines`, `quarry_accounts`); memory only caches it.
+ * and keeps the dug and built terrain as 8x8x8-voxel bricks so the pit stays as players left it, and the tyre and
+ * track ruts as 8 m imprint tiles so everyone sees the same tracks.
+ * Saved state lives in D1 (`quarry_bricks`, `quarry_imprints`, `quarry_machines`, `quarry_accounts`); memory only caches it.
  */
 export class QuarryWorld {
   private readonly players = new Map<string, Player>()
@@ -120,6 +157,8 @@ export class QuarryWorld {
   private readonly owners = new Map<number, string>()
   private readonly poses = new Map<number, string>()
   private readonly bricks = new Map<number, Uint8Array>()
+  private readonly imprints = new Map<number, Uint8Array>()
+  private readonly dirtyImprints = new Set<number>()
   private readonly chat: ChatLine[] = []
   private readonly dirtyBricks = new Set<number>()
   private readonly fixtures = new Map<string, string>()
@@ -145,6 +184,7 @@ export class QuarryWorld {
   private async tables() {
     await this.env.DB.batch([
       this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_bricks (idx INTEGER PRIMARY KEY, data BLOB NOT NULL, updated_at INTEGER NOT NULL)'),
+      this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_imprints (idx INTEGER PRIMARY KEY, data BLOB NOT NULL, updated_at INTEGER NOT NULL)'),
       this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_machines (idx INTEGER PRIMARY KEY, owner TEXT, pose TEXT, updated_at INTEGER NOT NULL)'),
       this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_accounts (key TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL)'),
       this.env.DB.prepare('CREATE TABLE IF NOT EXISTS quarry_companies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, tag TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, created_at INTEGER NOT NULL, earned REAL NOT NULL DEFAULT 0)'),
@@ -182,6 +222,16 @@ export class QuarryWorld {
       }
       if (page.results.length < 500) break
     }
+    after = -1
+    for (;;) {
+      const page = await this.env.DB.prepare('SELECT idx, data FROM quarry_imprints WHERE idx > ? ORDER BY idx LIMIT 500').bind(after).all<{ idx: number; data: ArrayBuffer | number[] }>()
+      for (const row of page.results) {
+        const data = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data)
+        if (row.idx >= 0 && row.idx < IMPRINT_TILES && data.byteLength > 0) this.imprints.set(row.idx, data)
+        after = row.idx
+      }
+      if (page.results.length < 500) break
+    }
   }
 
   /** A new world layout (WORLD_GENERATION) makes the saved bricks and machine poses meaningless, so they are cleared once. */
@@ -191,6 +241,7 @@ export class QuarryWorld {
     if (row?.value === String(WORLD_GENERATION)) return this.resetOnNewMachineLayout()
     await this.env.DB.batch([
       this.env.DB.prepare('DELETE FROM quarry_bricks'),
+      this.env.DB.prepare('DELETE FROM quarry_imprints'),
       this.env.DB.prepare('DELETE FROM quarry_machines'),
       this.env.DB.prepare('DELETE FROM quarry_fixtures'),
       this.env.DB.prepare("INSERT INTO quarry_settings (key, value, updated_at) VALUES ('world-generation', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(String(WORLD_GENERATION), Date.now()),
@@ -211,7 +262,7 @@ export class QuarryWorld {
     await this.loaded
     const path = new URL(request.url).pathname
     if (path === '/status') {
-      return Response.json({ online: this.players.size, bricks: this.bricks.size }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ online: this.players.size, bricks: this.bricks.size, imprints: this.imprints.size }, { headers: { 'cache-control': 'no-store' } })
     }
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket upgrade.', { status: 426 })
     let identity: QuarryIdentity
@@ -235,7 +286,7 @@ export class QuarryWorld {
       try { previous.socket.close(4000, 'Opened in another tab') } catch { /* gone */ }
     }
     const now = Date.now()
-    const player: Player = { ...identity, socket, joined: now, tokens: BRICKS_PER_SECOND, refilled: now, chatTokens: CHAT_BURST, chatAt: now, haul: DELIVER_BURST, haulAt: now, fixtures: FIXTURE_BURST, fixturesAt: now }
+    const player: Player = { ...identity, socket, joined: now, tokens: BRICKS_PER_SECOND, refilled: now, chatTokens: CHAT_BURST, chatAt: now, haul: DELIVER_BURST, haulAt: now, fixtures: FIXTURE_BURST, fixturesAt: now, imprints: IMPRINTS_PER_SECOND * 2, imprintsAt: now }
     this.players.set(identity.key, player)
     this.accounts.set(identity.key, { key: identity.key, name: identity.name, lastSeen: now })
     this.dirtyAccounts.add(identity.key)
@@ -247,7 +298,8 @@ export class QuarryWorld {
       .concat([...this.fixtures.values()])
       .join('\n')
     this.send(player, { t: 'hello', you: identity.key, host: this.host, accounts: this.accountList(), owners: this.ownerMap(), restore, chat: this.chat })
-    void this.sendBricks(player)
+    // tracks after the terrain: a brick clears the imprints on it, so the tiles must land on top
+    void this.sendBricks(player).then(() => this.sendImprints(player))
     this.broadcast({ t: 'roster', host: this.host, accounts: this.accountList() }, identity.key)
     this.sendCompany(player)
     void this.sendPlant(player)
@@ -307,6 +359,41 @@ export class QuarryWorld {
     }
   }
 
+  private async sendImprints(player: Player) {
+    const entries = [...this.imprints.entries()]
+    for (let start = 0; start < entries.length; start += IMPRINT_JOIN_BATCH) {
+      if (this.players.get(player.key) !== player) return
+      const batch = entries.slice(start, start + IMPRINT_JOIN_BATCH)
+      const size = batch.reduce((sum, [, data]) => sum + 8 + data.byteLength, 0)
+      const bytes = new Uint8Array(size)
+      const view = new DataView(bytes.buffer)
+      let at = 0
+      for (const [idx, data] of batch) {
+        view.setUint32(at, idx, true)
+        view.setUint32(at + 4, data.byteLength, true)
+        bytes.set(data, at + 8)
+        at += 8 + data.byteLength
+      }
+      this.send(player, { t: 'i', d: bytesBase64(bytes) })
+    }
+  }
+
+  private async onImprints(player: Player, text: string) {
+    const now = Date.now()
+    player.imprints = Math.min(IMPRINTS_PER_SECOND * 2, (player.imprints ?? 0) + ((now - (player.imprintsAt ?? now)) / 1000) * IMPRINTS_PER_SECOND)
+    player.imprintsAt = now
+    if (player.imprints <= 0) return
+    const tiles = await imprintTiles(base64Bytes(text))
+    if (!tiles) return
+    player.imprints -= tiles.length
+    for (const [idx, data] of tiles) {
+      this.imprints.set(idx, data)
+      this.dirtyImprints.add(idx)
+    }
+    this.broadcast({ t: 'i', d: text }, player.key)
+    this.scheduleFlush()
+  }
+
   private async onMessage(player: Player, data: string | ArrayBuffer | Blob) {
     if (this.players.get(player.key) !== player) return
     if (typeof data !== 'string') {
@@ -323,6 +410,11 @@ export class QuarryWorld {
     const bricks = brickMessage.safeParse(parsed)
     if (bricks.success) {
       await this.onBricks(player, base64Bytes(bricks.data.d))
+      return
+    }
+    const imprints = imprintMessage.safeParse(parsed)
+    if (imprints.success) {
+      await this.onImprints(player, imprints.data.d)
       return
     }
     const chat = chatMessage.safeParse(parsed)
@@ -723,6 +815,12 @@ export class QuarryWorld {
       if (data) statements.push(this.env.DB.prepare('INSERT INTO quarry_bricks (idx, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(idx) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(idx, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), now))
     }
     this.dirtyBricks.clear()
+    const imprints = [...this.dirtyImprints]
+    for (const idx of this.dirtyImprints) {
+      const data = this.imprints.get(idx)
+      if (data) statements.push(this.env.DB.prepare('INSERT INTO quarry_imprints (idx, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(idx) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(idx, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), now))
+    }
+    this.dirtyImprints.clear()
     for (const key of this.dirtyFixtures) {
       const line = this.fixtures.get(key)
       if (line) statements.push(this.env.DB.prepare('INSERT INTO quarry_fixtures (key, line, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET line = excluded.line, updated_at = excluded.updated_at').bind(key, line, now))
@@ -768,6 +866,7 @@ export class QuarryWorld {
     }
     if (failed) {
       for (const idx of bricks) this.dirtyBricks.add(idx)
+      for (const idx of imprints) this.dirtyImprints.add(idx)
       for (const key of fixtures) this.dirtyFixtures.add(key)
       this.scheduleFlush()
     }

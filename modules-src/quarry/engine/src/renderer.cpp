@@ -114,7 +114,7 @@ void Renderer::init(Terrain* t, const RenderSettings& s) {
     }
     // tyre / track imprint map (micro-displacement for the terrain shader)
     imprint::init();
-    imprintTex_ = gpu::texture(imprint::N, imprint::N, TF::R8Unorm, TU::TextureBinding | TU::CopyDst, 1, 1, "imprints");
+    imprintTex_ = gpu::texture(imprint::N, imprint::N, TF::RG8Unorm, TU::TextureBinding | TU::CopyDst, 1, 1, "imprints");
     vImprint_ = gpu::view(imprintTex_);
     uploadImprints();
     rebuildTerrainBg();
@@ -331,9 +331,9 @@ void Renderer::uploadImprints() {
     auto& d = imprint::dirty;
     if (!d.any()) return;
     wgpu::TexelCopyTextureInfo dst{.texture = imprintTex_, .origin = {(uint32_t)d.x0, (uint32_t)d.y0, 0}};
-    wgpu::TexelCopyBufferLayout lay{.offset = (uint64_t)d.y0 * imprint::N + d.x0, .bytesPerRow = imprint::N, .rowsPerImage = (uint32_t)(d.y1 - d.y0)};
+    wgpu::TexelCopyBufferLayout lay{.offset = ((uint64_t)d.y0 * imprint::N + d.x0) * 2, .bytesPerRow = imprint::N * 2, .rowsPerImage = (uint32_t)(d.y1 - d.y0)};
     wgpu::Extent3D ext{(uint32_t)(d.x1 - d.x0), (uint32_t)(d.y1 - d.y0), 1};
-    gpu::queue.WriteTexture(&dst, imprint::height.data(), imprint::height.size(), &lay, &ext);
+    gpu::queue.WriteTexture(&dst, imprint::texels.data(), imprint::texels.size(), &lay, &ext);
     imprint::consumeDirty();
 }
 
