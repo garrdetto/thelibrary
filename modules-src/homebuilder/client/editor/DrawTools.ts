@@ -1,13 +1,14 @@
 import type { Engine } from '../wasm/Engine'
-import { DoorStyle, ObjectKind, PickKind, RoofFlag, copyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, PickKind, PoolShape, RoofFlag, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
 import { deckCorners, deckHitsHouse, fitDeck, freeDeck, ledgerDeck, wallSide, yawAlong } from './deck'
 import { defaultPath, defaultPathSettings, smoothBends, snapPathPoint } from './path'
 import type { PathSettings, PathSnap } from './path'
+import { copingHeight, describePool, poolBetween, poolCorners } from './pool'
 import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, dormerOn, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint, turnFrom, wallEndingAt } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'dormer' | 'deck' | 'path'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'dormer' | 'deck' | 'path' | 'pool'
 
 type DeckStart = { kind: 'free'; corner: Point; yaw: number } | { kind: 'ledger'; wall: ObjectRecord; offset: number; side: 1 | -1 }
 
@@ -53,6 +54,7 @@ const toolHints: Record<ToolName, string> = {
   window: 'Window: click a wall to put a window in it. Choose its style in the panel.',
   dormer: 'Dormer: click a roof slope where the dormer\'s front wall should stand. It gets a window; size and pitch are in the panel.',
   deck: 'Deck: drag out from the face of a wall for a deck on a ledger there, or across open ground for a free-standing one (clicking both corners works too). Decks stop at the house and line up with angled walls. Escape stops.',
+  pool: 'Pool: drag across open ground from the shallow end to the far corner of the water, or click both corners. Pools stay clear of the house; shape, depths and features are in the panel. Escape stops.',
   path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
 }
 
@@ -72,6 +74,9 @@ export class DrawTools {
   private segmentStart: Point | null = null
   private corner: Point | null = null
   private deckStart: DeckStart | null = null
+  private poolStart: { corner: Point; yaw: number } | null = null
+  /** New pools take this shape (the last one chosen in the panel). */
+  poolShape: number = PoolShape.Rectangle
   private preview: ObjectRecord[] = []
   /** The path being drawn: its corners so far and the segments already placed (as committed). */
   private pathPoints: Point[] = []
@@ -93,12 +98,12 @@ export class DrawTools {
 
   /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
   get drawing() {
-    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
+    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.poolStart !== null || this.pathPoints.length > 0
   }
 
   /** Tools that draw by pressing and dragging. */
   get draggable() {
-    return this.tool === 'wall' || this.tool === 'room' || this.tool === 'deck'
+    return this.tool === 'wall' || this.tool === 'room' || this.tool === 'deck' || this.tool === 'pool'
   }
 
   /** A press-and-drag began at this point: it starts the piece there unless a click already did. */
@@ -107,6 +112,7 @@ export class DrawTools {
     if (this.tool === 'wall' && !this.segmentStart) this.clickWall(ground, free)
     else if (this.tool === 'room' && !this.corner) this.clickRoom(ground, free)
     else if (this.tool === 'deck' && !this.deckStart) this.clickDeck(ground, free, hit)
+    else if (this.tool === 'pool' && !this.poolStart) this.clickPool(ground, free)
   }
 
   /** The drag was released here: places the piece, and a dragged wall ends its chain (the next drag snaps to its end). */
@@ -130,7 +136,7 @@ export class DrawTools {
 
   /** Drops the preview and any half-drawn chain. Returns whether there was one. */
   cancel(): boolean {
-    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
+    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.poolStart !== null || this.pathPoints.length > 0
     this.dropPreview()
     this.pathPoints = []
     this.pathPlaced = []
@@ -139,6 +145,7 @@ export class DrawTools {
     this.previous = null
     this.corner = null
     this.deckStart = null
+    this.poolStart = null
     this.dragging = false
     this.host.measure(null)
     if (had) this.host.status(toolHints[this.tool])
@@ -171,6 +178,7 @@ export class DrawTools {
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.hoverOpening(ground, hit)
     else if (this.tool === 'dormer') this.hoverDormer(hit)
     else if (this.tool === 'deck') this.hoverDeck(ground, free, hit)
+    else if (this.tool === 'pool') this.hoverPool(ground, free)
     else if (this.tool === 'path') this.hoverPath(ground, free)
   }
 
@@ -180,6 +188,7 @@ export class DrawTools {
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.clickOpening(ground, hit)
     else if (this.tool === 'dormer') this.clickDormer(hit)
     else if (this.tool === 'deck') this.clickDeck(ground, free, hit)
+    else if (this.tool === 'pool') this.clickPool(ground, free)
     else if (this.tool === 'path') this.clickPath(ground, free)
   }
 
@@ -483,6 +492,56 @@ export class DrawTools {
     this.host.status(toolHints.deck)
     this.host.select(placed[0].id)
     this.host.announce(`Deck added, ${this.describeDeck(placed[0])}${start.kind === 'ledger' ? `, on a ledger on wall #${start.wall.id}` : ''}.`)
+  }
+
+  /** The pool from its first corner to the cursor, trimmed to stay out of the house, with its coping just above the ground. */
+  private poolFor(start: { corner: Point; yaw: number }, ground: Point, free: boolean): { record: ObjectRecord; trimmed: boolean } {
+    const plan = this.host.plan()
+    const rooms = new Map<string, boolean>()
+    const inRoom = (point: Point) => {
+      const key = `${point[0].toFixed(2)},${point[1].toFixed(2)}`
+      let inside = rooms.get(key)
+      if (inside === undefined) rooms.set(key, (inside = this.host.inRoom(0, point)))
+      return inside
+    }
+    const end = snapPoint(plan, 0, ground, { free, exclude: this.excluded() }).point
+    const a = start.corner
+    const { record, trimmed } = fitDeck((fu, fw) => poolBetween(a, [a[0] + (end[0] - a[0]) * fu, a[1] + (end[1] - a[1]) * fw], this.poolShape, start.yaw),
+      (candidate) => !deckHitsHouse(poolCorners(candidate, candidate.overhang), plan, 0, 0, inRoom))
+    const engine = this.host.engine
+    return { record: { ...record, position: [record.position[0], copingHeight(record, (point) => engine.ground(point[0], point[1])), record.position[2]] }, trimmed }
+  }
+
+  private hoverPool(ground: Point | null, free: boolean) {
+    const start = this.poolStart
+    if (!start || !ground) return
+    const { record, trimmed } = this.poolFor(start, ground, free)
+    if (!this.showPreview([record])) return
+    this.host.measure({ text: `${describePool(record)}${trimmed ? ' · kept clear of the house' : ''}`, at: [record.position[0], record.position[2]] })
+    this.host.status(`Pool, ${describePool(record)}${trimmed ? ', trimmed to stay out of the house' : ''}. ${this.dragging ? 'Release' : 'Click'} to place, Escape to stop.`)
+  }
+
+  private clickPool(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const start = this.poolStart
+    if (!start) {
+      const plan = this.host.plan()
+      const snap = snapPoint(plan, 0, ground, { free, exclude: this.excluded() })
+      // Beside a wall that is not square to the lot, the pool lines up with it.
+      const near = nearestWall(plan, 0, snap.point, DECK_ALIGN_REACH * 2)
+      const yaw = near && !free ? yawAlong(near.wall) : 0
+      this.poolStart = { corner: snap.point, yaw: Math.abs(yaw % 90) < 0.5 || Math.abs((yaw % 90) - 90) < 0.5 ? 0 : yaw }
+      this.host.status(this.dragging ? 'Drag to the far corner of the water and release.' : 'Click the far corner of the water.')
+      return
+    }
+    this.hoverPool(ground, free)
+    const placed = this.commitPreview()
+    if (!placed.length) return
+    this.poolStart = null
+    this.host.measure(null)
+    this.host.status(toolHints.pool)
+    this.host.select(placed[0].id)
+    this.host.announce(`Pool added, ${describePool(placed[0])}.`)
   }
 
   private pathSnap(ground: Point, free: boolean) {

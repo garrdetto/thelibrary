@@ -112,12 +112,17 @@ fn groundHeightAt(p: vec2f) -> f32 {
   return h11 + (1.0 - f.x) * (h01 - h11) + (1.0 - f.y) * (h10 - h11);
 }
 
-/** Inside the rooms (and under the walls) of the storey at ground level, where the ground is dug out below the floor. */
-fn dugOut(p: vec2f) -> bool {
+/** The dig map at a point: 1 inside the rooms (and under the walls) of the storey at ground level, about 0.5 inside pools, else 0. */
+fn digValue(p: vec2f) -> f32 {
   let uv = (p - frame.dig.xy) * frame.dig.zw;
-  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return false; }
+  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return 0.0; }
   let size = textureDimensions(groundDig);
-  return textureLoad(groundDig, vec2i(uv * vec2f(size)), 0).r > 0.5;
+  return textureLoad(groundDig, vec2i(uv * vec2f(size)), 0).r;
+}
+
+/** Where the ground is dug out: inside the ground floor's rooms and inside pools. */
+fn dugOut(p: vec2f) -> bool {
+  return digValue(p) > 0.25;
 }
 
 fn stripeSign(distance: f32, band: f32) -> f32 {

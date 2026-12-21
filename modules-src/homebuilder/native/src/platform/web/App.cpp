@@ -11,6 +11,7 @@
 
 #include "core/Protocol.h"
 #include "doc/Pick.h"
+#include "doc/Terrain.h"
 
 namespace hb {
 
@@ -388,6 +389,11 @@ uint32_t App::autoRoof(uint32_t level, uint32_t style) {
     autoRoofData_.push_back(toRecord(roof));
   }
   return static_cast<uint32_t>(autoRoofData_.size());
+}
+
+float App::ground(float x, float z) {
+  flush();
+  return doc::groundHeight(editor_.document().lot, glm::vec2(x, z));
 }
 
 float App::ceiling(uint32_t level, float x, float z) {

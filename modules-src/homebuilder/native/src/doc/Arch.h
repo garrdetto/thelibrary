@@ -20,7 +20,7 @@ enum Variant : uint32_t {
   VariantAll = VariantFull | VariantLow | VariantBase,
 };
 
-enum class Role : uint32_t { Wall = 0, Opening = 1, Floor = 2, Ceiling = 3, Roof = 4, Deck = 5, Path = 6 };
+enum class Role : uint32_t { Wall = 0, Opening = 1, Floor = 2, Ceiling = 3, Roof = 4, Deck = 5, Path = 6, Pool = 7 };
 
 constexpr float kLowCut = 1.0f;
 constexpr float kBaseCut = 0.08f;
@@ -40,6 +40,8 @@ struct Part {
   bool castsShadow = true;
   /** Deck parts: UVs in metres along each board's grain, instead of the world-planar mapping of walls and floors. */
   bool meshUv = false;
+  /** Pool parts: 0 an ordinary surface, 1 the water, 2 under the water (pool::Surface). */
+  uint32_t surface = 0;
   MeshData mesh;
 };
 
@@ -74,6 +76,8 @@ struct Model {
   std::vector<Room> rooms;
   std::vector<WallSummary> walls;
   std::vector<Lamp> lamps;
+  /** Where each pool digs the ground out, on the lot. */
+  std::vector<std::vector<glm::vec2>> pools;
 };
 
 Model build(const doc::Document& document);

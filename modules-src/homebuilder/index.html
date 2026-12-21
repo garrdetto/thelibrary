@@ -164,7 +164,7 @@
   </head>
   <body class="loading">
     <div id="stage">
-      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, press and drag (or click corner by corner) to draw walls, rooms and decks, and click a wall to place doors, garage doors and windows. Escape stops drawing, then leaves the view."></canvas>
+      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, press and drag (or click corner by corner) to draw walls, rooms, decks and pools, and click a wall to place doors, garage doors and windows. Escape stops drawing, then leaves the view."></canvas>
       <div id="room-labels" aria-hidden="true"></div>
       <svg id="guides" aria-hidden="true"></svg>
       <span id="measure" aria-hidden="true" hidden></span>
@@ -220,6 +220,7 @@
             <div class="tools" role="group" aria-labelledby="palette-outdoor">
               <button type="button" id="tool-deck" data-name="Deck" title="Drag out a deck, on a wall's ledger or free-standing (K)" aria-pressed="false"><span>Deck</span><kbd>K</kbd></button>
               <button type="button" id="tool-path" data-name="Path" title="Lay a driveway, walk or patio, straight or curved (P)" aria-pressed="false"><span>Path &amp; drive</span><kbd>P</kbd></button>
+              <button type="button" id="tool-pool" data-name="Pool" title="Drag out an in-ground pool across open ground (Q)" aria-pressed="false"><span>Pool</span><kbd>Q</kbd></button>
               <button type="button" id="btn-lot" title="Grade the lot and mow the lawn (L)" aria-controls="lot" aria-expanded="false"><span>Lot &amp; lawn</span><kbd>L</kbd></button>
             </div>
           </div>

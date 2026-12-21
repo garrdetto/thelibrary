@@ -362,6 +362,7 @@ std::string_view kindNoun(ObjectKind kind, bool plural) {
     case ObjectKind::Item: return plural ? "furniture" : "furniture";
     case ObjectKind::Deck: return plural ? "decks" : "deck";
     case ObjectKind::Path: return plural ? "path segments" : "path";
+    case ObjectKind::Pool: return plural ? "pools" : "pool";
     case ObjectKind::Block: break;
   }
   return plural ? "blocks" : "block";

@@ -194,6 +194,9 @@ private:
   wgpu::RenderPipeline prepassModelPipeline_;
   wgpu::RenderPipeline pbrModelPipeline_;
   wgpu::RenderPipeline shadowModelPipeline_;
+  // Water in two blended draws: what lies under it is dimmed by the light it lets through, then its reflection and glow are added.
+  wgpu::RenderPipeline waterTransmitPipeline_;
+  wgpu::RenderPipeline waterSurfacePipeline_;
   wgpu::BindGroupLayout emptyLayout_;
   wgpu::BindGroup emptyGroup_;
 
@@ -250,6 +253,8 @@ private:
 
   std::vector<DrawRange> drawRanges_;
   std::vector<DrawRange> shadowRanges_;
+  // Pool water: drawn after the opaque scene, out of the depth, shadow and grass passes.
+  std::vector<DrawRange> waterRanges_;
   uint32_t grassTileCount_ = 0;
 
   wgpu::TextureFormat surfaceFormat_ = wgpu::TextureFormat::Undefined;

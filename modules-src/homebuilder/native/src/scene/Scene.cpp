@@ -9,6 +9,7 @@
 #include "doc/Catalog.h"
 #include "doc/Deck.h"
 #include "doc/Finishes.h"
+#include "doc/Pool.h"
 
 namespace hb {
 
@@ -66,6 +67,9 @@ Scene::Scene() {
     addMaterial(material);
   }
   lampMaterial_ = addMaterial({{1.0f, 0.82f, 0.6f}, 0.3f, 0.0f, SurfaceClass::Glossy, nullptr, false, false, 3.0f});
+  poolLampMaterial_ = addMaterial({{0.72f, 0.9f, 1.0f}, 0.3f, 0.0f, SurfaceClass::Glossy, nullptr, false, false, 3.0f});
+  // Pool water: the water pass shades it with its own optics; the material only gives it a slot.
+  waterMaterial_ = addMaterial({{0.02f, 0.05f, 0.06f}, 0.02f, 0.0f, SurfaceClass::Clear});
   lawnMaterial_ = addMaterial({{0.2f, 0.27f, 0.11f}, 1.0f, 0.0f, SurfaceClass::Matte, "lawn"});
   modelMaterialBase_ = static_cast<uint32_t>(materials_.size());
   for (uint32_t i = 0; i < doc::modelPartCount(); ++i) {
@@ -109,7 +113,7 @@ void Scene::syncLot(const doc::Document& document) {
   updateDig(document);
   // Deck posts and stairs reach down to the ground, and paths lie on it: regrading moves them.
   if (terrainChanged && std::any_of(document.objects.begin(), document.objects.end(), [](const doc::Object& object) {
-        return object.kind == doc::ObjectKind::Deck || object.kind == doc::ObjectKind::Path;
+        return object.kind == doc::ObjectKind::Deck || object.kind == doc::ObjectKind::Path || object.kind == doc::ObjectKind::Pool;
       })) {
     rebuildArch(document);
   }
@@ -125,12 +129,13 @@ void Scene::updateDig(const doc::Document& document) {
     if (object.kind == doc::ObjectKind::Wall && object.level == 0) walls.push_back({object.a, object.b, object.thickness * 0.5f});
   }
   const glm::vec2 lot(document.lot.width, document.lot.depth);
-  if (rooms == dugRooms_ && walls == dugWalls_ && lot == dugLot_ && digBuilt_) return;
+  if (rooms == dugRooms_ && walls == dugWalls_ && lot == dugLot_ && arch_.pools == dugPools_ && digBuilt_) return;
   dugRooms_ = std::move(rooms);
   dugWalls_ = walls;
   dugLot_ = lot;
+  dugPools_ = arch_.pools;
   digBuilt_ = true;
-  digMap_ = doc::excavation(document.lot, arch_.rooms, walls);
+  digMap_ = doc::excavation(document.lot, arch_.rooms, walls, arch_.pools);
   digVersion_++;
 }
 
@@ -297,7 +302,10 @@ void Scene::rebuildArch(const doc::Document& document) {
     MeshRenderer& renderer = registry_.get<MeshRenderer>(archEntities_[i]);
     renderer.mesh = static_cast<uint32_t>(BuiltinMesh::Count) + static_cast<uint32_t>(i);
     const arch::Part& part = arch_.parts[i];
-    renderer.material = part.finish == deck::kLampFinish ? lampMaterial_ : (part.meshUv ? deckFinishBase_ : finishBase_) + std::min(part.finish, lastFinish);
+    if (part.finish == deck::kLampFinish) renderer.material = lampMaterial_;
+    else if (part.finish == pool::kPoolLampFinish) renderer.material = poolLampMaterial_;
+    else if (part.finish == pool::kWaterFinish) renderer.material = waterMaterial_;
+    else renderer.material = (part.meshUv ? deckFinishBase_ : finishBase_) + std::min(part.finish, lastFinish);
     renderer.castsShadow = part.castsShadow;
   }
   partVisible_.assign(arch_.parts.size(), 0);
@@ -309,7 +317,10 @@ void Scene::applyArchHighlight() {
   for (size_t i = 0; i < archEntities_.size(); ++i) {
     MeshRenderer& renderer = registry_.get<MeshRenderer>(archEntities_[i]);
     const doc::ObjectId owner = arch_.parts[i].owner;
-    renderer.flags = owner != doc::kNoObject && owner == selected_ ? RenderHighlight : 0;
+    const uint32_t surface = arch_.parts[i].surface;
+    const uint32_t base = surface == static_cast<uint32_t>(pool::Surface::Water) ? RenderWater
+      : surface == static_cast<uint32_t>(pool::Surface::Underwater) ? RenderUnderwater : 0u;
+    renderer.flags = base | (owner != doc::kNoObject && owner == selected_ ? RenderHighlight : 0u);
   }
 }
 
@@ -362,7 +373,7 @@ void Scene::updateVisibility() {
       show = part.variants & variant;
     }
     partVisible_[i] = show ? 1 : 0;
-    if (show && part.role == arch::Role::Deck) shownDecks_.insert(part.owner);
+    if (show && (part.role == arch::Role::Deck || part.role == arch::Role::Pool)) shownDecks_.insert(part.owner);
     if (i < archEntities_.size()) registry_.get<MeshRenderer>(archEntities_[i]).visible = show;
   }
 

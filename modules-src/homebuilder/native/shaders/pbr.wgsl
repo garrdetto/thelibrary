@@ -4,6 +4,13 @@
 
 const FLAG_SELECTED: u32 = 1u;
 const FLAG_GROUND: u32 = 2u;
+const FLAG_WATER: u32 = 4u;
+const FLAG_UNDERWATER: u32 = 8u;
+
+// Clear pool water, per metre: red is absorbed first, so depth turns it blue-green; a little light is scattered back up.
+const WATER_ABSORB: vec3f = vec3f(0.45, 0.075, 0.045);
+const WATER_SCATTER: vec3f = vec3f(0.006, 0.03, 0.036);
+const WATER_IOR: f32 = 1.333;
 
 struct VertexIn {
   @location(0) position: vec3f,
@@ -206,9 +213,135 @@ fn modelSurface(material: Material, basis: SurfaceFrame, uv: vec2f, dx: vec2f, d
   return surface;
 }
 
-/** The ground stops at the outside of the walls of the storey at ground level: inside, the floor is all there is. */
+/** The ground stops at the outside of the walls of the storey at ground level (inside, the floor is all there is) and at a pool's wall. */
 fn groundCut(in: VertexOut) -> bool {
-  return (in.flags & FLAG_GROUND) != 0u && in.world.y > -0.02 && dugOut(in.world.xz);
+  if ((in.flags & FLAG_GROUND) == 0u) { return false; }
+  let dig = digValue(in.world.xz);
+  if (dig > 0.75) { return in.world.y > -0.02; }
+  return dig > 0.25;
+}
+
+/** The cosine of a ray's angle from straight down once it has entered the water at `cosine` from the vertical. */
+fn refractedCosine(cosine: f32) -> f32 {
+  let sine2 = max(1.0 - cosine * cosine, 0.0) / (WATER_IOR * WATER_IOR);
+  return sqrt(max(1.0 - sine2, 0.0));
+}
+
+/** Distance to the nearest edge between drifting cells (0 on an edge): the bright web that waves focus sunlight into. */
+fn causticCells(p: vec2f, t: f32) -> f32 {
+  let g = floor(p);
+  let f = fract(p);
+  var d1 = 8.0;
+  var d2 = 8.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2f(f32(x), f32(y));
+      let h = hash22(g + o);
+      let c = o + 0.5 + 0.38 * sin(vec2f(t * 0.8) + 6.2831 * h) - f;
+      let d = dot(c, c);
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+      } else if (d < d2) {
+        d2 = d;
+      }
+    }
+  }
+  return sqrt(d2) - sqrt(d1);
+}
+
+/** Caustics on a pool's floor and walls, about 1 on average: two drifting webs of focused light. */
+fn caustics(p: vec2f, t: f32) -> f32 {
+  let a = causticCells(p * 1.7, t);
+  let b = causticCells(p * 2.8 + vec2f(3.1, 1.7), t * 1.3 + 2.0);
+  let lines = pow(1.0 - smoothstep(0.0, 0.2, a), 3.0) + 0.6 * pow(1.0 - smoothstep(0.0, 0.16, b), 3.0);
+  return 0.6 + 1.25 * lines;
+}
+
+/** One travelling wavelet's slope (deep-water speed for its length). */
+fn wavelet(p: vec2f, t: f32, direction: vec2f, wavelength: f32, amplitude: f32) -> vec2f {
+  let k = 6.2831853 / wavelength;
+  let phase = dot(direction, p) * k - t * sqrt(9.81 * k);
+  return direction * (k * amplitude * cos(phase));
+}
+
+/** The water's surface normal: a few wavelets from a light breeze and finer ripples on them. */
+fn waterNormal(p: vec2f, t: f32) -> vec3f {
+  var slope = wavelet(p, t, vec2f(0.958, 0.287), 1.9, 0.006);
+  slope += wavelet(p, t, vec2f(-0.371, 0.928), 1.15, 0.004);
+  slope += wavelet(p, t, vec2f(0.659, -0.753), 0.67, 0.0022);
+  slope += wavelet(p, t, vec2f(-0.976, -0.217), 0.39, 0.0013);
+  let q = p * 5.0 + vec2f(t * 0.35, -t * 0.27);
+  let e = 0.05;
+  let ripple = vec2f(valueNoise(q + vec2f(e, 0.0)) - valueNoise(q - vec2f(e, 0.0)), valueNoise(q + vec2f(0.0, e)) - valueNoise(q - vec2f(0.0, e)));
+  slope += ripple * 0.12;
+  return normalize(vec3f(-slope.x, 1.0, -slope.y));
+}
+
+struct WaterLight {
+  transmit: vec3f,
+  surface: vec3f,
+};
+
+/** What the water does at a point of its surface: how much of what lies under it shows through, and the light it adds. */
+fn waterLight(in: VertexOut) -> WaterLight {
+  let t = frame.lawn.x;
+  let n = waterNormal(in.world.xz, t);
+  let v = normalize(frame.cameraPos.xyz - in.world);
+  let nDotV = max(dot(n, v), 1e-3);
+  let fresnel = 0.02 + 0.98 * pow(1.0 - nDotV, 5.0);
+  let depth = max(in.uv.x, 0.0);
+  let path = depth / max(refractedCosine(nDotV), 0.2);
+  let through = exp(-WATER_ABSORB * path);
+
+  let l = normalize(frame.sunDir.xyz);
+  let shadow = cascadeShadow(in.world, vec3f(0.0, 1.0, 0.0), max(l.y, 0.0));
+  let r = reflect(-v, n);
+  var reflected = textureSampleLevel(prefilterMap, linearSampler, r, 0.0).rgb;
+  if (hdriActive(frame.sky)) { reflected = hdriRadiance(panorama, panoramaSampler, r, frame.sky, 0.0); }
+  reflected *= frame.lighting.x;
+  let h = normalize(v + l);
+  let nDotL = max(dot(n, l), 0.0);
+  let glintFresnel = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+  let glint = distributionGGX(max(dot(n, h), 0.0), 0.06) * visibilitySmithGGXCorrelated(nDotV, nDotL, 0.06) * glintFresnel * sunRadiance() * nDotL * shadow;
+
+  // Light scattered back up out of the water, from the sky and the sun reaching into it.
+  let sky = textureSampleLevel(irradianceMap, linearSampler, vec3f(0.0, 1.0, 0.0), 0.0).rgb / PI * frame.lighting.x;
+  let lit = sky + sunRadiance() * max(l.y, 0.0) * shadow / PI;
+  let extinction = WATER_ABSORB + WATER_SCATTER;
+  var scatter = lit * WATER_SCATTER / extinction * (vec3f(1.0) - through);
+  // Lit pool lights glow through the water around them.
+  let middle = in.world - vec3f(0.0, depth * 0.5, 0.0);
+  let count = min(u32(frame.lampState.x), 24u);
+  var glow = vec3f(0.0);
+  for (var i = 0u; i < count; i++) {
+    let lamp = frame.lamps[i];
+    let toLamp = lamp.position.xyz - middle;
+    let d2 = max(dot(toLamp, toLamp), 0.05);
+    let range = lamp.position.w;
+    let window = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
+    glow += lamp.colour.rgb * window * window / d2;
+  }
+  scatter += glow * frame.lampState.y * 0.06 * (vec3f(1.0) - through * 0.5);
+
+  var out: WaterLight;
+  out.transmit = (1.0 - fresnel) * through;
+  out.surface = fresnel * reflected + glint + (1.0 - fresnel) * scatter;
+  if ((in.flags & FLAG_SELECTED) != 0u) {
+    out.transmit *= 0.75;
+    out.surface += vec3f(1.0, 0.55, 0.15) * max(luminance(out.surface), 0.05) * 0.6;
+  }
+  return out;
+}
+
+@fragment
+fn fs_water_transmit(in: VertexOut) -> @location(0) vec4f {
+  return vec4f(waterLight(in).transmit, 1.0);
+}
+
+@fragment
+fn fs_water_surface(in: VertexOut) -> @location(0) vec4f {
+  return vec4f(max(waterLight(in).surface, vec3f(0.0)), 1.0);
 }
 
 /** Grading aids drawn on the ground: contour lines every 25 cm (stronger each metre) and the brush's ring. */
@@ -320,7 +453,22 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   let diffuse = diffuseColor / PI * (vec3f(1.0) - fresnel);
   let geometricNDotL = max(dot(geometric, l), 0.0);
   let shadow = cascadeShadow(in.world, geometric, geometricNDotL) * smoothstep(0.0, 0.08, geometricNDotL + 0.04);
-  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow + lampLight(in.world, n, v, nDotV, roughness, f0, f90, diffuseColor);
+  // Under a pool's water: sunlight is dimmed on its way down and focused into caustics, skylight dimmed as it comes down.
+  var sunThrough = vec3f(1.0);
+  var skyThrough = vec3f(1.0);
+  if ((in.flags & FLAG_UNDERWATER) != 0u) {
+    let below = max(in.uv.x - in.world.y, 0.0);
+    if (below > 0.0) {
+      let down = refractedCosine(clamp(l.y, 0.0, 1.0));
+      sunThrough = exp(-WATER_ABSORB * below / max(down, 0.2));
+      skyThrough = exp(-WATER_ABSORB * below * 1.2);
+      let sideways = sqrt(max(1.0 - down * down, 0.0));
+      let flat = length(l.xz);
+      let drift = select(vec2f(0.0), l.xz / flat * (sideways / max(down, 0.2)) * below, flat > 1e-4);
+      sunThrough *= mix(1.0, caustics(in.world.xz + drift, frame.lawn.x), smoothstep(0.0, 0.3, below));
+    }
+  }
+  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow * sunThrough + lampLight(in.world, n, v, nDotV, roughness, f0, f90, diffuseColor);
 
   let ssao = screenOcclusion(in.clip.xy);
   let occlusion = surface.occlusion * ssao;
@@ -338,7 +486,7 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   if (material.surface > 1.5) { specularOcclusion = mix(1.0, specularOcclusion, 0.25); }
   let ambientSpecular = prefiltered * specularColor * energy * horizon * horizon * specularOcclusion;
   let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor) * multiBounce(occlusion, diffuseColor);
-  let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x;
+  let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x * skyThrough;
 
   // Lamp lenses glow in their own colour once the dusk sensor turns the lamps on.
   var color = direct + ambient + material.baseColor.rgb * material.tint.w * frame.lampState.y;

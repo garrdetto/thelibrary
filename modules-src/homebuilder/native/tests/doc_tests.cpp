@@ -18,6 +18,7 @@
 #include "doc/Path.h"
 #include "doc/Pick.h"
 #include "doc/Polygon.h"
+#include "doc/Pool.h"
 #include "doc/Terrain.h"
 
 using namespace hb::doc;
@@ -155,7 +156,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":8") != std::string::npos);
+  CHECK(json.find("\"schema\":9") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -749,7 +750,7 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
   for (uint32_t f = 0; f < finishCount(); ++f) {
     if (finishKey(f).size() > finishKey(longestFinish).size()) longestFinish = f;
   }
-  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
+  for (const ObjectKind kind : {ObjectKind::Wall, ObjectKind::Door, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path, ObjectKind::Pool}) {
     Document document;
     document.name = std::string(kMaxNameBytes, '"');
     document.nextId = 4294967294u;
@@ -777,6 +778,18 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object.thickness = 11.876543f;
         object.pitch = -199.876543f;
         object.style = static_cast<uint32_t>(PathEdging::Border);
+      } else if (kind == ObjectKind::Pool) {
+        // Rounded: the only shape that also stores its corner radius.
+        object.kind = ObjectKind::Pool;
+        object.style = static_cast<uint32_t>(PoolShape::Rounded);
+        object.position = {-199.876543f, -2.876543f, -199.876543f};
+        object.yawDegrees = 359.876543f;
+        object.size = {29.876543f, 0.0f, 14.876543f};
+        object.thickness = 1.876543f;
+        object.pitch = 3.476543f;
+        object.overhang = 0.776543f;
+        object.a = {7.123457f, 14.123457f};
+        object.flags = kPoolFlagMask;
       } else if (kind == ObjectKind::Deck) {
         object.kind = ObjectKind::Deck;
         object.host = hostId;
@@ -1685,7 +1698,7 @@ bool meshGround(const Lot& lot, const Ray& ray, const DigMap* dig, float& neares
     }
     const glm::vec3 p = ray.origin + ray.direction * t;
     // The mesh is drawn kGroundDrop lower; the shader decides in world space.
-    if (dig && groundDiscarded(dugOut(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop)) continue;
+    if (dig && groundDiscarded(digAt(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop)) continue;
     nearest = std::min(nearest, t);
   }
   return nearest < std::numeric_limits<float>::max();
@@ -2642,4 +2655,227 @@ TEST_CASE("the history names the latest steps, newest first") {
   CHECK(history[2] == "Add window");
   CHECK(history[3] == "Add wall");
   CHECK(editor.history(2).size() == 2);
+}
+
+namespace {
+
+Object poolAt(glm::vec2 centre, PoolShape shape = PoolShape::Rectangle, float length = 8.0f, float width = 4.0f, uint32_t flags = kPoolSteps | kPoolLights) {
+  Object object;
+  object.kind = ObjectKind::Pool;
+  object.style = static_cast<uint32_t>(shape);
+  object.position = {centre.x, 0.05f, centre.y};
+  object.size = {length, 0.0f, width};
+  object.thickness = 1.1f;
+  object.pitch = 1.8f;
+  object.overhang = 0.3f;
+  object.a = {1.0f, 1.8f};
+  object.flags = flags;
+  object.finish = defaultFinish("plaster-white");
+  object.finish2 = defaultFinish("travertine");
+  object.finish3 = defaultFinish("tile-blue");
+  return object;
+}
+
+void meshBounds(const hb::MeshData& mesh, glm::vec3& lo, glm::vec3& hi) {
+  for (const Vertex& v : mesh.vertices) {
+    lo = glm::min(lo, v.position);
+    hi = glm::max(hi, v.position);
+  }
+}
+
+}
+
+TEST_CASE("pools save and reload exactly in every shape, with their features and finishes") {
+  Document document;
+  const PoolShape shapes[] = {PoolShape::Rectangle, PoolShape::Rounded, PoolShape::Oval, PoolShape::Kidney};
+  for (uint32_t i = 0; i < 4; ++i) {
+    Object pool = poolAt({-9.0f + 6.0f * static_cast<float>(i), 3.0f}, shapes[i], 5.0f, 3.0f, i == 3 ? kPoolFlagMask : kPoolSteps);
+    pool.id = i + 1;
+    pool.yawDegrees = 30.0f * static_cast<float>(i);
+    pool.a = {shapes[i] == PoolShape::Rounded ? 0.8f : 0.0f, 1.5f};
+    document.objects.push_back(pool);
+  }
+  document.objects[2].finish3 = defaultFinish("tile-navy");
+  document.nextId = 5;
+  const ValidationReport report = validate(document);
+  CHECK_MESSAGE(report.clean(), (report.notes.empty() ? std::string() : report.notes[0]));
+  const std::string json = toJson(document);
+  CHECK(json.find("\"kind\":\"pool\"") != std::string::npos);
+  CHECK(json.find("\"shape\":\"kidney\"") != std::string::npos);
+  CHECK(json.find("\"features\":[\"steps\",\"lights\",\"ladder\"]") != std::string::npos);
+  CHECK(json.find("\"tile\":\"tile-navy\"") != std::string::npos);
+  CHECK(json.find("\"corner\":0.8") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.objects == document.objects);
+  CHECK(toJson(loaded) == json);
+}
+
+TEST_CASE("pool values are clamped to a buildable pool, and sanitizing twice changes nothing") {
+  Lot lot;
+  Object wild = poolAt({100.0f, -100.0f}, PoolShape::Kidney, 3.0f, 9.0f, 0xFFu);
+  wild.thickness = 0.1f;
+  wild.pitch = 9.0f;
+  wild.overhang = 4.0f;
+  wild.a = {3.0f, 0.1f};
+  wild.level = 2;
+  wild.position.y = 40.0f;
+  sanitize(wild, lot);
+  CHECK(wild.position.x == doctest::Approx(15.0f));
+  CHECK(wild.position.z == doctest::Approx(-12.0f));
+  CHECK(wild.position.y == doctest::Approx(kMaxPoolElevation));
+  CHECK(wild.size.x == doctest::Approx(kMinKidneyLength));
+  CHECK(wild.size.z <= wild.size.x);
+  CHECK(wild.thickness == doctest::Approx(kMinPoolDepth));
+  CHECK(wild.pitch <= wild.thickness + wild.size.x * kPoolSlopeShare + 1e-4f);
+  CHECK(wild.overhang == doctest::Approx(kMaxCoping));
+  CHECK(wild.flags == kPoolFlagMask);
+  CHECK(wild.a.x == 0.0f);
+  CHECK(wild.a.y == doctest::Approx(kMinPoolSteps));
+  CHECK(wild.level == 0);
+  Object again = wild;
+  ValidationReport report;
+  sanitize(again, lot, &report);
+  CHECK(again == wild);
+  CHECK(report.clean());
+
+  Object round = poolAt({0.0f, 0.0f}, PoolShape::Rounded, 6.0f, 3.0f, 0);
+  round.a = {5.0f, 2.0f};
+  sanitize(round, lot);
+  CHECK(round.a.x == doctest::Approx(1.5f));
+  CHECK(round.a.y == 0.0f);
+}
+
+TEST_CASE("pool steps rise evenly from the shallow floor, never taller than a step should be, and stop below the coping") {
+  const Object pool = poolAt({0.0f, 0.0f});
+  const hb::pool::Steps s = hb::pool::steps(pool);
+  REQUIRE(s.count > 0);
+  CHECK(s.rise <= hb::pool::kMaxStepRise + 1e-5f);
+  CHECK(s.tread >= hb::pool::kMinTread);
+  CHECK(static_cast<float>(s.count + 1) * s.rise == doctest::Approx(pool.thickness + hb::pool::kWaterDrop));
+  CHECK(static_cast<float>(s.count) * s.tread <= hb::pool::kShallowShare * pool.size.x + 1e-4f);
+  // A short pool has no room for a stair's treads; one without the feature has none.
+  CHECK(hb::pool::steps(poolAt({0.0f, 0.0f}, PoolShape::Rectangle, 2.0f, 1.5f)).count == 0);
+  CHECK(hb::pool::steps(poolAt({0.0f, 0.0f}, PoolShape::Rectangle, 8.0f, 4.0f, 0)).count == 0);
+}
+
+TEST_CASE("a pool's floor runs shallow to deep, the water lies below the coping, and lights become lamps") {
+  Lot lot;
+  for (const PoolShape shape : {PoolShape::Rectangle, PoolShape::Rounded, PoolShape::Oval, PoolShape::Kidney}) {
+    INFO("shape " << static_cast<int>(shape));
+    Object pool = poolAt({1.0f, -2.0f}, shape, 9.0f, 4.5f, kPoolFlagMask);
+    pool.yawDegrees = 25.0f;
+    sanitize(pool, lot);
+    const hb::pool::Geometry geometry = hb::pool::build(pool, lot);
+    const float water = hb::pool::waterLevel(pool);
+    bool hasWater = false;
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (const hb::pool::Piece& piece : geometry.pieces) {
+      REQUIRE(!piece.mesh.empty());
+      for (const Vertex& v : piece.mesh.vertices) {
+        REQUIRE(std::isfinite(v.position.x));
+        REQUIRE(std::isfinite(v.position.y));
+        REQUIRE(std::isfinite(v.position.z));
+      }
+      meshBounds(piece.mesh, lo, hi);
+      if (piece.surface == hb::pool::Surface::Water) {
+        hasWater = true;
+        for (const Vertex& v : piece.mesh.vertices) {
+          CHECK(v.position.y == doctest::Approx(water));
+          CHECK(v.uv.x >= -1e-4f);
+          CHECK(v.uv.x <= pool.pitch + 1e-4f);
+        }
+      } else if (piece.surface == hb::pool::Surface::Underwater) {
+        for (const Vertex& v : piece.mesh.vertices) CHECK(v.uv.x == doctest::Approx(water));
+      }
+    }
+    CHECK(hasWater);
+    CHECK(lo.y == doctest::Approx(water - pool.pitch - 0.05f).epsilon(0.01));
+    CHECK(hi.y > pool.position.y);
+    CHECK(geometry.lights.size() == 2);
+    for (const hb::pool::Light& light : geometry.lights) CHECK(light.position.y < water);
+    // The water's area is the pool's: within a few per cent of the shape's own area.
+    double area = 0.0;
+    for (const hb::pool::Piece& piece : geometry.pieces) {
+      if (piece.surface != hb::pool::Surface::Water) continue;
+      for (size_t i = 0; i + 2 < piece.mesh.indices.size(); i += 3) {
+        const glm::vec3 a = piece.mesh.vertices[piece.mesh.indices[i]].position;
+        const glm::vec3 b = piece.mesh.vertices[piece.mesh.indices[i + 1]].position;
+        const glm::vec3 c = piece.mesh.vertices[piece.mesh.indices[i + 2]].position;
+        area += 0.5 * std::abs(glm::cross(b - a, c - a).y);
+      }
+    }
+    const double box = static_cast<double>(pool.size.x) * pool.size.z;
+    CHECK(area > box * 0.5);
+    CHECK(area < box * 1.03);
+  }
+}
+
+TEST_CASE("the ground is dug out inside a pool at every height, and under a room only above its floor") {
+  Lot lot;
+  const Object pool = poolAt({6.0f, 4.0f});
+  const std::vector<std::vector<glm::vec2>> pools{hb::pool::digOutline(pool)};
+  const DigMap dig = excavation(lot, {}, {}, pools);
+  REQUIRE(dig.width > 0);
+  CHECK(digAt(dig, {6.0f, 4.0f}) == kDigPool);
+  CHECK(digAt(dig, {6.0f + 3.9f, 4.0f}) == kDigPool);
+  CHECK(digAt(dig, {6.0f + 4.4f, 4.0f}) == 0);
+  CHECK(groundDiscarded(kDigPool, -1.5f));
+  CHECK(groundDiscarded(kDigPool, 0.5f));
+  CHECK_FALSE(groundDiscarded(kDigRoom, -0.5f));
+  CHECK(groundDiscarded(kDigRoom, 0.1f));
+  CHECK_FALSE(groundDiscarded(0, 0.1f));
+  // A pool past the lot's edge widens the map to reach it.
+  const Object outside = poolAt({16.0f, 0.0f});
+  const DigMap wide = excavation(lot, {}, {}, {hb::pool::digOutline(outside)});
+  CHECK(digAt(wide, {19.5f, 0.0f}) == kDigPool);
+}
+
+TEST_CASE("pools are built into the model with their dig outlines, and kept within the geometry budget") {
+  Document document;
+  Object pool = poolAt({0.0f, 0.0f}, PoolShape::Kidney, 10.0f, 5.0f, kPoolFlagMask);
+  pool.id = 1;
+  document.objects.push_back(pool);
+  document.nextId = 2;
+  validate(document);
+  const hb::arch::Model model = hb::arch::build(document);
+  CHECK(model.pools.size() == 1);
+  CHECK(std::count_if(model.parts.begin(), model.parts.end(), [](const hb::arch::Part& part) {
+    return part.role == hb::arch::Role::Pool && part.surface == static_cast<uint32_t>(hb::pool::Surface::Water) && !part.castsShadow;
+  }) == 1);
+  CHECK(std::count_if(model.lamps.begin(), model.lamps.end(), [](const hb::arch::Lamp& lamp) { return lamp.owner == 1; }) == 2);
+
+  Document crowded;
+  for (uint32_t i = 0; i < 400; ++i) {
+    Object big = poolAt({0.0f, 0.0f}, PoolShape::Kidney, 30.0f, 15.0f, kPoolFlagMask);
+    big.id = i + 1;
+    crowded.objects.push_back(big);
+  }
+  crowded.nextId = 401;
+  validate(crowded);
+  const hb::arch::Model heavy = hb::arch::build(crowded);
+  size_t vertices = 0;
+  std::unordered_set<ObjectId> owners;
+  for (const hb::arch::Part& part : heavy.parts) {
+    vertices += part.mesh.vertices.size();
+    owners.insert(part.owner);
+  }
+  MESSAGE("400 largest kidney pools: " << vertices << " vertices");
+  CHECK(vertices <= hb::pool::kMaxPoolVertices + 400 * 4000);
+  CHECK(owners.size() == 400);
+}
+
+TEST_CASE("a pool is created, edited and undone like any other object") {
+  Editor editor;
+  const ObjectId id = editor.create(poolAt({2.0f, 2.0f}));
+  REQUIRE(id != kNoObject);
+  Object changed = *editor.document().find(id);
+  changed.style = static_cast<uint32_t>(PoolShape::Oval);
+  changed.flags |= kPoolLadder;
+  CHECK(editor.update(changed) == EditStatus::Ok);
+  CHECK(editor.document().find(id)->style == static_cast<uint32_t>(PoolShape::Oval));
+  CHECK(editor.undo());
+  CHECK(editor.document().find(id)->style == static_cast<uint32_t>(PoolShape::Rectangle));
+  CHECK(editor.undo());
+  CHECK(editor.document().find(id) == nullptr);
 }

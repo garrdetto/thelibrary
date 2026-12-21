@@ -33,6 +33,8 @@ public:
   /** Rooms as four floats each (level, area, label x, label z); returns the count. */
   uint32_t rooms();
   float ceiling(uint32_t level, float x, float z);
+  /** The graded ground's height at (x, z). */
+  float ground(float x, float z);
   const float* roomData() const { return roomData_.data(); }
   /** Roofs that would cover `level` (arch::autoRoofs) as object records; returns the count. Nothing is added to the document. */
   uint32_t autoRoof(uint32_t level, uint32_t style);

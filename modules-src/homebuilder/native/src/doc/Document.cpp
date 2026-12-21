@@ -82,6 +82,14 @@ constexpr FinishInfo kFinishes[] = {
   {"roof-black", "Roofing, black", recoloured({{0.07f, 0.07f, 0.075f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
   {"roof-green", "Roofing, forest green", recoloured({{0.15f, 0.25f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
   {"roof-red", "Roofing, terracotta red", recoloured({{0.45f, 0.19f, 0.12f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"})},
+  {"plaster-white", "Pool plaster, white", recoloured({{0.86f, 0.87f, 0.85f}, 0.9f, 0.0f, SurfaceClass::Matte, "plaster"})},
+  {"plaster-blue", "Pool plaster, light blue", recoloured({{0.56f, 0.72f, 0.82f}, 0.9f, 0.0f, SurfaceClass::Matte, "plaster"})},
+  {"pebble-grey", "Pool pebble, grey", recoloured({{0.46f, 0.5f, 0.52f}, 0.95f, 0.0f, SurfaceClass::Matte, "gravel"})},
+  {"pebble-blue", "Pool pebble, midnight blue", recoloured({{0.2f, 0.26f, 0.36f}, 0.95f, 0.0f, SurfaceClass::Matte, "gravel"})},
+  {"tile-blue", "Tile, pool blue", recoloured({{0.12f, 0.36f, 0.6f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"})},
+  {"tile-aqua", "Tile, aqua", recoloured({{0.24f, 0.6f, 0.64f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"})},
+  {"tile-navy", "Tile, navy", recoloured({{0.08f, 0.13f, 0.3f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"})},
+  {"travertine", "Travertine", recoloured({{0.8f, 0.74f, 0.62f}, 0.9f, 0.0f, SurfaceClass::Matte, "flagstone"})},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -210,6 +218,7 @@ std::string_view kindKey(ObjectKind kind) {
     case ObjectKind::Item: return "item";
     case ObjectKind::Deck: return "deck";
     case ObjectKind::Path: return "path";
+    case ObjectKind::Pool: return "pool";
     case ObjectKind::Block: break;
   }
   return "block";
@@ -221,7 +230,7 @@ constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat", "gam
 constexpr std::string_view kRoofFlagKeys[] = {"ridge-caps", "gutters", "dormer", "dormer-window"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
-  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path}) {
+  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path, ObjectKind::Pool}) {
     if (kindKey(kind) == key) return kind;
   }
   return std::nullopt;
@@ -247,6 +256,14 @@ constexpr std::string_view kPathEdgings[] = {"none", "border", "curb"};
 }
 
 std::string_view pathEdgingKey(uint32_t edging) { return kPathEdgings[edging < kPathEdgingCount ? edging : 0]; }
+
+namespace {
+constexpr std::string_view kPoolShapes[] = {"rectangle", "rounded", "oval", "kidney"};
+constexpr std::string_view kPoolFeatureKeys[] = {"steps", "lights", "ladder"};
+static_assert(sizeof(kPoolShapes) / sizeof(kPoolShapes[0]) == kPoolShapeCount);
+}
+
+std::string_view poolShapeKey(uint32_t shape) { return kPoolShapes[shape < kPoolShapeCount ? shape : 0]; }
 
 namespace {
 constexpr std::string_view kDoorStyles[] = {"flush", "panel", "half-glass", "full-glass", "french", "sliding", "dutch", "barn",
@@ -397,6 +414,31 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       const float limit = std::floor(static_cast<double>(path::maxBend(glm::length(clean.b - clean.a), clean.thickness)) * 1000.0 + 1e-6) / 1000.0;
       clean.pitch = std::isfinite(object.pitch) ? std::clamp(mm(object.pitch), -limit, limit) : 0.0f;
       clean.style = object.style < kPathEdgingCount ? object.style : 0;
+      break;
+    }
+    case ObjectKind::Pool: {
+      clean.finish2 = object.finish2;
+      clean.finish3 = object.finish3 < kFinishCount ? object.finish3 : 0;
+      clean.style = object.style < kPoolShapeCount ? object.style : 0;
+      const bool kidney = clean.style == static_cast<uint32_t>(PoolShape::Kidney);
+      clean.size.x = clampMm(object.size.x, kidney ? kMinKidneyLength : kMinPoolLength, kMaxPoolLength);
+      clean.size.z = clampMm(object.size.z, kidney ? kMinKidneyWidth : kMinPoolWidth, std::min(kMaxPoolWidth, clean.size.x));
+      clean.position.x = clampMm(object.position.x, -halfW, halfW);
+      clean.position.y = clampMm(object.position.y, kMinPoolElevation, kMaxPoolElevation);
+      clean.position.z = clampMm(object.position.z, -halfD, halfD);
+      clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
+      if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
+      clean.thickness = clampMm(object.thickness, kMinPoolDepth, kMaxPoolDepth);
+      // The deep end is no shallower than the shallow end, and the floor between them no steeper than 1 in 1.
+      const float steepest = std::floor((static_cast<double>(clean.thickness) + clean.size.x * kPoolSlopeShare) * 1000.0 + 1e-6) / 1000.0;
+      clean.pitch = clampMm(object.pitch, clean.thickness, std::min(kMaxPoolDepth, steepest));
+      clean.overhang = clampMm(object.overhang, kMinCoping, kMaxCoping);
+      if (clean.style == static_cast<uint32_t>(PoolShape::Rounded)) {
+        const float most = std::floor(static_cast<double>(clean.size.z) * 500.0 + 1e-6) / 1000.0;
+        clean.a.x = clampMm(object.a.x, kMinPoolCorner, most);
+      }
+      clean.flags = object.flags & kPoolFlagMask;
+      if (clean.flags & kPoolSteps) clean.a.y = clampMm(object.a.y, kMinPoolSteps, clean.size.z);
       break;
     }
     case ObjectKind::Deck: {
@@ -664,6 +706,29 @@ std::string toJson(const Document& document) {
         const std::string_view edging = pathEdgingKey(object.style);
         yyjson_mut_obj_add_strn(doc, item, "edging", edging.data(), edging.size());
         writeFinish(doc, item, "edge", object.finish2);
+        break;
+      }
+      case ObjectKind::Pool: {
+        writeVec2(doc, item, "position", {object.position.x, object.position.z});
+        yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        yyjson_mut_obj_add_real(doc, item, "elevation", object.position.y);
+        const std::string_view shape = poolShapeKey(object.style);
+        yyjson_mut_obj_add_strn(doc, item, "shape", shape.data(), shape.size());
+        yyjson_mut_obj_add_real(doc, item, "length", object.size.x);
+        yyjson_mut_obj_add_real(doc, item, "width", object.size.z);
+        if (object.style == static_cast<uint32_t>(PoolShape::Rounded)) yyjson_mut_obj_add_real(doc, item, "corner", object.a.x);
+        yyjson_mut_obj_add_real(doc, item, "shallow", object.thickness);
+        yyjson_mut_obj_add_real(doc, item, "deep", object.pitch);
+        yyjson_mut_obj_add_real(doc, item, "coping", object.overhang);
+        yyjson_mut_val* features = yyjson_mut_arr(doc);
+        for (uint32_t bit = 0; bit < std::size(kPoolFeatureKeys); ++bit) {
+          if (object.flags & (1u << bit)) yyjson_mut_arr_add_strn(doc, features, kPoolFeatureKeys[bit].data(), kPoolFeatureKeys[bit].size());
+        }
+        yyjson_mut_obj_add_val(doc, item, "features", features);
+        if (object.flags & kPoolSteps) yyjson_mut_obj_add_real(doc, item, "steps", object.a.y);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "edge", object.finish2);
+        writeFinish(doc, item, "tile", object.finish3);
         break;
       }
       case ObjectKind::Deck: {
@@ -934,6 +999,37 @@ LoadResult fromJson(std::string_view json, Document& out) {
           }
           object.finish = finishOf("finish", defaultFinish("concrete-light"));
           object.finish2 = finishOf("edge", defaultFinish("pavers-brick"));
+          break;
+        }
+        case ObjectKind::Pool: {
+          const glm::vec2 centre = vec2Or(yyjson_obj_get(item, "position"), glm::vec2(0.0f));
+          object.position = {centre.x, number("elevation", 0.05), centre.y};
+          object.yawDegrees = number("yaw", 0);
+          if (yyjson_val* shape = yyjson_obj_get(item, "shape"); shape && yyjson_is_str(shape)) {
+            const std::string_view key(yyjson_get_str(shape), yyjson_get_len(shape));
+            for (uint32_t i = 0; i < kPoolShapeCount; ++i) {
+              if (kPoolShapes[i] == key) object.style = i;
+            }
+          }
+          object.size = {number("length", 8), 0.0f, number("width", 4)};
+          object.a = {number("corner", 1), number("steps", 1.8)};
+          object.thickness = number("shallow", 1.1);
+          object.pitch = number("deep", 1.8);
+          object.overhang = number("coping", 0.3);
+          if (yyjson_val* features = yyjson_obj_get(item, "features"); features && yyjson_is_arr(features)) {
+            size_t i = 0, n = 0;
+            yyjson_val* feature = nullptr;
+            yyjson_arr_foreach(features, i, n, feature) {
+              if (!yyjson_is_str(feature)) continue;
+              const std::string_view key(yyjson_get_str(feature), yyjson_get_len(feature));
+              for (uint32_t bit = 0; bit < std::size(kPoolFeatureKeys); ++bit) {
+                if (kPoolFeatureKeys[bit] == key) object.flags |= 1u << bit;
+              }
+            }
+          }
+          object.finish = finishOf("finish", defaultFinish("plaster-white"));
+          object.finish2 = finishOf("edge", defaultFinish("travertine"));
+          object.finish3 = finishOf("tile", defaultFinish("tile-blue"));
           break;
         }
         case ObjectKind::Deck: {

@@ -3,6 +3,7 @@ import { ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRec
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
 import { deckOnWall, isDeck } from './deck'
+import { copingHeight, isPool } from './pool'
 import { isPath, pathChain, pathEndsAt, settingsOf, snapPathPoint } from './path'
 import { DrawTools } from './DrawTools'
 import type { Measure, ToolName } from './DrawTools'
@@ -61,14 +62,15 @@ type ToolPress = { pointerId: number; x: number; y: number; dragging: boolean; g
 /** How many recent steps the history list offers to undo back to. */
 const HISTORY_STEPS = 10
 
-const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [], paths: [] }
+const emptyPlan: Plan = { lot: { width: 30, depth: 24 }, records: [], walls: [], openings: [], blocks: [], items: [], decks: [], paths: [], pools: [] }
 const isOpening = (record: ObjectRecord) => record.kind === ObjectKind.Door || record.kind === ObjectKind.Window
 /** Openings and wall items: they slide along their wall. */
 const isHosted = (record: ObjectRecord) => isOpening(record) || (record.kind === ObjectKind.Item && record.host !== 0)
 /** Things that ride on a wall: hosted objects, and decks on a ledger (which slide along it, but stay when it goes). */
 const onWall = (record: ObjectRecord) => isHosted(record) || deckOnWall(record)
 const turns = (record: ObjectRecord) =>
-  record.kind === ObjectKind.Block || record.kind === ObjectKind.Roof || record.kind === ObjectKind.Item || record.kind === ObjectKind.Deck
+  record.kind === ObjectKind.Block || record.kind === ObjectKind.Roof || record.kind === ObjectKind.Item || record.kind === ObjectKind.Deck ||
+  record.kind === ObjectKind.Pool
 
 export class BuildEditor {
   doc: DocState = { revision: 0, objectCount: 0, canUndo: false, canRedo: false, inTransaction: false, selected: 0 }
@@ -114,7 +116,7 @@ export class BuildEditor {
     this.toolStatus = document.getElementById('tool-status') as HTMLElement
     this.roomLayer = document.getElementById('room-labels') as HTMLElement
     this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
-    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), garage: button('tool-garage'), window: button('tool-window'), dormer: button('tool-dormer'), deck: button('tool-deck'), path: button('tool-path') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), garage: button('tool-garage'), window: button('tool-window'), dormer: button('tool-dormer'), deck: button('tool-deck'), path: button('tool-path'), pool: button('tool-pool') }
     this.measureLabel = document.getElementById('measure') as HTMLElement
     this.guideLayer = document.getElementById('guides') as unknown as SVGSVGElement
     this.historyButton = button('btn-history')
@@ -286,6 +288,7 @@ export class BuildEditor {
   onObject(object: ObjectRecord) {
     if (object.id !== this.doc.selected) return
     this.selection = object
+    if (isPool(object)) this.tools.poolShape = object.style
     // The next path drawn is made like the last one chosen.
     if (isPath(object)) this.tools.pathSettings = settingsOf(object)
     this.buttons.rotate.disabled = !turns(object)
@@ -714,7 +717,10 @@ export class BuildEditor {
       x = snapTo(x, GRID)
       z = snapTo(z, GRID)
     }
-    this.engine.update({ ...copyRecord(original), position: [round(x), original.position[1], round(z)] })
+    const moved: ObjectRecord = { ...copyRecord(original), position: [round(x), original.position[1], round(z)] }
+    // A pool's coping follows the ground it is moved over.
+    if (isPool(moved)) moved.position[1] = copingHeight(moved, (spot) => this.engine.ground(spot[0], spot[1]))
+    this.engine.update(moved)
   }
 
   /** Keeps an opening (with its margins) or a wall item inside its wall. */
@@ -892,7 +898,7 @@ export class BuildEditor {
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', g: 'garage', n: 'window', o: 'dormer', k: 'deck', p: 'path' }
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', g: 'garage', n: 'window', o: 'dormer', k: 'deck', p: 'path', q: 'pool' }
     if (key === 'r' && !mod && !event.altKey && this.placer.active) {
       event.preventDefault()
       this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)

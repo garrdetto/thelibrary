@@ -22,6 +22,7 @@ export type Plan = {
   items: ObjectRecord[]
   decks: ObjectRecord[]
   paths: ObjectRecord[]
+  pools: ObjectRecord[]
 }
 
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle' | 'align' | 'length'
@@ -163,6 +164,30 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         finish2: finishIndex(raw.edge, 'pavers-brick'),
       }
     }
+    case 'pool': {
+      const record = emptyRecord(ObjectKind.Pool)
+      const shapes = ['rectangle', 'rounded', 'oval', 'kidney']
+      const features = Array.isArray(raw.features) ? raw.features : []
+      let flags = 0
+      for (const [bit, key] of ['steps', 'lights', 'ladder'].entries()) if (features.includes(key)) flags |= 1 << bit
+      const centre = pair(raw.position)
+      return {
+        ...record,
+        id,
+        position: [centre[0], num(raw.elevation, 0.05), centre[1]],
+        yaw: num(raw.yaw),
+        style: Math.max(0, shapes.indexOf(raw.shape as string)),
+        size: [num(raw.length, 8), 0, num(raw.width, 4)],
+        a: [num(raw.corner, 0), num(raw.steps, 0)],
+        thickness: num(raw.shallow, 1.1),
+        pitch: num(raw.deep, 1.8),
+        overhang: num(raw.coping, 0.3),
+        flags,
+        finish: finishIndex(raw.finish, 'plaster-white'),
+        finish2: finishIndex(raw.edge, 'travertine'),
+        finish3: finishIndex(raw.tile, 'tile-blue'),
+      }
+    }
     default:
       return null
   }
@@ -187,6 +212,7 @@ export function parsePlan(json: string): Plan | null {
     items: records.filter((record) => record.kind === ObjectKind.Item),
     decks: records.filter((record) => record.kind === ObjectKind.Deck),
     paths: records.filter((record) => record.kind === ObjectKind.Path),
+    pools: records.filter((record) => record.kind === ObjectKind.Pool),
   }
 }
 

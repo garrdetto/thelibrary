@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 
 export const CommandType = {
   SetQuality: 1,
@@ -59,7 +59,16 @@ export interface LawnSettings {
 
 export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
 
-export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7, Path: 8 } as const
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7, Path: 8, Pool: 9 } as const
+
+/** A pool's shape, its style (native doc::PoolShape), and its features, its flags (native kPoolSteps…). */
+export const PoolShape = { Rectangle: 0, Rounded: 1, Oval: 2, Kidney: 3 } as const
+export const PoolFlag = { Steps: 1 << 0, Lights: 1 << 1, Ladder: 1 << 2 } as const
+/** Mirror doc::kMinPoolLength… and pool::kWaterDrop (metres). */
+export const POOL_LIMITS = {
+  length: [2, 30], kidneyLength: 4, width: [1.5, 15], kidneyWidth: 2.5, depth: [0.6, 3.5], slopeShare: 0.25,
+  coping: [0.15, 0.8], corner: 0.1, elevation: [-3, 6], steps: 0.6, waterDrop: 0.15,
+} as const
 
 /** A path's edging, its style (native doc::PathEdging). */
 export const PathEdging = { None: 0, Border: 1, Curb: 2 } as const
@@ -93,7 +102,10 @@ export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
  * overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits, gutters, window trim) and flags
  * (RoofFlag). Items use model (catalog index), size, level and either
  * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
- * position[1] (height above the floor) and position[2] (±1, the wall's side).
+ * position[1] (height above the floor) and position[2] (±1, the wall's side). Pools use position (centre; y is the coping's top),
+ * yaw, style (PoolShape), size[0] (length, shallow end at −x), size[2] (width), a[0] (corner radius, rounded only), a[1]
+ * (steps width), thickness (shallow depth), pitch (deep depth), overhang (coping width), flags (PoolFlag), finish (interior),
+ * finish2 (coping) and finish3 (waterline tile).
  */
 export type ObjectRecord = {
   id: number

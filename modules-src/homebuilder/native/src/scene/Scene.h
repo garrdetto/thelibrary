@@ -27,6 +27,9 @@ struct Transform {
 enum RenderFlags : uint32_t {
   RenderHighlight = 1u << 0,
   RenderGround = 1u << 1,
+  // Pool water, drawn see-through after everything else; and surfaces under it, dimmed by the water and lit by its caustics.
+  RenderWater = 1u << 2,
+  RenderUnderwater = 1u << 3,
 };
 
 struct MeshRenderer {
@@ -163,6 +166,8 @@ private:
   uint32_t lawnMaterial_ = 0;
   uint32_t deckFinishBase_ = 0;
   uint32_t lampMaterial_ = 0;
+  uint32_t poolLampMaterial_ = 0;
+  uint32_t waterMaterial_ = 0;
   glm::vec4 lotRect_{-10.0f, -10.0f, 10.0f, 10.0f};
   doc::Lawn lawn_;
   doc::Terrain terrain_;
@@ -175,6 +180,7 @@ private:
   uint64_t digVersion_ = 1;
   std::vector<std::vector<glm::vec2>> dugRooms_;
   std::vector<doc::DigWall> dugWalls_;
+  std::vector<std::vector<glm::vec2>> dugPools_;
   glm::vec2 dugLot_{0.0f};
   bool digBuilt_ = false;
   glm::vec4 groundOverlay_{0.0f};

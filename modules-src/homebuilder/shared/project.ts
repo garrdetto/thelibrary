@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 8
+export const PROJECT_SCHEMA_VERSION = 9
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -143,6 +143,26 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     finish,
     edging: z.enum(['none', 'border', 'curb']),
     edge: finish,
+  }),
+  // In-ground pools: a shape on the lot with a shallow and a deep end, coping round it and its waterline tile.
+  z.object({
+    id: objectId,
+    kind: z.literal('pool'),
+    position: vec2,
+    yaw: finite,
+    elevation: finite,
+    shape: z.enum(['rectangle', 'rounded', 'oval', 'kidney']),
+    length: finite,
+    width: finite,
+    corner: finite.optional(),
+    shallow: finite,
+    deep: finite,
+    coping: finite,
+    features: z.array(z.enum(['steps', 'lights', 'ladder'])).max(3),
+    steps: finite.optional(),
+    finish,
+    edge: finish,
+    tile: finish,
   }),
 ])
 

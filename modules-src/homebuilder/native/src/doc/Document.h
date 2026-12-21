@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 8;
+constexpr uint32_t kSchemaVersion = 9;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -60,8 +60,34 @@ constexpr float kMaxStairWidth = 4.0f;
 // reaches, so a deck whose wall is deleted keeps its place.
 constexpr float kDeckReach = 0.5f * kMaxThickness + 0.5f * kMaxDeckDepth;
 
-enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7, Path = 8 };
-constexpr uint32_t kLastKind = 8;
+enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7, Path = 8, Pool = 9 };
+constexpr uint32_t kLastKind = 9;
+
+/** A pool's outline (style). */
+enum class PoolShape : uint32_t { Rectangle = 0, Rounded = 1, Oval = 2, Kidney = 3 };
+constexpr uint32_t kPoolShapeCount = 4;
+/** Pool flags: entry steps across the shallow end, underwater lights, and a ladder near the deep end. */
+constexpr uint32_t kPoolSteps = 1u << 0;
+constexpr uint32_t kPoolLights = 1u << 1;
+constexpr uint32_t kPoolLadder = 1u << 2;
+constexpr uint32_t kPoolFlagMask = kPoolSteps | kPoolLights | kPoolLadder;
+constexpr float kMinPoolLength = 2.0f;
+constexpr float kMaxPoolLength = 30.0f;
+constexpr float kMinPoolWidth = 1.5f;
+constexpr float kMaxPoolWidth = 15.0f;
+// A kidney needs room for its waist: smaller ones would pinch their coping.
+constexpr float kMinKidneyLength = 4.0f;
+constexpr float kMinKidneyWidth = 2.5f;
+constexpr float kMinPoolDepth = 0.6f;
+constexpr float kMaxPoolDepth = 3.5f;
+// The floor falls from the shallow end to the deep end over a quarter of the length, no steeper than 1 in 1.
+constexpr float kPoolSlopeShare = 0.25f;
+constexpr float kMinCoping = 0.15f;
+constexpr float kMaxCoping = 0.8f;
+constexpr float kMinPoolCorner = 0.1f;
+constexpr float kMinPoolElevation = -3.0f;
+constexpr float kMaxPoolElevation = 6.0f;
+constexpr float kMinPoolSteps = 0.6f;
 
 /** A path's edging (style): none, a flush border inside the paving's edge, or a raised curb outside it. */
 enum class PathEdging : uint32_t { None = 0, Border = 1, Curb = 2 };
@@ -128,6 +154,11 @@ constexpr uint32_t kRoofFlagMask = kRoofRidgeCaps | kRoofGutters | kRoofDormer |
  * - Path (driveways, walks, patios): centreline a → b on the lot (always on the ground), thickness its width, pitch its bend (the
  *   signed distance the middle of a circular arc bulges to the left of a → b; 0 is straight), finish (paving), style the edging
  *   (PathEdging), finish2 (the edging's finish). It follows the graded ground; paths whose ends meet join round. See doc/Path.h.
+ * - Pool (in-ground swimming pool, on the lot): position x and z its centre, position.y the coping's top above the datum (the water
+ *   stands pool::kWaterDrop below it), yawDegrees, size.x length (shallow end at −x, deep end at +x in its own frame), size.z
+ *   width, style the shape (PoolShape), thickness the water's depth at the shallow end, pitch at the deep end, overhang the coping's
+ *   width, a.x the corner radius (rounded pools), a.y the steps' width (with kPoolSteps), flags (kPoolSteps…), finish (plaster or
+ *   tile inside), finish2 (coping), finish3 (waterline tile). The ground is dug out inside it at any height. See doc/Pool.h.
  */
 struct Object {
   ObjectId id = kNoObject;
@@ -165,6 +196,7 @@ std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
 std::string_view deckSideKey(DeckSide side);
 std::string_view pathEdgingKey(uint32_t edging);
+std::string_view poolShapeKey(uint32_t shape);
 std::string_view doorStyleKey(uint32_t style);
 std::string_view windowStyleKey(uint32_t style);
 std::optional<DeckSide> deckSideFromKey(std::string_view key);

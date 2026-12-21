@@ -1,10 +1,11 @@
-import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, RoofFlag, RoofStyle, copyRecord } from '../wasm/Protocol'
+import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, POOL_LIMITS, PoolFlag, PoolShape, RoofFlag, RoofStyle, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
 import { finishGroups, finishIndexOf, finishes } from './finishes'
 import type { FinishGroup, FinishKey } from './finishes'
 import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
 import { round, wallLength } from './plan'
+import { deepestFor, fitPool, poolMinimum, poolShapeNames } from './pool'
 
 type NumberField = {
   type: 'number'
@@ -54,6 +55,7 @@ const kindNames: Record<number, string> = {
   [ObjectKind.Item]: 'Item',
   [ObjectKind.Deck]: 'Deck',
   [ObjectKind.Path]: 'Path',
+  [ObjectKind.Pool]: 'Pool',
 }
 
 export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
@@ -207,6 +209,7 @@ const itemSize = [axis('Width (m)', 'size', 0, 0.05, 0.05, 10), axis('Depth (m)'
 
 const ITEM_ON_WALL = 'item-wall'
 const DECK_ON_WALL = 'deck-wall'
+const POOL_ROUNDED = 'pool-rounded'
 
 const yesNo = [
   { value: 1, label: 'Yes' },
@@ -348,8 +351,88 @@ const pathFields: Field[] = [
   finish('Edging finish', 'finish2'),
 ]
 
+const poolNumber = (label: string, step: number, min: number, max: number, get: (record: ObjectRecord) => number, set: (record: ObjectRecord, value: number) => void): NumberField => ({
+  type: 'number',
+  label,
+  step,
+  min,
+  max,
+  get,
+  set: (record, value) => {
+    set(record, value)
+    Object.assign(record, fitPool(record))
+  },
+})
+
+const poolFields: Field[] = [
+  section('Shape and place'),
+  {
+    type: 'choice',
+    label: 'Shape',
+    options: [PoolShape.Rectangle, PoolShape.Rounded, PoolShape.Oval, PoolShape.Kidney].map((value) => ({
+      value,
+      label: poolShapeNames[value].charAt(0).toUpperCase() + poolShapeNames[value].slice(1),
+    })),
+    get: (record) => record.style,
+    set: (record, value) => {
+      record.style = value
+      const min = poolMinimum(value)
+      record.size = [Math.max(record.size[0], min.length), 0, Math.max(record.size[2], min.width)]
+      Object.assign(record, fitPool(record))
+    },
+  },
+  axis('X (m)', 'position', 0, 0.05),
+  axis('Z (m)', 'position', 2, 0.05),
+  yaw,
+  poolNumber('Length (m)', 0.1, POOL_LIMITS.length[0], POOL_LIMITS.length[1], (record) => record.size[0], (record, value) => {
+    record.size[0] = value
+  }),
+  poolNumber('Width (m)', 0.1, POOL_LIMITS.width[0], POOL_LIMITS.width[1], (record) => record.size[2], (record, value) => {
+    record.size[2] = value
+  }),
+  axis('Coping top (m)', 'position', 1, 0.01, POOL_LIMITS.elevation[0], POOL_LIMITS.elevation[1]),
+  section('Depth'),
+  poolNumber('Shallow end (m)', 0.05, POOL_LIMITS.depth[0], POOL_LIMITS.depth[1], (record) => record.thickness, (record, value) => {
+    record.thickness = value
+  }),
+  {
+    type: 'number',
+    label: 'Deep end (m)',
+    step: 0.05,
+    min: POOL_LIMITS.depth[0],
+    max: POOL_LIMITS.depth[1],
+    get: (record) => record.pitch,
+    set: (record, value) => {
+      record.pitch = Math.min(value, deepestFor(record.thickness, record.size[0]))
+      Object.assign(record, fitPool(record))
+    },
+  },
+  section('Features'),
+  roofFlag('Entry steps', PoolFlag.Steps),
+  poolNumber('Steps width (m)', 0.1, POOL_LIMITS.steps, POOL_LIMITS.width[1], (record) => record.a[1], (record, value) => {
+    record.a = [record.a[0], value]
+  }),
+  roofFlag('Underwater lights', PoolFlag.Lights),
+  roofFlag('Ladder at the deep end', PoolFlag.Ladder),
+  section('Finishes'),
+  finish('Interior', 'finish', 'poolInterior'),
+  finish('Waterline tile', 'finish3', 'poolTile'),
+  poolNumber('Coping width (m)', 0.05, POOL_LIMITS.coping[0], POOL_LIMITS.coping[1], (record) => record.overhang, (record, value) => {
+    record.overhang = value
+  }),
+  finish('Coping', 'finish2', 'coping'),
+]
+
 const fieldsByKind: Record<string, Field[]> = {
   [ObjectKind.Path]: pathFields,
+  [ObjectKind.Pool]: poolFields,
+  [POOL_ROUNDED]: [
+    ...poolFields.slice(0, 7),
+    poolNumber('Corner radius (m)', 0.1, POOL_LIMITS.corner, POOL_LIMITS.width[1] / 2, (record) => record.a[0], (record, value) => {
+      record.a = [value, record.a[1]]
+    }),
+    ...poolFields.slice(7),
+  ],
   [ObjectKind.Item]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), axis('Above floor (m)', 'position', 1, 0.05, 0, 20), yaw, ...itemSize],
   [ITEM_ON_WALL]: [
     axis('From wall start (m)', 'position', 0, 0.05, 0),
@@ -556,7 +639,9 @@ const fieldKey = (record: ObjectRecord) =>
       ? DECK_ON_WALL
       : isGarage(record)
         ? GARAGE
-        : String(record.kind)
+        : record.kind === ObjectKind.Pool && record.style === PoolShape.Rounded
+          ? POOL_ROUNDED
+          : String(record.kind)
 
 /** The panel title: garage doors are named as such. */
 const titleOf = (record: ObjectRecord) => (isGarage(record) ? 'Garage door' : recordName(record))

@@ -126,6 +126,7 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   createShadowMap(gpu);
   packMaterials(gpu, scene);
   return pbrPipeline_ && prepassPipeline_ && prepassModelPipeline_ && pbrModelPipeline_ && shadowModelPipeline_ && skyPipeline_ &&
+    waterTransmitPipeline_ && waterSurfacePipeline_ &&
     shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
     tonemapPipeline_ && grassPipeline_;
 }
@@ -241,6 +242,42 @@ void Renderer::createPipelines(const Device& device) {
   pbrModelPipeline_ = meshPipeline("pbr model", "fs_model", kHdrFormat,
     gpu::createPipelineLayout(gpu, "pbr model", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::LessEqual,
     wgpu::CullMode::None);
+
+  {
+    const wgpu::PipelineLayout layout = gpu::createPipelineLayout(gpu, "water", {sceneLayout_, lightingLayout_, textures_.layout()});
+    auto waterPipeline = [&](const char* label, const char* entry, wgpu::BlendFactor src, wgpu::BlendFactor dst) {
+      wgpu::BlendState blend{};
+      blend.color = {wgpu::BlendOperation::Add, src, dst};
+      blend.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One};
+      wgpu::ColorTargetState color{};
+      color.format = kHdrFormat;
+      color.blend = &blend;
+      wgpu::FragmentState fragmentState{};
+      fragmentState.module = pbr;
+      fragmentState.entryPoint = entry;
+      fragmentState.targetCount = 1;
+      fragmentState.targets = &color;
+      wgpu::DepthStencilState depth{};
+      depth.format = kDepthFormat;
+      depth.depthWriteEnabled = wgpu::OptionalBool::False;
+      depth.depthCompare = wgpu::CompareFunction::LessEqual;
+      wgpu::RenderPipelineDescriptor descriptor{};
+      descriptor.label = label;
+      descriptor.layout = layout;
+      descriptor.vertex.module = pbr;
+      descriptor.vertex.entryPoint = "vs_main";
+      descriptor.vertex.bufferCount = 1;
+      descriptor.vertex.buffers = &vertexLayout;
+      descriptor.fragment = &fragmentState;
+      descriptor.depthStencil = &depth;
+      descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+      descriptor.primitive.cullMode = wgpu::CullMode::None;
+      descriptor.primitive.frontFace = wgpu::FrontFace::CCW;
+      return gpu.CreateRenderPipeline(&descriptor);
+    };
+    waterTransmitPipeline_ = waterPipeline("water transmit", "fs_water_transmit", wgpu::BlendFactor::Zero, wgpu::BlendFactor::Src);
+    waterSurfacePipeline_ = waterPipeline("water surface", "fs_water_surface", wgpu::BlendFactor::One, wgpu::BlendFactor::One);
+  }
 
   {
     const wgpu::ShaderModule module = gpu::createShader(gpu, "grass",
@@ -586,6 +623,7 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     int set;
     bool casts;
     bool model;
+    bool water;
     InstanceData data;
   };
   std::vector<Item> items;
@@ -600,9 +638,12 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     const int set = textures_.loaded(wanted) ? wanted : -1;
     const bool model = renderer.mesh >= kModelMeshBase;
     const bool cutout = model && material < sceneMaterials.size() && sceneMaterials[material].cutout && set >= 0;
-    items.push_back({renderer.mesh, set, renderer.castsShadow, model, {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
+    const bool water = (renderer.flags & RenderWater) != 0;
+    items.push_back({renderer.mesh, set, renderer.castsShadow && !water, model, water,
+      {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    if (a.water != b.water) return !a.water;
     if (a.model != b.model) return !a.model;
     return a.set != b.set ? a.set < b.set : a.mesh < b.mesh;
   });
@@ -611,7 +652,13 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   std::vector<InstanceData> casters;
   drawRanges_.clear();
   shadowRanges_.clear();
+  waterRanges_.clear();
   for (const Item& item : items) {
+    if (item.water) {
+      waterRanges_.push_back({item.mesh, -1, static_cast<uint32_t>(all.size()), 1, false});
+      all.push_back(item.data);
+      continue;
+    }
     if (drawRanges_.empty() || drawRanges_.back().mesh != item.mesh || drawRanges_.back().set != item.set) {
       drawRanges_.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
     }
@@ -1038,6 +1085,23 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetBindGroup(0, skyGroup_);
     pass.Draw(3);
     stats.draws++;
+    if (!waterRanges_.empty()) {
+      for (const wgpu::RenderPipeline* pipeline : {&waterTransmitPipeline_, &waterSurfacePipeline_}) {
+        pass.SetPipeline(*pipeline);
+        pass.SetBindGroup(0, sceneGroup_);
+        pass.SetBindGroup(1, targets.lightingGroup);
+        pass.SetBindGroup(2, textures_.group(-1));
+        for (const DrawRange& range : waterRanges_) {
+          const GpuMesh* mesh = meshFor(range.mesh);
+          if (!mesh) continue;
+          pass.SetVertexBuffer(0, mesh->vertices);
+          pass.SetIndexBuffer(mesh->indices, wgpu::IndexFormat::Uint32);
+          pass.DrawIndexed(mesh->indexCount, range.count, 0, 0, range.first);
+          stats.draws++;
+          if (pipeline == &waterSurfacePipeline_) stats.triangles += mesh->indexCount / 3 * range.count;
+        }
+      }
+    }
     pass.End();
   }
 

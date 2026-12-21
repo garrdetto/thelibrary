@@ -212,6 +212,13 @@ export class Engine {
     return height > 0 ? height : null
   }
 
+  /** The graded ground's height at (x, z) on the lot. */
+  ground(x: number, z: number): number {
+    const height = this.wasm._hb_ground(x, z)
+    this.dispatch()
+    return height
+  }
+
   /** Roofs that would cover `level`'s floor in `style`, split into rectangles that merge (nothing is added to the project). */
   autoRoof(level: number, style: number): ObjectRecord[] {
     const count = this.wasm._hb_auto_roof(level, style)

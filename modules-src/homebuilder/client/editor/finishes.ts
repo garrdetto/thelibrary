@@ -58,6 +58,14 @@ export const finishes = [
   { key: 'roof-black', label: 'Roofing, black' },
   { key: 'roof-green', label: 'Roofing, forest green' },
   { key: 'roof-red', label: 'Roofing, terracotta red' },
+  { key: 'plaster-white', label: 'Pool plaster, white' },
+  { key: 'plaster-blue', label: 'Pool plaster, light blue' },
+  { key: 'pebble-grey', label: 'Pool pebble, grey' },
+  { key: 'pebble-blue', label: 'Pool pebble, midnight blue' },
+  { key: 'tile-blue', label: 'Tile, pool blue' },
+  { key: 'tile-aqua', label: 'Tile, aqua' },
+  { key: 'tile-navy', label: 'Tile, navy' },
+  { key: 'travertine', label: 'Travertine' },
 ] as const
 
 export type FinishKey = (typeof finishes)[number]['key']
@@ -74,6 +82,9 @@ export const finishGroups = {
   frame: ['trim-white', 'paint-almond', 'paint-black', 'paint-grey', 'metal-black', 'metal-bronze', 'metal-steel', 'wood-oak', 'wood-walnut'],
   roofing: ['roof-charcoal', 'roof-black', 'roof-slate', 'roof-brown', 'roof-green', 'roof-red', 'metal-steel', 'metal-black', 'metal-bronze'],
   trim: ['trim-white', 'paint-almond', 'paint-grey', 'paint-black', 'paint-navy', 'paint-green', 'paint-red', 'metal-black', 'metal-bronze', 'metal-steel', 'wood-cedar'],
+  poolInterior: ['plaster-white', 'plaster-blue', 'pebble-grey', 'pebble-blue', 'tile-blue', 'tile-aqua', 'tile-navy', 'tile-white'],
+  coping: ['travertine', 'concrete-light', 'concrete', 'flagstone', 'pavers-sand', 'pavers-grey', 'pavers-brick', 'stone-grey', 'stone-buff', 'brick-red'],
+  poolTile: ['tile-blue', 'tile-aqua', 'tile-navy', 'tile-white', 'stone-grey', 'travertine', 'plaster-white'],
 } as const satisfies Record<string, readonly FinishKey[]>
 
 export type FinishGroup = keyof typeof finishGroups

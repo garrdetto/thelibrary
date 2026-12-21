@@ -12,6 +12,7 @@
 #include "doc/ArchMesh.h"
 #include "doc/Deck.h"
 #include "doc/Path.h"
+#include "doc/Pool.h"
 #include "doc/Polygon.h"
 #include "doc/Roof.h"
 
@@ -912,6 +913,40 @@ void buildPaths(Model& model, const Document& document) {
   }
 }
 
+void buildPools(Model& model, const Document& document) {
+  // Pools are built in document order until their detailed geometry reaches the budget; the rest are drawn plain.
+  size_t vertices = 0;
+  for (const Object& object : document.objects) {
+    if (object.kind != ObjectKind::Pool) continue;
+    pool::Geometry geometry;
+    if (vertices < pool::kMaxPoolVertices) {
+      geometry = pool::build(object, document.lot);
+      size_t count = 0;
+      for (const pool::Piece& piece : geometry.pieces) count += piece.mesh.vertices.size();
+      if (vertices + count > pool::kMaxPoolVertices) {
+        vertices = pool::kMaxPoolVertices;
+        geometry = pool::buildSimple(object);
+      } else {
+        vertices += count;
+      }
+    } else {
+      geometry = pool::buildSimple(object);
+    }
+    for (pool::Piece& piece : geometry.pieces) {
+      Part part;
+      part.owner = object.id;
+      part.role = Role::Pool;
+      part.finish = piece.finish;
+      part.surface = static_cast<uint32_t>(piece.surface);
+      part.castsShadow = piece.surface != pool::Surface::Water && piece.finish != pool::kPoolLampFinish;
+      part.mesh = std::move(piece.mesh);
+      model.parts.push_back(std::move(part));
+    }
+    for (const pool::Light& light : geometry.lights) model.lamps.push_back({object.id, light.position, light.colour, light.intensity, light.range});
+    model.pools.push_back(pool::digOutline(object));
+  }
+}
+
 Model build(const Document& document) {
   Model model;
   for (uint32_t level = 0; level <= doc::kMaxLevel; ++level) {
@@ -968,6 +1003,7 @@ Model build(const Document& document) {
   }
   buildRoofs(model, document);
   buildPaths(model, document);
+  buildPools(model, document);
   return model;
 }
 

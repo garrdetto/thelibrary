@@ -81,7 +81,8 @@ struct HeightMap {
 };
 HeightMap groundHeightMap(const Lot& lot);
 
-/** Where the ground is dug out for the storey at ground level: inside its rooms and under their walls (255), else 0. */
+/** Where the ground is dug out: for the storey at ground level, inside its rooms and under their walls (kDigRoom), and inside pools
+ * (kDigPool), else 0. */
 struct DigMap {
   glm::vec2 min{0.0f};
   glm::vec2 size{1.0f};
@@ -93,7 +94,10 @@ constexpr float kDigTexel = 0.1f;
 /** The ground is drawn this far below its graded height, so floors at 0 never fight it. */
 constexpr float kGroundDrop = 0.005f;
 /** The shader's test for ground that is not drawn: dug out, and at or above the floor (world height). */
-inline bool groundDiscarded(bool dug, float worldY) { return dug && worldY > -0.02f; }
+constexpr uint8_t kDigRoom = 255;
+constexpr uint8_t kDigPool = 128;
+/** The shader's test for ground that is not drawn: inside a pool at any height, or under a room at or above its floor (world height). */
+inline bool groundDiscarded(uint8_t dig, float worldY) { return dig >= 192 ? worldY > -0.02f : dig >= 64; }
 constexpr uint32_t kMaxDigTexels = 1024;
 /** A wall at ground level: its centreline and half its thickness. */
 struct DigWall {
@@ -103,9 +107,12 @@ struct DigWall {
   bool operator==(const DigWall& other) const { return a == other.a && b == other.b && half == other.half; }
 };
 /** Dug out: inside the ground-level rooms and under the footprint of the walls that bound them (empty when there are no rooms). */
-DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const std::vector<DigWall>& walls);
+DigMap excavation(const Lot& lot, const std::vector<arch::Room>& rooms, const std::vector<DigWall>& walls,
+  const std::vector<std::vector<glm::vec2>>& pools = {});
 /** Whether the ground is dug out at a point (the shader's test, on the same texels). */
 bool dugOut(const DigMap& map, glm::vec2 point);
+/** The dig map's value at a point (0 where nothing is dug). */
+uint8_t digAt(const DigMap& map, glm::vec2 point);
 
 std::string_view lawnPatternKey(LawnPattern pattern);
 std::optional<LawnPattern> lawnPatternFromKey(std::string_view key);

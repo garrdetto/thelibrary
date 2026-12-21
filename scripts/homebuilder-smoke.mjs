@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 6 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 9 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -1001,6 +1001,78 @@ try {
   const deckReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, deckDoc)
   check('A document with a deck reloads exactly', deckReload === deckDoc, `${deckDoc.length} bytes`)
 
+  // Pools: drawn by dragging across open ground beside a house, kept clear of it, rendered by day and at dusk.
+  const poolHouse = { ...deckHouse, name: 'Pool check', schema: 9 }
+  await page.evaluate((text) => window.__hb.engine.load(text), JSON.stringify(poolHouse))
+  await page.selectOption('#wall-view', 'Full')
+  await page.evaluate(() => { window.__hb.engine.setCamera({ yaw: 0.35, pitch: 0.55, distance: 17, target: [0, 0, 6] }); window.__hb.engine.flush() })
+  await page.waitForTimeout(400)
+  await canvas.focus()
+  await page.keyboard.press('q')
+  check('Q picks the pool tool', await waitFor((st) => st.tool === 'pool', 2000, 'pool tool').catch(() => false))
+  const poolFrom = await screenOf(-4.5, 0, 5)
+  const poolTo = await screenOf(4.5, 0, 9)
+  await page.mouse.move(poolFrom.x, poolFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(poolTo.x, poolTo.y, { steps: 12 })
+  await page.mouse.up()
+  await waitFor((st) => st.objectCount === 5, 5000, 'pool')
+  const poolBuilt = (await plan()).find((object) => object.kind === 'pool')
+  check('Dragging with the pool tool builds a 9 × 4 m pool with steps and lights between the corners dragged',
+    poolBuilt && Math.abs(poolBuilt.length - 9) < 0.06 && Math.abs(poolBuilt.width - 4) < 0.06 && Math.abs(poolBuilt.position[0]) < 0.06 &&
+      Math.abs(poolBuilt.position[1] - 7) < 0.06 && poolBuilt.features.includes('steps') && poolBuilt.features.includes('lights'),
+    JSON.stringify(poolBuilt))
+  const poolFields = await page.evaluate(() => [...document.querySelectorAll('#inspector [data-label]')].map((element) => element.dataset.label))
+  check('The inspector shows the pool\'s shape, depths, features and finishes',
+    ['Shape', 'Shallow end (m)', 'Deep end (m)', 'Entry steps', 'Underwater lights', 'Interior', 'Waterline tile', 'Coping'].every((label) => poolFields.includes(label)),
+    poolFields.join(', '))
+  const poolFrame = await status()
+  check('The pool draws without GPU errors', poolFrame.errors.length === 0, JSON.stringify(poolFrame.errors))
+  await page.selectOption('#sky', 'simple')
+  await page.evaluate(() => window.__hb.engine.setSun(215, 38))
+  await page.waitForTimeout(1200)
+  await page.screenshot({ path: join(outDir, '14-pool-day.png') })
+  // Every shape builds and draws.
+  for (const shape of ['rounded', 'oval', 'kidney']) {
+    const id = poolBuilt.id
+    await page.evaluate(({ id, shape }) => {
+      const record = window.__hb.editor.plan().records.find((r) => r.id === id)
+      const style = { rectangle: 0, rounded: 1, oval: 2, kidney: 3 }[shape]
+      window.__hb.engine.begin('shape')
+      window.__hb.engine.update({ ...record, style, a: [style === 1 ? 1.2 : 0, record.a[1]], flags: 7 })
+      window.__hb.engine.commit()
+      window.__hb.engine.flush()
+    }, { id, shape })
+    await page.waitForTimeout(500)
+    const shaped = (await plan()).find((object) => object.kind === 'pool')
+    await page.screenshot({ path: join(outDir, `14-pool-${shape}.png`) })
+    check(`The pool turns ${shape} with a ladder, and draws`, shaped?.shape === shape && shaped.features.includes('ladder') && (await status()).errors.length === 0, JSON.stringify(shaped?.shape))
+  }
+  await page.evaluate(() => window.__hb.engine.setSun(250, -2))
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: join(outDir, '15-pool-dusk.png') })
+  // Dragged into the house, a pool stops at its wall.
+  await canvas.focus()
+  const intoFrom = await screenOf(-6, 0, 10.5)
+  const intoTo = await screenOf(-2, 0, 1)
+  await page.mouse.move(intoFrom.x, intoFrom.y)
+  await page.mouse.down()
+  await page.mouse.move(intoTo.x, intoTo.y, { steps: 12 })
+  await page.mouse.up()
+  await waitFor((st) => st.objectCount === 6, 5000, 'second pool')
+  const pools = (await plan()).filter((object) => object.kind === 'pool')
+  const kept = pools.find((object) => object.id !== poolBuilt.id)
+  const keptNear = kept ? kept.position[1] - (Math.abs(Math.cos((kept.yaw * Math.PI) / 180)) * kept.width + Math.abs(Math.sin((kept.yaw * Math.PI) / 180)) * kept.length) / 2 - kept.coping : 0
+  check('A pool dragged into the house is trimmed so its coping stays outside the wall', kept && keptNear >= 3.09, `${JSON.stringify(kept)}, coping reaches z = ${keptNear.toFixed(3)}`)
+  await page.keyboard.press('Escape')
+  const poolDoc = await page.evaluate(() => window.__hb.serialize())
+  const poolReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, poolDoc)
+  check('A document with pools reloads exactly', poolReload === poolDoc, `${poolDoc.length} bytes`)
+  // The paths below carry on from the deck document, in the view it was left in.
+  await page.evaluate((text) => window.__hb.engine.load(text), deckDoc)
+  await page.evaluate(() => { window.__hb.engine.setCamera({ yaw: 3.3, pitch: 0.45, distance: 16, target: [0, 0.5, -4] }); window.__hb.engine.flush() })
+  await page.waitForTimeout(300)
+
   // Paths: the Path tool draws a pathJoined, curved run on the ground; the inspector's preset changes the whole run as one step.
   await page.evaluate(() => { window.__hb.engine.setCamera({ yaw: 0, pitch: 1.2, distance: 26, target: [0, 0, 6] }); window.__hb.engine.flush() })
   await page.waitForTimeout(300)
@@ -1050,6 +1122,7 @@ try {
   const pathDoc = await page.evaluate(() => window.__hb.serialize())
   const pathReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, pathDoc)
   check('A document with paths reloads exactly', pathReload === pathDoc, `${pathDoc.length} bytes`)
+
 
   if (withAccount) {
     // One stable local QA account, created on first use with a random password kept in the git-ignored

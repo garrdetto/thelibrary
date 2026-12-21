@@ -14,8 +14,11 @@ import {
   OBJECT_RECORD_BYTES,
   ObjectKind,
   PROTOCOL_VERSION,
+  POOL_LIMITS,
   PathEdging,
   PickKind,
+  PoolFlag,
+  PoolShape,
   RoofFlag,
   RoofStyle,
   WallView,
@@ -38,6 +41,8 @@ import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } 
 import { ceilingHeight, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
 import { DECK_LIMITS, GUARD_HEIGHT, freeDeck, ledgerDeck, ledgerHeight, wallSide } from '../modules-src/homebuilder/client/editor/deck'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
+import { COPING_RISE, copingHeight, defaultPool, fitPool, poolBetween, poolCorners } from '../modules-src/homebuilder/client/editor/pool'
+import { finishGroups } from '../modules-src/homebuilder/client/editor/finishes'
 import { PATH_WIDTH, defaultPath, maxBend, pathChain, pathEndsAt, pathPresets, presetOf, presetSettings, projectOnPath, smoothBends, snapPathPoint } from '../modules-src/homebuilder/client/editor/path'
 import {
   MAX_NAME_BYTES,
@@ -649,4 +654,79 @@ test('roof features parse and dormers sit on the slope below the ridge', () => {
   assert.ok(dormer.position[2] < 3)
   assert.equal(dormerOn(gable, [1, 5.45, 0.5], normal), null)
   assert.equal(dormerOn(gable, [1, 3.7, 3], [0, 1, 0]), null)
+})
+
+test('pools: the file shape, plan records, engine limits, and the pool drawn between two corners', () => {
+  const header = native('src/doc/Document.h')
+  const constant = (source: string, name: string) => Number(source.match(new RegExp(`${name} = (-?[\\d.]+)`))?.[1])
+  assert.deepEqual(cppEnum(header, 'PoolShape'), { ...PoolShape })
+  assert.equal(constant(header, 'kMinPoolLength'), POOL_LIMITS.length[0])
+  assert.equal(constant(header, 'kMaxPoolLength'), POOL_LIMITS.length[1])
+  assert.equal(constant(header, 'kMinPoolWidth'), POOL_LIMITS.width[0])
+  assert.equal(constant(header, 'kMaxPoolWidth'), POOL_LIMITS.width[1])
+  assert.equal(constant(header, 'kMinKidneyLength'), POOL_LIMITS.kidneyLength)
+  assert.equal(constant(header, 'kMinKidneyWidth'), POOL_LIMITS.kidneyWidth)
+  assert.equal(constant(header, 'kMinPoolDepth'), POOL_LIMITS.depth[0])
+  assert.equal(constant(header, 'kMaxPoolDepth'), POOL_LIMITS.depth[1])
+  assert.equal(constant(header, 'kPoolSlopeShare'), POOL_LIMITS.slopeShare)
+  assert.equal(constant(header, 'kMinCoping'), POOL_LIMITS.coping[0])
+  assert.equal(constant(header, 'kMaxCoping'), POOL_LIMITS.coping[1])
+  assert.equal(constant(header, 'kMinPoolCorner'), POOL_LIMITS.corner)
+  assert.equal(constant(header, 'kMinPoolElevation'), POOL_LIMITS.elevation[0])
+  assert.equal(constant(header, 'kMaxPoolElevation'), POOL_LIMITS.elevation[1])
+  assert.equal(constant(header, 'kMinPoolSteps'), POOL_LIMITS.steps)
+  assert.equal(constant(native('src/doc/Pool.h'), 'kWaterDrop'), POOL_LIMITS.waterDrop)
+  for (const [name, bit] of [['kPoolSteps', PoolFlag.Steps], ['kPoolLights', PoolFlag.Lights], ['kPoolLadder', PoolFlag.Ladder]] as const) {
+    assert.equal(1 << Number(header.match(new RegExp(`${name} = 1u << (\\d+)`))?.[1]), bit, name)
+  }
+  for (const group of ['poolInterior', 'coping', 'poolTile'] as const) {
+    for (const key of finishGroups[group]) assert.ok(finishes.some((finish) => finish.key === key), key)
+  }
+
+  const pool = {
+    id: 4, kind: 'pool', position: [3, -2], yaw: 30, elevation: 0.08, shape: 'rounded', length: 9, width: 4.5, corner: 1.2,
+    shallow: 1.1, deep: 2.2, coping: 0.35, features: ['steps', 'lights'], steps: 2, finish: 'pebble-blue', edge: 'travertine', tile: 'tile-aqua',
+  }
+  assert.ok(projectObjectSchema.safeParse(pool).success)
+  assert.ok(projectObjectSchema.safeParse({ ...pool, shape: 'oval', corner: undefined, features: [], steps: undefined }).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...pool, shape: 'star' }).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...pool, features: ['slide'] }).success)
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [pool] }))!
+  assert.equal(plan.pools.length, 1)
+  const [record] = plan.pools
+  assert.equal(record.kind, ObjectKind.Pool)
+  assert.deepEqual(record.position, [3, 0.08, -2])
+  assert.equal(record.style, PoolShape.Rounded)
+  assert.deepEqual(record.size, [9, 0, 4.5])
+  assert.deepEqual(record.a, [1.2, 2])
+  assert.equal(record.thickness, 1.1)
+  assert.equal(record.pitch, 2.2)
+  assert.equal(record.overhang, 0.35)
+  assert.equal(record.flags, PoolFlag.Steps | PoolFlag.Lights)
+  assert.equal(record.finish, finishes.findIndex((finish) => finish.key === 'pebble-blue'))
+  assert.equal(record.finish3, finishes.findIndex((finish) => finish.key === 'tile-aqua'))
+
+  // Limits: as the engine clamps, so the preview is what is kept.
+  const fitted = fitPool({ ...defaultPool(PoolShape.Kidney), size: [3, 0, 9], thickness: 0.2, pitch: 9 })
+  assert.deepEqual(fitted.size, [4, 0, 4])
+  assert.equal(fitted.thickness, 0.6)
+  assert.equal(fitted.pitch, 1.6)
+  assert.equal(fitted.a[0], 0)
+
+  // Drawn from the shallow end's corner: the length runs along the longer side, the shallow end (−x) toward the first corner.
+  const across = poolBetween([0, 0], [10, 4], PoolShape.Rectangle)
+  assert.deepEqual(across.size, [10, 0, 4])
+  assert.deepEqual([across.position[0], across.position[2]], [5, 2])
+  assert.equal(across.yaw, 0)
+  const down = poolBetween([2, 10], [6, 0], PoolShape.Oval)
+  assert.deepEqual(down.size, [10, 0, 4])
+  assert.deepEqual([down.position[0], down.position[2]], [4, 5])
+  const x = [Math.cos((down.yaw * Math.PI) / 180), -Math.sin((down.yaw * Math.PI) / 180)]
+  assert.ok(Math.abs(x[0]) < 1e-9 && Math.abs(x[1] + 1) < 1e-9, 'the deep end is at −z, away from the first corner')
+  const corners = poolCorners(across, 0.5)
+  assert.deepEqual(corners[0], [-0.5, -0.5])
+  assert.deepEqual(corners[2], [10.5, 4.5])
+  // The coping sits just above the highest ground under its rim.
+  const sloped = copingHeight(across, ([px]) => px * 0.1)
+  assert.ok(Math.abs(sloped - ((10 + across.overhang) * 0.1 + COPING_RISE)) < 1e-9)
 })
