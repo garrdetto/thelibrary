@@ -26,17 +26,28 @@ export interface PauseParty {
 }
 
 /** View options kept per device, like the look settings. */
+export const RESOLUTION_CAPS = { low: 900, medium: 1080, high: 1440, ultra: 2160 }
+type Quality = keyof typeof RESOLUTION_CAPS
+function quality(value: unknown): Quality | undefined {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(RESOLUTION_CAPS, value) ? value as Quality : undefined
+}
+
+export function qualityOverride(): Quality | undefined {
+  return quality(new URLSearchParams(location.search).get('quality'))
+}
+
 export interface Graphics {
+  quality: Quality
   shadows: boolean
 }
 
-export const DEFAULT_GRAPHICS: Graphics = { shadows: false }
+export const DEFAULT_GRAPHICS: Graphics = { quality: 'low', shadows: false }
 const GRAPHICS_KEY = 'tl-rackreel-graphics'
 
 export function loadGraphics(): Graphics {
   try {
     const raw = JSON.parse(localStorage.getItem(GRAPHICS_KEY) ?? '{}') as Partial<Graphics>
-    return { shadows: typeof raw.shadows === 'boolean' ? raw.shadows : DEFAULT_GRAPHICS.shadows }
+    return { quality: quality(raw.quality) ?? DEFAULT_GRAPHICS.quality, shadows: typeof raw.shadows === 'boolean' ? raw.shadows : DEFAULT_GRAPHICS.shadows }
   } catch {
     return { ...DEFAULT_GRAPHICS }
   }
@@ -211,6 +222,18 @@ export class PauseMenu {
 
     const graphics = h('section', 'panel-section')
     graphics.append(h('h3', undefined, 'Graphics'))
+    const override = qualityOverride()
+    const preset = h('select', 'rr-btn')
+    preset.setAttribute('aria-label', 'Adaptive resolution')
+    for (const [name, lines] of Object.entries(RESOLUTION_CAPS)) {
+      const option = h('option', undefined, name[0].toUpperCase() + name.slice(1) + ' · ' + lines + 'p')
+      option.value = name
+      preset.append(option)
+    }
+    preset.value = override ?? hooks.graphics().quality
+    preset.disabled = !!override
+    preset.onchange = () => hooks.setGraphics({ ...hooks.graphics(), quality: quality(preset.value) ?? 'low' })
+    graphics.append(preset, h('p', 'panel-note', 'Maximum resolution. The game lowers it during slow frames and restores it when performance recovers.'))
     const shadowRow = this.toggle('Shadows', hooks.graphics().shadows, (on) => this.hooks.setGraphics({ ...this.hooks.graphics(), shadows: on }))
     graphics.append(shadowRow.row, h('p', 'panel-note', 'Turn shadows off for a smoother picture on a slower computer.'))
 

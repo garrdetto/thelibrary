@@ -69,6 +69,7 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
     refit: apply,
     setCap(lines) {
       if (pinnedLines) return
+      low = high = 0
       cap = Math.max(MIN_LINES, lines)
       slow = 1
       apply()
@@ -90,7 +91,7 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
       const cssLines = canvas.clientHeight || window.innerHeight || 720
       const atFloor = renderLines(cssLines, window.devicePixelRatio || 1, cap, slow) <= Math.min(cssLines * (window.devicePixelRatio || 1), MIN_LINES) + 0.5
       if (low >= 3 && !atFloor) {
-        slow *= STEP_DOWN
+        slow = Math.min(slow * STEP_DOWN, Math.max(1, Math.min(cssLines * (window.devicePixelRatio || 1), cap) / MIN_LINES))
         low = 0
         lastChange = now
         apply()

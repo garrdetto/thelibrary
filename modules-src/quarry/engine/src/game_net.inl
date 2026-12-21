@@ -213,10 +213,27 @@ std::string g_lineBacklog;   // lines that arrived before the site was built
 std::vector<uint8_t> g_brickBacklog;
 std::vector<uint8_t> g_brickOut;
 
+// a received brick clears the imprints under it here too, but that clearing isn't this client's news to send
+bool g_remoteEdit = false;
+
 void applyBricks(const uint8_t* p, int count) {
+    g_remoteEdit = true;
     for (int k = 0; k < count; ++k) {
         const uint8_t* r = p + (size_t)k * (4 + Terrain::kBrickBytes);
         int idx; std::memcpy(&idx, r, 4);
         T->putBrick(idx, r + 4);
+    }
+    g_remoteEdit = false;
+}
+
+// imprint tiles: the page applies them after the bricks they lie on, so an older brick can't wipe newer ruts
+std::vector<uint8_t> g_imprintBacklog;
+std::vector<uint8_t> g_imprintOut;
+
+void applyImprints(const uint8_t* p, int count) {
+    for (int k = 0; k < count; ++k) {
+        const uint8_t* r = p + (size_t)k * imprint::TILE_RECORD;
+        int idx; std::memcpy(&idx, r, 4);
+        imprint::putTile(idx, r + 4);
     }
 }

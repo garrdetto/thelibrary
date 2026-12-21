@@ -177,7 +177,7 @@ function withTruckEdits(edits: WorldEdits | null, truck: WorldEdits['ops']): Wor
  * Montello (Tello's map of the real city and the country three miles round it) with the World Editor's edits replayed
  * on it, and where the lake gameplay stands on it.
  */
-async function loadMontello(): Promise<{ land: TelloLand; site: LakeSite }> {
+export async function loadMontello(): Promise<{ land: TelloLand; site: LakeSite }> {
   const [map, edits] = await Promise.all([loadPacked().then((m) => m ?? loadMap(new URL('./tello/', location.href).href)), loadEdits()])
   const land = foxLakeLand(map.doc, map.grids, withTruckEdits(edits, truckEdits(map.doc, map.grids)))
   clearTruckGround(land)
