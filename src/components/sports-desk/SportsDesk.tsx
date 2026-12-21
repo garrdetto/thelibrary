@@ -89,6 +89,7 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const [tab, setTab] = useState<Tab>('combos')
   const [target, setTarget] = useState<DrawerTarget | null>(null)
   const [scoreSport, setScoreSport] = useState<SportId | 'all'>('all')
+  const [extra, setExtra] = useState<string | null>(null)
   const [game, setGame] = useState<string | null>(null)
   const [staged, setStaged] = useState<StagedSlip[]>([])
   const [draft, setDraft] = useState<Leg[]>([])
@@ -370,7 +371,8 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
       onBankroll={setBankroll} onKelly={setKelly} onSync={() => void sync()} onFull={() => setFull(value => !value)}/>
     <div className="sdk-body">
       <ControlRail request={request} counts={counts} eligible={eligibleCount} running={running} progress={progress} note={note}
-        onChange={next => setRequest(current => ({ ...current, ...next }))} onGenerate={() => void generate()}/>
+        onChange={next => setRequest(current => ({ ...current, ...next }))} onGenerate={() => void generate()}
+        more={tab === 'scoreboard' ? extra : null} onMore={league => { setExtra(league); setGame(null); setTab('scoreboard') }}/>
       <div className="sdk-center">
         <div className="sdk-tabs" role="tablist" aria-label="Workspace">
           {TABS.map((item, position) => <button key={item.id} type="button" role="tab" id={`sdk-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="sdk-pane" onClick={() => setTab(item.id)}>{item.label}<kbd>{position + 1}</kbd></button>)}
@@ -389,7 +391,7 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
             <span className="sdk-dim">{eligibleCount} matchups have a leg that passes the filters and can fit a combo paying {request.payoutMin.toFixed(2)}x to {request.payoutMax.toFixed(2)}x.</span>
           </div>) : null}
           {tab === 'scoreboard' ? <Scoreboard board={board} matchups={desk.matchups} books={activeBooks} legs={legs} now={desk.now} sport={scoreSport} onSport={setScoreSport}
-            selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)}/> : null}
+            selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)} extra={extra} onExtra={setExtra}/> : null}
           {tab === 'scanner' ? <MarketScannerTable legs={legs} matchups={matchups} now={desk.now} tick={desk.tick} selected={target?.kind === 'matchups' && target.ids.length === 1 ? target.ids[0] : null}
             draft={new Set(draft.map(leg => leg.id))} onSelect={id => setTarget({ kind: 'matchups', ids: [id] })}
             onAdd={leg => { setDraft(current => current.length >= 6 || current.some(item => item.matchupId === leg.matchupId) ? current : [...current, leg]); setTrayOpen(true) }}

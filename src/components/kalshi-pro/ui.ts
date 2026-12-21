@@ -64,3 +64,14 @@ export function mainLines(card: EventCard): { label: string; row: FairRow }[] {
   const pick = (kind: FairRow['kind']) => card.markets.filter(row => row.kind === kind && row.side === 'yes').sort((a, b) => Math.abs(a.ask - 0.5) - Math.abs(b.ask - 0.5))[0]
   return ([['Spread', pick('spread')], ['Total', pick('total')], ['Games', pick('games')]] as const).flatMap(([label, row]) => row ? [{ label, row }] : [])
 }
+
+/** What $1 returns if the contract wins, after Kalshi's fee 0.07·P·(1−P) on the price: 96¢ → "1.04x", the multiplier Kalshi shows. */
+export function payout(ask: number | null | undefined) {
+  if (ask === null || ask === undefined || !Number.isFinite(ask) || ask <= 0 || ask >= 1) return '—'
+  const cost = ask + 0.07 * ask * (1 - ask)
+  const multiple = 1 / cost
+  return `${multiple >= 10 ? multiple.toFixed(1) : multiple.toFixed(2)}x`
+}
+
+/** The midpoint chance for one side of a contract from its ask and bid, or the ask alone. */
+export const sideChance = (ask: number, bid: number | null) => bid !== null && Number.isFinite(bid) && bid > 0 ? (ask + bid) / 2 : ask
