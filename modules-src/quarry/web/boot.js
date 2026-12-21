@@ -4,6 +4,27 @@
   const canvas = document.getElementById('canvas');
   const err = (m) => { const e = document.getElementById('err'); e.style.display = 'grid'; e.textContent = m; document.getElementById('loading')?.remove(); };
   const loader = window.quarryLoader;
+  // the administrator's Control center settings (admin console → Module settings → Control center, /api/module-tuning):
+  // the closed message for players, and graphics limits; ?tuning=off shows an administrator the module as built
+  const tune = await (async () => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 2500);
+    try {
+      const r = await fetch('/api/module-tuning?module=quarry', { credentials: 'same-origin', cache: 'no-store', signal: ctl.signal });
+      if (!r.ok) return { admin: false, values: {} };
+      const d = await r.json();
+      return { admin: d.admin === true, values: d.admin === true && params.get('tuning') === 'off' ? {} : (d.values || {}) };
+    } catch (e) { return { admin: false, values: {} }; } finally { clearTimeout(timer); }
+  })();
+  const tv = tune.values;
+  if (tv['access.enabled'] === false || tv['access.adminOnly'] === true) {
+    const message = typeof tv['access.message'] === 'string' && tv['access.message'] ? tv['access.message'] : 'This module is closed for maintenance. Check back soon.';
+    if (!tune.admin) return err(message);
+    const tag = document.createElement('div');
+    tag.setAttribute('role', 'status');
+    tag.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:999px;background:rgba(20,22,30,.88);color:#ffd27a;font:600 13px/1.4 system-ui,sans-serif;pointer-events:none';
+    tag.textContent = 'Closed to players: ' + message;
+    document.body.appendChild(tag);
+  }
   if (!navigator.gpu) return err('This learning module needs WebGPU (Chrome/Edge 113+, Firefox 141+, Safari 26+).');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return err('No WebGPU adapter available.');
@@ -47,6 +68,28 @@
   let gfx = {}; try { gfx = JSON.parse(localStorage.getItem('quarry.gfx') || '{}'); } catch (e) {}
   const QUALITY = { low: { scale: 0.5, shadow: 1024, tex: '2k' }, medium: { scale: 0.75, shadow: 2048, tex: '2k' },
                     high: { scale: 1, shadow: 2048, tex: '4k' }, ultra: { scale: 1, shadow: 4096, tex: '4k' } };
+  const ORDER = ['low', 'medium', 'high', 'ultra'];
+  const tier = (v, d) => ORDER.includes(v) ? v : d;
+  const startTier = tier(tv['graphics.default'], 'low'), maxTier = tier(tv['graphics.max'], 'ultra');
+  const top = QUALITY[maxTier];
+  const hasSaved = () => { try { return !!localStorage.getItem('quarry.gfx'); } catch (e) { return false; } };
+  const name = (t) => t[0].toUpperCase() + t.slice(1);
+  window.QLimits = {
+    locked: tv['graphics.locked'] === true,
+    presets: ORDER.slice(0, ORDER.indexOf(maxTier) + 1).map(name),
+    scaleMax: Math.min(top.scale, typeof tv['graphics.scaleMax'] === 'number' ? tv['graphics.scaleMax'] : 1),
+    shadowMax: Math.min(top.shadow, +tv['graphics.shadowCap'] || 4096),
+    texMax: top.tex === '2k' || tv['graphics.texCap'] === '2k' ? '2k' : '4k',
+    clamp(g) {
+      if (this.locked || !hasSaved()) Object.assign(g, QUALITY[startTier], { preset: name(startTier) });
+      g.scale = Math.min(g.scale ?? QUALITY[startTier].scale, this.scaleMax);
+      g.shadow = Math.min(g.shadow ?? QUALITY[startTier].shadow, this.shadowMax);
+      if (this.texMax === '2k') g.tex = '2k';
+      if (g.preset && g.preset !== 'Custom' && !this.presets.includes(g.preset)) g.preset = 'Custom';
+      return g;
+    },
+  };
+  window.QLimits.clamp(gfx);
   const forced = QUALITY[(params.get('quality') || '').toLowerCase()];
   if (forced) gfx = { ...forced };
   window.Module = {

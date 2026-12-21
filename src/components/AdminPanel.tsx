@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { AudioLines, SlidersHorizontal, Bot, Brush, Car, FerrisWheel, FileSpreadsheet, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
+import { AudioLines, SlidersHorizontal, Bot, Brush, Car, ChartCandlestick, FerrisWheel, FileSpreadsheet, Flag, Gauge, Image, ImageUp, LandPlot, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
 import { WorkspaceAdmin } from './WorkspaceAdmin'
 import { SiteChanges } from './SiteChanges'
 import { AdminOverview } from './admin/AdminOverview'
@@ -26,6 +26,7 @@ const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
 const ExcelWorkbench = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/excel/ExcelWorkbench'))
 const QuarrySettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarrySettings'))
+const ModuleControl = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ModuleControl'))
 
 const areas = [
   { id: 'site', label: 'Site', icon: ShieldCheck },
@@ -49,7 +50,9 @@ const sections = [
   { id: 'clipart', area: 'site', group: 'Tools', label: 'Clipart generator', icon: Brush, title: 'HD clipart generator', blurb: 'Turn batches of photographs into realistic HD clipart with free Cloudflare Workers AI image-to-image engines (or Gemini), with full style control, a reference image, before-and-after preview and ZIP export.' },
   { id: 'gspro', area: 'site', group: 'Tools', label: 'GSPro Analyzer', icon: LandPlot, title: 'GSPro Analyzer', blurb: 'Stream every GSPro shot live from your simulator PC, save it, and break it down by club with dispersion, gapping and tips. Opens on its own page.' },
   { id: 'axiom-radar', area: 'site', group: 'Tools', label: 'Axiom Radar', icon: Radar, title: 'Axiom Radar', blurb: 'Coins ranked by live Axiom viewers with price moves, holder quality, smart holders and buy and watch signals. Opens on its own page.' },
+  { id: 'sports-desk', area: 'site', group: 'Sports Desk', label: 'Quant workstation', icon: ChartCandlestick, title: 'Quant sports desk', blurb: 'Real ESPN matchups for pro and college basketball, football, baseball and hockey, rated with Glicko-2 and a calibrated boosted model, priced on live Kalshi books with VWAP slippage and fees, and built into payout-range combos with a 10,000-trial Monte Carlo and a live scoreboard. Opens on its own page; Kalshi data is read-only and every ticket is paper.' },
   { id: 'axiom-bot', area: 'site', group: 'Tools', label: 'Axiom Bot', icon: Bot, title: 'Axiom Bot', blurb: 'Start, stop and watch the Solana sniper and copy-trade bot: mode, buy size, slippage and a Dry Run safety switch, with its wallet balance and a live feed of every detection, quote, simulation and trade.' },
+  { id: 'module-control', area: 'modules', group: 'All modules', label: 'Control center', icon: Trophy, title: 'Module control center', blurb: 'See which modules people open most, then tune the 3D ones: access, graphics limits, display, physics, difficulty, rules, scoring, pacing and camera, with presets and version history.' },
   { id: 'vehicles', area: 'modules', group: 'Life Sim', label: 'Vehicles', icon: Car, title: 'Life Sim vehicles', blurb: 'Build and publish vehicles for Life Sim’s dealership. They are for Life Sim only; tune their top speed and handling in Life Sim’s developer panel (F8).' },
   { id: 'lifesim-reset', area: 'modules', group: 'Life Sim', label: 'Reset character', icon: UserRoundX, title: 'Reset a Life Sim character', blurb: 'Send yourself or any player back to the character creator. Cash, gear and clothes are kept.' },
   { id: 'maplestreet', area: 'modules', group: 'Fox Plains', label: 'Items', icon: Package, title: 'Fox Plains items', blurb: 'Publish Buy-mode furniture and props to the shared town.' },
@@ -105,6 +108,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
   function open(next: Section, focus = false) {
     if (next === 'axiom-radar') { window.location.assign('/axiom-radar'); return }
     if (next === 'gspro') { window.location.assign('/gspro'); return }
+    if (next === 'sports-desk') { window.location.assign('/sports-desk'); return }
     if (leave(next)) return
     setSection(next)
     setPerson(null)
@@ -169,6 +173,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'axiom-bot' && <Suspense fallback={<Loading text="Opening the Axiom Bot…"/>}><AxiomBot/></Suspense>}
         {section === 'gspro' && <p className="race-loading"><a href="/gspro">Open the GSPro Analyzer</a> It runs on its own page.</p>}
         {section === 'pc-images' && <Suspense fallback={<Loading text="Opening PC images…"/>}><PcImages/></Suspense>}
+        {section === 'sports-desk' && <p className="race-loading"><a href="/sports-desk">Open the quant desk</a> It runs on its own page. <a href="/kalshi-pro-analyzer">Kalshi Pro Analyzer</a></p>}
         {section === 'excel' && <Suspense fallback={<Loading text="Opening the Excel workbench…"/>}><ExcelWorkbench/></Suspense>}
         {section === 'image-editor' && <Suspense fallback={<Loading text="Opening the image editor…"/>}><ImageEditor/></Suspense>}
         {section === 'clipart' && <Suspense fallback={<Loading text="Opening the clipart generator…"/>}><ClipartGenerator/></Suspense>}
@@ -181,6 +186,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'shorttrack-handling' && <Suspense fallback={<Loading text="Opening the handling settings…"/>}><ShortTrackHandling/></Suspense>}
         {section === 'quarry-settings' && <Suspense fallback={<Loading text="Opening the Quarry Works settings…"/>}><QuarrySettings/></Suspense>}
         {section === 'quarry-outfits' && <Suspense fallback={<Loading text="Opening the Quarry Works outfits…"/>}><QuarryOutfits/></Suspense>}
+        {section === 'module-control' && <Suspense fallback={<Loading text="Opening the control center…"/>}><ModuleControl/></Suspense>}
         {section === 'darts' && <Suspense fallback={<Loading text="Opening the Darts settings…"/>}><DartsSettings/></Suspense>}
         {section === 'park-rides' && <Suspense fallback={<Loading text="Opening the ride creator…"/>}><ParkRideCreator/></Suspense>}
       </div>

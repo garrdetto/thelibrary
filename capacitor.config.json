@@ -1,0 +1,19 @@
+{
+  "appId": "com.thelibrary.shorttrack",
+  "appName": "Short Track Showdown",
+  "webDir": "android-web",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "NearbyConnections": {
+      "serviceID": "thelibrary.shorttrack.offline.v1",
+      "strategy": "star",
+      "lowPower": false,
+      "autoConnect": false
+    }
+  }
+}

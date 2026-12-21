@@ -37,7 +37,7 @@ function padTexture() {
  * tan centre pad with its band of grass, the paved lane down the back stretch, the stall and lane lines, and the
  * checkered flag area painted beside the finish line. Everything faces up, so it is lit by both renderers.
  */
-export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LINE, TEX }) {
+export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LINE, TEX, models }) {
   const b = { L, TURN, P, HW }, I = DELLS_INFIELD, F = dellsInfield(b, S_LINE), R = TURN / Math.PI;
   const at = (latF, y) => s => { const c = center(mod(s, P)), lat = typeof latF === 'function' ? latF(s) : latF; return [c.x + c.nx * lat, y, c.z + c.nz * lat]; };
   const off = n => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
@@ -90,7 +90,11 @@ export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LIN
       const g = new THREE.Group(); g.position.set(x, 0.035, z); g.rotation.y = yaw;
       const put = (w, h, d, c, px, py, pz) => { const b2 = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m(c)); b2.position.set(px, py, pz); b2.castShadow = true; b2.receiveShadow = true; g.add(b2); };
       put(2.0, 0.42, len, 0x1c1c1e, 0, 0.72, 0);
-      for (const [wx, wz] of [[-1, len / 2 - 1.1], [1, len / 2 - 1.1], [-1, -len / 2 + 1.2], [1, -len / 2 + 1.2]]) put(0.34, 0.84, 0.84, 0x141414, wx * 0.95, 0.42, wz);
+      if (models) models.place('rescue', g.localToWorld(new THREE.Vector3(0,0,len/2)).toArray(), yaw);
+      for (const [wx, wz] of [[-1, len / 2 - 1.1], [1, len / 2 - 1.1], [-1, -len / 2 + 1.2], [1, -len / 2 + 1.2]]) {
+        if (models) models.place('wheel', g.localToWorld(new THREE.Vector3(wx*0.95,0.42,wz)).toArray(), yaw);
+        else put(0.34, 0.84, 0.84, 0x141414, wx * 0.95, 0.42, wz);
+      }
       put(2.05, 0.75, 1.5, cab, 0, 1.3, len / 2 - 0.85); put(1.95, 0.8, 1.7, cab, 0, 2.02, len / 2 - 1.9); put(1.8, 0.5, 0.05, 0x26303a, 0, 2.05, len / 2 - 1.03);
       const rear = len - 2.9;
       if (box) { put(2.3, box, rear, body, 0, 0.95 + box / 2, -len / 2 + rear / 2); put(2.32, 0.34, rear + 0.02, 0xd8261c, 0, 1.55, -len / 2 + rear / 2); }

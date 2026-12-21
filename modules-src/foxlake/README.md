@@ -176,8 +176,9 @@ refitted and dressed by `rackreel/game/Tailor.ts`:
 ## Detail levels (`core/Detail.ts`)
 
 Everyone loads on **Standard**: the frame is drawn at up to 1080 lines (High: 1440), town cells and woods are switched
-off past 700 m (High: 860 m), grass reaches 70 % as far, trees swap to their low models at 80 m and are gone at 520 m
-(High: 115 m and 640 m), there is no bloom and other people's clothes are painted at half size. The Esc menu's
+off past 700 m (High: 860 m), grass reaches 70 % as far as its usual 84 m (High: 140 %, about 118 m), trees swap to
+their low models at 80 m and are gone at 520 m (High: 160 m and 820 m), there is no bloom, edges are smoothed by the
+FXAA blur filter (High: 4x multisampling, with FXAA off) and other people's clothes are painted at half size. The Esc menu's
 **High detail** switch changes it at once and the choice is kept on the device (`tl-lifesim-detail`; `?detail=high`
 or `?detail=standard` for one visit). The player's own character looks the same at both levels.
 

@@ -1,12 +1,12 @@
 import type { Engine, RoomLabel } from '../wasm/Engine'
-import { ObjectKind, PickFlags, PickKind, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
+import { ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
 import { deckOnWall, isDeck } from './deck'
 import { isPath, pathChain, pathEndsAt, settingsOf, snapPathPoint } from './path'
 import { DrawTools } from './DrawTools'
 import type { Measure, ToolName } from './DrawTools'
-import { Inspector, recordName } from './Inspector'
+import { Inspector, recordName, roofStyleOptions } from './Inspector'
 import { ItemPlacer } from './ItemPlacer'
 import { LotPanel } from './LotPanel'
 import {
@@ -19,7 +19,6 @@ import {
   parsePlan,
   projectOnWall,
   projectToScreen,
-  roofOverWalls,
   round,
   snapPoint,
   snapTo,
@@ -105,6 +104,7 @@ export class BuildEditor {
   private readonly buttons: Record<'undo' | 'redo' | 'delete' | 'duplicate' | 'rotate', HTMLButtonElement>
   private readonly toolButtons: Record<ToolName, HTMLButtonElement>
   private readonly levelSelect: HTMLSelectElement
+  private readonly roofStyleSelect: HTMLSelectElement
   private readonly viewSelect: HTMLSelectElement
 
   constructor(private readonly engine: Engine, private readonly canvas: HTMLCanvasElement, private readonly hooks: EditorHooks) {
@@ -114,7 +114,7 @@ export class BuildEditor {
     this.toolStatus = document.getElementById('tool-status') as HTMLElement
     this.roomLayer = document.getElementById('room-labels') as HTMLElement
     this.buttons = { undo: button('btn-undo'), redo: button('btn-redo'), delete: button('btn-delete'), duplicate: button('btn-duplicate'), rotate: button('btn-rotate') }
-    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), garage: button('tool-garage'), window: button('tool-window'), deck: button('tool-deck'), path: button('tool-path') }
+    this.toolButtons = { select: button('tool-select'), wall: button('tool-wall'), room: button('tool-room'), door: button('tool-door'), garage: button('tool-garage'), window: button('tool-window'), dormer: button('tool-dormer'), deck: button('tool-deck'), path: button('tool-path') }
     this.measureLabel = document.getElementById('measure') as HTMLElement
     this.guideLayer = document.getElementById('guides') as unknown as SVGSVGElement
     this.historyButton = button('btn-history')
@@ -122,6 +122,9 @@ export class BuildEditor {
     this.applyFloorButton = button('btn-apply-floor')
     this.applyFloorButton.addEventListener('click', () => this.applyOutsideToFloor())
     this.levelSelect = document.getElementById('level') as HTMLSelectElement
+    this.roofStyleSelect = document.getElementById('roof-style') as HTMLSelectElement
+    for (const option of roofStyleOptions) this.roofStyleSelect.append(new Option(option.label, String(option.value)))
+    this.roofStyleSelect.value = String(RoofStyle.Gable)
     this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
     this.tools = new DrawTools({
@@ -673,7 +676,7 @@ export class BuildEditor {
 
     private toolPick(event: PointerEvent): PickHit | null {
     const tool = this.tools.tool
-    return tool === 'door' || tool === 'garage' || tool === 'window' || tool === 'deck' ? this.pickAt(event) : null
+    return tool === 'door' || tool === 'garage' || tool === 'window' || tool === 'dormer' || tool === 'deck' ? this.pickAt(event) : null
   }
 
   private applyDrag(drag: Drag, point: Point, free: boolean) {
@@ -889,7 +892,7 @@ export class BuildEditor {
     if (typing) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
-    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', g: 'garage', n: 'window', k: 'deck', p: 'path' }
+    const tools: Record<string, ToolName> = { v: 'select', w: 'wall', m: 'room', d: 'door', g: 'garage', n: 'window', o: 'dormer', k: 'deck', p: 'path' }
     if (key === 'r' && !mod && !event.altKey && this.placer.active) {
       event.preventDefault()
       this.placer.turn(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP)
@@ -976,15 +979,25 @@ export class BuildEditor {
     this.engine.flush()
   }
 
+  /**
+   * Roofs this floor: the engine splits its outline into rectangles whose roofs merge in valleys. The floor's roofs are replaced
+   * (dormers stay) in one undo step.
+   */
   addRoof() {
     this.settle()
-    const roof = roofOverWalls(this.plan(), this.level)
-    if (!roof) {
+    const style = Number(this.roofStyleSelect.value)
+    const roofs = this.engine.autoRoof(this.level, style)
+    if (!roofs.length) {
       this.hooks.announce('Draw walls on this floor first: the roof covers them.')
       return
     }
-    const tag = this.engine.create(roof)
-    this.pendingSelect.set(tag, 'Roof added.')
+    const replaced = this.plan().records.filter((record) => record.kind === ObjectKind.Roof && record.level === this.level && !(record.flags & RoofFlag.Dormer))
+    this.engine.begin()
+    for (const record of replaced) this.engine.remove(record.id)
+    const tags = roofs.map((roof) => this.engine.create(roof))
+    this.engine.commit()
+    const what = roofs.length === 1 ? 'Roof added' : `${roofs.length} roofs added, joined in valleys`
+    this.pendingSelect.set(tags[0], `${what}${replaced.length ? `, replacing ${replaced.length === 1 ? 'the old roof' : `${replaced.length} old roofs`}` : ''}.`)
     this.engine.flush()
     // Roofs show only with the walls up.
     if (this.view !== 'Full') this.setView('Full')

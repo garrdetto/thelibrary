@@ -9,10 +9,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { slickWheel, slickMaterial } from '../slick-tire.js';
-import { dentParts, undentParts } from '../body-dents.js';
+import { pavement, dellsModels } from '../dells-models.js';
+import { smoothPaint, dentParts, undentParts } from '../body-dents.js';
 import { NUM_FONTS, NUM_STYLES, NUM_PRESETS, NUM_SPOTS, NUM_FONT_IDS, NUM_STYLE_IDS, numFontOf, numFontReady, loadNumFont, drawNumberArt, drawNumberPreview, numberCapped, numberSize, buildNumberMeshes, makeNumberTexture, makeNumberMaterial } from '../shorttrack-numbers.js';
 import { createParkSpeedway, PARK_MAP } from '../park-speedway';
-import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns } from '../dells-raceway.js';
+import { buildDellsRaceway, dellsWallPaint, dellsApron, dellsWallGaps, gapRuns, DELLS_TURN_EDGE } from '../dells-raceway.js';
+import { dellsGrassSurface, makeDellsGrass } from '../dells-grass.js';
 import { DELLS_LAYOUT, normalizeDellsLayout, quarterOf } from '../shared/DellsScenery';
 import { dellsTrackPaint } from '../dells-paint.js';
 import { dellsGrassTexture, planar } from '../dells-geo.js';
@@ -22,6 +24,7 @@ import { batchStatic } from '../../_shared/static-batch.js';
 import { initEmbedFull } from '../../_shared/embed-full.js';
 import { ICONIC_FIELD, ICONIC, LAB_CAR, drawSchemeSide, drawSchemeHood } from '../iconic-schemes.js';
 import { createAdaptiveResolution } from '../../_shared/adaptive-resolution.js';
+import { START, allowedQuality, offeredQualities } from '../start-settings';
 import { loadCustomCars, customGeo, customCarEntries, customCarReady, ensureCustomCar, buildCustomCar, mountCustomNumbers, repaintCustomCar, vehicleGarage, vehicleCountsForRecords } from '../custom-cars.js';
 import { carIdOf, numberSpot, carGarage } from '../shared/CustomCars';
 import { boundsOf, parseRegions, STOCK_BOUNDS } from '../shared/carRepaint';
@@ -39,9 +42,11 @@ import { labTrackSpec } from '../next/sim/railCar';
 import { initRailTest } from '../rail-test';
 import { aiPractice, adoptPractice } from '../next/sim/aiPractice';
 import { raceLearner } from '../next/sim/aiLearn';
+import { TelemetryRecorder, TELEMETRY, addLap, importBook, exportBook, baselineLaps, telemetryLines, assignRaceLines, lapTimeOf } from '../next/sim/telemetry';
 import { createCockpit, COCKPIT_FITS, COCKPIT_FOV, scaledFit, steeringWheelAngle } from '../cockpit';
 import { createCar } from '../next/sim/car';
 import { TM } from '../truck-model.js';
+import { initOfflineMultiplayer } from '../offline-multiplayer.js';
 import { PROTOCOL_VERSION, ROOM_PREFIX, helloAccepted, VERSION_MISMATCH, PHYSICS_MISMATCH, RACE_CAMERAS, hostVehicle, raceCamera, cameraLocked, AWAY_MS, stillLoading, holdOver, awayExpired, cleanSid } from '../next/net/protocol';
 import { place as simPlace, resetCar as simResetCar, repairCar as simRepairCar } from '../next/sim/physics';
 import { SparkField, sparkColor } from '../next/render/sparkField';
@@ -185,8 +190,8 @@ const cars=WORLD.cars;
 let player=null,menuCar=null,mode='menu',camMode='chase',camH=0,camSnap=true,lastPhase='idle';
 const CAM_MODES=RACE_CAMERAS,CAM_NAMES={chase:'Chase',far:'Far chase',hood:'Hood',incar:'In car'};
 const race=WORLD.race;
-let camPref=store.get('sts_cam','chase');if(!CAM_MODES.includes(camPref))camPref='chase';
-let settings={laps:25,ai:11,night:new URLSearchParams(location.search).get('night')==='1',diff:'medium',cam:camPref,veh:''};
+let camPref=store.get('sts_cam',START.cam);if(!CAM_MODES.includes(camPref))camPref=CAM_MODES.includes(START.cam)?START.cam:'chase';
+let settings={laps:START.laps,ai:START.ai,night:new URLSearchParams(location.search).get('night')==='1'||START.night,diff:START.diff,cam:camPref,veh:''};
 // AI_LEVELS (sim/config.ts) sets each level's corner aim, braking, passing reach, grip and power edge and aggression.
 // pace/vary: lap-time target as a multiple of the track baseline (the average of its top 20 Time Attack laps),
 // with each car drawn within +/- vary of it, so a Medium field runs right at the record-board average and a Hard field about 2.5 % under it.
@@ -207,13 +212,53 @@ const lvKey=v=>'sts_livery_'+v;
 let SYNC=null;   // the Garage's account copy (garage-sync.js), told of every change once it exists
 function saveLv(){store.set('sts_livery',myLv);store.set(lvKey(myLv.veh),myLv);if(SYNC)SYNC.touch();}
 let myLv=(()=>{const last=cleanLv(store.get('sts_livery',DEFAULT_LV)),own=store.get(lvKey(last.veh),null);return own?cleanLv({...own,veh:last.veh}):last;})();if(!myLv.number)myLv.number='7';saveLv();
-let quality=store.get('sts_q','low');
+const dellsRace=TRACK_ID==='dellswide',requested=new URLSearchParams(location.search).get('quality');
+const qualityOverride=dellsRace?({low:'low',medium:'med',high:'high',ultra:'high'})[requested]:null;
+let quality=allowedQuality(qualityOverride||store.get('sts_q',START.quality));
+const dellsHD=()=>dellsRace&&quality==='high';
 
 const MODE_NAMES={'time-attack':'Time Attack','race':'Solo Race','multiplayer':'Online'};
 const RUN_ID=(crypto.randomUUID&&crypto.randomUUID())||'00000000-0000-4000-8000-'+String(Date.now()).slice(-12).padStart(12,'0');
 // Record boards: the next vehicle model posts to versioned keys (`prison-v2` ...); the server reads every mode and the classic key as one book per track.
 const REC_TRACK=WORLD.model==='next'?TRACK.rec+'-v2':TRACK.rec;
 const REC={lists:{},state:{},me:null,warned:false,classicAttack:null};let runLap=0;
+// ===================== RACING-LINE TELEMETRY (next/sim/telemetry.ts) =====================
+// The player's clean laps (green flag or Time Attack, no hit, no reset) are recorded every 50 ms of sim time; the 20
+// quickest per track stay in localStorage (`sts_telemetry_<record key>`) and each AI car races one of them at the
+// green, times its own skill. With fewer than 20 laps the rest are baseline laps the AI test driver drives on the
+// track's own minimum-curvature line. `window.__stTelemetry` lists, exports, imports, seeds and clears the book.
+const TELE_ON=WORLD.model==='next'&&!DIRT;
+const TELE={key:'sts_telemetry_'+REC_TRACK,book:[],rec:null,lines:0,mine:0};
+TELE.book=TELE_ON&&!LAB?importBook(store.get(TELE.key,[]),REC_TRACK,TRACK.minLap/1000):[];
+function teleSaveBook(){store.set(TELE.key,TELE.book);}
+function teleLap(lap){
+  if(TT.isTesting()||TT.blocksLaps()||AUTOPILOT)return;
+  const r=addLap(TELE.book,lap);TELE.book=r.book;teleSaveBook();
+  if(r.rank)toast(`Lap ${fmtLap(lap.lapTime*1000)} is #${r.rank} of the AI's ${TELEMETRY.top} racing lines`);
+}
+function teleBase(diff,car){
+  if(TELE.book.length>=TELEMETRY.top)return [];
+  return baselineLaps(WORLD.def,REC_TRACK,diff,{cfg:TT.isTesting()?{...CFG}:undefined,stockCar:car?car.stockCar:true,fl:car?car.fl:1,fw:car?car.fw:1});
+}
+// Hands the AI field its lines (host only: the AI cars run on the host). Baseline laps are slowed to the player's own
+// best recorded lap when there is one, so every line the field races comes in at the player's pace times its skill.
+function teleAssign(diff){
+  TELE.lines=0;TELE.mine=0;if(!TELE_ON||!NET.host)return false;
+  const ai=[...cars.values()].find(c=>c.ai&&c.local&&!c.isPace);if(!ai)return false;
+  const base=teleBase(diff,ai),lines=telemetryLines(WORLD,TELE.book,base),best=TELE.book.length?TELE.book[0].lapTime:0,t=lapTimeOf(lines);
+  assignRaceLines(WORLD,lines,()=>SIM.rand(),{diff,baseScale:best&&t?Math.min(1,t/best):undefined});
+  TELE.lines=lines.length;TELE.mine=lines.filter(l=>l.source==='player').length;return true;
+}
+// Warm the baseline laps for the last-used level and vehicle while the menu is up (about half a second, once a session).
+setTimeout(()=>whenReady(()=>setTimeout(()=>{try{if(TELE_ON&&TELE.book.length<TELEMETRY.top)teleBase(settings.diff||'medium',{stockCar:myLv.veh!=='truck',fl:1,fw:1});}catch(e){}},1200)),0);
+window.__stTelemetry={
+  list:()=>TELE.book.map((l,i)=>({rank:i+1,lap:l.lapTime,date:new Date(l.date).toISOString(),samples:l.samples.length,source:l.source})),
+  export(){const json=JSON.stringify(exportBook(REC_TRACK,TELE.book));try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=`shorttrack-telemetry-${REC_TRACK}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}catch(e){}return json;},
+  import(json){let n=0;for(const l of importBook(json,REC_TRACK,TRACK.minLap/1000)){const r=addLap(TELE.book,l);TELE.book=r.book;if(r.rank)n++;}teleSaveBook();return n;},
+  seed(diff){const base=baselineLaps(WORLD.def,REC_TRACK,diff||settings.diff||'medium');let n=0;for(const l of base){const r=addLap(TELE.book,{...l,date:Date.now()+n});TELE.book=r.book;if(r.rank)n++;}teleSaveBook();return n;},
+  clear(){TELE.book=[];teleSaveBook();return 0;},
+  get lines(){return {lines:TELE.lines,yours:TELE.mine};},
+};
 async function fetchRecords(mode){
   if(LAB){REC.state[mode]='off';REC.lists[mode]=[];return {error:'Lap records aren’t kept on the Setup Lab test track: it changes with the corner radius and banking.'};}
   REC.state[mode]='loading';
@@ -263,7 +308,8 @@ function onPhase(ph){
 }
 
 const PREFIX=ROOM_PREFIX;
-const NET={peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false};
+let OFF=null;
+const NET={peer:null,online:false,offline:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false};
 // ===================== HUD / UI =====================
 const E={pos:$('posBig'),lap:$('lapTxt'),times:$('times'),gaps:$('gaps'),board:$('board'),flag:$('flag'),spd:$('spd'),rpm:$('rpm'),dmgTxt:$('dmgTxt'),spot:$('spotter'),big:$('bigmsg'),hud:$('hud'),toast:$('toast'),boost:$('boostTxt')};
 const DZ={};for(const z of ['f','r','l','rt'])DZ[z]=E.hud.querySelector('#dmgCar .'+z);
@@ -332,8 +378,9 @@ function renderLobby(){
   $('hostSet').classList.toggle('hidden',!NET.host);$('waitTxt').classList.toggle('hidden',NET.host);$('chatBox').classList.toggle('hidden',!NET.online);
   $('waitTxt').textContent=NET.racing&&mode==='lobby'?'A race is already running. You will be on the grid for the next one.':`Waiting for the host to start... (${settings.laps} laps, ${settings.night?'night':'day'}, ${settings.diff||'medium'} AI). The host picks the vehicle and camera for everyone: ${vehName(settings.veh)}, ${(CAM_NAMES[settings.cam]||CAM_NAMES.chase).toLowerCase()} camera.`;
   $('plabel').textContent=NET.online?`Drivers (${NET.players.size}/${CFG.maxCars}) \u2014 invite as many friends as you like`:'Driver';
+  if(NET.offline)OFF.renderLobby();
 }
-function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen('scrLobby');}
+function goLobby(){mode='lobby';$('sLaps').value=String(settings.laps);$('sAI').value=settings.ai;syncNightToggle();$('sDiff').value=settings.diff||'medium';if(NET.host){settings.veh=myLv.veh;settings.cam=camPref;$('lobCam').value=camPref;}renderLobby();showScreen(NET.offline?OFF.screenId:'scrLobby');}
 const vehName=v=>VEHICLES[v]?.name||'the host’s vehicle';
 for(const id of ['sCam','lobCam'])$(id).addEventListener('change',e=>{setCamPref(e.target.value);if(id==='lobCam'&&NET.host&&NET.online)broadcastLobby();});
 function backToLobby(){if(NET.host){NET.racing=false;}clearCars();Object.assign(race,{ph:'idle',fo:[]});E.hud.classList.add('hidden');if(menuCar)menuCar.m.root.visible=true;goLobby();}
@@ -554,7 +601,8 @@ async function wizardNext(){readHostSettings();
   else if(WIZ.flow==='solo'){resetNet();NET.host=true;NET.online=false;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});hostStart();}
   else startHost(true);}
 wrap.addEventListener('click',e=>{const t=e.target.closest('[data-track]');if(!t)return;WIZ.track=t.dataset.track;renderTrackCards();});
-$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=e.target.value;store.set('sts_q',quality);applyQuality();});
+if(dellsRace)$('quality').querySelector('[value=high]').textContent='High · 4K adaptive';
+for(const o of [...$('quality').options])if(!offeredQualities().includes(o.value))o.remove();$('quality').disabled=START.lockQuality;$('quality').value=quality;$('quality').addEventListener('change',e=>{quality=allowedQuality(e.target.value);store.set('sts_q',quality);applyQuality();});
 
 function act(a){
   switch(a){
@@ -564,8 +612,9 @@ function act(a){
     case 'endattack':showResults();break;
     case 'menu':mode='menu';showScreen('scrMain');break;
     case 'multi-host':WIZ.flow='multi';showTrack();break;
-    case 'track-back':if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
-    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
+    case 'offline':OFF.open();break;
+    case 'track-back':if(WIZ.flow==='multi'&&OFF.hosting())OFF.open();else if(WIZ.flow==='multi')goFlow('multi');else act('menu');break;
+    case 'track-next':if(WIZ.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',WIZ.track);q.set('flow',WIZ.flow);OFF.hostFlowParams(q);if(settings.night)q.set('night','1');else q.delete('night');q.delete('room');location.search=q.toString();}else showSetup();break;
     case 'setup-back':showTrack();break;
     case 'setup-next':if(WIZ.flow==='multi')wizardNext();else startSoon(wizardNext);break;
     case 'host':startHost(true);break;
@@ -641,7 +690,7 @@ addEventListener('blur',()=>{touchPtrs.clear();touchSync();});
 $('tPause').addEventListener('click',()=>{if(mode==='race'||mode==='paused'){touchPtrs.clear();touchSync();togglePause();}});
 $('tCam').addEventListener('click',nextCam);
 initEmbedFull();
-addEventListener('resize',resize);
+addEventListener('resize',()=>{if(READY&&dellsHD())setResolution();resize();});
 function playerCtl(){return {thr:!!(keys.ArrowUp||keys.KeyW||TOUCH.gas),brk:!!(keys.ArrowDown||keys.KeyS||TOUCH.rev),steer:((keys.ArrowLeft||keys.KeyA||TOUCH.left)?1:0)-((keys.ArrowRight||keys.KeyD||TOUCH.right)?1:0)};}
 
 // ===================== LIBRARY CHAT INVITES =====================
@@ -651,6 +700,15 @@ addEventListener('message',e=>{
   if(NET.host&&NET.online&&NET.code&&NET.peer&&NET.peer.open){tlPostRoom(NET.code);return;}
   if(['menu','garage','lobby','multi','track','setup','records'].includes(mode))startHost(true);
 });
+
+// ===================== OFFLINE MULTIPLAYER (Android app only, ../offline-multiplayer.js) =====================
+OFF=initOfflineMultiplayer({NET,cars,trackId:TRACK_ID,trackName:id=>TRACKS[id]?.name||id,maxCars:CFG.maxCars,esc,chipFont,toast,
+  myLv:()=>myLv,player:()=>player,mode:()=>mode,setMode:m=>{mode=m;},showScreen,goLobby,hostRecv,clientRecv,dropPlayer,applyState,pressStart,
+  resetNet,leaveAll,menu:()=>act('menu'),hostFlow:()=>{WIZ.flow='multi';WIZ.track=TRACK_ID;showTrack();},
+  hello:()=>({t:'hello',lv:myLv,pv:PROTOCOL_VERSION,ph:WORLD.model,sid:SID,rd:READY?1:0}),
+  controls:()=>mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl(),
+  raceState:()=>({ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP,h:HOLD.on?1:0}),
+  summary:()=>`${TRACK.name} \u00b7 ${settings.laps} laps \u00b7 ${settings.ai} AI (${settings.diff||'medium'}) \u00b7 ${settings.night?'night':'day'} \u00b7 ${vehName(NET.host?myLv.veh:settings.veh)}`});
 
 // ---- the menu is up: the track loads behind it from here ----
 showScreen(LAB?null:'scrMain');bootShow();
@@ -785,19 +843,20 @@ function normalTex(h,W,H,k){return pixelTex(W,H,(x,y)=>{const l=h[y*W+(x-1+W)%W]
   const nx=(l-r)*k,ny=(u-dn)*k,inv=1/Math.hypot(nx,ny,1);return [(nx*inv*0.5+0.5)*255,(ny*inv*0.5+0.5)*255,(inv*0.5+0.5)*255];},false);}
 const band=(u,a,b,f)=>clamp(Math.min((u-a)/f,(b-u)/f),0,1);
 {
-  const N=1024,agg=tileNoise(N,N,11,[[128,0.3],[32,0.25],[8,0.25],[2,0.2]]),hr=rng(5),stones=new Float32Array(N*N);for(let i=0;i<N*N;i++)stones[i]=hr();
+  const N=dellsHD()?2048:1024,agg=tileNoise(N,N,11,[[128,0.3],[32,0.25],[8,0.25],[2,0.2]]),hr=rng(5),stones=new Float32Array(N*N);for(let i=0;i<N*N;i++)stones[i]=hr();
   const streak=tileNoise(N,1,23,[[6,0.6],[2,0.4]]),patch=tileNoise(N,N,31,[[256,1]]);
   const asphalt=(x,y,groove)=>{const u=x/N;let v=52+agg[y*N+x]*30;const st=stones[y*N+x];if(st>0.982)v+=30*(st-0.982)/0.018;else if(st<0.01)v-=14;
-    if(groove){if(u>0.9&&st>0.6&&st<0.66)v-=22;
+    if(groove){if(dellsRace){const wear=band(u,0.12,0.82,0.18);v-=wear*(3+9*streak[x])*(0.6+patch[y*N+x]);v+=4*(agg[y*N+x]-0.5);}
+      if(u>0.9&&st>0.6&&st<0.66)v-=22;
       if(Math.abs(u-0.5)<0.0018)v-=14;v+=(patch[y*N+x]>0.72?5:patch[y*N+x]<0.22?-4:0);}
     return [v-2,v-1,v+1];};
   await breathe();
   TEX.asphalt=pixelTex(N,N,(x,y)=>asphalt(x,y,true),true);
   await breathe();
-  TEX.asphaltPlain=pixelTex(512,512,(x,y)=>asphalt(x*2,y*2,false),true);
-  TEX.asphaltRough=pixelTex(N,N,(x,y)=>{const g=235-(stones[y*N+x]>0.982?40:0);return [0,g,0];},false);
+  TEX.asphaltPlain=pixelTex(512,512,(x,y)=>asphalt(x*(N/512),y*(N/512),false),true);
+  TEX.asphaltRough=pixelTex(N,N,(x,y)=>{const g=dellsRace?255:235-(stones[y*N+x]>0.982?40:0);return [0,g,0];},false);
   await breathe();
-  const M=512,bump=tileNoise(M,M,17,[[16,0.35],[4,0.35],[1,0.3]]);
+  const M=dellsHD()?1024:512,bump=tileNoise(M,M,17,[[16,0.35],[4,0.35],[1,0.3]]);
   TEX.asphaltNormal=normalTex(bump,M,M,2.2);
   const cAgg=tileNoise(512,512,41,[[64,0.4],[8,0.3],[2,0.3]]),cr=rng(3);
   TEX.concrete=pixelTex(512,512,(x,y)=>{let v=138+cAgg[y*512+x]*26-(cr()<0.02?10:0);if(x%256<3||y%256<3)v-=46;if(Math.abs(cAgg[y*512+x]-0.55)<0.01)v-=12;return [v-2,v,v+3];},true);
@@ -840,9 +899,9 @@ const ptY=(lat,yf)=>s=>{const c=center(s);return [c.x+c.nx*lat,yf(s),c.z+c.nz*la
 const wallTop=s=>heightAt(s,HW)+1.25;
 const SEG=720, DS=THREE.DoubleSide;
 const lineMat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-const roadGeometry=ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across');
-const setRoadLighting=LAB?null:lightRoad(roadGeometry,P);
-const roadMesh=addMesh(roadGeometry,new THREE.MeshStandardMaterial({vertexColors:!LAB,map:TEX.asphalt,roughnessMap:TEX.asphaltRough,roughness:1,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.8,0.8),envMapIntensity:0.6}));
+const roadGeometry=dellsRace?pavement(TR):ribbon(pt(-HW),pt(HW),0,P,SEG,10,'across');
+const setRoadLighting=LAB||dellsRace?null:lightRoad(roadGeometry,P);
+const roadMesh=addMesh(roadGeometry,new THREE.MeshStandardMaterial({vertexColors:!LAB&&!dellsRace,map:TEX.asphalt,roughnessMap:TEX.asphaltRough,roughness:1,normalMap:TEX.asphaltNormal,normalScale:new THREE.Vector2(0.8,0.8),envMapIntensity:0.6}));
 const DELLS_EDGE=TRACK.theme==='dells'?dellsApron({addMesh,ribbon,center,heightAt,P,L,TURN,HW,AP,TEX}):null,INNER=DELLS_EDGE?DELLS_EDGE.straights:[[0,P]];
 if(!DELLS_EDGE)addMesh(ribbon(pt(-HW-AP),pt(-HW),0,P,SEG,6,'across'),new THREE.MeshStandardMaterial({map:TEX.concrete,normalMap:TEX.concreteNormal,normalScale:new THREE.Vector2(0.5,0.5),roughness:.9}));
 {const ym=lineMat(0xf2c200);for(const [a,b] of INNER)addMesh(ribbon(pt(-HW+0.15,0.015),pt(-HW+0.45,0.015),a,b,Math.ceil((b-a)/(P/SEG)),10,'across'),ym);}
@@ -867,7 +926,7 @@ function trackTube(lat,yf,r,mat){
  if(TRACK.theme!=='dells')for(const dy of [0.35,0.7,1.05])trackTube(HW+0.08,s2=>heightAt(s2,HW)+dy,0.07,steel);
  const cable=new THREE.MeshStandardMaterial({color:0x6d7278,metalness:.8,roughness:.4});
  for(const dy of [1.6,2.9,4.3])trackTube(HW+0.32,s2=>wallTop(s2)+dy,0.012,cable);}
-if(DELLS_EDGE)dellsTrackPaint({addMesh,ribbon,center,heightAt,quarterOf:s2=>quarterOf(s2,{L,TURN,P,HW}),P,L,TURN,HW,S_LINE,detail:matchMedia('(pointer:coarse)').matches?0:1});
+if(DELLS_EDGE)dellsTrackPaint({addMesh,ribbon,center,heightAt,quarterOf:s2=>quarterOf(s2,{L,TURN,P,HW}),P,L,TURN,HW,S_LINE,detail:dellsHD()?2:matchMedia('(pointer:coarse)').matches?0:1});
 else{const GW=256,GH=1024,c=document.createElement('canvas');c.width=GW;c.height=GH;const g=c.getContext('2d'),im=g.createImageData(GW,GH),d=im.data;
  const nz=tileNoise(GW,GH,61,[[64,0.4],[8,0.3],[2,0.3]]),col=tileNoise(GW,1,62,[[4,0.6],[1,0.4]]);
  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const u=x/GW,base=band(u,0.04,0.96,0.2),lane=Math.max(band(u,0.22,0.39,0.06),band(u,0.61,0.78,0.06));
@@ -936,13 +995,21 @@ function buildCrowd(n){
   for(let j=0;j<i;j++){C.getColorAt(j,col);if(col.r+col.g+col.b===0){C.getMatrixAt(j,_m);_m.scale(_v.set(0.001,0.001,0.001));C.setMatrixAt(j,_m);}}
   C.instanceMatrix.needsUpdate=true;
 }
+const details=dellsRace?dellsModels(scene):null;
 // fence posts, trees, distant hills, pit road, garages, haulers, press box and scoring pylon
 {
   const postMat=new THREE.MeshStandardMaterial({color:0x9aa0a6,metalness:.7,roughness:.35});
+  if(dellsRace){
+    for(const [a,b] of wallRuns(0,P)){
+      for(let s=a+0.15;s<b-0.1;s+=4){const c=center(s);details.place('catch',ptY(HW+0.3,wallTop)(s),Math.atan2(c.nx,c.nz));}
+      for(const [lat,h] of [[HW+0.3,4.55],[HW-0.49,5.06]])addMesh(ribbon(ptY(lat,s=>wallTop(s)+h),ptY(lat,s=>wallTop(s)+h+0.048),a,b,Math.ceil((b-a)/1.2),10,'across'),postMat,false);
+    }
+  }else{
   const n=Math.floor(P/4),posts=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06,0.06,4.6,6).translate(0,2.3,0),postMat,n);posts.frustumCulled=false;
   for(let i=0;i<n;i++){const s=i*4,c=center(s);_o.position.set(c.x+c.nx*(HW+0.3),wallTop(s),c.z+c.nz*(HW+0.3));_o.rotation.set(0,0,0);_o.scale.set(1,1,1);_o.updateMatrix();posts.setMatrixAt(i,_o.matrix);}
   scene.add(posts);
   addMesh(ribbon(ptY(HW+0.3,s=>wallTop(s)+4.55),ptY(HW+0.3,s=>wallTop(s)+4.6),0,P,SEG,10,'across'),postMat,false);
+  }
   // inner pit-wall cap
   {const cm=new THREE.MeshStandardMaterial({color:0xd8dadc,roughness:.8,side:DS});for(const [a,b] of INNER)addMesh(ribbon(ptY(-HW-AP-0.35,()=>1.0),ptY(-HW-AP+0.05,()=>1.0),a,b,Math.ceil((b-a)/(P/SEG)),6,'across'),cm);}
 }
@@ -972,7 +1039,7 @@ if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lin
 // press box / suites on top of the front-stretch grandstand
 const glassMat=new THREE.MeshStandardMaterial({color:0x1b2a3a,roughness:.08,metalness:.9,emissive:0xffe6b0,emissiveIntensity:0});
 // Setup Lab test track: Dells Raceway Park's hillside, plank bleachers, turn 1 grandstand, press box and pits
-const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,AP,S_LINE,TEX,glassMat,layout:DELLS_LAYOUT_NOW}):null;
+const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,AP,S_LINE,TEX,glassMat,models:details,layout:DELLS_LAYOUT_NOW,builder:new URLSearchParams(location.search).get('builder')==='1'}):null;
 // the owner's Track builder layout (admin console), else the built-in one; never waits more than 2.5 s
 async function loadDellsLayout(){
   if(new URLSearchParams(location.search).get('builder')==='1'){try{const d=JSON.parse(sessionStorage.getItem('dells-builder-draft')||'null');if(d)return normalizeDellsLayout(d);}catch{}}
@@ -991,7 +1058,7 @@ const pylonMat=new THREE.MeshStandardMaterial({map:pylonTex,emissive:0xffffff,em
 {const fr=new THREE.MeshStandardMaterial({color:0x1d1f24,metalness:.6,roughness:.4});
  const py=new THREE.Mesh(new THREE.BoxGeometry(5,20,1.6),[fr,fr,fr,fr,pylonMat,pylonMat]);py.position.set(0,14,0);py.castShadow=true;
  const base=new THREE.Mesh(new THREE.CylinderGeometry(0.8,1.2,4,10),fr);base.position.set(0,2,0);
- if(DELLS_SET&&DELLS_SET.infield){const [px,pz]=DELLS_SET.infield.pylon,k=0.42;py.scale.setScalar(k);base.scale.setScalar(k);py.position.set(px,14*k,pz);base.position.set(px,2*k,pz);}
+ if(DELLS_SET&&DELLS_SET.infield){const [px,pz]=DELLS_SET.infield.pylon,k=0.42;py.scale.setScalar(k);base.scale.setScalar(k);py.position.set(px,14*k,pz);base.position.set(px,2*k,pz);if(!TRACK.bareInfield)details?.place('pylon',[px,0,pz]);}
  if(!TRACK.bareInfield)scene.add(py,base);}
 function drawPylon(list){const g=pylonCanvas.getContext('2d'),w=256,h=1024;g.fillStyle='#07090d';g.fillRect(0,0,w,h);
   g.fillStyle='#ffcc00';g.font='900 46px Arial Black,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('POS',w/2,40);
@@ -1036,7 +1103,7 @@ const towers=[],towerHeadMat=new THREE.MeshStandardMaterial({map:lenses,emissive
   const s=i*P/10+8,c=center(s),sw=s>P+STAND0?s-P:s,lat=DELLS?backLat-0.8:PARK&&(sw<STAND0||sw>STAND1)?HW+5:backLat+5,x=c.x+c.nx*lat,z=c.z+c.nz*lat;
   const gy=DELLS_SET?DELLS_SET.ground(s,lat):0;
   const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.7,46,8),poleMat);pole.position.set(x,gy+23,z);scene.add(pole);
-  const head=new THREE.Mesh(new THREE.BoxGeometry(8,4,0.8),towerHeadMat);head.position.set(x,gy+46,z);head.rotation.y=Math.atan2(-c.nx,-c.nz);scene.add(head);
+  const head=new THREE.Mesh(new THREE.BoxGeometry(8,4,0.8),towerHeadMat);head.position.set(x,gy+46,z);head.rotation.y=Math.atan2(-c.nx,-c.nz);scene.add(head);details?.place('flood',[x-c.nx*0.85,gy+46,z-c.nz*0.85],head.rotation.y);
   const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xfff6e0,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));
   gl.scale.set(28,28,1);gl.position.set(x-c.nx*1,gy+46,z-c.nz*1);gl.visible=false;scene.add(gl);towers.push(gl);
  }}
@@ -1046,13 +1113,14 @@ if(PRISON)buildPrisonSet({scene,center,P,L,S_LINE,backLat,standTop:s=>sY(ROWS-1)
 const flagMat=new THREE.MeshBasicMaterial({color:0xffcc00,side:DS});
 {const c=center(S_LINE),fy=wallTop(S_LINE),bx=c.x+c.nx*(HW+0.8),bz=c.z+c.nz*(HW+0.8);
  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,7,8),new THREE.MeshStandardMaterial({color:0x999999}));pole.position.set(bx,fy+3.5,bz);scene.add(pole);
- const booth=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.4,2.2),new THREE.MeshStandardMaterial({color:0x1d3557}));booth.position.set(bx-c.nx*0.8,fy+7.4,bz-c.nz*0.8);scene.add(booth);
+ const booth=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.4,2.2),new THREE.MeshStandardMaterial({color:0x1d3557}));booth.position.set(bx-c.nx*0.8,fy+7.4,bz-c.nz*0.8);if(details)details.place('stand',[bx-c.nx*0.8,fy+6.7,bz-c.nz*0.8],Math.atan2(c.nx,c.nz));else scene.add(booth);
  const flag=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.0),flagMat);flag.position.set(bx-c.nx*2.2,fy+6.4,bz-c.nz*2.2);flag.rotation.y=Math.PI/2;scene.add(flag);}
 
+details?.finish();
 const BATCH=new URLSearchParams(location.search).get('batch')!=='0';
 if(BATCH)batchStatic(scene,[sky,skyDay,clouds,roadMesh]);
 const updateContacts=LAB?null:contactField(scene,canvasTex);
-if(!LAB){
+if(!LAB&&!dellsRace){
   const low=quality==='low';
   const map=canvasTex(low?256:512,low?2048:4096,(g,w,h)=>surfaceHistory(g,w,h,W,P,grooveLat,DIRT));
   const patina=addMesh(ribbon(pt(-HW,.004),pt(HW,.004),0,P,SEG,P,'across'),
@@ -1060,6 +1128,13 @@ if(!LAB){
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
   patina.renderOrder=-1;
 }
+const dellsGrass=dellsRace&&DELLS_SET?makeDellsGrass({P,HW,center,sample(s,lat){
+  if(lat>HW)return DELLS_SET.inPits(s,lat)?null:DELLS_SET.ground(s,lat)-0.02;
+  const apron=(DELLS_EDGE?.k(s)||0)*(DELLS_TURN_EDGE.strip+DELLS_TURN_EDGE.dirt);
+  return dellsGrassSurface(DELLS_SET.infield,HW,s,lat,apron);
+}}):null;
+if(dellsGrass)scene.add(dellsGrass.root);
+
 let parkScenery=null;
 
 await bootStep('setting up the infield',0.68);
@@ -1385,7 +1460,7 @@ const TRUCK_SCALE=0.9;
 const TM_GRILLE=TM.makeGrilleTexture(THREE);TM_GRILLE.userData.shared=true;
 const TM_X0=-2.8,TM_X1=2.38,TM_Y0=0.17,TM_Y1=1.2,TM_L=TM_X1-TM_X0;
 const TRK_REAR=TM.DIM.RA*TM_S*TRUCK_SCALE,TRK_HALF=0.83*TM_S*TRUCK_SCALE;
-function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);return canvasTex(W,H,(g,w,h)=>{
+function tmSideTex(lv,left){const W=dellsHD()?2048:1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);return canvasTex(W,H,(g,w,h)=>{
   const u=x=>left?(TM_X1-x)/TM_L*w:(x-TM_X0)/TM_L*w,vy=y=>(1-(y-TM_Y0)/(TM_Y1-TM_Y0))*h,pm=w/TM_L,front=left?0:w,dir=left?1:-1;
   g.textAlign='center';g.textBaseline='middle';
   const p2=lv.secondary,a=lv.accent,sch=schemeOf(lv),sk=skinSheet(lv);
@@ -1421,7 +1496,7 @@ function tmSideTex(lv,left){const W=1280,H=Math.round(W*(TM_Y1-TM_Y0)/TM_L);retu
   g.globalCompositeOperation='source-over';
 });}
 // Hood art. Logos and lettering face the front of the vehicle: someone standing in front of it reads them.
-function tmHoodTex(lv){return canvasTex(512,456,(g,w,h)=>{const pz=w/1.6,vx=x=>(1-(x-1.08)/1.42)*h;
+function tmHoodTex(lv){return canvasTex(dellsHD()?1024:512,dellsHD()?912:456,(g,w,h)=>{const pz=w/1.6,vx=x=>(1-(x-1.08)/1.42)*h;
   g.textAlign='center';g.textBaseline='middle';
   const sch=schemeOf(lv),sk=skinSheet(lv);
   if(sk){drawSkinTopUp(g,sk,'truck',1.08,2.5,-0.8,0.8,w,h);return;}
@@ -1493,7 +1568,7 @@ async function parseCarAsset(buf){
     if(uv16){const uv=new Float32Array(p.v*2);for(let i=0;i<uv.length;i++)uv[i]=uv16[i]/65535;geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));}
     geo.setIndex(new THREE.BufferAttribute(idx.slice(),1));for(const [st,ct,mi] of p.groups)geo.addGroup(st,ct,mi);
     await breathe();
-    if(!p.center)splitSpoiler(geo);
+    if(!p.center){splitSpoiler(geo);if(dellsRace)smoothPaint(geo);}
     const out=p.center?slickWheel(THREE,geo):geo;out.computeBoundingSphere();parts.push({center:p.center,geo:out});
     await breathe();}
   return parts;
@@ -1635,7 +1710,7 @@ function customLiveryLv(lv,rec){const gar=liveryGarage(lv,rec),N=rec.numbers;
 // panels, and both livery layers go back so the bake can wrap them over its seams.
 function customLivery(lv,a,o={}){
   if(!CAR_REGIONS)return null;const regions=parseRegions(CAR_REGIONS);if(!regions.length)return null;
-  const t=carLiveryTex(customLiveryLv(lv,a.rec),1024,o.crisp?320:NUM_PX[quality]||208,{geo:customGeo(a,regions),plan:null,layers:true}),canvas=t.image,layers=t.userData.layers;t.dispose();
+  const t=carLiveryTex(customLiveryLv(lv,a.rec),dellsHD()?2048:1024,o.crisp?320:NUM_PX[quality]||208,{geo:customGeo(a,regions),plan:null,layers:true}),canvas=t.image,layers=t.userData.layers;t.dispose();
   return {canvas,regions,base:layers&&layers.base,decals:layers&&layers.decals};
 }
 // The stock car's interior (seat, cage and floor, decimated with the body) leaves the body mesh for a mesh of its own
@@ -1664,8 +1739,8 @@ function splitInterior(mesh){
 function buildStockCar(lv,o={}){
   const root=new THREE.Group(),body=new THREE.Group();root.add(body);
   const g=new THREE.Group();g.rotation.y=-Math.PI/2;g.scale.setScalar(TM_S);body.add(g);
-  const paint=new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:LAB?.62:DIRT?.52:.39,
-    metalness:LAB?.05:.15,clearcoat:.15,clearcoatRoughness:LAB?.45:.24});
+  const paint=LAB||dellsRace?new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:0.62,metalness:0.05,clearcoat:0.15,clearcoatRoughness:0.45}):new THREE.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,roughness:DIRT?.52:.39,
+    metalness:.15,clearcoat:.15,clearcoatRoughness:.24});
   const interior=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85,metalness:0.2});
   const glass=new THREE.MeshPhysicalMaterial({color:0x3c4a54,roughness:0.04,metalness:0,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.38,depthWrite:false,side:THREE.DoubleSide});
   const lexan=new THREE.MeshPhysicalMaterial({color:0xe8eef2,roughness:0.04,metalness:0,clearcoat:1,clearcoatRoughness:0.03,transparent:true,opacity:0.2,depthWrite:false,side:THREE.DoubleSide});
@@ -1698,6 +1773,7 @@ function splitDeck(mesh,paint){
   const dm=new THREE.Mesh(dg,paint);dm.castShadow=true;dm.receiveShadow=true;dm.name='Deck';return dm;
 }
 function buildCar(lv,o={}){
+  if(dellsHD())o={...o,crisp:true};
   if(!lv.pace&&carIdOf(lv.veh||'')){const a=customCarReady(lv.veh);
     if(a){const m=buildCustomCar(a,lv,{modelScale:TM_S,carAsset:CAR_ASSET,crisp:o.crisp,envTex,envK:ENVK,livery:l=>customLivery(l,a,o)});mountNumbers(m,lv);return m;}
     if(CAR_ASSET)return buildStockCar(lv,o);}
@@ -1706,15 +1782,16 @@ function buildCar(lv,o={}){
   body.scale.setScalar(TRUCK_SCALE);
   const {group:g,materials:M}=TM.buildTruck(THREE,{grilleTexture:TM_GRILLE});
   g.rotation.y=-Math.PI/2;g.scale.setScalar(TM_S);body.add(g);
+  if(dellsRace)Object.assign(M.paint,{roughness:0.62,metalness:0.05,clearcoat:0.15,clearcoatRoughness:0.45});
   M.paint.color.set(lv.primary);M.bed.color.set(new THREE.Color(lv.primary).multiplyScalar(0.55));
   M.tail.emissive.set(0xff1a26);M.tail.emissiveIntensity=0.2;
   const bodyMesh=g.getObjectByName('Body'),bodyPaint=M.paint.clone();bodyPaint.vertexColors=true;bodyMesh.material=[bodyPaint,M.carbon];
   bodyMesh.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(bodyMesh.geometry.attributes.position.count*3).fill(1),3));
   const deck=splitDeck(bodyMesh,bodyPaint);if(deck)g.add(deck);
-  if(!LAB)for(const finish of [bodyPaint,M.paint]){
+  if(!LAB&&!dellsRace)for(const finish of [bodyPaint,M.paint]){
     finish.roughness=DIRT?.52:.39;finish.metalness=.15;finish.clearcoat=.15;finish.clearcoatRoughness=.24;
   }
-  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:LAB?.3:DIRT?.52:.39,metalness:LAB?.2:.15,clearcoat:LAB?1:.15,clearcoatRoughness:LAB?.08:.24,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:LAB?.3:dellsRace?.62:DIRT?.52:.39,metalness:LAB?.2:dellsRace?.05:.15,clearcoat:LAB?1:.15,clearcoatRoughness:LAB?.08:dellsRace?.45:.24,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   const decals=[];
   for(const s of [-1,1]){const left=s<0;
     const geo=tmGrid(84,18,(a,b)=>{const x=TM_X1-a*TM_L;let y=TM_Y0+b*(TM_Y1-TM_Y0);const st=TM.station(x);y=Math.min(y,st.yt-0.012);y=Math.max(y,st.yb+0.012);
@@ -1778,7 +1855,7 @@ function drainSim(){
     else if(e.t==='damage'){const c=cars.get(e.id);if(c)deformCar(c,e.lp,e.dir,e.amt);
       if(NET.online){const msg={t:'d',i:e.id,p:e.lp,n:e.dir,a:+e.amt.toFixed(2),z:e.zone};NET.host?sendAll(msg):sendHost(msg);}}
     else if(e.t==='repair'){const c=cars.get(e.id);if(c)undentParts(c.m.deform);}
-    else if(e.t==='lap')submitLap(e.ms);
+    else if(e.t==='lap'){if(e.id===NET.myId)submitLap(e.ms);}
   }
   WORLD.events.length=0;
 }
@@ -1800,7 +1877,9 @@ function beginRace(msg){
   clearCars();TT.refresh();if(menuCar)menuCar.m.root.visible=false;
   const attack=!!(msg.set&&msg.set.attack);if(attack)settings.night=!!msg.set.night;else{settings={...settings,...msg.set};delete settings.attack;}setNight(!!settings.night);
   simBeginRace(WORLD,msg.grid,{attack,laps:settings.laps,mode:attack?'time-attack':NET.online?'multiplayer':'race',myId:NET.myId,host:NET.host,make:(e,f)=>new Car(e.id,cleanLv(e.lv),f)});
+  if(NET.offline&&NET.host)OFF.adoptRemoteCars();
   lastPhase=race.ph;resetMarks();fetchRecords(race.mode);player=cars.get(NET.myId)||null;
+  TELE.rec=TELE_ON&&!LAB&&player?new TelemetryRecorder(REC_TRACK,{vehicle:player.lv.veh}):null;
   for(const c of cars.values())if(carIdOf(c.lv.veh||'')&&!customCarReady(c.lv.veh))Promise.all([ensureCustomCar(c.lv.veh),carAssetReady]).then(([a])=>{if(a&&cars.get(c.id)===c)swapCarModel(c);});
   // Pace truck removed: the rolling start is still led by the virtual formation reference (race.formP).
   setNight(!!settings.night);
@@ -1818,7 +1897,8 @@ function hostStart(){
     .map(({number,...e})=>({...e,lv:hostVehicle(e.ai?byNum.get(number):NET.players.get(e.id).lv,myLv.veh)}));
   const set={...settings};delete set.attack;const msg={t:'start',set,grid};sendAll(msg);beginRace(msg);
   if(NET.online)holdBegin(new Set(grid.filter(e=>!e.ai&&e.id!=='host'&&NET.conns.has(e.id)).map(e=>e.id)));
-  startAiPractice();
+  if(teleAssign(settings.diff||'medium')){AIP=null;toast(TELE.mine?`The AI field races ${TELE.mine} of your laps and ${TELE.lines-TELE.mine} baseline lines`:`The AI field races ${TELE.lines} baseline racing lines`);}
+  else startAiPractice();
 }
 // START in the lobby. With a driver still loading it arms the start instead: the race begins by itself when everyone
 // is in (autoStart), and a second press starts it without them.
@@ -1867,6 +1947,7 @@ function fieldAdopt(r){
 }
 // What the field has learned, for the running order box: how much of its practice it is racing on.
 function aiLine(){
+  if(TELE.lines)return `AI field on ${TELE.lines} racing lines`+(TELE.mine?` (${TELE.mine} of your laps)`:'');
   if(AIP)return `AI field practising \u00b7 lap ${AIP.job.laps}`;
   let n=0,sum=0,top=0;for(const c of cars.values())if(c.ai&&c.learn&&c.learn.found){n++;sum+=c.learn.share;top=Math.max(top,c.learn.share);}
   return n?`AI field racing on ${Math.round(sum/n*100)}% of its practice (quickest ${Math.round(top*100)}%)`:'';
@@ -1881,7 +1962,7 @@ function nextCam(){
 }
 
 // ===================== NETWORK (PeerJS, host-authoritative race control) =====================
-function resetNet(){const peer=NET.peer;Object.assign(NET,{peer:null,online:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false});holdEnd();try{peer&&peer.destroy();}catch(e){}}
+function resetNet(){const peer=NET.peer;if(NET.offline&&OFF)OFF.stop();Object.assign(NET,{peer:null,online:false,offline:false,host:false,myId:'host',code:'',conns:new Map(),hc:null,players:new Map(),armed:false});holdEnd();try{peer&&peer.destroy();}catch(e){}}
 function sendAll(msg,except){if(!NET.online||!NET.host)return;for(const [id,c] of NET.conns)if(id!==except&&c.open)try{c.send(msg);}catch(e){}}
 function sendHost(msg){if(NET.hc&&NET.hc.open)try{NET.hc.send(msg);}catch(e){}}
 function broadcastLobby(){sendAll({t:'lobby',players:[...NET.players.values()].map(p=>({id:p.id,lv:p.lv,rd:p.rd?1:0,aw:p.away?1:0})),set:settings,racing:race.ph!=='idle',track:TRACK_ID});renderLobby();}
@@ -1899,6 +1980,7 @@ function startTimeAttack(){
 function startHost(online){
   resetNet();NET.host=true;NET.online=online;NET.myId='host';NET.players.set('host',{id:'host',lv:myLv,rd:READY});
   if(!online){goLobby();return;}
+  if(OFF&&OFF.hosting()){OFF.startHost();return;}
   toast('Opening a room...');
   const tryOpen=()=>{
     NET.code=makeCode();const peer=new Peer(PREFIX+NET.code,{debug:0});NET.peer=peer;
@@ -1936,6 +2018,7 @@ function hostRecv(conn,d){
     case 'away':{const p=NET.players.get(id);if(!p)return;p.away=performance.now();p.rd=false;if(race.ph==='idle')broadcastLobby();
       setTimeout(()=>{if(NET.players.get(id)===p&&p.away&&awayExpired(p.away,performance.now()+60))dropPlayer(id,true);},AWAY_MS);}break;
     case 'ld':HOLD.need.delete(id);break;
+    case 'i':if(NET.offline)OFF.hostInput(id,d);break;
     case 's':if(d.s&&d.s.i===id)applyState(d.s);break;
     case 'd':if(d.i===id){applyDamageMsg(d);sendAll(d,id);}break;
     case 'chat':{const p=NET.players.get(id);if(!p)return;const m={t:'chat',n:p.lv.name,m:String(d.m||'').slice(0,120)};sendAll(m);chatLine(m.n,m.m);}break;
@@ -1951,10 +2034,12 @@ function dropPlayer(id,gone){
 function clientRecv(d){
   if(!d||typeof d!=='object')return;
   switch(d.t){
-    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);sendHost({t:'away'});toast(`Loading ${TRACKS[d.track].name}…`);setTimeout(()=>{location.search=q.toString();},120);return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv),rd:!!p.rd,away:p.aw?1:0}]));settings=d.set||settings;setNight(!!settings.night);
+    case 'lobby':if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID&&NET.offline){OFF.followTrack(d.track);return;}
+      if(d.track&&TRACKS[d.track]&&d.track!==TRACK_ID){const q=new URLSearchParams(location.search);q.set('track',d.track);q.set('room',NET.code);sendHost({t:'away'});toast(`Loading ${TRACKS[d.track].name}…`);setTimeout(()=>{location.search=q.toString();},120);return;}NET.racing=!!d.racing;NET.players=new Map((d.players||[]).map(p=>[p.id,{id:p.id,lv:cleanLv(p.lv),rd:!!p.rd,away:p.aw?1:0}]));settings=d.set||settings;setNight(!!settings.night);
       if(['menu','garage','multi','track','setup','records'].includes(mode))goLobby();else if(mode==='lobby')renderLobby();break;
     case 'start':whenReady(()=>{beginRace(d);if(NET.online&&!NET.host)Object.assign(HOLD,{on:true,need:new Set(),t0:performance.now(),ack:3,said:0});});break;
     case 'w':if(Array.isArray(d.c))d.c.forEach(applyState);if(d.r){race.ph=d.r.ph;race.laps=d.r.laps;race.fo=d.r.fo||[];race.gn=!!d.r.gn;race.formP=typeof d.r.fp==='number'?d.r.fp:race.ph==='pace'?race.formP:null;if(HOLD.on&&!HOLD.ack&&!d.r.h)holdEnd(true);}break;
+    case 'o':if(NET.offline)OFF.clientWorld(d);break;
     case 'd':applyDamageMsg(d);break;
     case 'chat':chatLine(d.n,d.m);break;
     case 'back':NET.racing=false;backToLobby();break;
@@ -1984,6 +2069,7 @@ function interp(c,now){
 let netT=0;
 function netTick(dt){
   if(!NET.online||!(mode==='race'||mode==='paused'||mode==='results'))return;
+  if(NET.offline){OFF.tick(dt);return;}
   netT+=dt;if(netT<0.05)return;netT=0;
   if(NET.host){const arr=[];cars.forEach(c=>{if(c.local)arr.push(stateOf(c));else if(c.lastState)arr.push(c.lastState);});
     sendAll({t:'w',c:arr,r:{ph:race.ph,laps:race.laps,fo:race.fo,gn:race.gn,fp:race.formP,h:HOLD.on?1:0}});}
@@ -2046,12 +2132,18 @@ function setNight(n){
   const upd=c=>c&&c.m.paints.forEach(m=>{if(m.userData.r0==null){m.userData.r0=m.roughness;m.userData.cc0=m.clearcoat||0;}m.envMap=envTex;m.envMapIntensity=ENVK;m.roughness=n?Math.max(0.5,m.userData.r0):m.userData.r0;m.clearcoat=n?m.userData.cc0*0.3:m.userData.cc0;m.needsUpdate=true;});cars.forEach(upd);upd(menuCar);renderer.toneMappingExposure=n?.7:DAY.exposure;
 }
 let adaptRes=null;
+function setResolution(){
+  const dpr=window.devicePixelRatio||1;
+  const maxRatio=dellsHD()?Math.min(2,3840/Math.max(wrap.clientWidth,1),2160/Math.max(wrap.clientHeight,1)):quality==='low'?Math.min(1,dpr)*0.8:quality==='med'?Math.min(1.25,dpr):Math.min(2,dpr);
+  adaptRes=createAdaptiveResolution({max:maxRatio,min:Math.min(maxRatio,0.75),apply:r=>{renderer.setPixelRatio(r);resize();}});
+  renderer.setPixelRatio(maxRatio);
+}
 function applyQuality(){
-  if(!READY)return;const q=quality,dpr=window.devicePixelRatio||1;
-  const maxRatio=q==='low'?Math.min(1,dpr)*0.8:q==='med'?Math.min(1.25,dpr):Math.min(2,dpr);
-  if(!adaptRes)adaptRes=createAdaptiveResolution({max:maxRatio,min:Math.min(maxRatio,0.75),apply:r=>{renderer.setPixelRatio(r);resize();}});else adaptRes.setMax(maxRatio);renderer.setPixelRatio(maxRatio);
+  if(!READY)return;const q=quality;
+  dellsGrass?.setQuality(q);
+  setResolution();
   const sh=q!=='low';if(renderer.shadowMap.enabled!==sh){renderer.shadowMap.enabled=sh;scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true);});}
-  const ms=q==='high'?2048:1024;if(sun.shadow.mapSize.x!==ms){sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
+  const ms=dellsHD()?4096:q==='high'?2048:1024;if(sun.shadow.mapSize.x!==ms){sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
   useComposer=q!=='low';
   buildCrowd(q==='high'?11000:q==='med'?5000:1500);buildTrees(q==='high'?900:q==='med'?450:150);resize();
 }
@@ -2162,8 +2254,9 @@ const CLASSIC_STATUS={track:TRACK_ID,frames:0,physics:WORLD.model,get debris(){r
 const STEP=1/120;let acc=0,lastT=performance.now(),hudT=0,crowdHype=0.6,pylonT=0;
 function simulate(dt){
   // rolling start: the AI drives every car (the player's too) in formation until the green flag drops
-  simSimulate(WORLD,dt,c=>LABT?LABT.controls(c):AUTOPILOT?null:mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl());
+  simSimulate(WORLD,dt,c=>c.netCtl?OFF.ctlFor(c):LABT?LABT.controls(c):AUTOPILOT?null:mode==='paused'?{thr:0,brk:0,steer:0}:playerCtl());
   if(LABT)LABT.afterStep();
+  if(TELE.rec&&player&&cars.get(player.id)===player){if(mode==='paused')TELE.rec.drop();else{const lap=TELE.rec.step(WORLD,player,dt);if(lap)teleLap(lap);}}
 }
 function frame(now){
   requestAnimationFrame(frame);CLASSIC_STATUS.frames++;const rawDt=(now-lastT)/1000,dt=Math.min(0.1,rawDt);lastT=now;if(parkScenery)parkScenery.update(dt);if(adaptRes&&!document.hidden)adaptRes.update(rawDt);
@@ -2181,7 +2274,7 @@ function frame(now){
   aiPracticeFrame();
   cars.forEach(c=>carVisual(c,dt));if(menuCar&&menuCar.m.root.visible)carVisual(menuCar,dt);
   updateContacts?.(cars,menuCar);
-  updSparks(dt);updSmoke(dt);updCamera(dt);audioUpdate();netTick(dt);
+  updSparks(dt);updSmoke(dt);updCamera(dt);dellsGrass?.update(camera.position.x,camera.position.z);audioUpdate();netTick(dt);
   if(mode==='race'||mode==='paused'){spotter(dt);hudT+=dt;if(hudT>0.1){hudT=0;hudUpdate();}speedHud();}
   if(simOn){pylonT+=dt;if(pylonT>0.5){pylonT=0;drawPylon(standings());}}
   const focus=player&&simOn?player:menuCar;
@@ -2189,7 +2282,7 @@ function frame(now){
   crowdU.uTime.value=now/1000;crowdU.uLift.value=lerp(crowdU.uLift.value,crowdHype,1-Math.exp(-dt*2));crowdHype=Math.max(0.6,crowdHype-dt*0.25);
   const mirrorOn=!!player&&(mode==='race'||mode==='paused')&&!LAB,labViews=(LABT?LABT.views():null)||garageView(dt);
   if(!BOOT.frame){BOOT.frame=Math.round(performance.now()-BOOT.t0);wrap.classList.add('live');}
-  if(GPU){GPU.frame({quality,exposure:renderer.toneMappingExposure,bloom:{...bloom,enabled:bloom.enabled&&useComposer},shadows:renderer.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,night:!!settings.night,mirror:mirrorOn?MIRROR:null,views:labViews||undefined});return;}
+  if(GPU){GPU.frame({quality:dellsHD()?'ultra':quality,exposure:renderer.toneMappingExposure,bloom:{...bloom,enabled:bloom.enabled&&useComposer},shadows:renderer.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,night:!!settings.night,mirror:mirrorOn?MIRROR:null,views:labViews||undefined});return;}
   renderer.shadowMap.needsUpdate=true;renderer.setRenderTarget(null);if(useComposer)composer.render(dt);else renderer.render(scene,camera);
   if(labViews){const H=wrap.clientHeight;renderer.autoClear=false;renderer.setScissorTest(true);
     for(const v of labViews){const y=H-v.y-v.h;renderer.setViewport(v.x,y,v.w,v.h);renderer.setScissor(v.x,y,v.w,v.h);renderer.clearDepth();renderer.render(scene,v.camera);}

@@ -86,9 +86,11 @@ struct ObjectRecord {
   float pitch;
   float overhang;
   uint32_t model;
+  uint32_t finish3;
+  uint32_t flags;
 };
 
-static_assert(sizeof(ObjectRecord) == 88);
+static_assert(sizeof(ObjectRecord) == 96);
 
 struct SetViewCommand {
   uint32_t view;
@@ -199,7 +201,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 8;
+constexpr uint32_t kProtocolVersion = 9;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

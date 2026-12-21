@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 7;
+constexpr uint32_t kSchemaVersion = 8;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -94,8 +94,15 @@ enum class WindowStyle : uint32_t {
 constexpr uint32_t kWindowStyleCount = 9;
 /** How high a wall's outside wainscot (brick or stone below the siding) may reach. */
 constexpr float kMaxWainscot = kMaxWallHeight;
-enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3 };
-constexpr uint32_t kRoofStyleCount = 4;
+enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3, Gambrel = 4, Mansard = 5, Saltbox = 6, DutchGable = 7, Butterfly = 8 };
+constexpr uint32_t kRoofStyleCount = 9;
+/** Roof flags: ridge and hip caps, gutters along the eaves (with downspouts), a dormer (its walls drop to the roof below it), and a
+ * window in a dormer's front wall. */
+constexpr uint32_t kRoofRidgeCaps = 1u << 0;
+constexpr uint32_t kRoofGutters = 1u << 1;
+constexpr uint32_t kRoofDormer = 1u << 2;
+constexpr uint32_t kRoofDormerWindow = 1u << 3;
+constexpr uint32_t kRoofFlagMask = kRoofRidgeCaps | kRoofGutters | kRoofDormer | kRoofDormerWindow;
 
 /**
  * One record for every kind; each kind uses only some fields and sanitize() resets the rest, so equal objects
@@ -107,7 +114,8 @@ constexpr uint32_t kRoofStyleCount = 4;
  * - Door, Window: host wall, position.x offset of the opening's centre from the wall's start, position.y sill,
  *   size.x width, size.y height, finish (door leaf, or window frame), style (DoorStyle or WindowStyle).
  * - Roof: position (footprint centre at eave height), yawDegrees, size.x length along the ridge, size.z span,
- *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends).
+ *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits,
+ *   gutters and window trim), flags (kRoofRidgeCaps…). Roofs that overlap merge into one roof (doc/Roof.h).
  * - Item: model (catalog index, doc/Catalog.h), size (width, height, depth in metres), level, and either free (host 0: position
  *   x and z on the lot, position.y above the level's floor, yawDegrees) or on a wall (host: position.x offset along it, position.y
  *   above the floor of the wall's level, position.z ±1 for the side). See placeItem.
@@ -139,6 +147,8 @@ struct Object {
   float pitch = 0.0f;
   float overhang = 0.0f;
   uint32_t model = 0;
+  uint32_t finish3 = 0;
+  uint32_t flags = 0;
 
   glm::vec3 centre() const { return position + glm::vec3(0.0f, size.y * 0.5f, 0.0f); }
   bool isOpening() const { return kind == ObjectKind::Door || kind == ObjectKind::Window; }

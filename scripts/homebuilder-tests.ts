@@ -16,6 +16,7 @@ import {
   PROTOCOL_VERSION,
   PathEdging,
   PickKind,
+  RoofFlag,
   RoofStyle,
   WallView,
   drainEvents,
@@ -30,7 +31,7 @@ import {
   fitOpeningOffset,
   parsePlan,
   projectToScreen,
-  roofOverWalls,
+  dormerOn,
   snapPoint,
 } from '../modules-src/homebuilder/client/editor/plan'
 import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } from '../modules-src/homebuilder/client/editor/catalog'
@@ -86,7 +87,7 @@ test('finish keys and order match the C++ finish table', () => {
   assert.deepEqual(keys, finishes.map((finish) => finish.key))
 })
 
-test('object records round-trip through the 88-byte layout', () => {
+test('object records round-trip through the 96-byte layout', () => {
   const view = new DataView(new ArrayBuffer(OBJECT_RECORD_BYTES))
   const object = {
     ...emptyRecord(ObjectKind.Roof),
@@ -105,7 +106,10 @@ test('object records round-trip through the 88-byte layout', () => {
     pitch: 35,
     overhang: 0.5,
     model: 12,
+    finish3: 5,
+    flags: RoofFlag.RidgeCaps | RoofFlag.Gutters,
   }
+  assert.equal(OBJECT_RECORD_BYTES, 96)
   writeObjectRecord(view, 0, object)
   assert.deepEqual(readObjectRecord(view, 0), object)
 })
@@ -185,12 +189,6 @@ test('the plan helpers snap to wall ends, walls, angles and the grid', () => {
   assert.equal(fitOpeningOffset(wall, 0.1, 0.9), 0.5)
   assert.equal(fitOpeningOffset(wall, 1.5, 0.9), 1.5)
   assert.equal(fitOpeningOffset(wall, 9, 0.9), 2.5)
-  const roof = roofOverWalls(plan, 0)
-  assert.ok(roof)
-  assert.deepEqual(roof.size, [8.2, 0, 6.2])
-  assert.deepEqual(roof.position, [0, 3, 0])
-  assert.equal(roof.yaw, 0)
-  assert.equal(roofOverWalls(plan, 1), null)
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   assert.deepEqual(projectToScreen(identity, 0, 0, 0, 200, 100), [100, 50])
 })
@@ -623,4 +621,32 @@ test('decks line up with angled walls and are trimmed to stay out of the house',
   assert.ok(record.size[0] * record.size[2] > 3)
   // Rooms count as the house too.
   assert.ok(deckHitsHouse(deckCorners(freeDeck([10, 10], [12, 12]), plan)!, plan, 0, 0, () => true))
+})
+
+test('roof features parse and dormers sit on the slope below the ridge', () => {
+  const plan = parsePlan(JSON.stringify({
+    schema: 8,
+    objects: [
+      { id: 1, kind: 'roof', level: 0, position: [0, 3, 0], yaw: 0, length: 10, span: 8, pitch: 35, overhang: 0.5, style: 'gable', finish: 'roof-slate', gable: 'siding-white', trim: 'trim-white', features: ['gutters'] },
+      { id: 2, kind: 'roof', level: 0, position: [20, 3, 0], yaw: 0, length: 6, span: 6, pitch: 30, style: 'hip' },
+    ],
+  }))
+  const gable = plan?.records.find((object) => object.id === 1)
+  const hip = plan?.records.find((object) => object.id === 2)
+  assert.ok(gable && hip)
+  assert.equal(gable.flags, RoofFlag.Gutters)
+  assert.equal(hip.flags, RoofFlag.RidgeCaps)
+  assert.equal(hip.style, RoofStyle.Hip)
+  const rise = Math.tan((35 * Math.PI) / 180)
+  const normal: [number, number, number] = [0, 1, rise]
+  const dormer = dormerOn(gable, [1, 3.7, 3], normal)
+  assert.ok(dormer)
+  assert.equal(dormer.style, RoofStyle.Gable)
+  assert.equal(dormer.flags & RoofFlag.Dormer, RoofFlag.Dormer)
+  assert.equal(dormer.flags & RoofFlag.DormerWindow, RoofFlag.DormerWindow)
+  assert.equal(dormer.flags & RoofFlag.Gutters, RoofFlag.Gutters)
+  assert.equal(dormer.finish3, gable.finish3)
+  assert.ok(dormer.position[2] < 3)
+  assert.equal(dormerOn(gable, [1, 5.45, 0.5], normal), null)
+  assert.equal(dormerOn(gable, [1, 3.7, 3], [0, 1, 0]), null)
 })

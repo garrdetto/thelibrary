@@ -86,7 +86,7 @@ function swatchGroup(container: HTMLElement, items: readonly { id: string; name:
 
 export function createGarage(initial: CarLook, handlers: GarageHandlers): GarageScreens {
   const look: CarLook = { ...initial }
-  const settings: HeatSettings = { opponents: config.heat.defaultOpponents, level: 'local', damage: 'realistic' }
+  const settings: HeatSettings = { opponents: config.heat.defaultOpponents, level: config.heat.defaultLevel, damage: config.heat.defaultDamage }
   const garage = byId<HTMLElement>('screen-garage')
   const results = byId<HTMLElement>('screen-results')
   const form = byId<HTMLFormElement>('garage-form')

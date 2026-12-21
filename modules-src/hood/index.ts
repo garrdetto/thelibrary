@@ -1,6 +1,6 @@
 /** The Hood: a street of player-owned houses. The street view and each lot are separate scenes, so only one detailed lot is ever loaded. */
 import * as THREE from 'three/webgpu'
-import { App, Hud, createLighting, createPost, resolveQuality } from '../../engine'
+import { App, Hud, createLighting, createPost, prepareModuleTuning, resolveQuality } from '../../engine'
 import { config } from './config'
 import { claimLot, fetchStreet, type StreetInfo } from './src/net/Api'
 import { LocalLink, SocketLink, type LotLink } from './src/net/Link'
@@ -27,6 +27,8 @@ async function boot(): Promise<void> {
   const container = document.getElementById('stage')
   if (!container) throw new Error('Missing #stage')
   document.title = `${config.meta.title} · the library`
+  const tuning = await prepareModuleTuning(config.meta.id, { config })
+  if (!tuning.open) return
 
   const app = await App.create({ container, config: config.engine })
   const quality = resolveQuality(config.engine.quality, app.backend)

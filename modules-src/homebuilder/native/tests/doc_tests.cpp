@@ -155,7 +155,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":7") != std::string::npos);
+  CHECK(json.find("\"schema\":8") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -765,9 +765,10 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
         object = opening(ObjectKind::Door, hostId, 100.123457f, 3.876543f, 3.876543f, 3.876543f);
         object.style = static_cast<uint32_t>(DoorStyle::GarageCarriage);
       } else if (kind == ObjectKind::Roof) {
-        object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::Gable, 59.876543f, 1.456789f);
+        object = roof({-199.876543f, 59.876543f, -199.876543f}, 119.876543f, 119.876543f, RoofStyle::DutchGable, 59.876543f, 1.456789f);
         object.yawDegrees = 359.876543f;
         object.level = kMaxLevel;
+        object.flags = kRoofFlagMask;
       } else if (kind == ObjectKind::Path) {
         object.kind = ObjectKind::Path;
         object.size = glm::vec3(0.0f);
@@ -798,6 +799,7 @@ TEST_CASE("a full document of the largest records of any kind fits the byte limi
       object.name = std::string(kMaxNameBytes, '"');
       object.finish = longestFinish;
       object.finish2 = longestFinish;
+      object.finish3 = longestFinish;
       document.objects.push_back(object);
     }
     fillTerrain(document.lot);

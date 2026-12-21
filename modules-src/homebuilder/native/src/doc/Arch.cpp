@@ -9,22 +9,22 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "doc/ArchMesh.h"
 #include "doc/Deck.h"
 #include "doc/Path.h"
 #include "doc/Polygon.h"
+#include "doc/Roof.h"
 
 namespace hb::arch {
 
 namespace {
 
+using namespace mesh;
 using doc::Document;
 using doc::Object;
 using doc::ObjectKind;
 
-constexpr glm::vec3 kUp(0.0f, 1.0f, 0.0f);
 constexpr float kFrameWidth = 0.06f;
-constexpr float kRoofThickness = 0.14f;
-constexpr float kFlatRoofThickness = 0.22f;
 
 float cross2(glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; }
 glm::vec3 lift(glm::vec2 p, float y) { return {p.x, y, p.y}; }
@@ -42,74 +42,6 @@ const Finishes& finishes() {
   static const Finishes table;
   return table;
 }
-
-/** Appends triangles to a mesh, winding each one to face the given normal; UVs are in metres. */
-class Builder {
-public:
-  explicit Builder(MeshData& mesh) : mesh_(mesh) {}
-
-  void triangle(glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 normal) {
-    const glm::vec3 face = glm::cross(b - a, c - a);
-    if (glm::dot(face, face) < 1e-12f) return;
-    if (glm::dot(face, normal) < 0.0f) std::swap(b, c);
-    glm::vec3 tangent = std::abs(normal.y) > 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(kUp, normal));
-    const glm::vec3 bitangent = glm::cross(normal, tangent);
-    const uint32_t base = static_cast<uint32_t>(mesh_.vertices.size());
-    for (const glm::vec3& p : {a, b, c}) mesh_.vertices.push_back({p, normal, {glm::dot(p, tangent), glm::dot(p, bitangent)}});
-    mesh_.indices.insert(mesh_.indices.end(), {base, base + 1, base + 2});
-  }
-
-  void quad(glm::vec3 p, glm::vec3 u, glm::vec3 v, glm::vec3 normal) {
-    triangle(p, p + u, p + u + v, normal);
-    triangle(p, p + u + v, p + v, normal);
-  }
-
-  void polygon(const std::vector<glm::vec3>& points, glm::vec3 normal) {
-    if (points.size() < 3) return;
-    const glm::vec3 tangent = std::abs(normal.y) > 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(kUp, normal));
-    const glm::vec3 bitangent = glm::cross(normal, tangent);
-    std::vector<glm::vec2> flat;
-    flat.reserve(points.size());
-    for (const glm::vec3& p : points) flat.push_back({glm::dot(p, tangent), glm::dot(p, bitangent)});
-    for (const auto& t : geom::triangulate(flat)) triangle(points[t[0]], points[t[1]], points[t[2]], normal);
-  }
-
-  /** A box in a frame: world = origin + axisU·u + up·y + axisW·w, for lo ≤ (u, y, w) ≤ hi. */
-  void box(glm::vec3 origin, glm::vec3 axisU, glm::vec3 axisW, glm::vec3 lo, glm::vec3 hi) {
-    if (hi.x - lo.x < 1e-4f || hi.y - lo.y < 1e-4f || hi.z - lo.z < 1e-4f) return;
-    const auto at = [&](float u, float y, float w) { return origin + axisU * u + kUp * y + axisW * w; };
-    const glm::vec3 U = axisU * (hi.x - lo.x);
-    const glm::vec3 Y = kUp * (hi.y - lo.y);
-    const glm::vec3 W = axisW * (hi.z - lo.z);
-    quad(at(lo.x, lo.y, lo.z), Y, W, -axisU);
-    quad(at(hi.x, lo.y, lo.z), Y, W, axisU);
-    quad(at(lo.x, lo.y, lo.z), U, W, -kUp);
-    quad(at(lo.x, hi.y, lo.z), U, W, kUp);
-    quad(at(lo.x, lo.y, lo.z), U, Y, -axisW);
-    quad(at(lo.x, lo.y, hi.z), U, Y, axisW);
-  }
-
-private:
-  MeshData& mesh_;
-};
-
-/** Meshes keyed by finish, flushed into parts that share everything else. */
-struct PartSet {
-  std::map<uint32_t, MeshData> meshes;
-
-  Builder operator[](uint32_t finish) { return Builder(meshes[finish]); }
-
-  void flush(Model& model, const Part& prototype) {
-    for (auto& [finish, mesh] : meshes) {
-      if (mesh.empty()) continue;
-      Part part = prototype;
-      part.finish = finish;
-      part.mesh = std::move(mesh);
-      model.parts.push_back(std::move(part));
-    }
-    meshes.clear();
-  }
-};
 
 struct WallGeom {
   const Object* object = nullptr;
@@ -729,108 +661,6 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
   }
 }
 
-/** A roof surface with thickness: the top in one finish, the underside and edges in another. */
-void roofSlab(PartSet& set, uint32_t topFinish, uint32_t edgeFinish, const std::vector<glm::vec3>& top, float thickness) {
-  if (top.size() < 3) return;
-  glm::vec3 normal(0.0f);
-  for (size_t i = 0; i < top.size(); ++i) normal += glm::cross(top[i], top[(i + 1) % top.size()]);
-  if (glm::dot(normal, normal) < 1e-10f) return;
-  normal = glm::normalize(normal);
-  if (normal.y < 0.0f) normal = -normal;
-  glm::vec3 centre(0.0f);
-  for (const glm::vec3& p : top) centre += p;
-  centre /= static_cast<float>(top.size());
-  const glm::vec3 down = -kUp * thickness;
-  set[topFinish].polygon(top, normal);
-  std::vector<glm::vec3> bottom;
-  for (const glm::vec3& p : top) bottom.push_back(p + down);
-  Builder edges = set[edgeFinish];
-  edges.polygon(bottom, -normal);
-  for (size_t i = 0; i < top.size(); ++i) {
-    const glm::vec3 p = top[i];
-    const glm::vec3 q = top[(i + 1) % top.size()];
-    if (glm::length(q - p) < 1e-4f) continue;
-    glm::vec3 out = glm::cross(q - p, kUp);
-    if (glm::dot(out, out) < 1e-10f) continue;
-    out = glm::normalize(out);
-    if (glm::dot(out, (p + q) * 0.5f - centre) < 0.0f) out = -out;
-    edges.quad(p + down, q - p, -down, out);
-  }
-}
-
-void buildRoof(Model& model, const Object& roof) {
-  const Finishes& f = finishes();
-  float length = roof.size.x;
-  float span = roof.size.z;
-  float yaw = glm::radians(roof.yawDegrees);
-  const auto style = static_cast<doc::RoofStyle>(roof.style);
-  // Hips run their ridge along the longer side.
-  if (style == doc::RoofStyle::Hip && span > length) {
-    std::swap(length, span);
-    yaw += glm::half_pi<float>();
-  }
-  const glm::vec3 X(std::cos(yaw), 0.0f, -std::sin(yaw));
-  const glm::vec3 Z(std::sin(yaw), 0.0f, std::cos(yaw));
-  const glm::vec3 origin = roof.position;
-  const auto at = [&](float x, float y, float z) { return origin + X * x + kUp * y + Z * z; };
-  const float hl = length * 0.5f;
-  const float hs = span * 0.5f;
-  const float o = roof.overhang;
-  const float slope = std::tan(glm::radians(std::clamp(roof.pitch, 0.0f, doc::kMaxPitch)));
-  const float eave = -o * slope;
-  const float ridge = hs * slope;
-  PartSet set;
-  const uint32_t top = roof.finish;
-  const uint32_t trim = f.trim;
-  Builder gable = set[roof.finish2];
-  const auto twoSided = [&gable](const std::vector<glm::vec3>& points, glm::vec3 normal) {
-    gable.polygon(points, normal);
-    gable.polygon(points, -normal);
-  };
-
-  switch (style) {
-    case doc::RoofStyle::Gable:
-      roofSlab(set, top, trim, {at(-hl - o, ridge, 0.0f), at(hl + o, ridge, 0.0f), at(hl + o, eave, hs + o), at(-hl - o, eave, hs + o)}, kRoofThickness);
-      roofSlab(set, top, trim, {at(-hl - o, ridge, 0.0f), at(-hl - o, eave, -hs - o), at(hl + o, eave, -hs - o), at(hl + o, ridge, 0.0f)}, kRoofThickness);
-      if (ridge > 0.01f) {
-        twoSided({at(-hl, 0.0f, -hs), at(-hl, 0.0f, hs), at(-hl, ridge, 0.0f)}, -X);
-        twoSided({at(hl, 0.0f, -hs), at(hl, 0.0f, hs), at(hl, ridge, 0.0f)}, X);
-      }
-      break;
-    case doc::RoofStyle::Hip: {
-      const float r = std::max(0.0f, hl - hs);
-      const float e = hs + o;
-      const float l = hl + o;
-      roofSlab(set, top, trim, {at(-l, eave, e), at(l, eave, e), at(r, ridge, 0.0f), at(-r, ridge, 0.0f)}, kRoofThickness);
-      roofSlab(set, top, trim, {at(l, eave, -e), at(-l, eave, -e), at(-r, ridge, 0.0f), at(r, ridge, 0.0f)}, kRoofThickness);
-      roofSlab(set, top, trim, {at(l, eave, e), at(l, eave, -e), at(r, ridge, 0.0f)}, kRoofThickness);
-      roofSlab(set, top, trim, {at(-l, eave, -e), at(-l, eave, e), at(-r, ridge, 0.0f)}, kRoofThickness);
-      break;
-    }
-    case doc::RoofStyle::Shed: {
-      const float rise = span * slope;
-      roofSlab(set, top, trim, {at(-hl - o, rise + o * slope, -hs - o), at(hl + o, rise + o * slope, -hs - o), at(hl + o, eave, hs + o), at(-hl - o, eave, hs + o)},
-        kRoofThickness);
-      if (rise > 0.01f) {
-        twoSided({at(-hl, 0.0f, hs), at(-hl, 0.0f, -hs), at(-hl, rise, -hs)}, -X);
-        twoSided({at(hl, 0.0f, hs), at(hl, 0.0f, -hs), at(hl, rise, -hs)}, X);
-        twoSided({at(-hl, 0.0f, -hs), at(hl, 0.0f, -hs), at(hl, rise, -hs), at(-hl, rise, -hs)}, -Z);
-      }
-      break;
-    }
-    case doc::RoofStyle::Flat:
-      roofSlab(set, top, trim, {at(-hl - o, kFlatRoofThickness, -hs - o), at(hl + o, kFlatRoofThickness, -hs - o), at(hl + o, kFlatRoofThickness, hs + o),
-        at(-hl - o, kFlatRoofThickness, hs + o)}, kFlatRoofThickness);
-      break;
-  }
-
-  Part prototype;
-  prototype.owner = roof.id;
-  prototype.level = roof.level;
-  prototype.role = Role::Roof;
-  set.flush(model, prototype);
-}
-
 void buildFloors(Model& model, const Room& room) {
   const Finishes& f = finishes();
   if (room.polygon.size() < 3) return;
@@ -1134,9 +964,9 @@ Model build(const Document& document) {
   for (const Room& room : model.rooms) buildFloors(model, room);
   size_t deckVertices = 0;
   for (const Object& object : document.objects) {
-    if (object.kind == ObjectKind::Roof) buildRoof(model, object);
     if (object.kind == ObjectKind::Deck) buildDeck(model, object, document, deckVertices);
   }
+  buildRoofs(model, document);
   buildPaths(model, document);
   return model;
 }

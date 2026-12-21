@@ -8,6 +8,13 @@ export type Damage = Record<Zone, number>
 export type Controls = { thr: boolean | number; brk: boolean | number; steer: number }
 export type SideMode = 'hard' | 'room' | null
 
+/**
+ * An AI car's racing line (`telemetry.ts`): lateral position (m), recorded speed (m/s, null for a geometry line that is
+ * driven at the grip limit), throttle (0..1, where the lap was on the gas) and path radius (m) every metre of track distance, the lap it came from (s), and `k`, a
+ * scale on its speeds (baseline laps scaled to the record board's pace; 1 for the player's own laps).
+ */
+export type RaceLine = { id: string; lapTime: number; source: 'player' | 'baseline'; lat: Float32Array; v: Float32Array | null; thr: Float32Array | null; r: Float32Array; k: number }
+
 /** Everything the classic `Car` carried that the simulation reads or writes. Field names are kept for the port. */
 export type SimCar = {
   id: string
@@ -60,6 +67,12 @@ export type SimCar = {
   passFrac?: number
   /** Asphalt racing line: the share of the line's grip-limit speed this car has found it can hold the apron at (`RAIL_HOLD`). */
   lineK?: number
+  /** The racing line this AI car drives (asphalt, next model) and its speed multiplier on the line's speeds (`LINE_SKILL`). */
+  rl?: RaceLine
+  lineSkill?: number
+  /** Stuck recovery: seconds left of the reverse-and-re-angle move, and tries since the car last got going. */
+  recoverT?: number
+  recoverN?: number
   /** The Setup Lab's car on the track test (`railDynamics.ts`): when set, it replaces both vehicle models. */
   rail?: RailState
 }

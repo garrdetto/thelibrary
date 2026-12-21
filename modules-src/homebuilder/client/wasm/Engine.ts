@@ -1,7 +1,7 @@
 import createHomeBuilder from '../../wasm/homebuilder.mjs'
 import type { HomeBuilderWasm } from '../../wasm/homebuilder.mjs'
 import wasmUrl from '../../wasm/homebuilder.wasm?url'
-import { CommandType, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readPick, writeInput } from './Protocol'
+import { CommandType, OBJECT_RECORD_BYTES, PROTOCOL_VERSION, RecordWriter, drainEvents, encode, readObjectRecord, readPick, writeInput } from './Protocol'
 import type { EngineEvent, GradeStroke, InputDeltas, LawnSettings, ObjectRecord, PickHit } from './Protocol'
 
 export type Quality = 'low' | 'high' | 'ultra'
@@ -210,6 +210,18 @@ export class Engine {
     const height = this.wasm._hb_ceiling(level, x, z)
     this.dispatch()
     return height > 0 ? height : null
+  }
+
+  /** Roofs that would cover `level`'s floor in `style`, split into rectangles that merge (nothing is added to the project). */
+  autoRoof(level: number, style: number): ObjectRecord[] {
+    const count = this.wasm._hb_auto_roof(level, style)
+    const pointer = this.wasm._hb_auto_roof_data()
+    const heap = this.wasm.HEAPU8
+    const data = new DataView(heap.buffer.slice(heap.byteOffset + pointer, heap.byteOffset + pointer + count * OBJECT_RECORD_BYTES))
+    const roofs: ObjectRecord[] = []
+    for (let i = 0; i < count; i++) roofs.push({ ...readObjectRecord(data, i * OBJECT_RECORD_BYTES), id: 0 })
+    this.dispatch()
+    return roofs
   }
 
   rooms(): RoomLabel[] {
