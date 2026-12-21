@@ -3,7 +3,7 @@
  * The vertex shader takes the thin-instance matrix (`world0`..`world3`) and a per-instance `instanceColor` (rgb tint, alpha = wind phase),
  * and bends everything above a height threshold with the wind in world space, so roots and trunk bases stay put. The fragment shader
  * alpha-tests leaf cards (`discard` under 0.3) and lights them the way the scene's standard materials are lit: the sun or moon with its
- * shadow map, the hemispheric sky, the scene ambient, the lamps among a mesh's first four lights and exponential fog. Written twice,
+ * shadow map (or the cascaded maps, picked by distance as Babylon's materials pick them), the hemispheric sky, the scene ambient, the lamps among a mesh's first four lights and exponential fog. Written twice,
  * GLSL for WebGL2 and WGSL for WebGPU.
  */
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -12,7 +12,6 @@ import { Effect } from '@babylonjs/core/Materials/effect'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Light } from '@babylonjs/core/Lights/light'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -23,6 +22,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
 
 export const ALPHA_CUTOFF = 0.3
+const FORWARD = new Vector3(0, 0, 1)
+const BACK = new Vector3(0, 0, -1)
 const SHADER = 'rrFoliage'
 
 Effect.ShadersStore[`${SHADER}VertexShader`] = /* glsl */ `
@@ -84,7 +85,11 @@ void main() {
   vec3 local = vec3(position.x * shape.x, position.y * keep, position.z * shape.x);
   vec4 worldPos = finalWorld * vec4(local, 1.0);
   vPositionFromLight = lightMatrix * worldPos;
+#ifdef REVERSEDEPTH
+  vDepthMetric = (-vPositionFromLight.z + depthValues.x) / depthValues.y;
+#else
   vDepthMetric = (vPositionFromLight.z + depthValues.x) / depthValues.y;
+#endif
   float lift = max(position.y - wind.x, 0.0) * wind.y;
   float weight = lift * lift * keep;
   float stretch = length(finalWorld[1].xyz);
@@ -119,7 +124,18 @@ varying float vDepthMetric;
 varying vec2 vUV;
 uniform sampler2D diffuseSampler;
 #endif
+#ifdef CASCADED
+uniform highp sampler2DArray shadowSampler;
+uniform mat4 cascade0;
+uniform mat4 cascade1;
+uniform mat4 cascade2;
+uniform vec4 cascadeZ;
+uniform vec3 cascadeLayer;
+uniform vec3 cameraForward;
+uniform vec2 depthValues;
+#else
 uniform sampler2D shadowSampler;
+#endif
 uniform vec3 cameraPosition;
 uniform vec4 shape;
 uniform vec3 sunDir;
@@ -137,6 +153,42 @@ uniform vec4 shadowInfo;
 uniform vec4 vFogInfos;
 uniform vec3 vFogColor;
 #endif
+#ifdef CASCADED
+float storedAt(ivec2 c, int layer) {
+#ifdef SHADOWFLOAT
+  return texelFetch(shadowSampler, ivec3(c, layer), 0).x;
+#else
+  return dot(texelFetch(shadowSampler, ivec3(c, layer), 0), vec4(1.0 / (255.0 * 255.0 * 255.0), 1.0 / (255.0 * 255.0), 1.0 / 255.0, 1.0));
+#endif
+}
+float cascadeLookup(mat4 m, float layer) {
+  vec4 p = m * vec4(vPositionW, 1.0);
+  vec2 uv = 0.5 * p.xy / p.w + vec2(0.5);
+#ifdef REVERSEDEPTH
+  float depth = clamp((-p.z + depthValues.x) / depthValues.y, 0.0, 1.0);
+#else
+  float depth = clamp((p.z + depthValues.x) / depthValues.y, 0.0, 1.0);
+#endif
+  vec2 size = vec2(textureSize(shadowSampler, 0).xy);
+  vec2 texel = uv * size - vec2(0.5);
+  vec2 base = floor(texel);
+  vec2 f = texel - base;
+  ivec2 top = ivec2(size) - ivec2(1);
+  ivec2 b = ivec2(base);
+  int l = int(layer);
+  float lit = (1.0 - f.x) * (1.0 - f.y) * (depth > storedAt(clamp(b, ivec2(0), top), l) ? 0.0 : 1.0);
+  lit += f.x * (1.0 - f.y) * (depth > storedAt(clamp(b + ivec2(1, 0), ivec2(0), top), l) ? 0.0 : 1.0);
+  lit += (1.0 - f.x) * f.y * (depth > storedAt(clamp(b + ivec2(0, 1), ivec2(0), top), l) ? 0.0 : 1.0);
+  lit += f.x * f.y * (depth > storedAt(clamp(b + ivec2(1, 1), ivec2(0), top), l) ? 0.0 : 1.0);
+  return mix(shadowInfo.x, 1.0, lit);
+}
+float shadowTerm() {
+  float z = dot(vPositionW - cameraPosition, cameraForward);
+  if (z > cascadeZ.z) return 1.0;
+  float s = z <= cascadeZ.x ? cascadeLookup(cascade0, cascadeLayer.x) : (z <= cascadeZ.y ? cascadeLookup(cascade1, cascadeLayer.y) : cascadeLookup(cascade2, cascadeLayer.z));
+  return mix(s, 1.0, smoothstep(cascadeZ.z * 0.85, cascadeZ.z, z));
+}
+#else
 float shadowTerm() {
   vec3 clip = vPositionFromLight.xyz / vPositionFromLight.w;
   vec2 uv = 0.5 * clip.xy + vec2(0.5);
@@ -151,6 +203,7 @@ float shadowTerm() {
   float mask = smoothstep(1.0 - shadowInfo.z, 1.00000012, clamp(dot(clip.xy, clip.xy), 0.0, 1.0));
   return mix(esm, 1.0, mask);
 }
+#endif
 vec3 lamp(vec4 at, vec3 color, vec3 n) {
   vec3 to = at.xyz - vPositionW;
   float reach = max(0.0, 1.0 - length(to) / at.w);
@@ -250,7 +303,11 @@ fn main(input: VertexInputs) -> FragmentInputs {
   var worldPos = finalWorld * vec4f(local, 1.0);
   let fromLight = uniforms.lightMatrix * worldPos;
   vertexOutputs.vPositionFromLight = fromLight;
+#ifdef REVERSEDEPTH
+  vertexOutputs.vDepthMetric = (-fromLight.z + uniforms.depthValues.x) / uniforms.depthValues.y;
+#else
   vertexOutputs.vDepthMetric = (fromLight.z + uniforms.depthValues.x) / uniforms.depthValues.y;
+#endif
   let lift = max(position.y - uniforms.wind.x, 0.0) * uniforms.wind.y;
   let weight = lift * lift * keep;
   let stretch = length(finalWorld[1].xyz);
@@ -287,7 +344,18 @@ var diffuseSamplerSampler: sampler;
 var diffuseSampler: texture_2d<f32>;
 #endif
 var shadowSamplerSampler: sampler;
+#ifdef CASCADED
+var shadowSampler: texture_2d_array<f32>;
+uniform cascade0: mat4x4f;
+uniform cascade1: mat4x4f;
+uniform cascade2: mat4x4f;
+uniform cascadeZ: vec4f;
+uniform cascadeLayer: vec3f;
+uniform cameraForward: vec3f;
+uniform depthValues: vec2f;
+#else
 var shadowSampler: texture_2d<f32>;
+#endif
 uniform cameraPosition: vec3f;
 uniform shape: vec4f;
 uniform sunDir: vec3f;
@@ -305,7 +373,52 @@ uniform shadowInfo: vec4f;
 uniform vFogInfos: vec4f;
 uniform vFogColor: vec3f;
 #endif
-fn shadowTerm(fromLight: vec4f, depthMetric: f32) -> f32 {
+#ifdef CASCADED
+fn storedAt(c: vec2i, layer: i32) -> f32 {
+#ifdef SHADOWFLOAT
+  return textureLoad(shadowSampler, c, layer, 0).x;
+#else
+  return dot(textureLoad(shadowSampler, c, layer, 0), vec4f(1.0 / (255.0 * 255.0 * 255.0), 1.0 / (255.0 * 255.0), 1.0 / 255.0, 1.0));
+#endif
+}
+fn cascadeLookup(m: mat4x4f, layer: f32, positionW: vec3f) -> f32 {
+  let p = m * vec4f(positionW, 1.0);
+  let uv = 0.5 * p.xy / p.w + vec2f(0.5);
+#ifdef REVERSEDEPTH
+  let depth = clamp((-p.z + uniforms.depthValues.x) / uniforms.depthValues.y, 0.0, 1.0);
+#else
+  let depth = clamp((p.z + uniforms.depthValues.x) / uniforms.depthValues.y, 0.0, 1.0);
+#endif
+  let size = vec2f(textureDimensions(shadowSampler, 0));
+  let texel = uv * size - vec2f(0.5);
+  let base = floor(texel);
+  let f = texel - base;
+  let top = vec2i(size) - vec2i(1);
+  let b = vec2i(base);
+  let l = i32(layer);
+  var lit = (1.0 - f.x) * (1.0 - f.y) * select(1.0, 0.0, depth > storedAt(clamp(b, vec2i(0), top), l));
+  lit = lit + f.x * (1.0 - f.y) * select(1.0, 0.0, depth > storedAt(clamp(b + vec2i(1, 0), vec2i(0), top), l));
+  lit = lit + (1.0 - f.x) * f.y * select(1.0, 0.0, depth > storedAt(clamp(b + vec2i(0, 1), vec2i(0), top), l));
+  lit = lit + f.x * f.y * select(1.0, 0.0, depth > storedAt(clamp(b + vec2i(1, 1), vec2i(0), top), l));
+  return mix(uniforms.shadowInfo.x, 1.0, lit);
+}
+fn shadowTerm(fromLight: vec4f, depthMetric: f32, positionW: vec3f) -> f32 {
+  let z = dot(positionW - uniforms.cameraPosition, uniforms.cameraForward);
+  if (z > uniforms.cascadeZ.z) {
+    return 1.0;
+  }
+  var s = 1.0;
+  if (z <= uniforms.cascadeZ.x) {
+    s = cascadeLookup(uniforms.cascade0, uniforms.cascadeLayer.x, positionW);
+  } else if (z <= uniforms.cascadeZ.y) {
+    s = cascadeLookup(uniforms.cascade1, uniforms.cascadeLayer.y, positionW);
+  } else {
+    s = cascadeLookup(uniforms.cascade2, uniforms.cascadeLayer.z, positionW);
+  }
+  return mix(s, 1.0, smoothstep(uniforms.cascadeZ.z * 0.85, uniforms.cascadeZ.z, z));
+}
+#else
+fn shadowTerm(fromLight: vec4f, depthMetric: f32, positionW: vec3f) -> f32 {
   let clip = fromLight.xyz / fromLight.w;
   let uv = 0.5 * clip.xy + vec2f(0.5);
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
@@ -321,6 +434,7 @@ fn shadowTerm(fromLight: vec4f, depthMetric: f32) -> f32 {
   let mask = smoothstep(1.0 - uniforms.shadowInfo.z, 1.00000012, clamp(dot(clip.xy, clip.xy), 0.0, 1.0));
   return mix(esm, 1.0, mask);
 }
+#endif
 fn lamp(at: vec4f, color: vec3f, n: vec3f, positionW: vec3f) -> vec3f {
   let to = at.xyz - positionW;
   let reach = max(0.0, 1.0 - length(to) / at.w);
@@ -347,7 +461,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), uniforms.shape.y));
   var shadow = 1.0;
   if (uniforms.shadowInfo.w * uniforms.shape.w > 0.5) {
-    shadow = shadowTerm(fragmentInputs.vPositionFromLight, fragmentInputs.vDepthMetric);
+    shadow = shadowTerm(fragmentInputs.vPositionFromLight, fragmentInputs.vDepthMetric, fragmentInputs.vPositionW);
   }
   let facing = dot(n, -uniforms.sunDir);
   var light = uniforms.sunColor * (max(facing, 0.0) + max(-facing, 0.0) * uniforms.shape.z) * shadow;
@@ -415,7 +529,17 @@ const MAX_LIGHTS = 4
 const UNIFORMS = [
   'world', 'viewProjection', 'cameraPosition', 'time', 'wind', 'windDir', 'fade', 'shape', 'lightMatrix', 'depthValues',
   'sunDir', 'sunColor', 'skyDir', 'skyColor', 'groundColor', 'ambient', 'point0', 'point0Color', 'point1', 'point1Color', 'shadowInfo', 'wearArea',
+  'cascade0', 'cascade1', 'cascade2', 'cascadeZ', 'cascadeLayer', 'cameraForward',
 ]
+/** The cascades the foliage reads; with more, the ground past the third goes unshadowed on grass and leaves. */
+const FOLIAGE_CASCADES = 3
+
+/** The part of Babylon's cascaded generator the foliage reads. Its split distances are private, so they are read by name. */
+interface Cascades {
+  numCascades: number
+  getCascadeTransformMatrix(index: number): Nullable<Matrix>
+  _viewSpaceFrustumsZ?: number[]
+}
 
 /** Builds the foliage materials and feeds them the clock and the scene's lights once a frame. */
 export class FoliageShading {
@@ -437,6 +561,10 @@ export class FoliageShading {
   private readonly lightMatrix = Matrix.Identity()
   private readonly depthValues = new Vector2(1, 2)
   private readonly shadowInfo = new Vector4(0.6, 60, 0.25, 1)
+  private readonly cascadeMatrices = [Matrix.Identity(), Matrix.Identity(), Matrix.Identity()]
+  private readonly cascadeZ = new Vector4(0, 0, 0, 0)
+  private readonly cascadeLayer = new Vector3(0, 1, 2)
+  private readonly cameraForward = new Vector3(0, 0, 1)
   private readonly wgsl: boolean
   private shadowTexture: Nullable<BaseTexture> = null
   private observer: Nullable<Observer<Scene>>
@@ -473,6 +601,8 @@ export class FoliageShading {
       samplers.push('wearSampler')
     }
     if (this.ctx.shadows.getShadowMap()?.textureType !== Constants.TEXTURETYPE_UNSIGNED_BYTE) defines.push('#define SHADOWFLOAT')
+    if (this.cascades()) defines.push('#define CASCADED')
+    if (this.ctx.engine.useReverseDepthBuffer) defines.push('#define REVERSEDEPTH')
     if (this.scene.imageProcessingConfiguration.applyByPostProcess) defines.push('#define LINEAROUT')
     const mat = new FoliageMaterial(`rr-foliage-${name}`, this.scene, SHADER, {
       attributes,
@@ -508,6 +638,12 @@ export class FoliageShading {
     mat.setMatrix('lightMatrix', this.lightMatrix)
     mat.setVector2('depthValues', this.depthValues)
     mat.setVector4('shadowInfo', this.shadowInfo)
+    mat.setMatrix('cascade0', this.cascadeMatrices[0])
+    mat.setMatrix('cascade1', this.cascadeMatrices[1])
+    mat.setMatrix('cascade2', this.cascadeMatrices[2])
+    mat.setVector4('cascadeZ', this.cascadeZ)
+    mat.setVector3('cascadeLayer', this.cascadeLayer)
+    mat.setVector3('cameraForward', this.cameraForward)
     mat.setFloat('time', this.time)
     if (this.shadowTexture) mat.setTexture('shadowSampler', this.shadowTexture)
     if (wear) {
@@ -536,14 +672,18 @@ export class FoliageShading {
     this.groundColor.set(sky.groundColor.r * skyPower, sky.groundColor.g * skyPower, sky.groundColor.b * skyPower)
     this.pickLamps()
     const shadows = ctx.shadows
-    // Cascaded shadows (`core/CascadedShadows.ts`) keep their cascades in a texture array this shader can't read, so
-    // grass and leaves go unshadowed with them and the sampler gets a one-texel stand-in.
-    const cascaded = 'numCascades' in shadows
-    const map = cascaded ? this.standIn() : shadows.getShadowMapForRendering()
+    const map = shadows.getShadowMapForRendering()
     this.lightMatrix.copyFrom(shadows.getTransformMatrix())
     const camera = scene.activeCamera
     if (camera) this.depthValues.set(sun.getDepthMinZ(camera), sun.getDepthMinZ(camera) + sun.getDepthMaxZ(camera))
-    this.shadowInfo.set(shadows.getDarkness(), shadows.depthScale, shadows.frustumEdgeFalloff, map && !cascaded && sun.shadowEnabled && scene.shadowsEnabled ? 1 : 0)
+    // Cascaded shadows (`core/CascadedShadows.ts`) keep their cascades in a texture array: the shader picks the cascade by
+    // the fragment's distance along the view, as Babylon's own materials do, and reads it with a 2x2 filter.
+    const cascades = this.cascades()
+    if (cascades && camera) {
+      camera.getDirectionToRef(scene.useRightHandedSystem ? BACK : FORWARD, this.cameraForward)
+      this.readCascades(cascades)
+    }
+    this.shadowInfo.set(shadows.getDarkness(), shadows.depthScale, shadows.frustumEdgeFalloff, map && sun.shadowEnabled && scene.shadowsEnabled ? 1 : 0)
     const swap = map !== this.shadowTexture
     this.shadowTexture = map
     const ambient = scene.ambientColor
@@ -555,11 +695,23 @@ export class FoliageShading {
     }
   }
 
-  private standInTexture: RawTexture | null = null
+  private cascades(): Cascades | null {
+    const shadows = this.ctx.shadows as unknown as Partial<Cascades>
+    return typeof shadows.numCascades === 'number' && typeof shadows.getCascadeTransformMatrix === 'function' ? (shadows as Cascades) : null
+  }
 
-  private standIn(): RawTexture {
-    if (!this.standInTexture) this.standInTexture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, this.scene, false, false)
-    return this.standInTexture
+  private readCascades(cascades: Cascades): void {
+    const count = Math.min(FOLIAGE_CASCADES, cascades.numCascades)
+    const splits = cascades._viewSpaceFrustumsZ ?? []
+    const z = [0, 0, 0]
+    for (let i = 0; i < FOLIAGE_CASCADES; i++) {
+      const at = Math.min(i, count - 1)
+      const m = cascades.getCascadeTransformMatrix(at)
+      if (m) this.cascadeMatrices[i].copyFrom(m)
+      z[i] = splits[at] ?? 0
+    }
+    this.cascadeZ.set(z[0], z[1], z[2], count)
+    this.cascadeLayer.set(0, Math.min(1, count - 1), Math.min(2, count - 1))
   }
 
   /** The point lights among the probe mesh's first four light sources: the lamps a standard material on that mesh would use. */

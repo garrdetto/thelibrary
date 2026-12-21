@@ -22,6 +22,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShadowLayers } from './ShadowLayers'
+import { softenCascadeShadows } from './SoftCascades'
 
 export interface CascadeOptions {
   /** How far in front of the camera shadows are drawn, metres. */
@@ -50,8 +51,10 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
   csm.autoCalcDepthBounds = false
   csm.depthClamp = true
   // Unfiltered: with the reversed depth buffer on WebGPU, Babylon's filtered modes (PCF, PCSS) drew no shade at all in
-  // Life Sim (checked in Chrome on 2026-12-21), so the cascades are sampled directly. The bias is small because the
+  // Life Sim (checked in Chrome on 2026-12-21), so the cascades are sampled directly, through a 3x3 texel filter of our
+  // own (`SoftCascades.ts`) so the edges stay soft. The bias is small because the
   // casters' bounds are kept to a box round the camera (below), so the depth range is short enough for this bias.
+  softenCascadeShadows()
   csm.filter = ShadowGenerator.FILTER_NONE
   csm.bias = 0.0005
   csm.normalBias = 0.012
