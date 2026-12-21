@@ -22,6 +22,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Racing (Max Secure Circuit, Oval Speedway) and pool | `src/components/Racing.tsx`, `server/racing-engine.mjs` | `docs/agents/racing.md` |
 | Music player and radio | `src/components/music/` | `docs/agents/music.md` |
 | GSPro Analyzer | `src/components/gspro/`, `src/lib/gspro/` | `docs/agents/gspro.md` |
+| Sports quant desk (admin; simulated or real ESPN board, paper tickets) | `src/components/sports-desk/`, `src/lib/sports-desk/` | `docs/agents/sports-desk.md` |
 | Genealogy (owner switch, admin only) | `src/components/genealogy/`, `src/lib/genealogy/`, `src/server/genealogy/` | `docs/agents/genealogy.md` |
 | Lens Creator | `src/components/LensCreator.tsx`, `src/lib/lens-*.ts` | `docs/agents/lens.md` |
 | Life Sim and the Montello builder | `modules-src/foxlake/`, `modules-src/tello/`, `src/components/world/` | `docs/agents/modules/lifesim.md` |

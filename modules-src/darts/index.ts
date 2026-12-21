@@ -1,6 +1,7 @@
 /** Darts entry: boots the shared engine, builds the pub and board, locks the camera to the thrower's eye, wires the throw gesture to a local or online session, plays every dart's flight, keeps the overlay in step, answers the chat's room requests and frees everything on pagehide. */
 import * as THREE from 'three/webgpu'
-import { App, HubBridge, Scores, applyEnvironment, createLighting, createPost, mountGraphicsSettings, resolveQuality } from '../../engine'
+import { App, HubBridge, Scores, applyEnvironment, createLighting, createPost, mountGraphicsSettings, prepareModuleTuning, resolveQuality } from '../../engine'
+import { CPU_STEADINESS } from './shared/Cpu'
 import { config } from './config'
 import { initEmbedFull } from '../_shared/embed-full.js'
 import { DartsSocket, roomInfo } from './net/Socket'
@@ -188,6 +189,8 @@ async function boot(): Promise<void> {
   const container = byId<HTMLDivElement>('stage')
   document.title = `${config.meta.title} · the library`
   const settingsLoad = loadDartsSettings()
+  const tuning = await prepareModuleTuning(config.meta.id, { config, cpu: CPU_STEADINESS })
+  if (!tuning.open) return
 
   const app = await App.create({ container, config: config.engine })
   if (app.backend === 'webgpu') {
