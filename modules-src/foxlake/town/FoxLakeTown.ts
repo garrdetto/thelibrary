@@ -61,6 +61,7 @@ import { findMainStreet, type StreetSpot } from '../lake/Spawn'
 import type { LakeSite } from '../lake/LakeSite'
 import { LAKE_COUNTRY_MESHES, LAKE_COUNTRY_REACH, TOWN_OFFSET, headingToTownYaw, sceneToTown, townToScene } from '../region'
 import { Places } from '../places/Places'
+import { FOX_LAKE_LOOK, FOX_LAKE_SHADOWED_LOOK } from '../look'
 
 const STEP = 1 / 60
 /**
@@ -170,7 +171,7 @@ export class FoxLakeTown implements GameExtension {
       saveDetail(this.level)
       this.applyDetail()
     },
-    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges, farther, with more grass, trees and glow.',
+    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges and sun shadows, farther, with more grass, trees and glow.',
   }
   private readonly casino = new CasinoHost()
   private casinoMounted = false
@@ -254,7 +255,10 @@ export class FoxLakeTown implements GameExtension {
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
     host.ctx.pipeline.fxaaEnabled = d.msaa < 2
-    if (this.opts.shadows) host.ctx.shadowLayers.setEnabled(d.shadows)
+    if (this.opts.shadows) {
+      host.ctx.shadowLayers.setEnabled(d.shadows)
+      host.lighting.setLook(d.shadows ? FOX_LAKE_SHADOWED_LOOK : FOX_LAKE_LOOK)
+    }
     this.culler.update(0, host.ctx.camera.globalPosition, true)
   }
 

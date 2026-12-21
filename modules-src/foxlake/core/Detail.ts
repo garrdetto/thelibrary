@@ -9,7 +9,7 @@
  *
  * High is the sharp picture: edges smoothed with 4x multisampling (MSAA) like Home Builder's, grass out to 140 % of its
  * usual reach (about 118 m) and full trees kept to 160 m with low trees out to 820 m, just inside where town cells are
- * switched off.
+ * switched off, with cascaded sun shadows (soft-edged, on the grass and leaves too) and a stronger sun.
  */
 
 export type DetailLevel = 'standard' | 'high'
@@ -27,7 +27,7 @@ export interface DetailSettings {
   bloom: boolean
   /** Multisampled edges: 4 on High (the blur filter is then off), 1 on Standard (the blur filter smooths edges instead). */
   msaa: number
-  /** Cascaded sun shadows, where the page was started with them (`?shadows=on` while they are tuned). */
+  /** Cascaded sun shadows and the sunlit look that goes with them (`?shadows=off` leaves them out for one visit). */
   shadows: boolean
   /** Texture size other people's tailored clothes are painted at. */
   crowdCloth: number

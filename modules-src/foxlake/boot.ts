@@ -15,7 +15,8 @@ import { isValidVehicleRecord, registerCustomVehicles, type CustomVehicleRecord 
 import { isValidRecord, registerCustomItems, type CustomItemRecord } from '../maplestreet/shared/CustomItems'
 import { forLifeSim } from './vehicles/LifeSimVehicles'
 import { applyPublishedTuning, fetchTuning } from './vehicles/TuningClient'
-import { FOX_LAKE_CASCADE_MAP, FOX_LAKE_LOOK, FOX_LAKE_SHADOWS, FOX_LAKE_SHADOW_DARKNESS, FOX_LAKE_SHADOW_MAP, FOX_LAKE_SUNLIT } from './look'
+import { FOX_LAKE_CASCADE_MAP, FOX_LAKE_LOOK, FOX_LAKE_SHADOWED_LOOK, FOX_LAKE_SHADOWS, FOX_LAKE_SHADOW_MAP } from './look'
+import { DETAIL, loadDetail } from './core/Detail'
 import { setShadowProxies } from './fp/core/Geo'
 import { loadMap } from '../tello/data/MapData'
 import { WORLD_EDITS_VERSION, WORLD_ID, emptyEdits, type WorldEdits } from '../tello/edits/WorldEdits'
@@ -211,8 +212,9 @@ async function boot(options: MontelloBoot): Promise<void> {
   const solo = trucking || new URLSearchParams(location.search).has('solo')
   let roomCode: string | null = null
   let inviteRequested = false
-  // `?shadows=on` (testing only): cascaded sun shadows on High detail, with the reversed depth buffer kept.
-  const shadows = FOX_LAKE_SHADOWS || new URLSearchParams(location.search).get('shadows') === 'on'
+  // Cascaded sun shadows on High detail, with the reversed depth buffer kept; `?shadows=off` leaves them out for one visit.
+  const shadows = FOX_LAKE_SHADOWS && new URLSearchParams(location.search).get('shadows') !== 'off'
+  const startLook = shadows && DETAIL[loadDetail()].shadows ? FOX_LAKE_SHADOWED_LOOK : FOX_LAKE_LOOK
   const town = new FoxLakeTown({
     name,
     color: tagColor(name),
@@ -233,7 +235,7 @@ async function boot(options: MontelloBoot): Promise<void> {
     else inviteRequested = true
   })
   setShadowProxies(shadows)
-  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: shadows ? { ...FOX_LAKE_LOOK, ...FOX_LAKE_SUNLIT, shadowDarkness: FOX_LAKE_SHADOW_DARKNESS } : FOX_LAKE_LOOK, tailored: true, shadowMapSize: shadows ? FOX_LAKE_CASCADE_MAP : FOX_LAKE_SHADOW_MAP, shadows, cascadedShadows: shadows, reverseDepth: true })
+  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: startLook, tailored: true, shadowMapSize: shadows ? FOX_LAKE_CASCADE_MAP : FOX_LAKE_SHADOW_MAP, shadows, cascadedShadows: shadows, reverseDepth: true })
   window.__foxlake = { game, town }
   await game.start()
 }
