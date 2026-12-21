@@ -1,7 +1,9 @@
 import { LoaderCircle, Zap } from 'lucide-react'
+import { SPORT_GROUPS } from '@/lib/sports-desk/fair/leagues'
 import { SPORTS, SPORT_IDS } from '@/lib/sports-desk/sports'
 import type { ComboRequest, Objective, SportId, StateMode } from '@/lib/sports-desk/types'
 import { count, money, pct } from './format'
+import { MORE_LEAGUES } from './MoreBoards'
 
 export interface SportCounts { open: number; live: number; volume: number }
 
@@ -14,6 +16,8 @@ interface Props {
   note: string | null
   onChange: (next: Partial<ComboRequest>) => void
   onGenerate: () => void
+  more: string | null
+  onMore: (league: string) => void
 }
 
 const MODES: { id: StateMode; label: string }[] = [
@@ -82,7 +86,7 @@ function PayoutRange({ low, high, onChange }: { low: number; high: number; onCha
   </div>
 }
 
-export function ControlRail({ request, counts, eligible, running, progress, note, onChange, onGenerate }: Props) {
+export function ControlRail({ request, counts, eligible, running, progress, note, onChange, onGenerate, more, onMore }: Props) {
   const toggle = (sport: SportId) => onChange({ sports: request.sports.includes(sport) ? request.sports.filter(item => item !== sport) : [...request.sports, sport] })
   return <aside className="sdk-rail" aria-label="Combo parameters">
     <section>
@@ -91,10 +95,23 @@ export function ControlRail({ request, counts, eligible, running, progress, note
         {SPORT_IDS.map(sport => <label key={sport} className="sdk-sport" title={SPORTS[sport].label}>
           <input type="checkbox" checked={request.sports.includes(sport)} onChange={() => toggle(sport)}/>
           <b>{sport}</b>
-          <span className="sdk-dim">{counts[sport].open} open</span>
+          <span className="sdk-dim sdk-sport-open">{counts[sport].open} open</span>
           {counts[sport].live ? <span className="sdk-badge is-live">{counts[sport].live} live</span> : null}
           <span className="sdk-badge" title="Contracts traded on the open markets">{count(counts[sport].volume / 1000)}k</span>
         </label>)}
+      </div>
+    </section>
+    <section>
+      <h3>More sports</h3>
+      <p className="sdk-note" style={{ marginBottom: 8 }}>Tennis, soccer and more: Kalshi prices with the Pro Analyzer's chance and ESPN scores. They are not in the combo solver.</p>
+      <div className="sdk-more-sports">
+        {SPORT_GROUPS.map(group => {
+          const leagues = MORE_LEAGUES.filter(league => league.group === group)
+          return leagues.length ? <div key={group} className="sdk-more-group">
+            <span className="sdk-more-label">{group}</span>
+            <div className="sdk-more-chips">{leagues.map(league => <button key={league.key} type="button" aria-pressed={more === league.key} title={league.label} onClick={() => onMore(league.key)}>{league.short}</button>)}</div>
+          </div> : null
+        })}
       </div>
     </section>
     <section>

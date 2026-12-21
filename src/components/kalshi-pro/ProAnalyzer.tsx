@@ -6,6 +6,8 @@ import { fetchPolymarket, loadLeague, loadScan, priceBoard, refreshLeague, saveS
 import { buildEventCards, suggestedCards, type EventCard } from '@/lib/sports-desk/fair/events'
 import { LEAGUE_BY_KEY, PRO_LEAGUES, type ProLeague } from '@/lib/sports-desk/fair/leagues'
 import { BetSlip } from './BetSlip'
+import { useDisplay, useUnderView } from './display'
+import { DisplayMenu } from './Popover'
 import { CombosPanel } from './CombosPanel'
 import { MatchupCard, type CardActions } from './MatchupCard'
 import { MatchupDetail } from './MatchupDetail'
@@ -16,9 +18,7 @@ import { SportsRail, type LeagueStatus, type View } from './SportsRail'
 import { TennisPanel } from './TennisPanel'
 import { TennisResearchPanel } from './TennisResearch'
 import { UnderestimatedPanel } from './UnderestimatedPanel'
-import { ago, chance, dayLabel, implied, payout, price, suggestionPoints } from './ui'
-import { InfoTip, useViewPrefs, ViewSettings, type ViewOption } from './ViewSettings'
-import { COMBOS_DEFAULTS, COMBOS_OPTIONS, GAMES_DEFAULTS, GAMES_OPTIONS, MARKETS_DEFAULTS, MARKETS_OPTIONS, PROJECTIONS_DEFAULTS, PROJECTIONS_OPTIONS, RESEARCH_DEFAULTS, RESEARCH_OPTIONS, UNDER_DEFAULTS, UNDER_OPTIONS } from './views'
+import { ago, chance, dayLabel, payout, price } from './ui'
 import './kalshi-pro.css'
 
 type Tab = 'games' | 'underestimated' | 'combos' | 'markets' | 'research' | 'projections'
@@ -62,12 +62,8 @@ export default function ProAnalyzer() {
   const [scanError, setScanError] = useState<string | null>(null)
   const [showMath, setShowMath] = useState(false)
   const [mode, setMode] = useState<Mode>(readMode)
-  const gamesView = useViewPrefs('pro.games', GAMES_DEFAULTS)
-  const underView = useViewPrefs('pro.underestimated', UNDER_DEFAULTS)
-  const combosView = useViewPrefs('pro.combos', COMBOS_DEFAULTS)
-  const marketsView = useViewPrefs('pro.markets', MARKETS_DEFAULTS)
-  const researchPrefs = useViewPrefs('pro.research', RESEARCH_DEFAULTS)
-  const projectionsView = useViewPrefs('pro.projections', PROJECTIONS_DEFAULTS)
+  const display = useDisplay()
+  const [underView, setUnderView] = useUnderView()
   const queue = useRef<Promise<void>>(Promise.resolve())
   const started = useRef(new Set<string>())
   const priceSerial = useRef(0)
@@ -224,8 +220,10 @@ export default function ProAnalyzer() {
   const rowMap = useMemo(() => new Map((board?.rows ?? []).map(row => [row.id, row])), [board])
   const inSlip = useMemo(() => new Set(slip.map(leg => leg.id)), [slip])
   const add = useCallback((row: FairRow) => setSlip(current => current.some(leg => leg.id === row.id) ? current : [...current.filter(leg => !(leg.league === row.league && leg.eventId === row.eventId && leg.kind === row.kind)), row]), [])
-  const gamesShow = gamesView.prefs
-  const actions: CardActions = useMemo(() => ({ onAdd: add, onOpen: card => setDetailId(card.id), inSlip, flags: flagMap, show: gamesShow }), [add, inSlip, flagMap, gamesShow])
+  const shownFor = display.shown
+  const shown = useMemo(() => shownFor(tab), [shownFor, tab])
+  const actions: CardActions = useMemo(() => ({ onAdd: add, onOpen: card => setDetailId(card.id), inSlip, flags: flagMap, shown: shownFor('games') }), [add, inSlip, flagMap, shownFor])
+  const detailActions: CardActions = useMemo(() => ({ ...actions, shown: undefined }), [actions])
   const cardMap = useMemo(() => new Map(cards.map(card => [card.id, card])), [cards])
   const combos = useMemo(() => smartCombos(rows, { ...comboFilter, minLegEdge: minEdge }), [rows, comboFilter, minEdge])
   const suggestedLegs = useMemo(() => suggestedCards(cards.filter(card => inScope(card.league))).map(card => card.suggestion!.row), [cards, inScope])
@@ -259,15 +257,6 @@ export default function ProAnalyzer() {
     { id: 'research', label: 'Tennis research' },
     { id: 'projections', label: 'Projections' },
   ]
-
-  const settingsFor = <K extends string>(label: string, options: ViewOption<K>[], view: { prefs: Record<K, boolean>; update: (key: K, on: boolean) => void; reset: () => void }) =>
-    <ViewSettings prefix="kpa" title={label} options={options} prefs={view.prefs} onChange={view.update} onReset={view.reset}/>
-  const tabSettings = tab === 'games' ? settingsFor('Games', GAMES_OPTIONS, gamesView)
-    : tab === 'underestimated' ? settingsFor('Underestimated Odds', UNDER_OPTIONS, underView)
-    : tab === 'combos' ? settingsFor('Combos', COMBOS_OPTIONS, combosView)
-    : tab === 'markets' ? settingsFor('All markets', MARKETS_OPTIONS, marketsView)
-    : tab === 'research' ? settingsFor('Tennis research', RESEARCH_OPTIONS, researchPrefs)
-    : settingsFor('Projections', PROJECTIONS_OPTIONS, projectionsView)
 
   return <div className="kpa" data-mode={mode === 'auto' ? undefined : mode}>
     <header className="kpa-top">
@@ -303,30 +292,28 @@ export default function ProAnalyzer() {
           <label className="kpa-edge">Min model edge <input type="range" min={0} max={0.15} step={0.005} value={minEdge} onChange={event => setMinEdge(Number(event.target.value))}/> <b>{(minEdge * 100).toFixed(1)} pts</b></label>
         </div>
         <div className="kpa-tabbar">
-        <div className="kpa-tabs" role="tablist" aria-label="Workspace">
-          {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={item.id === 'underestimated' && flaggedCount ? 'has-flags' : undefined}>
-            {item.label}{item.count !== undefined ? <span className="kpa-count">{item.count}</span> : null}
-          </button>)}
-        </div>
-        {tabSettings}
+          <div className="kpa-tabs" role="tablist" aria-label="Workspace">
+            {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={item.id === 'underestimated' && flaggedCount ? 'has-flags' : undefined}>
+              {item.label}{item.count !== undefined ? <span className="kpa-count">{item.count}</span> : null}
+            </button>)}
+          </div>
+          <DisplayMenu page={tab} shown={shown} onToggle={(key, on) => display.toggle(tab, key, on)} onReset={() => display.reset(tab)}/>
         </div>
         {pricingError ? <div className="kpa-warn" role="alert"><TriangleAlert size={14} aria-hidden/> {pricingError}</div> : null}
         {scanError ? <div className="kpa-warn" role="alert"><TriangleAlert size={14} aria-hidden/> {scanError} The flags below are still current.</div> : null}
         <section className="kpa-pane" role="tabpanel">
           {!board ? <Skeleton rows={8} height={84}/> : null}
           {board && tab === 'games' ? <PanelBoundary name="Games">
-            {gamesView.prefs.suggested && topSuggested.length && view.kind !== 'suggested' ? <div className="kpa-strip-wrap">
+            {shown('suggested') && topSuggested.length && view.kind !== 'suggested' ? <div className="kpa-strip-wrap">
               <p className="kpa-section-label"><Star size={13} aria-hidden/> Suggested</p>
               <div className="kpa-strip" role="list">
-                {topSuggested.map(card => <div key={card.id} role="listitem" className="kpa-strip-item">
-                  <button type="button" className="kpa-strip-card" onClick={() => setDetailId(card.id)}>
-                    <span className="kpa-strip-top"><span className="kpa-league">{card.leagueLabel}</span><small title={card.title}>{card.title}</small></span>
-                    <b title={card.suggestion!.headline}>{card.suggestion!.headline}</b>
-                    <small title={card.suggestion!.reasons[0]}>{card.suggestion!.reasons[0]}</small>
-                    <em title={`${card.suggestion!.row.market}: Kalshi ${price(card.suggestion!.row.ask)}, ${implied(card.suggestion!.row.ask)} implied, pays ${payout(card.suggestion!.row.ask)}; model ${chance(card.suggestion!.row.modelP)}`}>{card.suggestion!.row.market} · {price(card.suggestion!.row.ask)} · {payout(card.suggestion!.row.ask)} · Kalshi {implied(card.suggestion!.row.ask)} · model {chance(card.suggestion!.row.modelP)}</em>
-                  </button>
-                  <InfoTip prefix="kpa" title="Why it is suggested" points={suggestionPoints(card)}/>
-                </div>)}
+                {topSuggested.map(card => <button key={card.id} type="button" role="listitem" className="kpa-strip-card" onClick={() => setDetailId(card.id)}>
+                  <span className="kpa-league">{card.leagueLabel}</span>
+                  <small className="kpa-strip-event" title={card.title}>{card.title}</small>
+                  <b className="kpa-strip-head" title={card.suggestion!.headline}>{card.suggestion!.headline}</b>
+                  <small className="kpa-strip-why" title={card.suggestion!.reasons[0]}>{card.suggestion!.reasons[0]}</small>
+                  <em>{card.suggestion!.row.market} · {price(card.suggestion!.row.ask)} · pays {payout(card.suggestion!.row.ask)} · Kalshi {chance(card.suggestion!.row.ask)} · model {chance(card.suggestion!.row.modelP)}</em>
+                </button>)}
               </div>
             </div> : null}
             {!scoped.length ? <p className="kpa-empty">{view.kind === 'league' && status[view.league]?.loading ? 'Loading this league…' : view.kind === 'live' ? 'Nothing is in play in the loaded leagues right now.' : view.kind === 'suggested' ? 'No matchup clears the suggestion rules right now.' : 'No open matchups match.'}</p> : null}
@@ -336,18 +323,18 @@ export default function ProAnalyzer() {
             </section>)}
           </PanelBoundary> : null}
           {board && tab === 'underestimated' ? <PanelBoundary name="Underestimated odds">
-            <UnderestimatedPanel show={underView.prefs} cards={cardMap} flags={shownFlags.filter(flag => inScope(flag.league))} rows={rowMap} inSlip={inSlip} onAdd={add} onOpen={id => setDetailId(id)} scannedAt={scannedAt ?? savedScan?.scannedAt ?? null} stale={!flags.length && Boolean(savedScan)}/>
+            <UnderestimatedPanel flags={shownFlags.filter(flag => inScope(flag.league))} rows={rowMap} cards={cardMap} shown={shown} view={underView} onView={setUnderView} now={now} inSlip={inSlip} onAdd={add} onOpen={id => setDetailId(id)} scannedAt={scannedAt ?? savedScan?.scannedAt ?? null} stale={!flags.length && Boolean(savedScan)}/>
           </PanelBoundary> : null}
-          {board && tab === 'combos' ? <PanelBoundary name="Combos"><CombosPanel show={combosView.prefs} combos={combos} filter={comboFilter} onFilter={next => setComboFilter(current => ({ ...current, ...next }))} onLoad={legs => setSlip(legs)} suggested={suggestedLegs} flagged={flaggedLegs}/></PanelBoundary> : null}
-          {board && tab === 'markets' ? <PanelBoundary name="All markets"><OddsTable show={marketsView.prefs} rows={rows} onAdd={add} inSlip={inSlip}/></PanelBoundary> : null}
+          {board && tab === 'combos' ? <PanelBoundary name="Combos"><CombosPanel combos={combos} filter={comboFilter} onFilter={next => setComboFilter(current => ({ ...current, ...next }))} onLoad={legs => setSlip(legs)} suggested={suggestedLegs} flagged={flaggedLegs} shown={shown}/></PanelBoundary> : null}
+          {board && tab === 'markets' ? <PanelBoundary name="All markets"><OddsTable rows={rows} onAdd={add} inSlip={inSlip} shown={shown}/></PanelBoundary> : null}
           {board && tab === 'research' ? <PanelBoundary name="Tennis research">
             <div className="kpa-seg" role="group" aria-label="Research view">
               <button type="button" aria-pressed={researchView === 'research'} onClick={() => setResearchView('research')}>Research</button>
               <button type="button" aria-pressed={researchView === 'last10'} onClick={() => setResearchView('last10')}>Last 10</button>
             </div>
-            {researchView === 'research' ? <TennisResearchPanel show={researchPrefs.prefs} items={research} cards={tennis} rows={rows} onAdd={add} inSlip={inSlip}/> : <TennisPanel cards={tennis} rows={rows} notes={(board.diagnostics ?? []).filter(item => (item.league === 'ATP' || item.league === 'WTA') && inScope(item.league)).map(item => `${item.league}: ${item.note ?? ''}`)} onAdd={add} inSlip={inSlip}/>}
+            {researchView === 'research' ? <TennisResearchPanel items={research} cards={tennis} rows={rows} onAdd={add} inSlip={inSlip} display={shown}/> : <TennisPanel cards={tennis} rows={rows} notes={(board.diagnostics ?? []).filter(item => (item.league === 'ATP' || item.league === 'WTA') && inScope(item.league)).map(item => `${item.league}: ${item.note ?? ''}`)} onAdd={add} inSlip={inSlip}/>}
           </PanelBoundary> : null}
-          {board && tab === 'projections' ? <PanelBoundary name="Projections"><Projections show={projectionsView.prefs} events={events} diagnostics={(board.diagnostics ?? []).filter(item => inScope(item.league))}/></PanelBoundary> : null}
+          {board && tab === 'projections' ? <PanelBoundary name="Projections"><Projections events={events} diagnostics={(board.diagnostics ?? []).filter(item => inScope(item.league))} shown={shown}/></PanelBoundary> : null}
           {errors.length ? <div className="kpa-notes">{errors.map(([key, item]) => <p key={key} className="kpa-note kpa-amber">{LEAGUE_BY_KEY[key]?.short ?? key}: {item.error}</p>)}</div> : null}
         </section>
       </main>
@@ -355,6 +342,6 @@ export default function ProAnalyzer() {
         <BetSlip legs={slip} stake={stake} onStake={setStake} onRemove={id => setSlip(current => current.filter(leg => leg.id !== id))} onClear={() => setSlip([])}/>
       </PanelBoundary>
     </div>
-    {detail ? <PanelBoundary name="Matchup"><MatchupDetail card={detail} now={now} actions={actions} onClose={() => setDetailId(null)}/></PanelBoundary> : null}
+    {detail ? <PanelBoundary name="Matchup"><MatchupDetail card={detail} now={now} actions={detailActions} onClose={() => setDetailId(null)}/></PanelBoundary> : null}
   </div>
 }

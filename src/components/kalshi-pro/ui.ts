@@ -1,4 +1,3 @@
-import { feePerContract } from '@/lib/sports-desk/orderbook'
 import type { ScanFlag } from '@/lib/sports-desk/fair/benchmarks'
 import type { FairRow } from '@/lib/sports-desk/fair/board'
 import type { EventCard } from '@/lib/sports-desk/fair/events'
@@ -60,56 +59,19 @@ export const sideColor = (card: EventCard, index: number) => card.sides.length =
 /** "Est. True: 68% vs Ask: 59% | +$0.09 EV | Source: Analyzer model + Polymarket" */
 export const flagText = (flag: ScanFlag) => `Est. True: ${Math.round(flag.estimated_true_prob * 100)}% vs Ask: ${Math.round(flag.ask * 100)}¢ | ${flag.ev_per_contract >= 0 ? '+' : '−'}$${Math.abs(flag.ev_per_contract).toFixed(2)} EV per contract | Source: ${flag.benchmark_source}`
 
-/** Kalshi's payout per dollar at a price, the way Kalshi writes it: a 96¢ contract pays "1.04x". */
-export function payout(ask: number | null | undefined) {
-  if (ask === null || ask === undefined || !Number.isFinite(ask) || ask <= 0 || ask >= 1) return '—'
-  return `${(1 / ask).toFixed(2)}x`
-}
-
-/** The same payout after Kalshi's fee on one contract. */
-export function payoutAfterFee(ask: number | null | undefined) {
-  if (ask === null || ask === undefined || !Number.isFinite(ask) || ask <= 0 || ask >= 1) return '—'
-  return `${(1 / (ask + feePerContract(ask))).toFixed(2)}x`
-}
-
-/** A price read as the chance Kalshi is charging for: 96¢ is 96%. */
-export const implied = (ask: number | null | undefined) => ask === null || ask === undefined || !Number.isFinite(ask) ? '—' : `${(ask * 100).toFixed(ask * 100 % 1 ? 1 : 0)}%`
-
-/** The key points behind a flagged contract's estimate, for its (i) button: the readings, the gap to Kalshi, the checks it passed and the research notes. */
-export function flagPoints(flag: ScanFlag, card?: EventCard | null): string[] {
-  const out: string[] = []
-  const readings = flag.benchmarks.map(reading => `${reading.source} ${chance(reading.prob)}`).join(', ')
-  out.push(`Estimated true chance ${chance(flag.estimated_true_prob)}: the mean of ${flag.benchmarks.length === 1 ? 'one reading' : `${flag.benchmarks.length} readings`} (${readings}).`)
-  out.push(`Kalshi asks ${price(flag.ask)} (${implied(flag.ask)} implied, pays ${payout(flag.ask)}; ${payoutAfterFee(flag.ask)} after the fee), so the estimate is ${(flag.edge * 100).toFixed(1)} points higher.`)
-  out.push(`Expected value ${flag.ev_per_dollar >= 0 ? '+' : ''}${(flag.ev_per_dollar * 100).toFixed(1)}% per dollar after Kalshi's fee; a quarter-Kelly stake is ${(flag.kelly_fraction * 100).toFixed(1)}% of bankroll.`)
-  if (flag.spread !== null) out.push(`The ${flag.side === 'yes' ? 'Yes' : 'No'} book is ${price(flag.spread)} wide between bid and ask${flag.spread <= 0.02 ? ', a tight market' : ''}.`)
-  if (flag.benchmarks.length === 1) out.push(`Only the analyzer's own model reads this matchup (no Polymarket price), so it must sit within 15 points of Kalshi's midpoint to be flagged.`)
-  if (flag.bias === 'favourite') out.push('Heavy favourite (85¢ or more): small edges here are common, and one upset loses most of the stake.')
-  if (flag.bias === 'longshot') out.push('Longshot (15¢ or less): prediction markets often overprice these, so treat the edge with care.')
-  if (flag.held) out.push(`Held back: ${flag.held}`)
-  for (const reading of flag.benchmarks) if (reading.detail) out.push(`${reading.source}: ${reading.detail}`)
-  if (card?.research) out.push(...card.research.flags)
-  if (card?.fair?.factors.length) out.push(`Adjustments in the model: ${card.fair.factors.join(', ')}.`)
-  return [...new Set(out)]
-}
-
-/** Key points behind a suggestion, for its (i) button. */
-export function suggestionPoints(card: EventCard): string[] {
-  const suggestion = card.suggestion
-  if (!suggestion) return []
-  const row = suggestion.row
-  const out = [
-    `Kalshi asks ${price(row.ask)} for ${row.market} (${implied(row.ask)} implied, pays ${payout(row.ask)}); the model says ${chance(row.modelP)}.`,
-    `Edge ${points(row.edge)} points, expected value ${(row.ev * 100).toFixed(1)}% per dollar after the fee.`,
-    ...suggestion.reasons,
-  ]
-  if (card.research) out.push(...card.research.flags)
-  if (card.fair?.factors.length) out.push(`Adjustments in the model: ${card.fair.factors.join(', ')}.`)
-  return [...new Set(out)]
-}
-
 /** Kalshi's main spread and total lines for a matchup: the Yes side priced nearest 50¢, as Kalshi lists them beside the moneyline. */
 export function mainLines(card: EventCard): { label: string; row: FairRow }[] {
   const pick = (kind: FairRow['kind']) => card.markets.filter(row => row.kind === kind && row.side === 'yes').sort((a, b) => Math.abs(a.ask - 0.5) - Math.abs(b.ask - 0.5))[0]
   return ([['Spread', pick('spread')], ['Total', pick('total')], ['Games', pick('games')]] as const).flatMap(([label, row]) => row ? [{ label, row }] : [])
 }
+
+/** What $1 returns if the contract wins, after Kalshi's fee 0.07·P·(1−P) on the price: 96¢ → "1.04x", the multiplier Kalshi shows. */
+export function payout(ask: number | null | undefined) {
+  if (ask === null || ask === undefined || !Number.isFinite(ask) || ask <= 0 || ask >= 1) return '—'
+  const cost = ask + 0.07 * ask * (1 - ask)
+  const multiple = 1 / cost
+  return `${multiple >= 10 ? multiple.toFixed(1) : multiple.toFixed(2)}x`
+}
+
+/** The midpoint chance for one side of a contract from its ask and bid, or the ask alone. */
+export const sideChance = (ask: number, bid: number | null) => bid !== null && Number.isFinite(bid) && bid > 0 ? (ask + bid) / 2 : ask

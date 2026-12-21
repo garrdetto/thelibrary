@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronUp, Layers, Trash2, TriangleAlert, X } from 'lucide-react'
 import { priceCombo, type FairRow } from '@/lib/sports-desk/fair/board'
 import { money } from '../sports-desk/format'
-import { chance, implied, payout, points, price } from './ui'
+import { chance, points, price } from './ui'
 
 /**
  * The trade slip, docked on the right like Kalshi's order panel (a bottom sheet on phones): one leg is a single, two or more a combo of
@@ -34,9 +34,9 @@ export function BetSlip({ legs, stake, onStake, onRemove, onClear }: { legs: Fai
           {legs.map(leg => <li key={leg.id}>
             <div>
               <span className="kpa-league">{leg.leagueLabel}</span>
-              <b title={leg.market}>{leg.market}</b>
-              <small title={leg.event}>{leg.event}</small>
-              <span className="kpa-slip-leg-prices">Kalshi <b>{price(leg.ask)}</b> ({implied(leg.ask)}, {payout(leg.ask)}) · model {chance(leg.modelP)} · <em className={leg.edge >= 0 ? 'kpa-up' : 'kpa-down'}>{points(leg.edge)} pts</em></span>
+              <b>{leg.market}</b>
+              <small>{leg.event}</small>
+              <span className="kpa-slip-leg-prices">Kalshi <b>{price(leg.ask)}</b> · model {chance(leg.modelP)} · <em className={leg.edge >= 0 ? 'kpa-up' : 'kpa-down'}>{points(leg.edge)} pts</em></span>
             </div>
             <button type="button" className="kpa-icon-btn" onClick={() => onRemove(leg.id)} aria-label={`Remove ${leg.market}`}><X size={14} aria-hidden/></button>
           </li>)}
