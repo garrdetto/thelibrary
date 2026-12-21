@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
+import { tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
 import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
 import { classifySeries, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
@@ -339,4 +340,12 @@ test('tennis research flags a player Kalshi underprices and calls a fair price f
   const rested = { matches6d: 0, sets6d: 0, restDays: 5, rated: 40 }
   assert.equal(fatigueShift({ matches6d: 4, sets6d: 10, restDays: 0.5, rated: 40 }, rested), -40)
   assert.equal(fatigueShift(rested, { ...rested, restDays: 60 }), 25)
+})
+
+test('tennis history samples a day every six days back a full year, before the recent window', () => {
+  const days = tennisHistoryDays('20261220')
+  assert.equal(days[0], '20261126', 'starts just before the 21 days read one by one')
+  assert.ok(days.at(-1)! <= '20251221', `reaches a year back: ${days.at(-1)}`)
+  const at = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
+  assert.ok(days.every((day, index) => index === 0 || (at(days[index - 1]) - at(day)) / 86_400_000 === 6), 'no gap longer than six days, shorter than any tour event')
 })

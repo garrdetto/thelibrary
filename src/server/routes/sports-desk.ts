@@ -206,7 +206,8 @@ async function tennisSource(key: string, year: number) {
 
 /** One analyzer-only ESPN board (soccer or tennis) for a day, kept in KV once everything on it has finished. */
 async function proBoard(env: Env, league: string, date: string, today: string) {
-  const key = `sports-desk/pro/${league}/${date}`
+  // v2: tennis boards cached before the best-of fix said best of five for every ATP match.
+  const key = `sports-desk/pro/${league === 'ATP' || league === 'WTA' ? 'v2/' : ''}${league}/${date}`
   const stored = await env.FILES.getWithMetadata<unknown>(key, 'arrayBuffer').catch(() => null)
   const tennis = league === 'ATP' || league === 'WTA'
   type Board = { events: EspnScoreboard['events'] } | { matches: TennisMatch[] }

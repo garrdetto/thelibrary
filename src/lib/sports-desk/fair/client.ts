@@ -52,9 +52,13 @@ async function proDays(league: string, days: string[]) {
   return boards
 }
 
+/**
+ * Jeff Sackmann's tennis_atp and tennis_wta repositories are gone from GitHub (404 since late 2026) and TennisMyLife's GitHub copy stopped at
+ * 17 January 2026, so serve statistics are thin; the ratings lean on a year of ESPN results instead (see `tennisHistoryDays`).
+ */
 const STATS_SOURCES: Record<Tour, string[][]> = {
-  ATP: [['sackmann-atp', 'sackmann-atp-chall'], ['tml-atp']],
-  WTA: [['sackmann-wta']],
+  ATP: [['tml-atp']],
+  WTA: [],
 }
 const SOURCE_NAMES: Record<string, string> = {
   'sackmann-atp': "Jeff Sackmann's tennis data (Tennis Abstract), CC BY-NC-SA 4.0",
@@ -69,8 +73,8 @@ async function readSource(key: string, year: number) {
 }
 
 /**
- * The last 400 days of finished matches with serve statistics: Jeff Sackmann's files for this year and last (tour level plus, for the men, qualifying
- * and Challengers), or TennisMyLife's copy for the men when Sackmann's has nothing for the year. Parsed off the page's main thread.
+ * The last 400 days of finished matches with serve statistics, from TennisMyLife's Sackmann-format files for the men (none is public for the women
+ * any more). Parsed off the page's main thread.
  */
 export async function tennisStats(tour: Tour, now: number): Promise<{ matches: TennisMatch[]; source: string | null; error: string | null }> {
   const year = new Date(now).getUTCFullYear()
@@ -82,7 +86,18 @@ export async function tennisStats(tour: Tour, now: number): Promise<{ matches: T
     const thisYear = matches.filter(match => new Date(match.at).getUTCFullYear() === year).length
     if (matches.length && (thisYear > 50 || group === STATS_SOURCES[tour][STATS_SOURCES[tour].length - 1])) return { matches, source: SOURCE_NAMES[group[0]] ?? group[0], error: null }
   }
-  return { matches: [], source: null, error: 'The tennis statistics files could not be read, so tennis uses ESPN results without serve stats.' }
+  return { matches: [], source: null, error: tour === 'WTA' ? null : 'The TennisMyLife statistics file could not be read, so the men use a year of ESPN results without serve stats.' }
+}
+
+/** The Next Gen finals play sets to four games, which would skew the game-share ratings. */
+const SHORT_SETS = /next gen/i
+
+/**
+ * One day every six days over the year before the recent window. ESPN's tennis scoreboard for a day returns every match of each tournament running
+ * that day, and every tour event runs at least seven days with qualifying, so this reads each tournament of the year at least once.
+ */
+export function tennisHistoryDays(today: string) {
+  return Array.from({ length: 58 }, (_, index) => shiftDay(today, -24 - index * 6))
 }
 
 const dedupe = <T extends { id: string }>(items: T[]) => [...new Map(items.map(item => [item.id, item])).values()]
@@ -104,10 +119,11 @@ export async function loadLeague(league: ProLeague, leagues: readonly ProLeague[
   if (league.kind === 'tennis') {
     const tour: Tour = league.key === 'WTA' ? 'WTA' : 'ATP'
     const recent = Array.from({ length: 29 }, (_, index) => shiftDay(today, index - 21))
-    const [boards, stats] = await Promise.all([proDays(league.key, recent).catch(() => []), tennisStats(tour, now)])
+    const [boards, older, stats] = await Promise.all([proDays(league.key, recent).catch(() => []), proDays(league.key, tennisHistoryDays(today)).catch(() => []), tennisStats(tour, now)])
     onProgress?.(0.8)
     const espn = dedupe(boards.flatMap(entry => entry.board?.matches ?? []))
-    const matches = mergeMatches(stats.matches, espn.filter(match => match.state === 'post'))
+    const history = dedupe([...espn, ...older.flatMap(entry => entry.board?.matches ?? [])]).filter(match => match.state === 'post' && !SHORT_SETS.test(match.tournament))
+    const matches = mergeMatches(stats.matches, history)
     const market = await quotes
     onProgress?.(1)
     return { kind: 'tennis', input: { league, matches, espn, quotes: market.quotes, statsSource: stats.source }, series: market.series, quoteError: market.error ?? stats.error }
