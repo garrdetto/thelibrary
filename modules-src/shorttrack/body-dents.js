@@ -7,6 +7,40 @@
  */
 const TOPO = new Map();
 
+export function smoothPaint(geo) {
+  const normals = geo.attributes.normal, index = geo.index.array;
+  const paint = geo.groups.find(g => g.materialIndex === 0);
+  if (!paint || !normals) return;
+  const { wid, nW } = weld(geo.attributes.position.array, normals.count);
+  const adjacent = Array.from({ length: nW }, () => new Set());
+  const painted = new Set();
+  for (let i = paint.start; i < paint.start + paint.count; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = index[i+j], group = adjacent[wid[a]];
+      painted.add(a);
+      for (let k = 0; k < 3; k++) group.add(index[i+k]);
+    }
+  }
+  const n = normals.array;
+  for (let pass = 0; pass < 2; pass++) {
+    const src = n.slice();
+    for (const vertex of painted) {
+      const i = vertex * 3;
+      let x = 0, y = 0, z = 0;
+      for (const neighbor of adjacent[wid[vertex]]) {
+        const j = neighbor * 3;
+        const dot = src[i]*src[j] + src[i+1]*src[j+1] + src[i+2]*src[j+2];
+        const weight = Math.max(0, dot - 0.9);
+        x += weight * src[j]; y += weight * src[j+1]; z += weight * src[j+2];
+      }
+      const length = Math.hypot(x,y,z);
+      if (length) normals.setXYZ(vertex, x/length, y/length, z/length);
+    }
+  }
+  normals.needsUpdate = true;
+
+}
+
 /** Area-weighted face normals summed per welded vertex, normalised. */
 export function weldedNormals(pos, idx, count, wid, nW) {
   const acc = new Float32Array(nW * 3), T = idx ? idx.length : count;
@@ -24,6 +58,16 @@ export function weldedNormals(pos, idx, count, wid, nW) {
   return acc;
 }
 
+function weld(o, n) {
+  const map = new Map(), wid = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const key = [0,1,2].map(k => Math.round(o[3*i+k]*4000)).join(',');
+    if (!map.has(key)) map.set(key, map.size);
+    wid[i] = map.get(key);
+  }
+  return { wid, nW: map.size };
+}
+
 /** Welded vertex ids, the undented welded normals and the file normals for one deformable part (shared by identical parts). */
 export function dentTopology(part) {
   if (part.topo) return part.topo;
@@ -31,14 +75,7 @@ export function dentTopology(part) {
   const key = `${n}|${idx ? idx.length : 0}|${o[0]},${o[1]},${o[2]}|${o[n * 3 - 3]},${o[n * 3 - 1]}`;
   let t = TOPO.get(key);
   if (!t) {
-    const map = new Map(), wid = new Int32Array(n);
-    let nW = 0;
-    for (let i = 0; i < n; i++) {
-      const k = `${Math.round(o[i * 3] * 4000)},${Math.round(o[i * 3 + 1] * 4000)},${Math.round(o[i * 3 + 2] * 4000)}`;
-      let w = map.get(k);
-      if (w === undefined) { w = nW++; map.set(k, w); }
-      wid[i] = w;
-    }
+    const { wid, nW } = weld(o, n);
     const na = g.attributes.normal;
     t = { wid, nW, a0: weldedNormals(o, idx, n, wid, nW), n0: na ? Float32Array.from(na.array) : null };
     TOPO.set(key, t);
@@ -68,7 +105,7 @@ export function dentNormals(g, t) {
  * scale (model units to metres), `v` the visible damage amount. Returns how many vertices moved.
  */
 export function dentParts(parts, L, D, s, v) {
-  const r = (0.85 + Math.min(1.35, v * 0.042)) / s, push = Math.min(0.5, v * 0.02) / s, cap = 0.62 / s, crease = Math.min(1, v / 14);
+  const r = (0.85 + Math.min(1.35, v * 0.042)) / s, push = Math.min(0.145, v * 0.007) / s, cap = 0.21 / s, crease = Math.min(1, v / 14);
   const r2 = r * r, scuff = Math.min(1.4, 0.6 + v / 20);
   let moved = 0;
   for (const part of parts) {
@@ -79,22 +116,23 @@ export function dentParts(parts, L, D, s, v) {
     if (ca && !part.col0) part.col0 = Float32Array.from(ca.array);
     let hit = 0;
     for (let i = 0; i < pa.count; i++) {
-      const i3 = i * 3, dx = P[i3] - L[0], dy = (P[i3 + 1] - L[1]) * 0.6, dz = P[i3 + 2] - L[2], d2 = dx * dx + dy * dy + dz * dz;
+      const i3 = i * 3, dx = o[i3] - L[0], dy = (o[i3 + 1] - L[1]) * 1.25, dz = o[i3 + 2] - L[2], d2 = dx * dx + dy * dy + dz * dz;
       if (d2 >= r2) continue;
       hit++;
       const q = 1 - d2 / r2, k = q * q * q, ox = o[i3], oy = o[i3 + 1], oz = o[i3 + 2];
       const mx = ox * s, my = oy * s, mz = oz * s;
       const fold = Math.sin(mx * 7.3 + mz * 5.1 + 1.3) * Math.sin(my * 9.7 + mx * 2.3) * crease;
-      const pk = push * k * (1 + fold * 0.4);
-      raw[i3] += D[0] * pk; raw[i3 + 1] -= push * k * (0.28 + fold * 0.12); raw[i3 + 2] += D[2] * pk;
+      const pk = push * k * (1 + fold * 0.075);
+      raw[i3] += D[0] * pk; raw[i3 + 1] -= push * k * (0.07 + fold * 0.02); raw[i3 + 2] += D[2] * pk;
       let ex = raw[i3], ey = raw[i3 + 1], ez = raw[i3 + 2];
       const el = Math.hypot(ex, ey, ez);
       if (el > 1e-9) { const f = cap * Math.tanh(el / cap) / el; ex *= f; ey *= f; ez *= f; }
       P[i3] = ox + ex; P[i3 + 1] = oy + ey; P[i3 + 2] = oz + ez;
       if (ca) {
         const grain = 0.75 + 0.25 * Math.sin(mx * 11.3 + my * 6.1) * Math.sin(mz * 13.7 - my * 4.3);
-        const cv = Math.max(0.22, ca.getX(i) - 0.5 * k * grain * scuff);
-        ca.setXYZ(i, cv, cv * 0.96, cv * 0.92);
+        const cv = Math.max(part.col0[i3] * 0.55, ca.getX(i) - 0.18 * k * grain * scuff);
+        const fade = cv / (part.col0[i3] || 1);
+        ca.setXYZ(i, cv, part.col0[i3+1] * fade, part.col0[i3+2] * fade);
       }
     }
     if (!hit) continue;

@@ -185,7 +185,7 @@ export function dellsApron({ addMesh, ribbon, center, heightAt, P, L, TURN, HW, 
  * stretch with its entrance chute off turn 2 and its exit onto the back stretch.
  * Returns the seats for the crowd, the ground height and the pit test.
  */
-export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, TURN, HW, S_LINE = 0, TEX, glassMat, layout = DELLS_LAYOUT }) {
+export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, TURN, HW, S_LINE = 0, TEX, glassMat, layout = DELLS_LAYOUT, models }) {
   const b = { L, TURN, P, HW }, scene = new THREE.Group();
   const ground = (s, lat) => groundY(s, lat, wallTop(s), layout, b);
   const at = (s, lat, y) => { const c = center(s); return [c.x + c.nx * lat, y, c.z + c.nz * lat]; };
@@ -220,14 +220,18 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const B = layout.boards, s0 = quarterS(B.from, b), s1 = quarterS(B.to, b);
     const wood = new THREE.MeshStandardMaterial({ color: 0x3d6a52, roughness: 1, metalness: 0, side: DS });
     const woodDark = new THREE.MeshStandardMaterial({ color: 0x2b4a3a, roughness: 1, metalness: 0, side: DS });
-    const segs = Math.ceil((s1 - s0) / 1.5), pegs = [];
+    const segs = Math.ceil((s1 - s0) / 1.5), pegs = [], aisles = [];
+    for (let s = s0 + 18; s < s1 - 6; s += 24) aisles.push(s);
     for (let k = 0; k < B.rows; k++) {
       const lat = foot + B.firstRow + k * B.pitch, w = 0.3;
       const top = s => ground(s, lat) + B.seat;
-      add(ribbon(s => at(s, lat - w / 2, top(s)), s => at(s, lat + w / 2, top(s)), s0, s1, segs, 2.4, 'across'), wood);
-      add(ribbon(s => at(s, lat - w / 2, top(s) - 0.05), s => at(s, lat - w / 2, top(s)), s0, s1, segs, 2.4, 'across'), woodDark);
-      for (let s = s0 + 0.5; s < s1; s += B.pegEvery) pegs.push([s, lat, top(s)]);
-      for (let s = s0 + 0.4; s < s1 - 0.4; s += 0.62) seats.push([s, lat + 0.12, top(s) - 0.4]);
+      if (models) models.row('terrace', s0, s1, aisles, s => at(s, lat, top(s)));
+      else {
+        add(ribbon(s => at(s, lat - w / 2, top(s)), s => at(s, lat + w / 2, top(s)), s0, s1, segs, 2.4, 'across'), wood);
+        add(ribbon(s => at(s, lat - w / 2, top(s) - 0.05), s => at(s, lat - w / 2, top(s)), s0, s1, segs, 2.4, 'across'), woodDark);
+      }
+      for (let s = s0 + 0.5; s < s1; s += B.pegEvery) if (!models || !aisles.some(a => Math.abs(a-s)<0.74)) pegs.push([s, lat, top(s)]);
+      for (let s = s0 + 0.4; s < s1 - 0.4; s += 0.62) if (!models || !aisles.some(a => Math.abs(a-s)<1)) seats.push([s, lat + 0.12, top(s) - 0.4]);
     }
     const peg = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 1, 0.09).translate(0, -0.5, 0), woodDark, pegs.length), o = new THREE.Object3D();
     pegs.forEach(([s, lat, y], i) => { const p = at(s, lat, y - 0.04); o.position.set(...p); o.scale.set(1, B.seat + 0.25, 1); o.updateMatrix(); peg.setMatrixAt(i, o.matrix); });
@@ -235,13 +239,13 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const rail = new THREE.MeshStandardMaterial({ color: 0x7d8288, roughness: 0.8, metalness: 0.3, side: DS });
     for (let k = 0; k < B.rows; k++) {
       const lat = foot + B.firstRow + k * B.pitch - 0.42, y = s => ground(s, lat) + B.seat * 0.45;
-      add(ribbon(s => at(s, lat - 0.11, y(s)), s => at(s, lat + 0.11, y(s)), s0, s1, segs, 2.4, 'across'), woodDark);
+      if (models) models.row('terrace', s0, s1, aisles, s => at(s, lat, y(s)));
+      else add(ribbon(s => at(s, lat - 0.11, y(s)), s => at(s, lat + 0.11, y(s)), s0, s1, segs, 2.4, 'across'), woodDark);
     }
     const backLat = foot + B.firstRow + (B.rows - 1) * B.pitch + 0.35, lastTop = s => ground(s, backLat) + B.seat;
     for (const dy of [0.55, 1.05]) add(ribbon(s => at(s, backLat, lastTop(s) + dy), s => at(s, backLat, lastTop(s) + dy + 0.05), s0, s1, segs, 3, 'along'), rail);
-    const posts = [], aisles = [];
+    const posts = [];
     for (let s = s0; s <= s1 + 0.01; s += 3) posts.push([s, backLat, lastTop(s), 1.1]);
-    for (let s = s0 + 18; s < s1 - 6; s += 24) aisles.push(s);
     for (const s of aisles) for (let k = 0; k < B.rows; k++) {
       const lat = foot + B.firstRow + k * B.pitch;
       posts.push([s - 0.7, lat, ground(s - 0.7, lat) + B.seat, 0.95], [s + 0.7, lat, ground(s + 0.7, lat) + B.seat, 0.95]);
@@ -249,6 +253,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const stepMat = new THREE.MeshStandardMaterial({ color: 0x8c8a84, roughness: 1, metalness: 0, side: DS });
     for (const s of aisles) for (let k = 0; k <= B.rows; k++) {
       const lat = foot + B.firstRow + (k - 0.5) * B.pitch, y = ground(s, lat) + 0.12;
+      if (models) { const c = center(s); models.place('stair', at(s, lat, y+0.12), Math.atan2(c.nx,c.nz), [1,1,B.pitch]); continue; }
       const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.24, B.pitch * 0.98), stepMat), c = center(s);
       st.position.set(...at(s, lat, y)); st.rotation.y = Math.atan2(c.nx, c.nz); st.receiveShadow = true; scene.add(st);
     }
@@ -271,24 +276,31 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const alu = new THREE.MeshStandardMaterial({ color: 0xc3c8cd, metalness: 0.35, roughness: 0.75, side: DS });
     const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.35, roughness: 0.8, side: DS });
     const deck = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.3, roughness: 0.85, side: DS });
-    const segs = 24;
+    const segs = 24, aisleS = [];
+    for (let s = s0 + 10; s < s1 - 5; s += 13) aisleS.push(s);
     for (let k = 0; k < M.rows; k++) {
       const la = front + k * M.depth, lb = la + M.depth, y = s => base(s) + 1.2 + (k + 1) * rise;
       add(ribbon(s => at(s, la, y(s)), s => at(s, lb, y(s)), s0, s1, segs, 4, 'across'), k % 2 ? alu : deck);
       add(ribbon(s => at(s, la, y(s) - rise), s => at(s, la, y(s)), s0, s1, segs, 4, 'across'), steel);
       const bl = la + M.depth * 0.62, by = s => y(s) + 0.43;
-      add(ribbon(s => at(s, bl - 0.14, by(s)), s => at(s, bl + 0.14, by(s)), s0, s1, segs, 4, 'across'), alu);
-      add(ribbon(s => at(s, bl - 0.14, by(s) - 0.12), s => at(s, bl - 0.14, by(s)), s0, s1, segs, 4, 'across'), steel);
-      for (let s = s0 + 0.4; s < s1 - 0.4; s += 0.6) seats.push([s, bl + 0.12, y(s) + 0.03]);
+      if (models) {
+        models.row('bleacher', s0, s1, aisleS, s => at(s, bl, by(s)));
+        for (const s of aisleS) {
+          const c = center(s);
+          for (let j = 0; j < 3; j++) models.place('stair', at(s, la + (j+0.5)*M.depth/3, y(s) + j*rise/3), Math.atan2(c.nx,c.nz), [1.35,rise/0.72,M.depth/3]);
+        }
+      } else {
+        add(ribbon(s => at(s, bl - 0.14, by(s)), s => at(s, bl + 0.14, by(s)), s0, s1, segs, 4, 'across'), alu);
+        add(ribbon(s => at(s, bl - 0.14, by(s) - 0.12), s => at(s, bl - 0.14, by(s)), s0, s1, segs, 4, 'across'), steel);
+      }
+      for (let s = s0 + 0.4; s < s1 - 0.4; s += 0.6) if (!models || !aisleS.some(a => Math.abs(a-s)<1)) seats.push([s, bl + 0.12, y(s) + 0.03]);
     }
     {
       const benchLegs = [], braces = [];
-      for (let k = 0; k < M.rows; k++) for (let s = s0 + 1; s < s1; s += 3) benchLegs.push([s, front + k * M.depth + M.depth * 0.62, base(s) + 1.2 + (k + 1) * rise]);
+      for (let k = 0; k < M.rows; k++) for (let s = s0 + 1; s < s1; s += 3) if (!models || !aisleS.some(a => Math.abs(a-s)<0.74)) benchLegs.push([s, front + k * M.depth + M.depth * 0.62, base(s) + 1.2 + (k + 1) * rise]);
       const legMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.43, 0.06).translate(0, 0.215, 0), steel, benchLegs.length), lo = new THREE.Object3D();
       benchLegs.forEach(([s, lat, y], i) => { lo.position.set(...at(s, lat, y)); lo.updateMatrix(); legMesh.setMatrixAt(i, lo.matrix); });
       legMesh.frustumCulled = false; scene.add(legMesh);
-      const aisleS = [];
-      for (let s = s0 + 10; s < s1 - 5; s += 13) aisleS.push(s);
       const handrail = new THREE.MeshStandardMaterial({ color: 0xd9a21a, roughness: 0.7, metalness: 0.3, side: DS });
       for (const s of aisleS) {
         const pos = [], idx = [], n = M.rows;
@@ -338,10 +350,16 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   }
 
   // ---- infield: pit road ring with stalls, centre pad, checkered flag area past the finish line ----
-  const infield = TEX ? buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LINE, TEX }) : null;
+  const infield = TEX ? buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LINE, TEX, models }) : null;
 
   // ---- placed items: the concession stand, press box and whatever the owner added in the Track builder ----
   const items = buildDellsItems(scene, layout, b, q => wallTop(quarterS(q, b)), glassMat);
+  if (models) for (const item of shownItems(layout,b)) {
+    const g = items.get(item.id);
+    if (!g || !['concession','pressbox','building'].includes(item.kind)) continue;
+    const y = item.kind === 'concession' ? item.h * 4.1 / 3.4 : item.h + (item.kind === 'pressbox' ? 0.22 : 0.3);
+    models.place('vent', [g.position.x,g.position.y+y,g.position.z], g.rotation.y);
+  }
   const pitBuilding = { ...DELLS_PIT_BUILDING, lat: HW + DELLS_PIT_BUILDING.lat };
 
   // ---- pits: exit ramp off turn 2, lot behind the back stretch, haulers well back, lane onto the back stretch, second fence ----
@@ -395,7 +413,9 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
       }
     }
 
-    scene.add(buildItem(pitBuilding, layout, b, q => wallTop(quarterS(q, b)), { glassMat, mats: new Map() }));
+    const garage = buildItem(pitBuilding, layout, b, q => wallTop(quarterS(q, b)), { glassMat, mats: new Map() });
+    scene.add(garage);
+    models?.place('vent', [garage.position.x,garage.position.y+pitBuilding.h+0.3,garage.position.z], garage.rotation.y);
     const pb = itemPose(pitBuilding, b), clearOf = (s, lat, r = 5) => { const p = trackPoint(s, lat, b); return Math.hypot(p.x - pb.x, p.z - pb.z) > Math.hypot(pitBuilding.w, pitBuilding.d) / 2 + r; };
     const onExit = (s, lat) => s > x0 - 4 && s < x1 + 4 && lat < HW + Pt.inner + 14;
 
@@ -412,6 +432,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
       spots.forEach(([s, lat, row], i) => {
         const c = center(s), yaw = Math.atan2(c.nx, c.nz) + (row % 2 ? Math.PI : 0) + (rnd() - 0.5) * 0.05, len = 0.82 + rnd() * 0.3;
         o.position.set(...at(s, lat + (rnd() - 0.5) * 1.2, ground(s, lat))); o.rotation.set(0, yaw, 0); o.scale.set(1, 1, len); o.updateMatrix();
+        models?.copy('hauler', o.matrix);
         for (const m of [box, cab, under, stripe]) m.setMatrixAt(i, o.matrix);
         const pale = rnd() < 0.7; box.setColorAt(i, col.setHex(pale ? [0xf1f1ee, 0xe6e6e2, 0xdcdcd8, 0xf7f4ea][i % 4] : pal[i % pal.length]));
         cab.setColorAt(i, col.setHex(pal[(i * 3 + 1) % pal.length])); stripe.setColorAt(i, col.setHex(pal[(i * 7 + 3) % pal.length]));
@@ -429,6 +450,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
       spots.forEach(([s, lat], i) => {
         const c = center(s), yaw = Math.atan2(c.nx, c.nz) + (rnd() < 0.5 ? 0 : Math.PI) + (rnd() - 0.5) * 0.5, truck = rnd() < 0.4;
         o.position.set(...at(s, lat, ground(s, lat) + 0.03)); o.rotation.set(0, yaw, 0); o.scale.set(1, truck ? 1.25 : 1, truck ? 1.15 : 1); o.updateMatrix();
+        models?.copy('parked', o.matrix);
         for (const m of [body, roof, tyres]) m.setMatrixAt(i, o.matrix);
         body.setColorAt(i, col.setHex(pal[(i * 7 + 3) % pal.length])); roof.setColorAt(i, col.setHex(truck ? pal[(i * 7 + 3) % pal.length] : 0x22262b));
         if (rnd() < 0.7) for (let k = 0, m = 1 + Math.floor(rnd() * 3); k < m; k++) crew.push([s + (rnd() - 0.5) * 5, lat + (rnd() < 0.5 ? -2.2 : 2.2) + (rnd() - 0.5), rnd() * Math.PI * 2]);
