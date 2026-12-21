@@ -1,15 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
-import { tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
-import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
-import { classifySeries, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
+import { polymarketSlug, readPolymarket, scanCards } from '../src/lib/sports-desk/fair/benchmarks'
+import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, weatherFactor, type FairBoard, type FairEvent, type FairRow } from '../src/lib/sports-desk/fair/board'
+import { buildEventCards, tickerDate } from '../src/lib/sports-desk/fair/events'
+import { applyLiveData, liveIndex, readMilestone } from '../src/lib/sports-desk/fair/live'
+import { feePerContract } from '../src/lib/sports-desk/orderbook'
+import { resultMonths, tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
+import { LEAGUE_BY_KEY, leagueSeries, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
+import { classifySeries, competitionOf, eventFor, resultsToMatches, settledMatches, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
-import { gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
-import { fatigueShift, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
+import { blendedElo, gameWin, holdBreakFromShare, lastTen, liveMatchWin, matchWin, scoreState, setWinFrom, tiebreakFrom, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
+import { fatigueShift, MIN_RATED, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
 import { mulberry32, normal } from '../src/lib/sports-desk/math'
 import type { EspnEvent } from '../src/lib/sports-desk/espn'
 
+const blendedEloOf = (ratings: ReturnType<typeof rateTennis>, id: string) => blendedElo(ratings, id, 'hard')
 const close = (actual: number, expected: number, tolerance: number, message?: string) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message ?? ''} expected ${expected}, got ${actual}`)
 
 function league(teams: number, perTeam: number, base: number, phi: number, seed: number, spread = 0.25) {
@@ -214,9 +219,9 @@ test('the board prices every matched quote on both sides, with projections and i
   close(fair.projTotal, rates.home + rates.away, 12)
 })
 
-const fairRow = (id: string, eventId: string, modelP: number, ask: number, extra: Partial<FairRow> = {}): FairRow => ({ id, league: 'NBA', leagueLabel: 'NBA', eventId, event: eventId, startsAt: 0, state: 'pre', kind: 'winner', market: id, ticker: `T-${id}`, side: 'yes', ask, bid: ask - 0.02, modelP, fair: fairCents(modelP), ...pricing(modelP, ask), projection: '', volume24h: 100, volume: 1000, last: ask, previous: ask, hourAgo: ask, underdog: false, ...extra })
+const fairRow = (id: string, eventId: string, modelP: number, ask: number, extra: Partial<FairRow> = {}): FairRow => ({ id, league: 'NBA', leagueLabel: 'NBA', eventId, event: eventId, startsAt: 0, state: 'pre', kind: 'winner', market: id, ticker: `T-${id}`, side: 'yes', ask, bid: ask - 0.02, modelP, fair: fairCents(modelP), ...pricing(modelP, ask), projection: '', volume24h: 100, volume: 1000, last: ask, previous: ask, hourAgo: ask, underdog: false, eventTicker: `KXNBAGAME-${eventId}`, series: 'KXNBAGAME', outcome: 'home', openInterest: 0, expires: null, ...extra })
 
-test('smart combos keep distinct matchups, positive EV and the payout range; trending ranks volume and moves', () => {
+test('smart combos keep distinct matchups, positive EV and the payout range', () => {
   const rows = [fairRow('a', 'e1', 0.9, 0.82), fairRow('a2', 'e1', 0.95, 0.85), fairRow('b', 'e2', 0.88, 0.8), fairRow('c', 'e3', 0.85, 0.78), fairRow('d', 'e4', 0.6, 0.62)]
   const combos = smartCombos(rows, { count: 5, maxLegs: 3, minLegEdge: 0, payoutMin: 1.2, payoutMax: 2.2 })
   assert.ok(combos.length > 0)
@@ -229,13 +234,6 @@ test('smart combos keep distinct matchups, positive EV and the payout range; tre
   const priced = priceCombo([rows[0], rows[2]])
   close(priced.modelP, 0.9 * 0.88, 1e-9)
   close(priced.price, 0.82 * 0.8, 1e-9)
-  const trend = trendingPicks([
-    fairRow('x', 'e1', 0.5, 0.5, { ticker: 'HOT', volume24h: 90000, last: 0.62, previous: 0.5, hourAgo: 0.55 }),
-    ...Array.from({ length: 8 }, (_, index) => fairRow(`q${index}`, `f${index}`, 0.5, 0.5, { ticker: `COLD${index}`, volume24h: 200 + index * 10 })),
-  ])
-  assert.equal(trend[0].ticker, 'HOT')
-  assert.ok(trend[0].reasons.some(reason => reason.includes('24h')))
-  assert.ok(trend[0].reasons.some(reason => reason.includes('last hour')))
 })
 
 const SACKMANN_HEADER = 'tourney_id,tourney_name,surface,draw_size,tourney_level,tourney_date,match_num,winner_id,winner_seed,winner_entry,winner_name,winner_hand,winner_ht,winner_ioc,winner_age,loser_id,loser_seed,loser_entry,loser_name,loser_hand,loser_ht,loser_ioc,loser_age,score,best_of,round,minutes,w_ace,w_df,w_svpt,w_1stIn,w_1stWon,w_2ndWon,w_SvGms,w_bpSaved,w_bpFaced,l_ace,l_df,l_svpt,l_1stIn,l_1stWon,l_2ndWon,l_SvGms,l_bpSaved,l_bpFaced,winner_rank,winner_rank_points,loser_rank,loser_rank_points'
@@ -312,6 +310,13 @@ test('tennis matchups come from Kalshi match events, with ESPN supplying the sta
   assert.equal(board.tennis[0].ask1 !== null || board.tennis[0].ask2 !== null, true)
   assert.equal(board.rows.filter(row => row.league === 'ATP').length, 4)
   assert.equal(board.unmatched, 1)
+  // Kalshi's real total-games markets name neither player: "Over 28.5 games" in event KXATPGTOTAL-<same suffix as the match event>.
+  const total = { quote: quote({ ticker: 'KXATPGTOTAL-26DEC30SINSHE-23', event: 'KXATPGTOTAL-26DEC30SINSHE', series: 'KXATPGTOTAL', title: 'Over 22.5 games', side: 'Over 22.5 games', expires, closes: expires, strikeType: 'greater', floor: 22.5, yesAsk: 0.55, yesBid: 0.53, noAsk: 0.47, noBid: 0.45 }), kind: 'games' as const }
+  const withTotal = buildFairBoard({ now: Date.parse('2026-12-29T12:00:00Z'), team: [], tennis: [{ league: LEAGUE_BY_KEY.ATP, matches: history, espn: [], quotes: [...quotes, total], statsSource: 'test' }] })
+  const games = withTotal.rows.filter(row => row.kind === 'games')
+  assert.equal(games.length, 2, 'over and under priced')
+  assert.ok(games.some(row => row.market === 'Over 22.5 games'))
+  assert.equal(withTotal.unmatched, 1)
 })
 
 test('tennis research flags a player Kalshi underprices and calls a fair price fair', () => {
@@ -348,4 +353,201 @@ test('tennis history samples a day every six days back a full year, before the r
   assert.ok(days.at(-1)! <= '20251221', `reaches a year back: ${days.at(-1)}`)
   const at = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
   assert.ok(days.every((day, index) => index === 0 || (at(days[index - 1]) - at(day)) / 86_400_000 === 6), 'no gap longer than six days, shorter than any tour event')
+})
+
+test("Kalshi's real tennis series: only singles match winners and total games are priced", () => {
+  const kind = (ticker: string, title: string, tags: string[] = ['Tennis']) => classifySeries({ ticker, title, tags }, PRO_LEAGUES)
+  assert.deepEqual([kind('KXATPMATCH', 'ATP Singles Match')?.kind, kind('KXATPMATCH', 'ATP Singles Match')?.league.key], ['winner', 'ATP'])
+  assert.equal(kind('KXWTAMATCH', 'WTA Singles Match')?.league.key, 'WTA')
+  assert.equal(kind('KXATPCHALLENGERMATCH', 'ATP Challenger Singles Match ')?.kind, 'winner')
+  assert.equal(kind('KXATPGAMETOTAL', 'ATP Total Games')?.kind, 'games')
+  assert.equal(kind('KXWTAGTOTAL', 'WTA Total Games')?.kind, 'games')
+  assert.equal(kind('KXITFMATCH', "ITF Men's Singles Match")?.league.key, 'ATP')
+  assert.equal(kind('KXITFWMATCH', "ITF Women's Singles Match")?.league.key, 'WTA')
+  assert.equal(kind('KXCHALLENGERMATCH', 'Challenger ATP ')?.league.key, 'ATP')
+  assert.equal(kind('KXWTACHALLENGERMATCH', 'WTA Challenger Singles Match')?.league.key, 'WTA')
+  assert.equal(kind('KXITFSETWINNER', "ITF Men's Singles Set Winner"), null)
+  assert.equal(kind('KXITFWDOUBLES', "ITF Women's Doubles Match"), null)
+  // Each of these used to pass as a match winner or total games.
+  for (const [ticker, title] of [['KXWTABLETENNISMATCH', "Women's Table Tennis Match"], ['KXATPSETWINNER', 'ATP Set Winner'], ['KXATPGWINNER', 'ATP Game Winner'], ['KXATPS2GWINNER', 'ATP set 2 game winner'], ['KXATPEXACTMATCH', 'ATP Exact Match Score'], ['KXATPDOUBLES', 'ATP Doubles Match'], ['KXATPTOTALSETS', 'ATP Total Sets'], ['KXATPTIEBREAK', 'Tiebreak to occur in Match'], ['KXATPFINALS', 'ATP Finals Winner'], ['KXATPANYSET', 'ATP Any Set Winner'], ['KXATPGAMESPREAD', 'ATP Game Spread']]) {
+    assert.equal(kind(ticker, title), null, ticker)
+  }
+  assert.equal(competitionOf("If Martin Landaluce wins the Martin Landaluce vs Darwin Blanch professional men's tennis match in the 2026 Next Gen ATP Finals Men Singles Final, then the market resolves to Yes."), 'Next Gen ATP Finals Men Singles Final')
+  assert.equal(competitionOf('If Diane Parry wins the Parry vs Gibson professional tennis match in the 2026 Billie Jean King Cup Qualifiers Round after a ball has been played, then the market resolves to Yes.'), 'Billie Jean King Cup Qualifiers Round')
+  assert.equal(competitionOf(undefined), null)
+})
+
+test('tennis research makes no call when a player has too few rated matches', () => {
+  const season = tennisSeason(11)
+  const ratings = rateTennis(season)
+  const now = season[season.length - 1].at + 3_600_000
+  const rookie = { id: 'new', name: 'New Player', short: 'N. Player' }
+  const upcoming: TennisMatch = { ...season[0], id: 'rookie', state: 'pre', at: now + 3_600_000, date: new Date(now + 3_600_000).toISOString(), winner: null, sets: [], p1: { id: 'p23', name: 'Player 23 Alpha23', short: 'P. Alpha23' }, p2: rookie }
+  const prediction = predictTennis(ratings, season, upcoming, now)
+  const books = [{ quote: quote({ ticker: 'KXATPMATCH-R-N', event: 'KXATPMATCH-R', series: 'KXATPMATCH', side: 'New Player', yesAsk: 0.2, yesBid: 0.18, noAsk: 0.82, noBid: 0.8 }), yesIs: 2 as const }]
+  const research = researchTennis(ratings, season, upcoming, prediction, now, books, 'ATP')
+  assert.ok(research.work2.rated < MIN_RATED)
+  assert.equal(research.verdict, 'thin')
+  assert.equal(research.pick, null)
+  assert.equal(research.grade, null)
+  assert.ok(research.flags.some(flag => flag.includes('Too little data')))
+})
+
+test("Kalshi's settled ITF markets become results that rate players", () => {
+  const rules = (a: string, b: string) => `If ${a} wins the ${a} vs ${b} professional men's tennis match in the 2026 M25 Lima Final, then the market resolves to Yes.`
+  const markets = [
+    { event: 'KXITFMATCH-26DEC20LOPDAR', side: 'Noah Lopez', result: 'yes', competition: competitionOf(rules('Noah Lopez', 'Vito Antonio Darderi')), closes: '2026-12-20T19:19:53Z' },
+    { event: 'KXITFMATCH-26DEC20LOPDAR', side: 'Vito Antonio Darderi', result: 'no', competition: competitionOf(rules('Vito Antonio Darderi', 'Noah Lopez')), closes: '2026-12-20T19:19:53Z' },
+    { event: 'KXITFMATCH-26DEC19VOID', side: 'A Player', result: 'scalar', competition: null, closes: '2026-12-19T10:00:00Z' },
+    { event: 'KXITFMATCH-26DEC19VOID', side: 'B Player', result: 'scalar', competition: null, closes: '2026-12-19T10:00:00Z' },
+    { event: 'KXITFMATCH-26DEC18ONE', side: 'Lonely Player', result: 'yes', competition: null, closes: '2026-12-18T10:00:00Z' },
+  ]
+  const results = settledMatches(markets)
+  assert.deepEqual(results, [['26DEC20LOPDAR', 'Noah Lopez', 'Vito Antonio Darderi', 1, 'M25 Lima Final', Date.parse('2026-12-20T19:19:53Z') / 1000]])
+  const [match] = resultsToMatches(results, 'ATP')
+  assert.equal(match.id, 'kalshi:26DEC20LOPDAR')
+  assert.equal(match.state, 'post')
+  assert.equal(match.winner, 1)
+  assert.equal(match.bestOf, 3)
+  assert.deepEqual(match.sets, [])
+  assert.equal(match.p2.id, nameKey('Vito Antonio Darderi'))
+  // Results without a score move the ratings and the record, but not the game-share form.
+  const loser = { id: 'l', name: 'Lo Ser', short: 'L. Ser' }
+  const winner = { id: 'w', name: 'Win Ner', short: 'W. Ner' }
+  const unscored: TennisMatch[] = Array.from({ length: 12 }, (_, index) => ({ ...match, id: `k${index}`, at: Date.UTC(2026, 10, 1 + index), date: new Date(Date.UTC(2026, 10, 1 + index)).toISOString(), p1: winner, p2: loser, winner: 1 as const }))
+  const ratings = rateTennis(unscored)
+  assert.ok(blendedEloOf(ratings, 'w') > blendedEloOf(ratings, 'l') + 100)
+  const last = lastTen(ratings, unscored, 'w', 'hard', 'ATP', Date.UTC(2026, 11, 1))
+  assert.equal(last.wins, 10)
+  assert.equal(last.form, 0)
+  assert.ok(last.rows.every(row => row.score === '—' && row.weight === 0))
+  // A Kalshi result for a match ESPN already has is dropped in favour of the scored copy.
+  const espnCopy: TennisMatch = { ...unscored[0], id: 'espn-1', sets: [[6, 3], [6, 4]] }
+  assert.deepEqual(mergeMatches([espnCopy], [unscored[0]]).map(item => item.id), ['espn-1'])
+  assert.deepEqual(resultMonths(Date.UTC(2026, 11, 21)), ['202612', '202611', '202610', '202609', '202608'])
+  assert.deepEqual(resultMonths(Date.UTC(2027, 1, 3)).slice(0, 3), ['202702', '202701', '202612'])
+})
+
+test('only the named full-matchup series are read: no quarters, halves, other leagues or props', () => {
+  const kind = (ticker: string) => classifySeries({ ticker, title: '', tags: [] }, PRO_LEAGUES)
+  assert.equal(kind('KXNBAGAME')?.kind, 'winner')
+  assert.equal(kind('KXEPLSPREAD')?.league.key, 'EPL')
+  for (const ticker of ['KXNBA1QWINNER', 'KXNBA2HTOTAL', 'KXWNBAGAME', 'KXIPLGAME', 'KXEGYPLGAME', 'KXNFLTEAMTOTAL', 'KXNHL1PTOTAL', 'KXNBAGAMEHIGHSCORE', 'KXMLBF5']) assert.equal(kind(ticker), null, ticker)
+  for (const league of PRO_LEAGUES) assert.ok(leagueSeries(league).length >= 2, league.key)
+})
+
+test("Kalshi's live feed reads team scores, clocks and tennis sets", () => {
+  const now = Date.parse('2026-12-21T03:00:00Z')
+  const base = readMilestone({ id: 'm1', title: 'DET Pistons at BOS Celtics', start_date: '2026-12-21T01:00:00Z', primary_event_tickers: ['KXNBAGAME-26DEC20DETBOS', 'KXNBATOTAL-26DEC20DETBOS'], details: { main_game_event_ticker: 'KXNBAGAME-26DEC20DETBOS', status: 'created', home_last_games: [{ winner: true }, { winner: false }], venue: { name: 'TD Garden' } } }, now)!
+  assert.equal(base.event, 'KXNBAGAME-26DEC20DETBOS')
+  assert.deepEqual(base.homeForm, ['W', 'L'])
+  const live = applyLiveData(base, { details: { away_points: 99, home_points: 101, period: 4, period_remaining_time: '6:45', period_type: 'quarter', possession: 'home', status: 'inprogress', widget_status: 'live', winner: '', last_play: 'Shooting foul' } }, 'basketball_game')
+  assert.equal(live.state, 'in')
+  assert.deepEqual([live.away, live.home, live.detail, live.possession], [99, 101, 'Q4 6:45', 'home'])
+  assert.equal(liveIndex([live]).get('KXNBATOTAL-26DEC20DETBOS')?.id, 'm1', 'every event of the matchup finds its scoreboard')
+  const final = applyLiveData(base, { details: { away_points: 3, home_points: 4, status: 'closed', widget_status: 'finished', winner: 'home' } }, 'hockey_match')
+  assert.equal(final.state, 'post')
+  const tennisBase = readMilestone({ id: 't1', title: 'Ionel vs Werner', start_date: '2026-12-21T02:30:00Z', details: { main_game_event_ticker: 'KXITFMATCH-26DEC20IONWER', status: 'P', tournament_name: 'M15 Bali', round: 'Round of 16', first_competitor_id: 'ion', second_competitor_id: 'wer' } }, now)!
+  assert.equal(tennisBase.state, 'in')
+  const tennis = applyLiveData(tennisBase, { details: { competitor1_id: 'ion', competitor2_id: 'wer', competitor1_overall_score: 1, competitor2_overall_score: 0, competitor1_round_scores: [{ outcome: 'winner', score: 7 }, { outcome: 'ongoing', score: 2 }], competitor2_round_scores: [{ outcome: 'loser', score: 6 }, { outcome: 'ongoing', score: 1 }], last_set_scoring_type: 'MatchTiebreak', status: 'started', widget_status: 'live', winner: '' } }, 'tennis_tournament_singles')
+  assert.deepEqual(tennis.sets, [[7, 6], [2, 1]])
+  assert.deepEqual(tennis.setsWon, [1, 0])
+  assert.deepEqual(tennis.games, [2, 1])
+  assert.equal(tennis.matchTiebreak, true)
+})
+
+test('in-play tennis: the chain from the current score agrees with the pre-match chain and moves with the score', () => {
+  close(liveMatchWin(0.64, 0.62, 3, [0, 0], [0, 0]), matchWin(0.64, 0.62, 3), 1e-9, 'at love-all it is the pre-match chance')
+  close(liveMatchWin(0.64, 0.62, 5, [0, 0], [0, 0]), matchWin(0.64, 0.62, 5), 1e-9)
+  const even = liveMatchWin(0.63, 0.63, 3, [0, 0], [0, 0])
+  close(even, 0.5, 1e-9)
+  assert.ok(liveMatchWin(0.63, 0.63, 3, [1, 0], [0, 0]) > 0.7, 'a set up')
+  assert.ok(liveMatchWin(0.63, 0.63, 3, [1, 0], [5, 2]) > liveMatchWin(0.63, 0.63, 3, [1, 0], [2, 5]))
+  assert.equal(liveMatchWin(0.6, 0.6, 3, [2, 0], [0, 0]), 1)
+  close(liveMatchWin(0.63, 0.63, 3, [1, 1], [0, 0], true), 0.5, 1e-9, 'an even match tiebreak')
+  assert.ok(liveMatchWin(0.63, 0.63, 3, [1, 1], [8, 3], true) > 0.9, 'up 8-3 in a match tiebreak')
+  close(tiebreakFrom(0.6, 0.6, 0, 0, 7), tiebreakWin(0.6, 0.6), 1e-9)
+  close(setWinFrom(0.62, 0.6, 0, 0, true), setWin(0.62, 0.6, true), 1e-9)
+  assert.deepEqual(scoreState([[6, 4], [3, 6], [2, 1]]), { setsWon: [1, 1], games: [2, 1] })
+})
+
+test("tennis matchups take Kalshi's live score, oriented by player ids, and price in play from it", () => {
+  const event = 'KXITFMATCH-26DEC20IONWER'
+  const quotes = [
+    { quote: quote({ ticker: `${event}-ION`, event, series: 'KXITFMATCH', title: 'Ionel wins', side: 'Nicholas David Ionel', strikeId: 'ion', yesAsk: 0.88, yesBid: 0.86, noAsk: 0.14, noBid: 0.12 }), kind: 'winner' as const },
+    { quote: quote({ ticker: `${event}-WER`, event, series: 'KXITFMATCH', title: 'Werner wins', side: 'Elias Julian Werner', strikeId: 'wer', yesAsk: 0.13, yesBid: 0.11, noAsk: 0.89, noBid: 0.87 }), kind: 'winner' as const },
+  ]
+  const now = Date.parse('2026-12-21T03:00:00Z')
+  const base = readMilestone({ id: 't1', title: 'Ionel vs Werner', start_date: '2026-12-21T02:30:00Z', details: { main_game_event_ticker: event, status: 'P', tournament_name: 'M15 Bali', round: 'Round of 16' } }, now)!
+  const live = applyLiveData(base, { details: { competitor1_id: 'ion', competitor2_id: 'wer', competitor1_overall_score: 1, competitor2_overall_score: 0, competitor1_round_scores: [{ outcome: 'winner', score: 7 }, { outcome: 'ongoing', score: 2 }], competitor2_round_scores: [{ outcome: 'loser', score: 6 }, { outcome: 'ongoing', score: 1 }], status: 'started', widget_status: 'live' } }, 'tennis_tournament_singles')
+  const [match] = kalshiTennisMatches(quotes, 'ATP', [], [live])
+  assert.equal(match.state, 'in')
+  assert.equal(match.tournament, 'M15 Bali')
+  assert.equal(match.round, 'Round of 16')
+  const ionelFirst = match.p1.name.includes('Ionel')
+  assert.deepEqual(match.sets, ionelFirst ? [[7, 6], [2, 1]] : [[6, 7], [1, 2]], 'sets follow the players, not the order Kalshi lists them')
+  assert.deepEqual(match.live?.setsWon, ionelFirst ? [1, 0] : [0, 1])
+  const board = buildFairBoard({ now, team: [], tennis: [{ league: LEAGUE_BY_KEY.ATP, matches: [], espn: [], quotes, statsSource: null, live: [live] }] })
+  const card = board.tennis[0]
+  assert.ok(card.livePA !== null)
+  const ionel = board.rows.find(row => row.ticker === `${event}-ION` && row.side === 'yes')!
+  assert.ok(ionel.modelP > 0.6, 'a set and a break up makes Ionel a clear favourite in play')
+  assert.equal(ionel.outcome, ionelFirst ? 'p1' : 'p2')
+  assert.equal(ionel.underdog, false, 'no underdog flags in play')
+  assert.equal(board.research.length, 0, 'research is pre-match only')
+})
+
+test('matchup cards: Kalshi prices per outcome, the model beside them, suggestions and unmodelled Kalshi events', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  const event = (id: string, home: string, away: string): FairEvent => ({ id, league: 'NBA', leagueLabel: 'NBA', label: `${away} @ ${home}`, startsAt: now + 3_600_000, state: 'pre', detail: '7:00 PM', home: { abbr: home, name: `${home} City`, score: 0 }, away: { abbr: away, name: `${away} Town`, score: 0 }, projHome: 110, projAway: 105, projTotal: 215, totalSd: 15, pHome: 0.4, pAway: 0.6, pDraw: 0, simHome: 0.38, stackHome: 0.41, factors: [] })
+  const yesHome = fairRow('h:yes', 'e1', 0.4, 0.3, { eventTicker: 'KXNBAGAME-26DEC20AAABBB', ticker: 'KXNBAGAME-26DEC20AAABBB-BBB', outcome: 'home', market: 'BBB to win', bid: 0.29 })
+  const noHome = fairRow('h:no', 'e1', 0.6, 0.71, { eventTicker: 'KXNBAGAME-26DEC20AAABBB', ticker: 'KXNBAGAME-26DEC20AAABBB-BBB', outcome: 'home', side: 'no', market: 'BBB not to win', bid: 0.7 })
+  const yesAway = fairRow('a:yes', 'e1', 0.6, 0.71, { eventTicker: 'KXNBAGAME-26DEC20AAABBB', ticker: 'KXNBAGAME-26DEC20AAABBB-AAA', outcome: 'away', market: 'AAA to win', bid: 0.7 })
+  const orphanQuote = (ticker: string, side: string) => quote({ ticker, event: 'KXNBAGAME-26DEC23CCCDDD', side, yesAsk: 0.55, yesBid: 0.53, last: 0.54 })
+  const board: FairBoard = { rows: [yesHome, noHome, yesAway], events: [event('e1', 'BBB', 'AAA')], tennis: [], research: [], diagnostics: [], unmatched: 2, orphans: [
+    { league: 'NBA', leagueLabel: 'NBA', kind: 'winner', quote: orphanQuote('KXNBAGAME-26DEC23CCCDDD-DDD', 'Dee') },
+    { league: 'NBA', leagueLabel: 'NBA', kind: 'winner', quote: orphanQuote('KXNBAGAME-26DEC23CCCDDD-CCC', 'Cee') },
+  ] }
+  const cards = buildEventCards(board, [], { minEdge: 0.03, now })
+  assert.equal(cards.length, 2)
+  const [priced, orphan] = cards
+  assert.deepEqual(priced.sides.map(side => side.key), ['away', 'home'])
+  const home = priced.sides[1]
+  assert.equal(home.yes?.id, 'h:yes')
+  assert.equal(home.no?.id, 'h:no', 'the No side of the same market')
+  close(home.chance!, 0.295, 1e-9)
+  assert.equal(priced.suggestion?.kind, 'underdog')
+  assert.equal(priced.suggestion?.row.id, 'h:yes', 'trained model 41% and simulation 38% are both above the 30¢ ask')
+  assert.equal(orphan.priced, false)
+  assert.deepEqual(orphan.sides.map(side => side.short), ['CCC', 'DDD'], 'ordered as the event ticker lists them')
+  assert.equal(orphan.startsAt, tickerDate('KXNBAGAME-26DEC23CCCDDD'))
+  const disagree = buildEventCards({ ...board, events: [{ ...board.events[0], stackHome: 0.28 }] }, [], { minEdge: 0.03, now })
+  assert.equal(disagree[0].suggestion, null, 'no suggestion when the trained model is below the price')
+})
+
+test('the odds scan flags asks beaten by more than four points on a tight book, with EV, quarter Kelly and APY', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  const fair: FairEvent = { id: 'e1', league: 'NBA', leagueLabel: 'NBA', label: 'AAA @ BBB', startsAt: now + 3_600_000, state: 'pre', detail: '', home: { abbr: 'BBB', name: 'Bee City Bees', score: 0 }, away: { abbr: 'AAA', name: 'Ay Town Aces', score: 0 }, projHome: 0, projAway: 0, projTotal: 0, totalSd: 0, pHome: 0.62, pAway: 0.38, pDraw: 0, simHome: 0.6, stackHome: 0.63, factors: [] }
+  const rows = [
+    fairRow('h:yes', 'e1', 0.62, 0.55, { eventTicker: 'KXNBAGAME-26DEC20AAABBB', ticker: 'KXNBAGAME-26DEC20AAABBB-BBB', outcome: 'home', bid: 0.53, expires: now + 4 * 3_600_000 }),
+    fairRow('a:yes', 'e1', 0.38, 0.46, { eventTicker: 'KXNBAGAME-26DEC20AAABBB', ticker: 'KXNBAGAME-26DEC20AAABBB-AAA', outcome: 'away', bid: 0.36 }),
+  ]
+  const board: FairBoard = { rows, events: [fair], tennis: [], research: [], diagnostics: [], unmatched: 0, orphans: [] }
+  const cards = buildEventCards(board, [], { minEdge: 0.03, now })
+  const slug = polymarketSlug('NBA', 'KXNBAGAME-26DEC20AAABBB', ['KXNBAGAME-26DEC20AAABBB-AAA', 'KXNBAGAME-26DEC20AAABBB-BBB'])
+  assert.equal(slug, 'nba-aaa-bbb-2026-12-20')
+  const lines = readPolymarket([{ slug, title: 'Aces vs. Bees', markets: [{ sportsMarketType: 'moneyline', outcomes: '["Aces", "Bees"]', outcomePrices: '["0.36", "0.64"]' }] }])
+  assert.deepEqual(lines[slug!].prices, [0.36, 0.64])
+  const flags = scanCards(cards, lines, now)
+  const home = flags.find(flag => flag.id === 'h:yes')!
+  close(home.estimated_true_prob, (0.62 + 0.64) / 2, 1e-9, 'mean of the model and Polymarket')
+  assert.equal(home.benchmark_source, 'Analyzer model + Polymarket')
+  assert.equal(home.is_underestimated, true)
+  const cost = 0.55 + feePerContract(0.55)
+  close(home.ev_per_dollar, 0.63 / cost - 1, 1e-9)
+  close(home.kelly_fraction, 0.25 * (0.63 - cost) / (1 - cost), 1e-9)
+  close(home.apy!, home.ev_per_dollar * 365 / (4 / 24), 1e-6)
+  const away = flags.find(flag => flag.id === 'a:yes')!
+  assert.equal(away.is_underestimated, false, 'a ten-cent spread is too wide even when the edge is not there')
+  assert.equal(flags[0].id, 'h:yes', 'underestimated first')
 })

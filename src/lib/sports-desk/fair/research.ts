@@ -79,9 +79,10 @@ export interface TennisResearch {
   grade: 'A' | 'B' | 'C' | null
   /**
    * underestimated: Kalshi's price for the picked player sits at least one standard error and 3 points below the research fair value;
-   * fair: Kalshi's margin-free chance is within one standard error of the research; lean: anything between.
+   * fair: Kalshi's margin-free chance is within one standard error of the research; lean: anything between; thin: one of the players has fewer than
+   * eight rated matches, so the research makes no call.
    */
-  verdict: 'underestimated' | 'lean' | 'fair'
+  verdict: 'underestimated' | 'lean' | 'fair' | 'thin'
   /** The pair's previous meetings in the window, newest first, from player 1's side. */
   meetings: { date: string; tournament: string; surface: Surface; won: boolean; score: string }[]
   flags: string[]
@@ -95,7 +96,8 @@ function workload(matches: readonly TennisMatch[], player: string, at: number): 
   const last = mine.reduce((latest, match) => Math.max(latest, match.at), -Infinity)
   return {
     matches6d: recent.length,
-    sets6d: recent.reduce((sum, match) => sum + match.sets.length, 0),
+    // A result without a score counts as two sets.
+    sets6d: recent.reduce((sum, match) => sum + (match.sets.length || 2), 0),
     restDays: Number.isFinite(last) ? Math.max(0, (at - last) / DAY) : null,
     rated: mine.length,
   }
@@ -210,7 +212,9 @@ export function researchTennis(ratings: TennisRatings, matches: readonly TennisM
   const options = [side(fair, market.ask1), side(1 - fair, market.ask2)]
   const bestIndex = options[0] && (!options[1] || options[0].ev >= options[1].ev) ? 0 : options[1] ? 1 : -1
   const best = bestIndex >= 0 ? options[bestIndex] : null
-  const pick: 1 | 2 | null = best && best.ev > 0 ? (bestIndex === 0 ? 1 : 2) : null
+  // An unrated player sits near the starting rating, so every model says about even and any underdog price looks cheap: make no call.
+  const enough = rated >= MIN_RATED
+  const pick: 1 | 2 | null = enough && best && best.ev > 0 ? (bestIndex === 0 ? 1 : 2) : null
   const pickedSignal = (signal: ResearchSignal) => pick === 1 ? signal.pA : 1 - signal.pA
   const agree = pick && best ? signals.filter(signal => pickedSignal(signal) > best.ask).length : 0
   const z = best ? best.edge / Math.max(sigma, 0.01) : 0
@@ -221,7 +225,7 @@ export function researchTennis(ratings: TennisRatings, matches: readonly TennisM
     : best.ev >= 0.03 && z >= 0.6 && agree >= Math.ceil(signals.length / 2) ? 'B'
     : 'C'
 
-  const verdict: TennisResearch['verdict'] = pick && best && z >= 1 && best.edge >= 0.03 ? 'underestimated'
+  const verdict: TennisResearch['verdict'] = !enough ? 'thin' : pick && best && z >= 1 && best.edge >= 0.03 ? 'underestimated'
     : market.devig === null || Math.abs(market.devig - fair) <= sigma ? 'fair' : 'lean'
   const meetingRows = matches
     .filter(item => item.state === 'post' && item.winner && item.at < at && ((item.p1.id === a && item.p2.id === b) || (item.p1.id === b && item.p2.id === a)))
@@ -246,7 +250,7 @@ export function researchTennis(ratings: TennisRatings, matches: readonly TennisM
   for (const [side, work] of [[1, work1], [2, work2]] as const) {
     if (work.sets6d >= 8) flags.push(`${name(side)} played ${work.sets6d} sets in ${work.matches6d} matches over the last six days`)
     if (work.restDays !== null && work.restDays > 45) flags.push(`${name(side)} has not finished a match in ${Math.round(work.restDays)} days`)
-    if (work.rated < 6) flags.push(`Little data on ${name(side)}: ${work.rated} rated matches`)
+    if (work.rated < MIN_RATED) flags.push(`Too little data on ${name(side)} to make a call: ${work.rated} rated matches`)
   }
   if (modelSd >= 0.08) flags.push(`The models disagree: they spread ${Math.round(modelSd * 100)} points around the fair value`)
   return {
@@ -256,6 +260,9 @@ export function researchTennis(ratings: TennisRatings, matches: readonly TennisM
     pick, pickP: best ? best.p : fair, pickAsk: best ? best.ask : null, edge: best ? best.edge : 0, ev: best ? best.ev : 0, z, kelly, agree, grade, verdict, meetings: meetingRows, flags,
   }
 }
+
+/** Fewest finished matches in the rating window for the research to make a call on a player. */
+export const MIN_RATED = 8
 
 const GRADE_ORDER = { A: 0, B: 1, C: 2 } as const
 
