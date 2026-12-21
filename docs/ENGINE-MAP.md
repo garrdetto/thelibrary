@@ -521,7 +521,7 @@ A career flight simulator. Built from `modules-src/takeflight/index.html` + `ind
 - `sim/Scoring.ts` — `scoreFlight` (five weighted categories, tips, landing summary, graph range), `band`, `runwayContact`.
 - `sim/Reflight.ts` — re-flies a record from its start or a snapshot (`seek`) with `stepWith`.
 - `shared/AircraftSpec.ts` — Zod schema for aircraft JSON; `shared/aircraft/wren.json` — Halden Wren T4.
-- `shared/Airports.ts` — the seven airports (`layout()` builds all but Harrow), runway frames, `pavementAt`, `aimDistance`, `runwayEndFor`, `landingEnds`, `nearestAirport`. `shared/Approach.ts` — `approachFor`: glideslope and localizer dots for the approach being flown.
+- `shared/Airports.ts` — the nine airports (`layout()` builds all but Harrow), runway frames, `pavementAt`, `aimDistance`, `runwayEndFor`, `landingEnds`, `nearestAirport`. `shared/Approach.ts` — `approachFor`: glideslope and localizer dots for the approach being flown.
 - `shared/Fleet.ts` — parsed aircraft (`FLEET`, `fleetSpec`); `shared/aircraft/duet.json` — Arden Duet D2 twin; `sprite.json` — Corvane Sprite TP-9 turboprop; `vesta.json` — Solent Vesta 5 business jet; `haulmaster.json` — Corvane Haulmaster 2T freighter.
 - `shared/Cargo.ts` — daily cargo contracts (`jobsFor`, `openJob`, `cargoPay`).
 - `shared/Liveries.ts` — paint schemes per aircraft family (`liveriesFor`, `liveryFor`), applied by `AircraftVisual.applyLivery`.
@@ -533,9 +533,11 @@ A career flight simulator. Built from `modules-src/takeflight/index.html` + `ind
 - `shared/Terrain.ts` — seeded terrain with airport flattening, `TERRAIN` ground for the sim, forest and field helpers.
 - `world/AssetManager.ts` — reference-counted glTF containers with an LRU byte budget and the bundled meshopt decoder.
 - `render/Quality.ts` — terrain, tree, gauge, render-size cap, traffic range and TAA settings per tier (sky and post tiers are Truck Simulator's). `render/Taa.ts` — TAA while the camera holds still (ultra). `tools/leak-check.cjs` — browser leak suite.
-- `render/TerrainRenderer.ts` — quadtree terrain tiles with skirts, vertex colour, detail texture and thin-instanced trees; tiles from `render/terrain.worker.ts` running `render/TerrainTile.ts` (pure tile data with morph targets); `render/TerrainMorph.ts` — geomorph material plugin (GLSL + WGSL).
-- `render/AirportRenderer.ts` — pavement, geometry markings, lights, PAPI, windsock, hangars, office, tower.
-- `render/TownRenderer.ts` — a place's buildings (thin instances per kind, roofs, night windows) and streets.
+- `render/TerrainRenderer.ts` — quadtree terrain tiles with skirts, splat weights, per-tile lake water, thin-instanced trees (`render/Trees.ts`: conifer and broadleaf templates) and farmsteads (`render/Farmsteads.ts`); tiles from `render/terrain.worker.ts` running `render/TerrainTile.ts` (pure tile data: morph targets, `groundWeights` splat layers, field ids, water depth); `render/TerrainMorph.ts` — geomorph material plugin; `render/GroundSplat.ts` — textured ground (eight layers, height blending, crop rows, beaches); `render/WaterSurface.ts` — lake water (waves, depth colour, shore foam). All plugins GLSL + WGSL.
+- `render/TextureLibrary.ts` — loads the surface textures (`public/modules/takeflight/textures/*.webp`, texture arrays: ground, urban, water normals), 512 px on low, 1024 otherwise. `tools/textures/generate.mjs` — the offline generator that paints them (periodic noise, `node modules-src/takeflight/tools/textures/generate.mjs`).
+- `render/AirportRenderer.ts` — pavement (textured asphalt and concrete through the town kit), geometry markings, lights, PAPI, windsock, terminal or cargo sheds, hangars, office, tower.
+- `render/TownKit.ts` — materials shared by every town, farm and airport (building facades, streets, pavement, trees, lamps); `render/BuildingSurface.ts` — the facade, street and pavement material plugin (styles in `STYLE`, GLSL + WGSL).
+- `render/TownRenderer.ts` — a place's buildings (thin instances with facade data, gable roofs, rooftop plant, masts, plazas), textured streets, street trees and lamps; `InstanceBatch` and `gableRoof` are shared with farms and airports.
 - `render/WeatherView.ts` — draws the sim's weather: `render/Clouds.ts` (ray-marched cloud slab, GLSL + WGSL, in-cloud bubble), `render/Rain.ts` (streaks), fog range, dimmed sun, running clock.
 - `render/AircraftVisual.ts` — LOD swap, control surfaces, prop and disc, wheels, nose steering, lamps. `render/TrafficView.ts` — AI traffic models pooled per family under the world root.
 - `render/Cockpit.ts` + `render/Instruments.ts` — the interior and its painted six-pack and engine gauges.
