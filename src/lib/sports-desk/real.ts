@@ -226,6 +226,15 @@ export function buildRealDesk(books: Partial<Record<SportId, RealBook>>, slate: 
         trueHome: NaN,
         result: final ? (event.home.score > event.away.score ? 'home' : 'away') : null,
         finishedAt: final ? now : undefined,
+        board: {
+          eventId: event.id,
+          detail: event.detail,
+          home: { record: event.home.record, rank: event.home.rank, line: event.home.line },
+          away: { record: event.away.record, rank: event.away.rank, line: event.away.line },
+          note: event.note,
+          venue: event.venue,
+          broadcast: event.broadcast,
+        },
       })
     }
   }

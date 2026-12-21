@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Env } from '../env.js'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { requireUser } from '../auth.js'
-import { easternDay, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, type EspnScoreboard } from '../../lib/sports-desk/espn'
+import { easternDay, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
 import { KALSHI_SERIES } from '../../lib/sports-desk/sports'
 import type { SportId } from '../../lib/sports-desk/types'
@@ -113,6 +113,18 @@ async function espnBoard(env: Env, sport: SportId, query: { date?: string; week?
   return board
 }
 
+/** One matchup's ESPN summary (box score, leaders, latest plays), read live while it is on and kept in KV once it has finished. */
+async function espnSummary(env: Env, sport: SportId, eventId: string) {
+  const key = `sports-desk/espn-summary/${sport}/${eventId}`
+  const stored = await env.FILES.getWithMetadata<unknown>(key, 'arrayBuffer').catch(() => null)
+  const cached = stored?.value ? parseStored<EspnSummary | null>(new TextDecoder().decode(stored.value), null) : null
+  if (cached) return cached
+  const summary = parseSummary(await espnFetch(summaryUrl(sport, eventId), 10), eventId)
+  if (!summary) throw new HttpError(404, 'ESPN has no detail for that matchup.')
+  if (summary.state === 'post') await env.FILES.put(key, new TextEncoder().encode(JSON.stringify(summary)), { expirationTtl: ESPN_CACHE_TTL }).catch(() => undefined)
+  return summary
+}
+
 const num = (value: unknown) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
@@ -156,7 +168,7 @@ function readMarket(market: KalshiMarket) {
 
 /**
  * GET (admin) `?espn=<sport>&dates=YYYYMMDD,…` (up to 16 days) or `&weeks=1,2,…&seasontype=2` returns ESPN scoreboards, finished ones cached in KV;
- * `?injuries=<sport>` returns ESPN's league injury report. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
+ * `?injuries=<sport>` returns ESPN's league injury report; `?summary=<sport>&event=<ESPN id>` returns one matchup's box score, leaders and latest plays. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
  * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. POST (admin, same origin) `add`, `settle`,
  * `remove` or `clear` paper tickets. No route here places, changes or cancels an order on Kalshi.
  */
@@ -185,6 +197,15 @@ export async function sportsDesk(request: Request, env: Env) {
       const started = Date.now()
       const boards = await Promise.all(queries.map(async query => ({ ...query, board: await espnBoard(env, espnSport as SportId, query, today) })))
       return json({ sport: espnSport, today, boards, latency: Date.now() - started })
+    }
+    const summarySport = url.searchParams.get('summary')
+    if (summarySport) {
+      if (!sportIds.includes(summarySport as SportId)) throw new HttpError(400, 'Choose a sport.')
+      const eventId = url.searchParams.get('event') ?? ''
+      if (!/^\d{1,14}$/.test(eventId)) throw new HttpError(400, 'That matchup id is not valid.')
+      const started = Date.now()
+      const summary = await espnSummary(env, summarySport as SportId, eventId)
+      return json({ sport: summarySport, summary, latency: Date.now() - started, fetchedAt: new Date().toISOString() })
     }
     const injurySport = url.searchParams.get('injuries')
     if (injurySport) {

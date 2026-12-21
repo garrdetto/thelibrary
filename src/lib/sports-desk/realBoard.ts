@@ -1,5 +1,5 @@
 import { fetchKalshiBook, fetchKalshiMarkets, type KalshiMarketRow } from './client'
-import { ESPN_LEAGUES, easternDay, shiftDay, type EspnEvent, type EspnInjury, type EspnScoreboard } from './espn'
+import { ESPN_LEAGUES, easternDay, shiftDay, type EspnEvent, type EspnInjury, type EspnScoreboard, type EspnSummary } from './espn'
 import { hashSeed } from './math'
 import { buildRealBook, matchKalshi, type RealBook } from './real'
 import type { OrderBook, SportId } from './types'
@@ -115,4 +115,9 @@ export async function refreshBooks(sports: RealSport[], previous: Record<string,
     }
   }
   return { books, latency }
+}
+
+/** One matchup's live box score, leaders and latest plays from ESPN's summary feed. */
+export async function fetchSummary(sport: SportId, eventId: string) {
+  return get<{ summary: EspnSummary; latency: number; fetchedAt: string }>(`?summary=${sport}&event=${encodeURIComponent(eventId)}`)
 }

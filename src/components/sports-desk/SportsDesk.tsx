@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { LoaderCircle, TriangleAlert } from 'lucide-react'
-import { DEFAULT_REQUEST, simulateCombo } from '@/lib/sports-desk/combos'
+import { DEFAULT_REQUEST, rangeLegs, simulateCombo } from '@/lib/sports-desk/combos'
 import { fetchKalshiBook, fetchKalshiMarkets, fetchTickets, loadBooks, postTickets, runCombos, runSwap, type KalshiMarketRow, type Ticket, type TicketLeg } from '@/lib/sports-desk/client'
 import type { SportBook } from '@/lib/sports-desk/engine'
 import { hashSeed } from '@/lib/sports-desk/math'
@@ -19,13 +19,15 @@ import { DeskHeader } from './DeskHeader'
 import { ExecutionBlotter, type Mark } from './ExecutionBlotter'
 import { ForensicL5Drawer, type DrawerTarget } from './ForensicL5Drawer'
 import { MarketScannerTable } from './MarketScannerTable'
+import { Scoreboard } from './Scoreboard'
 import { StagingTray, contractsFor, type StagedSlip } from './StagingTray'
 import { count } from './format'
 import './sports-desk.css'
 
-type Tab = 'combos' | 'scanner' | 'blotter'
+type Tab = 'combos' | 'scoreboard' | 'scanner' | 'blotter'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'combos', label: 'OPTIMIZED COMBO MATRIX' },
+  { id: 'scoreboard', label: 'SCOREBOARD' },
   { id: 'scanner', label: 'MARKET ORDER BOOK SCANNER' },
   { id: 'blotter', label: 'PAPER EXECUTION BLOTTER' },
 ]
@@ -81,6 +83,8 @@ export default function SportsDesk() {
   const [swapping, setSwapping] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('combos')
   const [target, setTarget] = useState<DrawerTarget | null>(null)
+  const [scoreSport, setScoreSport] = useState<SportId | 'all'>('all')
+  const [game, setGame] = useState<string | null>(null)
   const [staged, setStaged] = useState<StagedSlip[]>([])
   const [draft, setDraft] = useState<Leg[]>([])
   const [trayOpen, setTrayOpen] = useState(true)
@@ -193,10 +197,7 @@ export default function SportsDesk() {
   const matchups = useMemo(() => new Map((desk?.matchups ?? []).map(matchup => [matchup.id, matchup])), [desk])
   const legs = useMemo(() => desk ? buildLegs(desk, bankroll, kelly) : [], [desk, bankroll, kelly])
   const fullRequest = useMemo<ComboRequest>(() => ({ ...request, bankroll, kellyMultiplier: kelly }), [request, bankroll, kelly])
-  const eligibleCount = useMemo(() => {
-    const allowed = new Set(fullRequest.sports)
-    return new Set(legs.filter(leg => allowed.has(leg.sport) && (fullRequest.mode === 'hybrid' || (fullRequest.mode === 'live') === (leg.state === 'LIVE')) && leg.prob.p >= fullRequest.legFloor && leg.edge >= fullRequest.minEdge).map(leg => leg.matchupId)).size
-  }, [legs, fullRequest])
+  const eligibleCount = useMemo(() => rangeLegs(legs, fullRequest).length, [legs, fullRequest])
   const counts = useMemo(() => Object.fromEntries(SPORT_IDS.map(sport => {
     const open = (desk?.matchups ?? []).filter(matchup => matchup.sport === sport && matchup.state !== 'FINAL')
     return [sport, { open: open.length, live: open.filter(matchup => matchup.state === 'LIVE').length, volume: open.reduce((sum, matchup) => sum + matchup.volume, 0) }]
@@ -259,7 +260,7 @@ export default function SportsDesk() {
     setSwapping(combo.id)
     try {
       const next = await runSwap(combo, legs, fullRequest)
-      if (!next) setNote(`No other leg keeps slip #${combo.rank} inside the band with the current filters.`)
+      if (!next) setNote(`No other leg keeps slip #${combo.rank} inside the payout range with the current filters.`)
       else setCombos(current => current.map(item => item.id === combo.id ? next : item))
     } finally {
       setSwapping(null)
@@ -342,12 +343,13 @@ export default function SportsDesk() {
     if (element.closest('input, textarea, select, [contenteditable=true]') || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === 'Escape') {
       if (target) setTarget(null)
+      else if (game && tab === 'scoreboard') setGame(null)
       else if (full) setFull(false)
       return
     }
     const key = event.key.toLowerCase()
     if (key === 'g') { event.preventDefault(); void generate() }
-    else if (key === '1' || key === '2' || key === '3') setTab(TABS[Number(key) - 1].id)
+    else if (key.length === 1 && key >= '1' && key <= String(TABS.length)) setTab(TABS[Number(key) - 1].id)
     else if (key === 'r') void sync()
     else if (key === 't') setTrayOpen(open => !open)
     else if (key === 'f') setFull(value => !value)
@@ -385,7 +387,7 @@ export default function SportsDesk() {
       : { source, connected: !kalshi.error && kalshi.fetchedAt !== null, latency: kalshi.latency, tick: desk.tick }
 
   return <div ref={root} tabIndex={-1} className={`sdk${full ? ' is-full' : ''}`} onKeyDown={onKey} aria-label="Quant sports desk">
-    <DeskHeader board={board} onBoard={next => { setBoard(next); setCombos([]); setStaged([]); setDraft([]); setTarget(null) }} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing}
+    <DeskHeader board={board} onBoard={next => { setBoard(next); setCombos([]); setStaged([]); setDraft([]); setTarget(null); setGame(null) }} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing}
       onBankroll={setBankroll} onKelly={setKelly} onSync={() => void sync()} onFull={() => setFull(value => !value)}/>
     <div className="sdk-body">
       <ControlRail request={request} counts={counts} eligible={eligibleCount} running={running} progress={progress} note={note}
@@ -405,8 +407,10 @@ export default function SportsDesk() {
           </> : <div className="sdk-empty">
             <strong>No slips yet</strong>
             <span>Set the filters on the left and press GENERATE QUANT COMBOS (or G).</span>
-            <span className="sdk-dim">{eligibleCount} matchups have a leg that passes the current floor and edge.</span>
+            <span className="sdk-dim">{eligibleCount} matchups have a leg that passes the filters and can fit a combo paying {request.payoutMin.toFixed(2)}x to {request.payoutMax.toFixed(2)}x.</span>
           </div>) : null}
+          {tab === 'scoreboard' ? <Scoreboard board={board} matchups={desk.matchups} books={activeBooks} legs={legs} now={desk.now} sport={scoreSport} onSport={setScoreSport}
+            selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)}/> : null}
           {tab === 'scanner' ? <MarketScannerTable legs={legs} matchups={matchups} now={desk.now} tick={desk.tick} selected={target?.kind === 'matchups' && target.ids.length === 1 ? target.ids[0] : null}
             draft={new Set(draft.map(leg => leg.id))} onSelect={id => setTarget({ kind: 'matchups', ids: [id] })}
             onAdd={leg => { setDraft(current => current.length >= 6 || current.some(item => item.matchupId === leg.matchupId) ? current : [...current, leg]); setTrayOpen(true) }}

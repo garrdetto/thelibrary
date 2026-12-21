@@ -37,11 +37,22 @@ export interface EspnEvent {
   clock: number
   detail: string
   neutral: boolean
-  home: EspnTeam & { score: number }
-  away: EspnTeam & { score: number }
+  home: EspnSide
+  away: EspnSide
   possession: string | null
   week: number | null
   seasonType: number | null
+  /** Down and distance or the last play, while the matchup is on. */
+  note?: string
+  venue?: string
+  broadcast?: string
+}
+
+export interface EspnSide extends EspnTeam {
+  score: number
+  record?: string
+  rank?: number
+  line?: number[]
 }
 
 export interface EspnScoreboard {
@@ -69,6 +80,34 @@ type Loose = Record<string, unknown>
 const obj = (value: unknown): Loose => value && typeof value === 'object' && !Array.isArray(value) ? value as Loose : {}
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
 
+function readLine(raw: unknown) {
+  const line = list(raw).map(entry => number(obj(entry).value ?? obj(entry).displayValue))
+  return line.length ? line.slice(0, 20) : undefined
+}
+
+function readRecord(raw: unknown) {
+  const records = list(raw).map(obj)
+  const overall = records.find(entry => entry.type === 'total' || entry.name === 'overall' || entry.name === 'All Splits') ?? records[0]
+  const summary = overall ? text(overall.summary ?? overall.displayValue, 16) : ''
+  return summary || undefined
+}
+
+function readRank(raw: unknown) {
+  const rank = number(obj(raw).current)
+  return rank >= 1 && rank <= 25 ? rank : undefined
+}
+
+/** One competitor's team, score, record, poll rank and line score. */
+function readSide(raw: Loose): EspnSide {
+  return {
+    ...readTeam(raw.team),
+    score: number(raw.score),
+    record: readRecord(raw.records ?? raw.record),
+    rank: readRank(raw.curatedRank),
+    line: readLine(raw.linescores),
+  }
+}
+
 function readTeam(raw: unknown): EspnTeam {
   const team = obj(raw)
   return {
@@ -94,12 +133,15 @@ export function parseScoreboard(raw: unknown): EspnScoreboard {
     if (!homeRaw || !awayRaw) continue
     const status = obj(event.status ?? competition.status)
     const type = obj(status.type)
-    const home = { ...readTeam(homeRaw.team), score: number(homeRaw.score) }
-    const away = { ...readTeam(awayRaw.team), score: number(awayRaw.score) }
+    const home = readSide(homeRaw)
+    const away = readSide(awayRaw)
     if (!home.id || !away.id) continue
     const state = (['pre', 'in', 'post'] as const).find(value => value === type.state) ?? 'pre'
     const situation = obj(competition.situation)
     const possession = text(situation.possession, 20) || null
+    const note = text(situation.downDistanceText, 80) || text(obj(situation.lastPlay).text, 140)
+    const venue = text(obj(competition.venue).fullName, 80)
+    const broadcast = list(competition.broadcasts).flatMap(entry => list(obj(entry).names)).map(name => text(name, 24)).filter(Boolean).slice(0, 2).join(', ')
     events.push({
       id: text(event.id, 24),
       date: text(event.date, 40),
@@ -114,6 +156,9 @@ export function parseScoreboard(raw: unknown): EspnScoreboard {
       possession: possession === home.id ? 'home' : possession === away.id ? 'away' : null,
       week: obj(event.week).number !== undefined ? number(obj(event.week).number) : null,
       seasonType: obj(event.season).type !== undefined ? number(obj(event.season).type) : null,
+      ...(note && state === 'in' ? { note } : {}),
+      ...(venue ? { venue } : {}),
+      ...(broadcast ? { broadcast } : {}),
     })
   }
   const week = obj(root.week).number !== undefined ? number(obj(root.week).number) : null
@@ -168,6 +213,159 @@ export function espnUrl(sport: SportId, query: { date?: string; week?: number; s
   if (league.limit) params.set('limit', String(league.limit))
   const search = params.toString()
   return `https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard${search ? `?${search}` : ''}`
+}
+
+export const summaryUrl = (sport: SportId, eventId: string) => `https://site.api.espn.com/apis/site/v2/sports/${ESPN_LEAGUES[sport].path}/summary?event=${encodeURIComponent(eventId)}`
+
+export interface SummaryTeam extends EspnSide { side: 'home' | 'away' }
+export interface SummaryStat { label: string; home: string; away: string }
+export interface SummaryPlayers { side: 'home' | 'away'; title: string; labels: string[]; rows: { name: string; position: string; starter: boolean; stats: string[] }[]; totals: string[] }
+export interface SummaryLeader { side: 'home' | 'away'; category: string; player: string; value: string }
+export interface SummaryPlay { text: string; period: number; clock: string; home: number | null; away: number | null; scoring: boolean; side: 'home' | 'away' | null }
+
+/** One matchup's live detail from ESPN's summary feed: line score, team box score, player tables, leaders, the latest plays and ESPN's own win probability. */
+export interface EspnSummary {
+  eventId: string
+  state: EspnState
+  detail: string
+  home: SummaryTeam
+  away: SummaryTeam
+  teamStats: SummaryStat[]
+  players: SummaryPlayers[]
+  leaders: SummaryLeader[]
+  plays: SummaryPlay[]
+  winProbability: number | null
+  situation: string | null
+  venue: string | null
+  attendance: number | null
+  odds: string | null
+}
+
+const MAX_ROWS = 14
+const MAX_COLUMNS = 16
+
+/** Flattens a team's statistics, which ESPN sends either flat ({ label, displayValue }) or in groups ({ name, stats: [...] }). */
+function teamStatList(raw: unknown) {
+  const out: { key: string; label: string; value: string }[] = []
+  for (const item of list(raw)) {
+    const entry = obj(item)
+    if (Array.isArray(entry.stats)) {
+      const group = text(entry.displayName ?? entry.name, 30)
+      for (const inner of entry.stats) {
+        const stat = obj(inner)
+        const label = text(stat.label ?? stat.displayName ?? stat.abbreviation ?? stat.name, 40)
+        if (label) out.push({ key: `${group}:${text(stat.name, 40) || label}`, label: group ? `${label} (${group.toLowerCase()})` : label, value: text(stat.displayValue ?? stat.value, 24) })
+      }
+      continue
+    }
+    const label = text(entry.label ?? entry.displayName ?? entry.abbreviation ?? entry.name, 40)
+    if (label) out.push({ key: text(entry.name, 40) || label, label, value: text(entry.displayValue ?? entry.value, 24) })
+  }
+  return out
+}
+
+export function parseSummary(raw: unknown, eventId: string): EspnSummary | null {
+  const root = obj(raw)
+  const header = obj(root.header)
+  const competition = obj(list(header.competitions)[0])
+  const competitors = list(competition.competitors).map(obj)
+  const homeRaw = competitors.find(entry => entry.homeAway === 'home')
+  const awayRaw = competitors.find(entry => entry.homeAway === 'away')
+  if (!homeRaw || !awayRaw) return null
+  const home: SummaryTeam = { ...readSide(homeRaw), side: 'home' }
+  const away: SummaryTeam = { ...readSide(awayRaw), side: 'away' }
+  if (!home.id || !away.id) return null
+  const sideOf = (raw: unknown): 'home' | 'away' | null => {
+    const entry = obj(raw)
+    const listed = entry.homeAway
+    if (listed === 'home' || listed === 'away') return listed
+    const id = text(obj(entry.team).id, 20) || text(entry.id, 20)
+    return id === home.id ? 'home' : id === away.id ? 'away' : null
+  }
+  const status = obj(competition.status ?? header.status)
+  const type = obj(status.type)
+  const state = (['pre', 'in', 'post'] as const).find(value => value === type.state) ?? 'pre'
+  const box = obj(root.boxscore)
+  const statsBySide: Partial<Record<'home' | 'away', ReturnType<typeof teamStatList>>> = {}
+  for (const team of list(box.teams)) {
+    const side = sideOf(team)
+    if (side) statsBySide[side] = teamStatList(obj(team).statistics)
+  }
+  const teamStats: SummaryStat[] = []
+  const awayStats = new Map((statsBySide.away ?? []).map(stat => [stat.key, stat.value]))
+  for (const stat of statsBySide.home ?? []) {
+    if (teamStats.length >= 40) break
+    teamStats.push({ label: stat.label, home: stat.value, away: awayStats.get(stat.key) ?? '—' })
+  }
+  const players: SummaryPlayers[] = []
+  for (const team of list(box.players)) {
+    const side = sideOf(team)
+    if (!side) continue
+    for (const group of list(obj(team).statistics)) {
+      const table = obj(group)
+      const labels = list(table.labels).map(label => text(label, 12)).slice(0, MAX_COLUMNS)
+      const rows = list(table.athletes).map(obj).filter(entry => list(entry.stats).length && entry.didNotPlay !== true).slice(0, MAX_ROWS).map(entry => {
+        const athlete = obj(entry.athlete)
+        return {
+          name: text(athlete.shortName ?? athlete.displayName, 40) || text(athlete.displayName, 40),
+          position: text(obj(athlete.position).abbreviation, 6),
+          starter: entry.starter === true,
+          stats: list(entry.stats).map(value => text(value, 12)).slice(0, MAX_COLUMNS),
+        }
+      }).filter(row => row.name)
+      if (!labels.length || !rows.length) continue
+      players.push({ side, title: text(table.text ?? table.displayName ?? table.name, 30) || 'Players', labels, rows, totals: list(table.totals).map(value => text(value, 12)).slice(0, MAX_COLUMNS) })
+    }
+  }
+  const leaders: SummaryLeader[] = []
+  for (const team of list(root.leaders)) {
+    const side = sideOf(team)
+    if (!side) continue
+    for (const category of list(obj(team).leaders).slice(0, 4)) {
+      const entry = obj(category)
+      const top = obj(list(entry.leaders)[0])
+      const player = text(obj(top.athlete).displayName, 40)
+      if (player) leaders.push({ side, category: text(entry.displayName ?? entry.name, 30), player, value: text(top.displayValue, 60) })
+    }
+  }
+  const drives = obj(root.drives)
+  const rawPlays = list(root.plays).length ? list(root.plays)
+    : list(obj(drives.current).plays).length ? list(obj(drives.current).plays)
+      : list(root.scoringPlays)
+  const plays: SummaryPlay[] = rawPlays.slice(-10).reverse().map(obj).map(play => ({
+    text: text(play.text ?? play.shortText, 160),
+    period: number(obj(play.period).number),
+    clock: text(obj(play.clock).displayValue, 10),
+    home: play.homeScore !== undefined ? number(play.homeScore) : null,
+    away: play.awayScore !== undefined ? number(play.awayScore) : null,
+    scoring: play.scoringPlay === true,
+    side: sideOf(play.team ? { team: play.team } : {}),
+  })).filter(play => play.text)
+  const probabilities = list(root.winprobability).map(obj)
+  const last = probabilities[probabilities.length - 1]
+  const winProbability = last && last.homeWinPercentage !== undefined ? Math.min(Math.max(number(last.homeWinPercentage), 0), 1) : null
+  const situation = obj(root.situation)
+  const info = obj(root.gameInfo)
+  const pick = obj(list(root.pickcenter)[0])
+  const spread = text(pick.details, 30)
+  const total = pick.overUnder !== undefined ? number(pick.overUnder) : 0
+  const odds = [spread && `Line ${spread}`, total && `O/U ${total}`].filter(Boolean).join(' · ')
+  return {
+    eventId,
+    state,
+    detail: text(type.shortDetail ?? type.detail, 60),
+    home,
+    away,
+    teamStats,
+    players,
+    leaders,
+    plays,
+    winProbability,
+    situation: (text(situation.downDistanceText, 80) || text(obj(situation.lastPlay).text, 160) || text(obj(drives.current).description, 80)) || null,
+    venue: text(obj(info.venue).fullName, 80) || null,
+    attendance: info.attendance !== undefined && number(info.attendance) > 0 ? number(info.attendance) : null,
+    odds: odds || null,
+  }
 }
 
 export const injuriesUrl = (sport: SportId) => `https://site.api.espn.com/apis/site/v2/sports/${ESPN_LEAGUES[sport].path}/injuries`
