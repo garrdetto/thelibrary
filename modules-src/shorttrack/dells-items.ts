@@ -27,6 +27,64 @@ function part(group: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material |
   const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); return mesh
 }
 
+/** Repeat rounded timber courses in metres, so logs line up between wall sections and don't stretch at windows. */
+function logSiding() {
+  const W = 256, H = 128, pixels = new Uint8Array(W * H * 4)
+  const variation = [0, 7, -4, 3]
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const row = y >> 5, t = (y % 32) / 31, u = x / W * Math.PI * 2
+    const rounded = 0.74 + 0.30 * Math.sin(Math.PI * t) + 0.13 * Math.sin(Math.PI * 2 * t)
+    const knotX = [52, 187, 104, 220][row]
+    const knot = Math.hypot((x - knotX) / 4.4, (y % 32 - 14) * 1.7)
+    const grain = 3.5 * Math.sin(t * 91 + Math.sin(u * 3 + row) * 2)
+      + 2.8 * Math.sin(t * 143 + Math.sin(u * 5 + row * 2)) - (knot < 10 ? (1 - knot / 10) * (10 + 7 * Math.cos(knot * 2)) : 0)
+    const seam = t < 0.055 || t > 0.945 ? -29 : 0
+    const v = variation[row] + grain + seam
+    const i = (y * W + x) * 4
+    pixels[i] = Math.max(0, 129 * rounded + v)
+    pixels[i + 1] = Math.max(0, 84 * rounded + v * 0.72)
+    pixels[i + 2] = Math.max(0, 52 * rounded + v * 0.56)
+    pixels[i + 3] = 255
+  }
+  const map = new THREE.DataTexture(pixels, W, H)
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping
+  map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter
+  map.generateMipmaps = true; map.anisotropy = 4; map.needsUpdate = true
+  return new THREE.MeshStandardMaterial({ name: 'Brown rounded log siding', map, roughness: 0.94, metalness: 0 })
+}
+
+function wallBox(g: THREE.Group, it: SceneryItem, ctx: Ctx, fallback: THREE.Material,
+                 w: number, h: number, d: number, x: number, y: number, z: number) {
+  const geo = new THREE.BoxGeometry(w, h, d)
+  if (!it.frontstretchLog) return part(g, geo, fallback, x, y, z)
+  const uv = geo.attributes.uv, pos = geo.attributes.position, normal = geo.attributes.normal
+  for (let i = 0; i < uv.count; i++) {
+    const along = Math.abs(normal.getX(i)) > 0.5 ? pos.getZ(i) + z : pos.getX(i) + x
+    uv.setXY(i, along / 3.4, (pos.getY(i) + y) / 1.12)
+  }
+  return part(g, geo, mat(ctx, 'frontstretchLogSiding', logSiding), x, y, z)
+}
+
+/** Short, round log ends break the corner silhouette, while the roof still overhangs them. */
+function logCorners(g: THREE.Group, it: SceneryItem, ctx: Ctx, clear?: [number, number]) {
+  if (!it.frontstretchLog) return
+  const courses = Array.from({ length: Math.floor(it.h / 0.28) }, (_, i) => 0.14 + i * 0.28)
+    .filter(y => !clear || y + 0.13 <= clear[0] || y - 0.13 >= clear[1])
+  if (!courses.length) return
+  const bark = mat(ctx, 'dellsLogBark', () => matte(0x6e4327))
+  const grain = mat(ctx, 'dellsLogEndGrain', () => matte(0x9a6843))
+  const ends = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.125, 0.125, 0.32, 12), [bark, grain, grain], courses.length * 4)
+  const dummy = new THREE.Object3D()
+  let i = 0
+  for (const y of courses) for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    const across = (Math.floor(y / 0.28) % 2) === 0
+    dummy.rotation.set(across ? 0 : Math.PI / 2, 0, across ? Math.PI / 2 : 0)
+    dummy.position.set(x * (it.w / 2 - (across ? 0.025 : 0.19)), y, z * (it.d / 2 - (across ? 0.19 : 0.025)))
+    dummy.updateMatrix(); ends.setMatrixAt(i++, dummy.matrix)
+  }
+  ends.castShadow = true; ends.receiveShadow = true; g.add(ends)
+}
+
 function surfacePad(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const pad = part(g, new THREE.BoxGeometry(it.w, 0.12, it.d), mat(ctx, `pad${it.color}`, () => matte(it.color)), 0, 0.0, 0)
   pad.castShadow = false
@@ -44,7 +102,7 @@ function surfacePad(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
 
 function building(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const wall = mat(ctx, `wall${it.color}`, () => matte(it.color)), roof = mat(ctx, 'roof', () => matte(0x4a4f55)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
-  part(g, new THREE.BoxGeometry(it.w, it.h, it.d), wall, 0, it.h / 2, 0)
+  wallBox(g, it, ctx, wall, it.w, it.h, it.d, 0, it.h / 2, 0)
   part(g, new THREE.BoxGeometry(it.w + 0.6, 0.3, it.d + 0.6), roof, 0, it.h + 0.15, 0)
   const trimB = mat(ctx, 'bTrim', () => matte(0xe8e6df))
   part(g, new THREE.BoxGeometry(it.w + 0.7, 0.18, 0.1), trimB, 0, it.h + 0.05, -it.d / 2 - 0.32)
@@ -86,7 +144,7 @@ function concession(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const counter = mat(ctx, 'counter', () => new THREE.MeshStandardMaterial({ color: 0xa8acaf, roughness: 0.8, metalness: 0.2 }))
   const W = 12, D = 5, Ht = 3.4
   part(inner, new THREE.BoxGeometry(W, 0.4, D + 1), mat(ctx, 'slab', () => matte(0x9a978f)), 0, 0.2, 0)
-  part(inner, new THREE.BoxGeometry(W, Ht, D), siding, 0, 0.4 + Ht / 2, 0)
+  wallBox(inner, it, ctx, siding, W, Ht, D, 0, 0.4 + Ht / 2, 0)
   for (const x of [-3.6, 0, 3.6]) {
     part(inner, new THREE.BoxGeometry(3, 1.3, 0.1), dark, x, 2.35, -D / 2 - 0.01)
     part(inner, new THREE.BoxGeometry(3.2, 0.12, 0.6), counter, x, 1.65, -D / 2 - 0.3)
@@ -131,26 +189,27 @@ function lapSiding(color: string) {
 
 function frontstretchScorers(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const W = it.w, D = it.d, H = it.h, front = -D / 2, sill = H * 0.44, winH = H * 0.36
-  const wood = mat(ctx, 'dellsScorersWood', () => lapSiding('#65472e'))
-  const roof = mat(ctx, 'dellsScorersRoof', () => matte(0xc2c1b5))
+  const wood = mat(ctx, 'dellsScorersWood', () => matte(0x65472e))
+  const roof = mat(ctx, it.frontstretchLog ? 'dellsScorersLogRoof' : 'dellsScorersRoof', () => matte(it.frontstretchLog ? 0x635042 : 0xc2c1b5))
   const trim = mat(ctx, 'dellsScorersTrim', () => matte(0x89816d))
   const dark = mat(ctx, 'dellsScorersDark', () => matte(0x393a30))
   const window = mat(ctx, 'dellsScorersGlass', () => ctx.glassMat)
   part(g, new THREE.BoxGeometry(W - 0.2, 0.85, D - 0.15), dark, 0, -0.38, 0)
-  part(g, new THREE.BoxGeometry(W, sill, D), wood, 0, sill / 2, 0)
-  part(g, new THREE.BoxGeometry(W, H - sill - winH, D), wood, 0, (H + sill + winH) / 2, 0)
-  part(g, new THREE.BoxGeometry(W, winH, 0.16), wood, 0, sill + winH / 2, D / 2 - 0.08)
-  for (const x of [-W / 2 + 0.075, W / 2 - 0.075]) part(g, new THREE.BoxGeometry(0.15, winH, D), wood, x, sill + winH / 2, 0)
+  wallBox(g, it, ctx, wood, W, sill, D, 0, sill / 2, 0)
+  wallBox(g, it, ctx, wood, W, H - sill - winH, D, 0, (H + sill + winH) / 2, 0)
+  wallBox(g, it, ctx, wood, W, winH, 0.16, 0, sill + winH / 2, D / 2 - 0.08)
+  for (const x of [-W / 2 + 0.075, W / 2 - 0.075]) wallBox(g, it, ctx, wood, 0.15, winH, D, x, sill + winH / 2, 0)
   const bays = [0.23, 0.18, 0.15, 0.21, 0.23]
   let x = -W / 2
   for (const [i, share] of bays.entries()) {
     const span = W * share, solid = i === 0 ? 0.24 : 0.13, jamb = span * solid
-    part(g, new THREE.BoxGeometry(jamb, winH, 0.17), wood, x + jamb / 2, sill + winH / 2, front + 0.085)
+    wallBox(g, it, ctx, wood, jamb, winH, 0.17, x + jamb / 2, sill + winH / 2, front + 0.085)
     part(g, new THREE.BoxGeometry(span - jamb, winH, 0.065), window, x + (span + jamb) / 2, sill + winH / 2, front + 0.105)
     for (const frac of [solid, (1 + solid) / 2, 1]) part(g, new THREE.BoxGeometry(0.085, winH, 0.08), trim, x + frac * span, sill + winH / 2, front + 0.053)
     x += span
   }
   for (const y of [sill, sill + winH]) part(g, new THREE.BoxGeometry(W + 0.05, 0.095, 0.21), trim, 0, y, front - 0.015)
+  logCorners(g, it, ctx, [sill, sill + winH])
   const cap = part(g, new THREE.BoxGeometry(W + 1.25, 0.17, D + 1.45), roof, 0, H + 0.07, -0.25)
   cap.rotation.x = -0.035
   part(g, new THREE.BoxGeometry(W + 1.25, 0.2, 0.1), dark, 0, H - 0.035, front - 0.93)
@@ -158,15 +217,19 @@ function frontstretchScorers(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
 
 function frontstretchPavilion(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   const W = it.w, D = it.d, H = it.h, rise = 1.38
-  const walls = mat(ctx, 'frontstretchGreenWall', () => lapSiding('#405044'))
-  const roof = mat(ctx, 'frontstretchGreenRoof', () => matte(0x28392f))
+  const walls = mat(ctx, 'frontstretchGreenWall', () => matte(0x405044))
+  const roof = mat(ctx, it.frontstretchLog ? 'frontstretchLogRoof' : 'frontstretchGreenRoof', () => matte(it.frontstretchLog ? 0x473329 : 0x28392f))
   const dark = mat(ctx, 'frontstretchDoor', () => matte(0x28332c))
-  part(g, new THREE.BoxGeometry(W, H, D), walls, 0, H / 2, 0)
+  wallBox(g, it, ctx, walls, W, H, D, 0, H / 2, 0)
+  logCorners(g, it, ctx)
   for (const z of [-D / 2, D / 2]) {
     const gable = new THREE.BufferGeometry()
     gable.setAttribute('position', new THREE.Float32BufferAttribute([-W / 2, H, z, W / 2, H, z, 0, H + rise, z], 3))
     gable.computeVertexNormals()
-    const m = mat(ctx, 'frontstretchGableEnd', () => new THREE.MeshStandardMaterial({color:0x34463b,side:THREE.DoubleSide,roughness:1}))
+    gable.setAttribute('uv', new THREE.Float32BufferAttribute([-W/6.8,H/1.12,W/6.8,H/1.12,0,(H+rise)/1.12], 2))
+    const m = it.frontstretchLog ? mat(ctx, 'frontstretchLogGable', () => {
+      const material = logSiding(); material.side = THREE.DoubleSide; return material
+    }) : mat(ctx, 'frontstretchGableEnd', () => new THREE.MeshStandardMaterial({color:0x34463b,side:THREE.DoubleSide,roughness:1}))
     part(g, gable, m, 0, 0, 0)
   }
   for (const side of [-1, 1]) {
@@ -178,15 +241,15 @@ function frontstretchPavilion(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
 }
 
 function pressbox(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
-  const wall = mat(ctx, `lapSiding${it.color}`, () => lapSiding(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
+  const wall = mat(ctx, `lapSiding${it.frontstretchLog ? 'Log' : ''}${it.color}`, () => it.frontstretchLog ? matte(it.color) : lapSiding(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
   const trim = mat(ctx, 'pbTrim', () => matte(0xf2f2ee)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
   const steel = mat(ctx, 'steel', () => new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.8, metalness: 0.35 }))
   const hw = it.w / 2, hd = it.d / 2, glassH = Math.min(1.8, it.h * 0.46), sill = it.h - glassH - Math.min(0.5, it.h * 0.15)
   part(g, new THREE.BoxGeometry(it.w - 0.18, 0.75, it.d - 0.18), mat(ctx, 'scorersFooting', () => matte(0x5a5148)), 0, -0.36, 0)
-  part(g, new THREE.BoxGeometry(it.w, sill, it.d), wall, 0, sill / 2, 0)
-  part(g, new THREE.BoxGeometry(it.w, it.h - sill - glassH, it.d), wall, 0, it.h - (it.h - sill - glassH) / 2, 0)
-  part(g, new THREE.BoxGeometry(it.w, glassH, 0.12), wall, 0, sill + glassH / 2, hd - 0.06)
-  for (const x of [-hw + 0.06, hw - 0.06]) part(g, new THREE.BoxGeometry(0.12, glassH, it.d), wall, x, sill + glassH / 2, 0)
+  wallBox(g, it, ctx, wall, it.w, sill, it.d, 0, sill / 2, 0)
+  wallBox(g, it, ctx, wall, it.w, it.h - sill - glassH, it.d, 0, it.h - (it.h - sill - glassH) / 2, 0)
+  wallBox(g, it, ctx, wall, it.w, glassH, 0.12, 0, sill + glassH / 2, hd - 0.06)
+  for (const x of [-hw + 0.06, hw - 0.06]) wallBox(g, it, ctx, wall, 0.12, glassH, it.d, x, sill + glassH / 2, 0)
   part(g, new THREE.BoxGeometry(it.w - 0.2, glassH, 0.06), ctx.glassMat, 0, sill + glassH / 2, -hd + 0.1)
   const panes = Math.max(2, Math.round(it.w / 1.6))
   for (let i = 0; i <= panes; i++) part(g, new THREE.BoxGeometry(0.1, glassH, 0.14), trim, -hw + (i * it.w) / panes, sill + glassH / 2, -hd + 0.06)
@@ -208,6 +271,7 @@ export function buildItem(it: SceneryItem, layout: DellsLayout, b: Bends, base: 
   if (it.id === 'frontstretch-entry') frontstretchPavilion(g, it, ctx)
   else if (it.kind === 'pressbox' && it.name === 'Scorers’ booth') frontstretchScorers(g, it, ctx)
   else BUILDERS[it.kind](g, it, ctx)
+  if (it.frontstretchLog) g.scale.y = 1.2
   const y = it.kind === 'infield' || it.kind === 'parking' ? 0.05 : 0
   g.position.set(pose.x, itemBaseY(it, base(it.q), layout, b) + y, pose.z); g.rotation.y = pose.yaw
   g.userData.itemId = it.id

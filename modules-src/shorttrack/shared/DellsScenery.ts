@@ -40,7 +40,7 @@ export type ItemSurface = 'asphalt' | 'gravel' | 'concrete' | 'grass' | 'dirt'
 /** A placed item: `q` along the lap in quarters, `lat` metres out from the centreline (negative is the infield), `yaw`
  * degrees turned from facing the track, `w` wide (along the track when unturned), `d` deep, `h` tall, `rise` metres
  * above the ground at its centre. Items outside the walkway level the ground under them to their own height. */
-export type SceneryItem = { id: string; kind: ItemKind; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: ItemSurface }
+export type SceneryItem = { id: string; kind: ItemKind; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: ItemSurface; frontstretchLog?: boolean }
 /** One dab of the land brush: `add` raises (or with a negative `h` lowers) the land by `h` at the centre, falling off
  * smoothly to nothing at radius `r`; `level` pulls the land toward height `h` with weight `k` at the centre. */
 export type LandStroke = { q: number; lat: number; r: number; h: number; mode: 'add' | 'level'; k: number }
@@ -132,7 +132,10 @@ export function dellsRaceSceneLayout(layout: DellsLayout, b: Bends): DellsLayout
   if (!items.some(it => it.id === DELLS_PHOTO_PAVILION)) {
     items.push({ id: DELLS_PHOTO_PAVILION, kind: 'building', name: 'Front-stretch pavilion', q: 0.5, lat: hillFoot(b) + 19, yaw: 0, w: 8.4, d: 5.4, h: 2.75, rise: 0, color: '#304538', surface: 'concrete' })
   }
-  return { ...restored, items, metal: { ...layout.metal, height: layout.metal.height * 0.7 } }
+  // Race-only finish: leave author dimensions and the building's ground anchor intact.
+  const decorated = items.map(it => it.lat > b.HW && it.q >= 0 && it.q < 1 &&
+    (it.kind === 'building' || it.kind === 'pressbox' || it.kind === 'concession') ? { ...it, frontstretchLog: true } : it)
+  return { ...restored, items: decorated, metal: { ...layout.metal, height: layout.metal.height * 0.7 } }
 }
 
 /** The items the scenery builds: the layout's own, less any drawn inside the track (the infield is built from the

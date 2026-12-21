@@ -97,3 +97,30 @@ test('Dells race scene reduces the grandstand height by 30% without shrinking th
     assert.ok(race.items!.some(i => i.name === 'Scorers’ booth' && i.q > 0.5 && i.color === '#65472e'))
   }
 })
+
+test('Dells front-stretch buildings get log siding and 20% taller roofs without moving the foundations', async () => {
+  const { dellsRaceSceneLayout } = await import('../shared/DellsScenery')
+  const { buildItem } = await import('../dells-items')
+  const { Box3, Mesh, MeshStandardMaterial, Vector3 } = await import('three')
+  const pad = { ...normalizeDellsLayout({ items: [{ kind: 'parking', q: 0.5, lat: b.HW + 20 }] }).items![0] }
+  const otherBuilding = { ...pad, id: 'back-cabin', kind: 'building' as const, q: 2.5 }
+  const tower = { ...pad, id: 'flag-stand', kind: 'spotter' as const }
+  const saved = { ...DELLS_LAYOUT, items: [pad, otherBuilding, tower] }
+  const race = dellsRaceSceneLayout(saved, b)
+  for (const it of saved.items) assert.deepEqual(race.items!.find(i => i.id === it.id), it)
+  const ctx = { glassMat: new MeshStandardMaterial(), mats: new Map() }
+  for (const id of ['pressbox', 'frontstretch-entry']) {
+    const it = race.items!.find(i => i.id === id)!
+    assert.equal(it.frontstretchLog, true)
+    const group = buildItem(it, race, b, () => 0, ctx)
+    const neutral = buildItem({ ...it, frontstretchLog: false }, race, b, () => 0, ctx)
+    const tall = new Box3().setFromObject(group).getSize(new Vector3())
+    const prior = new Box3().setFromObject(neutral).getSize(new Vector3())
+    assert.deepEqual(group.position.toArray(), neutral.position.toArray())
+    assert.ok(Math.abs(tall.y / prior.y - 1.2) < 1e-6)
+    assert.ok(Math.abs(tall.x - prior.x) < 1e-6 && Math.abs(tall.z - prior.z) < 1e-6)
+    const materials = new Set<string>()
+    group.traverse(o => { if (o instanceof Mesh && !Array.isArray(o.material)) materials.add(o.material.name) })
+    assert.ok(materials.has('Brown rounded log siding'))
+  }
+})
