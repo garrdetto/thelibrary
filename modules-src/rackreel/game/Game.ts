@@ -3,7 +3,7 @@ import { PointLight } from '@babylonjs/core/Lights/pointLight'
 import type { Material } from '@babylonjs/core/Materials/material'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { findLaunch, planHomeStunt, setLakeShape } from '../systems/BowRoutes'
 import { Ray } from '@babylonjs/core/Culling/ray'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -65,7 +65,7 @@ import { Minimap } from '../ui/Minimap'
 import type { MapMarker } from '../ui/Minimap'
 import { Online, fetchLobbies } from './Online'
 import type { PlayerState } from './Online'
-import { LobbyBrowser, PauseMenu, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity } from '../ui/PauseMenu'
+import { LobbyBrowser, PauseMenu, RESOLUTION_CAPS, qualityOverride, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity } from '../ui/PauseMenu'
 import type { DetailSwitch } from '../ui/PauseMenu'
 import { formatValue as fmtValue } from '../systems/LootTableManager'
 import type { CabinSpot } from '../world/Cabin'
@@ -78,6 +78,8 @@ import type { RemoteBoat } from './Online'
 import { Bowfishing } from './Bowfishing'
 import { BOWBOAT, deckHeight } from './BowBoat'
 import { Clock, DAYLIGHT_HOUR, hourFromSearch } from '../systems/TimeOfDay'
+import { dressLakefront } from '../world/Lakefront'
+import { bakeClearing, finishLakeModels, fitStandingSeams } from '../world/LakeDetail'
 import { Lighting, type LightingLook } from '../world/Lighting'
 import type { ControlRow } from '../ui/Controls'
 import { buildHighway } from '../world/Highway'
@@ -289,6 +291,7 @@ export class Game {
   private readonly audio = new Audio()
   private readonly hud = new Hud()
   private skyMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
+  private lakefront: Mesh[] = []
   private waterMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private avatar!: Avatar
   private rodRig!: ModelRig
@@ -465,6 +468,8 @@ export class Game {
 
   async start(): Promise<void> {
     this.ctx = await createEngineSetup(this.canvas, this.options.shadowMapSize, this.options.reverseDepth === true && (this.options.shadows === false || this.options.cascadedShadows === true), this.options.cascadedShadows === true)
+    const lakeLook = !this.options.terrain && !this.options.site
+    if (lakeLook) this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? loadGraphics().quality])
     const perfMode = perfModeFromSearch(location.search)
     if (perfMode !== 'off') {
       const ctx = this.ctx
@@ -474,10 +479,13 @@ export class Game {
     this.hud.setLoading(0.05, 'Carving the lake basin…')
     await nextFrame()
     this.terrain = this.options.terrain ?? new Terrain()
-    this.ground = buildGround(this.ctx, this.terrain)
-    this.skyMat = buildSky(this.ctx).material
-    this.waterMat = buildWater(this.ctx, this.terrain).material
-    this.lighting = new Lighting(this.ctx, this.skyMat, this.waterMat, this.clock, this.options.look)
+    this.ground = buildGround(this.ctx, this.terrain, lakeLook)
+    this.skyMat = buildSky(this.ctx, lakeLook).material
+    this.waterMat = buildWater(this.ctx, this.terrain, lakeLook).material
+    this.lighting = new Lighting(this.ctx, this.skyMat, this.waterMat, this.clock, this.options.look ?? (lakeLook ? {
+      fill: 1.24, key: 0.94, shadowDarkness: 0.54, matteCharacters: true,
+      characterDiffuse: 0.98, characterLift: 0.025, groundLift: { day: 0.085, night: 0.022 },
+    } : undefined))
     buildHighway(this.ctx, this.terrain)
     this.shading = new FoliageShading(this.ctx)
     this.wear = new GroundWear(this.ctx, this.terrain)
@@ -498,6 +506,7 @@ export class Game {
       this.hud.setLoading(0.1 + (loaded / names.length) * 0.5, `Bringing in the ${name.replace('fish-', '').replace('-lo', '').replace('treestand', 'tree stand')}…`)
     }))
     this.hunter = await hunter
+    if (lakeLook) finishLakeModels(this.models, this.hunter)
     let throat: Uint8Array | null = null
     if (this.options.tailored) {
       setTailoredClothes(true)
@@ -514,14 +523,19 @@ export class Game {
     const site = this.options.site
     const landmarks = site ? siteLandmarks(site, this.terrain) : own
     if (site) setLakeShape({ center: site.lake.center, radius: site.lake.radius })
-    buildDock(this.ctx, landmarks)
+    const pier = buildDock(this.ctx, landmarks)
     const inland = new Vector3(-Math.sin(own.spawnHeading), 0, -Math.cos(own.spawnHeading))
     this.cabin = new Cabin(this.terrain, own.spawn.add(inland.scale(cabinLayout.garage ? 22 : 18)), own.spawnHeading, cabinLayout)
     this.stands = site ? site.stands.map((c) => standSiteAt(this.terrain, c.kind, c)) : findStandSites(this.terrain, landmarks.spawn, [this.cabin.root, landmarks.dock.start, landmarks.utv])
     if (!this.stands.length) this.stands = findStandSites(this.terrain, own.spawn, [this.cabin.root])
     this.stand = this.stands[0]
-    this.foliage = new Foliage(this.ctx, this.terrain, this.models, [landmarks.dock.start, landmarks.spawn, landmarks.utv, ...this.stands.map((st) => st.tree), this.cabin.root, this.cabin.toWorld(new Vector3(-cabinLayout.halfW - 5, 0, 1.5)), ...this.garageApproach(), ...this.jumpLane(landmarks.dock)], this.shading)
+    this.foliage = new Foliage(this.ctx, this.terrain, this.models, [landmarks.dock.start, landmarks.spawn, landmarks.utv, ...this.stands.map((st) => st.tree), this.cabin.root, this.cabin.toWorld(new Vector3(-cabinLayout.halfW - 5, 0, 1.5)), ...this.garageApproach(), ...this.jumpLane(landmarks.dock)], this.shading, lakeLook)
     this.foliage.grassHoles.push({ x: this.cabin.root.x, z: this.cabin.root.z, r: cabinLayout.clearRadius })
+    if (lakeLook) {
+      fitStandingSeams(this.ground, this.cabin)
+      bakeClearing(this.ground, this.foliage, this.cabin.root, landmarks.dock.start)
+
+    }
     for (const st of this.stands) {
       const r = st.kind === 'blind' ? 1.3 : 0.45
       this.foliage.colliders.push({ x: st.tree.x, z: st.tree.z, r, min: st.tree.add(new Vector3(-r, -1, -r)), max: st.tree.add(new Vector3(r, st.kind === 'blind' ? 2.9 : 16, r)) })
@@ -540,6 +554,13 @@ export class Game {
     const bought = this.options.ridesBought === true
     this.utvVehicle = this.vehicles.add('ATV', instantiate(this.models.get('utv')!, null, scene, reg), bought ? own.utv : garaged?.position ?? landmarks.utv, garaged?.heading ?? landmarks.utvHeading)
     this.boat = this.vehicles.add('BOAT', instantiate(this.models.get('boat')!, null, scene, reg), bought ? own.boat : landmarks.boat, landmarks.boatHeading)
+    if (lakeLook) {
+      const length = Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z)
+      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root)
+      this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
+      this.waterMat.setFloat('pierHalf', length / 2)
+      this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
+    }
     this.headlights = new Headlights(scene, this.utvVehicle.root)
     const side = new Vector3(Math.cos(landmarks.utvHeading), 0, -Math.sin(landmarks.utvHeading))
     this.quadSpot.copyFrom(landmarks.utv).addInPlace(side.scale(4.5))
@@ -784,6 +805,15 @@ export class Game {
     return this.options.homeName ?? (this.options.outfitters ? 'Fox Outfitters' : 'the cabin')
   }
 
+  private setVegetationDetail(quality: keyof typeof RESOLUTION_CAPS): void {
+    const ranges = { low: 0.62, medium: 0.76, high: 0.9, ultra: 1 }
+    this.foliage.grass.setRange(ranges[quality])
+    for (const mesh of this.lakefront) {
+      const level = mesh.getLODLevels()[0]
+      if (level) level.distanceOrScreenCoverage = (mesh.name === 'boat-rigging' ? 52 : 96) * ranges[quality]
+    }
+  }
+
   private buildCabin(reg: (m: AbstractMesh) => void): void {
     this.cabinRig = instantiate(this.models.get(this.cabin.layout.model)!, null, this.ctx.scene, reg)
     this.cabinRig.root.position.copyFrom(this.cabin.root)
@@ -967,10 +997,14 @@ export class Game {
       },
       controls: () => this.ext?.controls?.() ?? [],
       detail: this.ext?.detail,
-      graphics: () => ({ shadows: this.ctx.shadowLayers.enabled }),
+      graphics: () => ({ ...loadGraphics(), shadows: this.ctx.shadowLayers.enabled }),
       graphicsLocked: () => this.options.shadows === false || this.options.cascadedShadows === true,
       setGraphics: (g) => {
         if (this.options.shadows === false || this.options.cascadedShadows) return
+        if (!this.options.terrain && !this.options.site && g.quality !== loadGraphics().quality) {
+          this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? g.quality])
+          this.setVegetationDetail(qualityOverride() ?? g.quality)
+        }
         this.ctx.shadowLayers.setEnabled(g.shadows)
         this.foliage.forceShadowRefresh()
         saveGraphics(g)
@@ -1923,6 +1957,12 @@ export class Game {
     this.waterMat.setFloat('time', this.time)
     this.waterMat.setVector3('cameraPos', this.ctx.camera.globalPosition)
     if (this.playing) this.update(dt)
+    if (this.lakefront.length) {
+      const boat = this.boat
+      this.waterMat.setVector3('hullCenter', boat.root.position)
+      this.waterMat.setFloat('hullYaw', boat.heading)
+      this.waterMat.setFloat('hullVisible', boat.root.isEnabled() ? 1 : 0)
+    }
     this.ctx.scene.render()
   }
 

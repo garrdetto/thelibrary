@@ -65,7 +65,7 @@
   const ids = new Map();        // account key -> index in the engine (0 = this player)
   const names = new Map();
   let owned = new Set();
-  let ws = null, me = '', retry = 1000, stateTimer = 0, brickTimer = 0, status = 'offline';
+  let ws = null, me = '', retry = 1000, stateTimer = 0, brickTimer = 0, imprintTimer = 0, status = 'offline';
   const idx = (key) => {
     if (key === me) return 0;
     if (!ids.has(key)) { if (ids.size >= 250) return -1; ids.set(key, ids.size + 1); }
@@ -81,6 +81,20 @@
     const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
     return await new Response(s).arrayBuffer();
   }
+  const toBase64 = (bytes) => {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  const fromBase64 = (text) => {
+    const raw = atob(text);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  };
+  // bricks and imprint tiles are applied strictly in arrival order: a tile must land after the brick under it
+  let inbound = Promise.resolve();
+  const inOrder = (job) => { inbound = inbound.then(job).catch(() => {}); };
   const putBricks = (bytes) => {
     const rec = 1028;
     const n = Math.floor(bytes.length / rec);
@@ -114,11 +128,13 @@
 
   function onMessage(ev) {
     if (typeof ev.data !== 'string') {
-      inflate(ev.data).then(putBricks).catch(() => {});
+      inOrder(() => inflate(ev.data).then(putBricks));
       return;
     }
     let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
-    if (msg.t === 'hello') {
+    if (msg.t === 'i') {
+      if (typeof msg.d === 'string') inOrder(() => putImprints(msg.d));
+    } else if (msg.t === 'hello') {
       me = msg.you; status = 'online';
       roster(msg);
       apply(msg.restore || '');
@@ -186,7 +202,60 @@
       }
     } finally { brickBusy = false; }
   }
-  const flushBricks = () => { sendBricks(8).catch(() => {}); };
+  // tyre and track imprints: 8 m tiles (64 x 64 texels of height and compaction) this client changed go out about once
+  // a second, each compressed on its own so the server stores and forwards it as it is
+  // (packet: per tile u32 index, u32 compressed length, deflate-raw bytes)
+  const TILE_BYTES = 64 * 64 * 2, TILE_RECORD = 4 + TILE_BYTES;
+  let imprintBusy = false;
+  async function sendImprints(rounds = 1) {
+    if (imprintBusy) return;
+    imprintBusy = true;
+    try {
+      for (let r = 0; r < rounds; r++) {
+        if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 2e6) return;
+        const n = Module.ccall('qc_imprints_take', 'number', ['number'], [24]);
+        if (!n) return;
+        const p = Module.ccall('qc_imprints_buf', 'number', [], []);
+        const raw = Module.HEAPU8.slice(p, p + n * TILE_RECORD);
+        const parts = [];
+        let size = 0;
+        for (let k = 0; k < n; k++) {
+          const rec = raw.subarray(k * TILE_RECORD, (k + 1) * TILE_RECORD);
+          const z = new Uint8Array(await deflate(rec.subarray(4)));
+          const head = new Uint8Array(8);
+          head.set(rec.subarray(0, 4));
+          new DataView(head.buffer).setUint32(4, z.length, true);
+          parts.push(head, z);
+          size += 8 + z.length;
+        }
+        const packet = new Uint8Array(size);
+        let at = 0;
+        for (const part of parts) { packet.set(part, at); at += part.length; }
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'i', d: toBase64(packet) }));
+      }
+    } finally { imprintBusy = false; }
+  }
+  async function putImprints(text) {
+    const packet = fromBase64(text);
+    const view = new DataView(packet.buffer);
+    const tiles = [];
+    for (let at = 0; at + 8 <= packet.length;) {
+      const idx = view.getUint32(at, true), len = view.getUint32(at + 4, true);
+      if (at + 8 + len > packet.length) break;
+      const bytes = await inflate(packet.subarray(at + 8, at + 8 + len));
+      if (bytes.length === TILE_BYTES) tiles.push([idx, bytes]);
+      at += 8 + len;
+    }
+    if (!tiles.length) return;
+    const p = Module._malloc(tiles.length * TILE_RECORD);
+    tiles.forEach(([idx, bytes], k) => {
+      new DataView(Module.HEAPU8.buffer).setUint32(p + k * TILE_RECORD, idx, true);
+      Module.HEAPU8.set(bytes, p + k * TILE_RECORD + 4);
+    });
+    Module.ccall('qc_imprints_put', null, ['number', 'number'], [p, tiles.length]);
+    Module._free(p);
+  }
+  const flushBricks = () => { sendBricks(8).catch(() => {}); sendImprints(4).catch(() => {}); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushBricks(); });
   addEventListener('pagehide', flushBricks);
 
@@ -211,6 +280,7 @@
     };
     if (!stateTimer) stateTimer = setInterval(sendState, 100);
     if (!brickTimer) brickTimer = setInterval(() => { sendBricks(3).catch(() => {}); }, 200);
+    if (!imprintTimer) imprintTimer = setInterval(() => { sendImprints(1).catch(() => {}); }, 1000);
   }
 
   // site chat: one line of text to everyone on site; false when the link is down
