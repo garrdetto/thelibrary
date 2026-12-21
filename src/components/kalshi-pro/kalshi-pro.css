@@ -126,6 +126,7 @@
 .kpa-research.is-lean{border-color:rgba(245,158,11,.45)}
 .kpa-verdict.is-underestimated{background:var(--kpa-up-soft);color:var(--kpa-up)}
 .kpa-verdict.is-lean{background:rgba(245,158,11,.14);color:var(--kpa-amber)}
+.kpa-verdict.is-thin{background:transparent;border:1px solid var(--kpa-line);color:var(--kpa-faint)}
 .kpa-verdict.is-fair{background:var(--kpa-raised);color:var(--kpa-dim)}
 .kpa-research .kpa-match-head strong{color:#fff;font-size:12px}
 .kpa-research-body,.kpa-research-detail{display:grid;gap:6px;padding:8px 10px}

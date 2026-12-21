@@ -11,6 +11,7 @@ const VERDICT_TEXT: Record<TennisResearch['verdict'], string> = {
   underestimated: 'KALSHI UNDERESTIMATES',
   lean: 'SLIGHT LEAN',
   fair: 'PRICE LOOKS FAIR',
+  thin: 'NOT ENOUGH DATA',
 }
 
 function workText(work: Workload) {
@@ -19,6 +20,7 @@ function workText(work: Workload) {
 }
 
 function headline(item: TennisResearch) {
+  if (item.verdict === 'thin') return `One of the players has too few rated matches for the research to judge Kalshi's price.`
   const name = item.pick === 1 ? item.p1 : item.pick === 2 ? item.p2 : null
   if (item.verdict === 'underestimated' && name && item.pickAsk !== null) return `Kalshi prices ${name} at ${cents(item.pickAsk)}; the research puts them at ${pct(item.pickP, 0)}.`
   if (item.verdict === 'lean' && name && item.pickAsk !== null) return `The research leans ${name} (${pct(item.pickP, 0)} vs ${cents(item.pickAsk)}), but not by enough to call it mispriced.`

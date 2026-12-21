@@ -122,6 +122,9 @@ export interface FairBoard {
   unmatched: number
 }
 
+/** A Kalshi event ticker without its series: KXATPMATCH-26NOV22ZVEALC and KXATPGTOTAL-26NOV22ZVEALC are the same match. */
+export const eventSuffix = (event: string) => event.slice(event.indexOf('-') + 1)
+
 /** Fair contract price in whole cents, 1¢ to 99¢. */
 export const fairCents = (p: number) => clamp(Math.round(p * 100), 1, 99)
 
@@ -296,6 +299,7 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
     })
   }
   const byEvent = new Map(fixtures.map(match => [match.event ?? match.id, match]))
+  const bySuffix = new Map(fixtures.filter(match => match.event).map(match => [eventSuffix(match.event!), match]))
   const books = new Map<string, { quote: KalshiQuote; yesIs: 1 | 2 }[]>()
   for (const { quote, kind } of input.quotes) {
     let match: TennisMatch | undefined
@@ -304,6 +308,9 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
       match = byEvent.get(quote.event)
       const key = resolvePlayer(nameKey(quote.side), quote.side, ratings.names)
       yesIs = match && key === match.p1.id ? 1 : match && key === match.p2.id ? 2 : null
+    } else if (kind === 'games' && bySuffix.has(eventSuffix(quote.event))) {
+      // A total-games market ("Over 28.5 games") names neither player; its event (KXATPGTOTAL-26NOV22ZVEALC) shares the match event's suffix.
+      match = bySuffix.get(eventSuffix(quote.event))
     } else {
       const found = tennisMatchFor(quote, fixtures)
       match = found?.match
