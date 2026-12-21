@@ -26,6 +26,8 @@ export interface KalshiQuote {
   cap: number | null
   /** Last price about an hour ago, from the page's own snapshots. */
   hourAgo?: number | null
+  /** The competition the market's rules name (tennis: "Australian Open Men Singles Round of 64"). */
+  competition?: string | null
 }
 
 export interface KalshiSeries { ticker: string; title: string; tags: string[] }
@@ -33,13 +35,27 @@ export interface KalshiSeries { ticker: string; title: string; tags: string[] }
 export type MarketKind = 'winner' | 'total' | 'spread' | 'games'
 
 /** Which analyzer league and market kind a Kalshi series belongs to, from its ticker first and its title second; anything else (props, futures) is skipped. */
+/**
+ * Kalshi lists dozens of tennis series under the KXATP and KXWTA prefixes: set and game winners, exact scores, set spreads, total sets, doubles,
+ * tournament winners and even women's table tennis (KXWTABLETENNISMATCH). Only singles match winners and total games are priced.
+ */
+/** The competition a match market's rules name ("…match in the 2026 Australian Open Men Singles Round of 64 after a ball has been played, then…"), without the year. */
+export function competitionOf(rules: string | undefined) {
+  const found = typeof rules === 'string' ? /\bmatch in the (?:\d{4} )?(.+?)(?: after a ball has been played)?,? then\b/i.exec(rules) : null
+  return found ? found[1].trim().slice(0, 80) : null
+}
+
+const TENNIS_WINNER = /^KX(ATP|WTA)(CHALLENGER)?MATCH$/
+const TENNIS_GAMES = /^KX(ATP|WTA)(GAME|G)TOTAL$/
+
 export function classifySeries(series: KalshiSeries, leagues: readonly ProLeague[]): { league: ProLeague; kind: MarketKind } | null {
   const ticker = series.ticker.toUpperCase()
   const title = series.title
   const league = leagues.find(item => item.kalshiPrefixes.some(prefix => ticker.startsWith(prefix))) ?? leagues.find(item => item.kalshiWords.test(title))
   if (!league) return null
+  if (league.kind === 'tennis') return TENNIS_WINNER.test(ticker) ? { league, kind: 'winner' } : TENNIS_GAMES.test(ticker) ? { league, kind: 'games' } : null
   if (/FUTURE|CHAMP|MVP|WINS|SEASON|DRAFT|AWARD|PROP|PLAYER|POINTS[A-Z]*LEADER/.test(ticker) && !/GAME|MATCH|TOTAL|SPREAD/.test(ticker)) return null
-  if (/TOTAL|O\/U|OVER/.test(ticker) || /\btotal\b|over\/under/i.test(title)) return { league, kind: league.kind === 'tennis' ? 'games' : 'total' }
+  if (/TOTAL|O\/U|OVER/.test(ticker) || /\btotal\b|over\/under/i.test(title)) return { league, kind: 'total' }
   if (/SPREAD/.test(ticker) || /\bspread\b|wins by/i.test(title)) return { league, kind: 'spread' }
   if (/GAME|MATCH/.test(ticker) || /\bwinner\b|\bto win\b|\bmatch\b|\bgame\b/i.test(title)) return { league, kind: 'winner' }
   return null
@@ -148,7 +164,7 @@ export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind:
     const listed = espn.filter(match => [match.p1.id, match.p2.id].sort().join('|') === pair && Math.abs(match.at - guess) < 4 * 86_400_000)
       .sort((a, b) => (a.state === 'post' ? 1 : 0) - (b.state === 'post' ? 1 : 0) || Math.abs(a.at - guess) - Math.abs(b.at - guess))[0]
     const title = markets[0].title
-    const tournament = listed?.tournament || tournamentFrom(title)
+    const tournament = listed?.tournament || markets.find(market => market.competition)?.competition || tournamentFrom(title)
     const short = (name: string) => { const parts = name.split(/\s+/); return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : name }
     const flip = listed ? listed.p1.id === keyB : false
     out.push({

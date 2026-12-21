@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
 import { tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
 import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
-import { classifySeries, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
+import { classifySeries, competitionOf, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
 import { gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
-import { fatigueShift, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
+import { fatigueShift, MIN_RATED, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
 import { mulberry32, normal } from '../src/lib/sports-desk/math'
 import type { EspnEvent } from '../src/lib/sports-desk/espn'
 
@@ -312,6 +312,13 @@ test('tennis matchups come from Kalshi match events, with ESPN supplying the sta
   assert.equal(board.tennis[0].ask1 !== null || board.tennis[0].ask2 !== null, true)
   assert.equal(board.rows.filter(row => row.league === 'ATP').length, 4)
   assert.equal(board.unmatched, 1)
+  // Kalshi's real total-games markets name neither player: "Over 28.5 games" in event KXATPGTOTAL-<same suffix as the match event>.
+  const total = { quote: quote({ ticker: 'KXATPGTOTAL-26DEC30SINSHE-23', event: 'KXATPGTOTAL-26DEC30SINSHE', series: 'KXATPGTOTAL', title: 'Over 22.5 games', side: 'Over 22.5 games', expires, closes: expires, strikeType: 'greater', floor: 22.5, yesAsk: 0.55, yesBid: 0.53, noAsk: 0.47, noBid: 0.45 }), kind: 'games' as const }
+  const withTotal = buildFairBoard({ now: Date.parse('2026-12-29T12:00:00Z'), team: [], tennis: [{ league: LEAGUE_BY_KEY.ATP, matches: history, espn: [], quotes: [...quotes, total], statsSource: 'test' }] })
+  const games = withTotal.rows.filter(row => row.kind === 'games')
+  assert.equal(games.length, 2, 'over and under priced')
+  assert.ok(games.some(row => row.market === 'Over 22.5 games'))
+  assert.equal(withTotal.unmatched, 1)
 })
 
 test('tennis research flags a player Kalshi underprices and calls a fair price fair', () => {
@@ -348,4 +355,36 @@ test('tennis history samples a day every six days back a full year, before the r
   assert.ok(days.at(-1)! <= '20251221', `reaches a year back: ${days.at(-1)}`)
   const at = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
   assert.ok(days.every((day, index) => index === 0 || (at(days[index - 1]) - at(day)) / 86_400_000 === 6), 'no gap longer than six days, shorter than any tour event')
+})
+
+test("Kalshi's real tennis series: only singles match winners and total games are priced", () => {
+  const kind = (ticker: string, title: string, tags: string[] = ['Tennis']) => classifySeries({ ticker, title, tags }, PRO_LEAGUES)
+  assert.deepEqual([kind('KXATPMATCH', 'ATP Singles Match')?.kind, kind('KXATPMATCH', 'ATP Singles Match')?.league.key], ['winner', 'ATP'])
+  assert.equal(kind('KXWTAMATCH', 'WTA Singles Match')?.league.key, 'WTA')
+  assert.equal(kind('KXATPCHALLENGERMATCH', 'ATP Challenger Singles Match ')?.kind, 'winner')
+  assert.equal(kind('KXATPGAMETOTAL', 'ATP Total Games')?.kind, 'games')
+  assert.equal(kind('KXWTAGTOTAL', 'WTA Total Games')?.kind, 'games')
+  // Each of these used to pass as a match winner or total games.
+  for (const [ticker, title] of [['KXWTABLETENNISMATCH', "Women's Table Tennis Match"], ['KXATPSETWINNER', 'ATP Set Winner'], ['KXATPGWINNER', 'ATP Game Winner'], ['KXATPS2GWINNER', 'ATP set 2 game winner'], ['KXATPEXACTMATCH', 'ATP Exact Match Score'], ['KXATPDOUBLES', 'ATP Doubles Match'], ['KXATPTOTALSETS', 'ATP Total Sets'], ['KXATPTIEBREAK', 'Tiebreak to occur in Match'], ['KXATPFINALS', 'ATP Finals Winner'], ['KXATPANYSET', 'ATP Any Set Winner'], ['KXATPGAMESPREAD', 'ATP Game Spread']]) {
+    assert.equal(kind(ticker, title), null, ticker)
+  }
+  assert.equal(competitionOf("If Martin Landaluce wins the Martin Landaluce vs Darwin Blanch professional men's tennis match in the 2026 Next Gen ATP Finals Men Singles Final, then the market resolves to Yes."), 'Next Gen ATP Finals Men Singles Final')
+  assert.equal(competitionOf('If Diane Parry wins the Parry vs Gibson professional tennis match in the 2026 Billie Jean King Cup Qualifiers Round after a ball has been played, then the market resolves to Yes.'), 'Billie Jean King Cup Qualifiers Round')
+  assert.equal(competitionOf(undefined), null)
+})
+
+test('tennis research makes no call when a player has too few rated matches', () => {
+  const season = tennisSeason(11)
+  const ratings = rateTennis(season)
+  const now = season[season.length - 1].at + 3_600_000
+  const rookie = { id: 'new', name: 'New Player', short: 'N. Player' }
+  const upcoming: TennisMatch = { ...season[0], id: 'rookie', state: 'pre', at: now + 3_600_000, date: new Date(now + 3_600_000).toISOString(), winner: null, sets: [], p1: { id: 'p23', name: 'Player 23 Alpha23', short: 'P. Alpha23' }, p2: rookie }
+  const prediction = predictTennis(ratings, season, upcoming, now)
+  const books = [{ quote: quote({ ticker: 'KXATPMATCH-R-N', event: 'KXATPMATCH-R', series: 'KXATPMATCH', side: 'New Player', yesAsk: 0.2, yesBid: 0.18, noAsk: 0.82, noBid: 0.8 }), yesIs: 2 as const }]
+  const research = researchTennis(ratings, season, upcoming, prediction, now, books, 'ATP')
+  assert.ok(research.work2.rated < MIN_RATED)
+  assert.equal(research.verdict, 'thin')
+  assert.equal(research.pick, null)
+  assert.equal(research.grade, null)
+  assert.ok(research.flags.some(flag => flag.includes('Too little data')))
 })

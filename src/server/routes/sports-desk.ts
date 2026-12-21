@@ -4,6 +4,7 @@ import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../ht
 import { requireUser } from '../auth.js'
 import { easternDay, espnPathUrl, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
 import { EXTRA_ESPN_PATHS } from '../../lib/sports-desk/fair/leagues'
+import { competitionOf } from '../../lib/sports-desk/fair/markets'
 import { parseTennisScoreboard, type TennisMatch } from '../../lib/sports-desk/fair/tennis'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
 import { KALSHI_SERIES } from '../../lib/sports-desk/sports'
@@ -148,6 +149,7 @@ function readQuote(market: KalshiMarket, series: string) {
     previous: num(market.previous_price_dollars),
     expires: typeof market.expected_expiration_time === 'string' ? market.expected_expiration_time.slice(0, 40) : null,
     strikeType: typeof market.strike_type === 'string' ? market.strike_type.slice(0, 24) : null,
+    competition: competitionOf(market.rules_primary),
     floor: strike(market.floor_strike),
     cap: strike(market.cap_strike),
   }
@@ -239,6 +241,7 @@ async function weather(city: string, region: string, at: number) {
 
 interface KalshiMarket {
   expected_expiration_time?: string
+  rules_primary?: string
   no_bid_dollars?: string
   no_ask_dollars?: string
   previous_price_dollars?: string
