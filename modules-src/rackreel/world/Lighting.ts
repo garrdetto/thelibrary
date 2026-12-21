@@ -74,8 +74,16 @@ export class Lighting {
   private readonly tmp = new Color3()
   state!: SkyState
 
-  constructor(private readonly ctx: EngineContext, private readonly skyMat: ShaderMaterial, private readonly waterMat: ShaderMaterial, private readonly clock: Clock, private readonly look: LightingLook = {}) {
+  constructor(private readonly ctx: EngineContext, private readonly skyMat: ShaderMaterial, private readonly waterMat: ShaderMaterial, private readonly clock: Clock, private look: LightingLook = {}) {
     if (look.shadowDarkness !== undefined) ctx.shadows.setDarkness(Math.min(1, Math.max(0, look.shadowDarkness)))
+    this.update(true)
+  }
+
+  /** Swaps the light balance (Life Sim's detail levels: the sunlit look with shadows, the soft even one without). */
+  setLook(look: LightingLook): void {
+    if (look === this.look) return
+    this.look = look
+    if (look.shadowDarkness !== undefined) this.ctx.shadows.setDarkness(Math.min(1, Math.max(0, look.shadowDarkness)))
     this.update(true)
   }
 

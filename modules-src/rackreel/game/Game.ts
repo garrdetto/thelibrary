@@ -213,10 +213,12 @@ export interface GameOptions {
   shadows?: boolean
   /**
    * Draws with a reversed depth buffer (`EngineSetup`): near 1, far 0, so depth keeps its precision all the way out and
-   * surfaces a centimetre apart stop fighting at a distance. Only with `shadows: false`: the cached shadow layer writes
-   * depth itself the ordinary way round.
+   * surfaces a centimetre apart stop fighting at a distance. Only with `shadows: false` or `cascadedShadows`: the cached
+   * shadow layer writes depth itself the ordinary way round.
    */
   reverseDepth?: boolean
+  /** Sun shadows from cascaded shadow maps (`core/CascadedShadows.ts`), which work with `reverseDepth` (Life Sim). */
+  cascadedShadows?: boolean
   /** Space jumps while on foot (Life Sim). */
   jump?: boolean
   /**
@@ -465,7 +467,7 @@ export class Game {
   }
 
   async start(): Promise<void> {
-    this.ctx = await createEngineSetup(this.canvas, this.options.shadowMapSize, this.options.reverseDepth === true && this.options.shadows === false)
+    this.ctx = await createEngineSetup(this.canvas, this.options.shadowMapSize, this.options.reverseDepth === true && (this.options.shadows === false || this.options.cascadedShadows === true), this.options.cascadedShadows === true)
     const lakeLook = !this.options.terrain && !this.options.site
     if (lakeLook) this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? loadGraphics().quality])
     const perfMode = perfModeFromSearch(location.search)
@@ -645,7 +647,9 @@ export class Game {
     this.online.id = this.sessionKey
     this.online.carry(this.avatar.root)
     this.ctx.sensitivity = loadSensitivity()
-    this.ctx.shadowLayers.setEnabled(this.options.shadows !== false && loadGraphics().shadows)
+    // Cascaded shadows start on, so every material is first built with them; the host world then switches them with its
+    // own detail level (`ext.ready` comes after this).
+    this.ctx.shadowLayers.setEnabled(this.options.shadows !== false && (this.options.cascadedShadows === true || loadGraphics().shadows))
     const cam = this.ctx.camera
     cam.keysUp = []
     cam.keysDown = []
@@ -994,9 +998,9 @@ export class Game {
       controls: () => this.ext?.controls?.() ?? [],
       detail: this.ext?.detail,
       graphics: () => ({ ...loadGraphics(), shadows: this.ctx.shadowLayers.enabled }),
-      graphicsLocked: () => this.options.shadows === false,
+      graphicsLocked: () => this.options.shadows === false || this.options.cascadedShadows === true,
       setGraphics: (g) => {
-        if (this.options.shadows === false) return
+        if (this.options.shadows === false || this.options.cascadedShadows) return
         if (!this.options.terrain && !this.options.site && g.quality !== loadGraphics().quality) {
           this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? g.quality])
           this.setVegetationDetail(qualityOverride() ?? g.quality)
