@@ -22,6 +22,9 @@ export const FOX_LAKE_LOOK = { shadowDarkness: 0.979, key: 0.8, fill: 1.65, nigh
 export const FOX_LAKE_SHADOWS = false
 /** Half Rack & Reel's shadow map: the town has far more casters, and the soft blurred shadows hide the coarser texels. */
 export const FOX_LAKE_SHADOW_MAP = 1024
+/** Cascaded sun shadows (High detail, `?shadows=on` while they are tuned): each cascade's map size and how dark shade is (0 black, 1 none). */
+export const FOX_LAKE_CASCADE_MAP = 2048
+export const FOX_LAKE_SHADOW_DARKNESS = 0.55
 
 /** A lighter needle-and-leaf-litter floor than the lake country's own, so the ground under the woods reads as forest floor, not scorched earth. */
 export const FOX_LAKE_WOODS_FLOOR = { needles: [0.47, 0.4, 0.27], moss: [0.37, 0.44, 0.22] }

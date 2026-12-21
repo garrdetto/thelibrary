@@ -27,13 +27,15 @@ export interface DetailSettings {
   bloom: boolean
   /** Multisampled edges: 4 on High (the blur filter is then off), 1 on Standard (the blur filter smooths edges instead). */
   msaa: number
+  /** Cascaded sun shadows, where the page was started with them (`?shadows=on` while they are tuned). */
+  shadows: boolean
   /** Texture size other people's tailored clothes are painted at. */
   crowdCloth: number
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, treeLow: 160, treeOut: 820, bloom: true, msaa: 4, shadows: true, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'

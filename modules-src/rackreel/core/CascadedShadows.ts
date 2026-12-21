@@ -1,0 +1,87 @@
+/**
+ * Sun and moon shadows from Babylon's cascaded shadow maps, behind the same `ShadowLayers` interface as the cached
+ * two-layer map (`ShadowLayers.ts`), so every caster list (trees, the town's proxies, the hunter, animals, vehicles)
+ * reaches it unchanged.
+ *
+ * Three cascades split the first `reach` metres in front of the camera, so the ground at your feet gets sharp shadows
+ * and the far ones stay soft; the cascades are stabilised (snapped to texels and kept the same size as the view turns),
+ * so shadows don't crawl or shimmer while walking. Unlike the cached layer it works with the reversed depth buffer
+ * (Babylon's cascaded generator follows `engine.useReverseDepthBuffer`), which Life Sim needs so surfaces a centimetre
+ * apart (windows on walls, paint on roads) don't fight at a distance.
+ *
+ * The casters are redrawn every frame, so the lists handed in should stay near the player (Game's
+ * `SHADOW_CASTER_REACH`, the town's merged proxies per cell).
+ */
+import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
+import { CascadedShadowGenerator } from '@babylonjs/core/Lights/Shadows/cascadedShadowGenerator'
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
+import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { Scene } from '@babylonjs/core/scene'
+import type { ShadowLayers } from './ShadowLayers'
+
+export interface CascadeOptions {
+  /** How far in front of the camera shadows are drawn, metres. */
+  reach: number
+  /** Number of cascades (2 to 4). */
+  cascades: number
+}
+
+export const CASCADE_DEFAULTS: CascadeOptions = { reach: 240, cascades: 3 }
+
+export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size: number, options: CascadeOptions = CASCADE_DEFAULTS): ShadowLayers {
+  const csm = new CascadedShadowGenerator(size, sun)
+  csm.numCascades = Math.max(2, Math.min(4, Math.round(options.cascades)))
+  csm.shadowMaxZ = options.reach
+  csm.lambda = 0.82
+  csm.cascadeBlendPercentage = 0.08
+  csm.stabilizeCascades = true
+  csm.autoCalcDepthBounds = false
+  csm.depthClamp = true
+  csm.usePercentageCloserFiltering = true
+  csm.filteringQuality = ShadowGenerator.QUALITY_MEDIUM
+  csm.bias = 0.0016
+  csm.normalBias = 0.018
+  csm.setDarkness(0.55)
+  const map = csm.getShadowMap()!
+  map.renderList = []
+
+  const drawn = { fixed: 0, moving: 0 }
+  let fixed: AbstractMesh[] = []
+  let moving: AbstractMesh[] = []
+  let enabled = true
+  const rebuild = () => {
+    map.renderList = fixed.concat(moving)
+  }
+  map.onAfterRenderObservable.add(() => {
+    drawn.moving++
+  })
+
+  return {
+    shadows: csm,
+    drawn,
+    get enabled() {
+      return enabled
+    },
+    setFixed(list) {
+      fixed = list
+      rebuild()
+    },
+    setMoving(list) {
+      let same = moving.length === list.length
+      for (let i = 0; same && i < list.length; i++) same = moving[i] === list[i]
+      if (same) return
+      moving = list.slice()
+      rebuild()
+    },
+    markTight() {
+      // Every caster is redrawn each frame here, so nothing lags.
+    },
+    setEnabled(on) {
+      if (on === enabled) return
+      enabled = on
+      scene.shadowsEnabled = on
+      sun.shadowEnabled = on
+    },
+  }
+}

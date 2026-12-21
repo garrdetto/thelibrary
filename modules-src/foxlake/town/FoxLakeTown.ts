@@ -113,6 +113,8 @@ export interface TownOptions {
   at?: { x: number; z: number } | null
   /** Truck Simulator's page: Montello in trucking mode (`TruckingMode`), starting in your rig at your Haulers Lane lot. */
   trucking?: boolean
+  /** The page was started with cascaded sun shadows: High detail switches them on. */
+  shadows?: boolean
 }
 
 /** What the places in town (the outfitter's counter) call to open Rack & Reel's gear, wardrobe and catalog. */
@@ -252,6 +254,7 @@ export class FoxLakeTown implements GameExtension {
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
     host.ctx.pipeline.fxaaEnabled = d.msaa < 2
+    if (this.opts.shadows) host.ctx.shadowLayers.setEnabled(d.shadows)
     this.culler.update(0, host.ctx.camera.globalPosition, true)
   }
 
