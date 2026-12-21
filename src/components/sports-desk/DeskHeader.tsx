@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, RefreshCw } from 'lucide-react'
+import { ExternalLink, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { count } from './format'
 
 export interface FeedStatus {
@@ -47,6 +47,7 @@ export function DeskHeader({ board, onBoard, feed, live, open, bankroll, kelly, 
       </div>
     </div>
     <span className="sdk-spacer"/>
+    <a className="sdk-btn is-ghost" href="/kalshi-pro-analyzer" title="Open the Kalshi Pro Analyzer: independent fair prices for winners, totals, spreads and tennis on a full page" style={{ textDecoration: 'none' }}><ExternalLink size={13} aria-hidden/> PRO ANALYZER</a>
     <button type="button" className="sdk-btn" onClick={onSync} disabled={syncing} title="Re-read the blotter and market data, then recompute every probability and combo (R)">
       <RefreshCw size={13} className={syncing ? 'spin' : undefined} aria-hidden/> SYNC &amp; RECOMPUTE
     </button>

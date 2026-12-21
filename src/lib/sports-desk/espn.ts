@@ -46,6 +46,10 @@ export interface EspnEvent {
   note?: string
   venue?: string
   broadcast?: string
+  /** Where it is played, for the weather read; indoor venues skip it. */
+  city?: string
+  region?: string
+  indoor?: boolean
 }
 
 export interface EspnSide extends EspnTeam {
@@ -140,7 +144,11 @@ export function parseScoreboard(raw: unknown): EspnScoreboard {
     const situation = obj(competition.situation)
     const possession = text(situation.possession, 20) || null
     const note = text(situation.downDistanceText, 80) || text(obj(situation.lastPlay).text, 140)
-    const venue = text(obj(competition.venue).fullName, 80)
+    const venueRaw = obj(competition.venue)
+    const venue = text(venueRaw.fullName, 80)
+    const address = obj(venueRaw.address)
+    const city = text(address.city, 60)
+    const region = text(address.state, 40) || text(address.country, 40)
     const broadcast = list(competition.broadcasts).flatMap(entry => list(obj(entry).names)).map(name => text(name, 24)).filter(Boolean).slice(0, 2).join(', ')
     events.push({
       id: text(event.id, 24),
@@ -159,6 +167,9 @@ export function parseScoreboard(raw: unknown): EspnScoreboard {
       ...(note && state === 'in' ? { note } : {}),
       ...(venue ? { venue } : {}),
       ...(broadcast ? { broadcast } : {}),
+      ...(city ? { city } : {}),
+      ...(region ? { region } : {}),
+      ...(venueRaw.indoor === true ? { indoor: true } : {}),
     })
   }
   const week = obj(root.week).number !== undefined ? number(obj(root.week).number) : null
@@ -201,6 +212,11 @@ export function parseInjuries(raw: unknown): EspnInjury[] {
     } else readOne(entry, '', '')
   }
   return out.filter(item => item.player && (item.teamId || item.teamName))
+}
+
+/** A scoreboard on any ESPN site-API path (soccer and tennis for the analyzer), by date. */
+export function espnPathUrl(path: string, date?: string) {
+  return `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard${date ? `?dates=${date}` : ''}`
 }
 
 export function espnUrl(sport: SportId, query: { date?: string; week?: number; seasonType?: number }) {

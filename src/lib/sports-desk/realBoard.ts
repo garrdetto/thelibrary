@@ -20,6 +20,8 @@ export interface RealSport {
   sport: SportId
   book: RealBook
   slate: EspnEvent[]
+  /** Finished results in the window, for the analyzer's scoring model. */
+  history: EspnEvent[]
   injuries: EspnInjury[]
   markets: KalshiMarketRow[]
   marketError: string | null
@@ -87,7 +89,8 @@ export async function loadRealSport(sport: SportId, now: number, onProgress?: (s
   ])
   onProgress?.(1)
   const book = buildRealBook(sport, history.filter(event => event.state === 'post'), injuries, hashSeed(`real:${sport}:${today}`))
-  return { sport, book, slate: dedupe(slate), injuries, markets: kalshi.markets, marketError: kalshi.error, latency: Math.round(performance.now() - started), footballWeek }
+  const finished = history.filter(event => event.state === 'post')
+  return { sport, book, slate: dedupe(slate), history: finished, injuries, markets: kalshi.markets, marketError: kalshi.error, latency: Math.round(performance.now() - started), footballWeek }
 }
 
 /** Re-reads today's ESPN scoreboard for live scores and status. */

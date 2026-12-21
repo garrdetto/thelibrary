@@ -2,7 +2,9 @@ import { z } from 'zod'
 import type { Env } from '../env.js'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { requireUser } from '../auth.js'
-import { easternDay, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
+import { easternDay, espnPathUrl, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
+import { EXTRA_ESPN_PATHS } from '../../lib/sports-desk/fair/leagues'
+import { parseTennisScoreboard, type TennisMatch } from '../../lib/sports-desk/fair/tennis'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
 import { KALSHI_SERIES } from '../../lib/sports-desk/sports'
 import type { SportId } from '../../lib/sports-desk/types'
@@ -84,8 +86,8 @@ async function listTickets(env: Env, userId: string) {
   return rows.results.map(toTicket)
 }
 
-async function kalshi(path: string) {
-  const response = await fetch(`${KALSHI_BASE}${path}`, { headers: { Accept: 'application/json' }, cf: { cacheTtl: 8, cacheEverything: true } } as RequestInit)
+async function kalshi(path: string, ttl = 8) {
+  const response = await fetch(`${KALSHI_BASE}${path}`, { headers: { Accept: 'application/json' }, cf: { cacheTtl: ttl, cacheEverything: true } } as RequestInit)
   if (response.status === 429) throw new HttpError(429, 'Kalshi is limiting requests right now. Please wait a moment.')
   if (!response.ok) throw new HttpError(502, 'Kalshi market data is unavailable right now.')
   return response.json() as Promise<unknown>
@@ -130,7 +132,118 @@ const num = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+const seriesPattern = /^KX[A-Z0-9]{2,40}$/
+const SNAPSHOT_EVERY = 5 * 60_000
+const SNAPSHOT_KEEP = 3 * 86_400_000
+
+/** Both sides' quotes, the strike and the 24-hour reference price, for the analyzer. */
+function readQuote(market: KalshiMarket, series: string) {
+  const base = readMarket(market)
+  const strike = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
+  return {
+    ...base,
+    series,
+    noBid: num(market.no_bid_dollars),
+    noAsk: num(market.no_ask_dollars),
+    previous: num(market.previous_price_dollars),
+    expires: typeof market.expected_expiration_time === 'string' ? market.expected_expiration_time.slice(0, 40) : null,
+    strikeType: typeof market.strike_type === 'string' ? market.strike_type.slice(0, 24) : null,
+    floor: strike(market.floor_strike),
+    cap: strike(market.cap_strike),
+  }
+}
+
+async function ensureSnapshots(env: Env) {
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS sports_desk_snapshots (ticker TEXT NOT NULL, series TEXT NOT NULL, at INTEGER NOT NULL, last REAL, PRIMARY KEY (ticker, at))'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS sports_desk_snapshots_series ON sports_desk_snapshots (series, at)'),
+  ])
+}
+
+/** Stores this read's last prices (at most every five minutes per series) and returns each market's last price from 45 to 90 minutes ago. */
+async function snapshot(env: Env, series: string, quotes: { ticker: string; last: number | null }[]) {
+  const now = Date.now()
+  try {
+    await ensureSnapshots(env)
+    const latest = await env.DB.prepare('SELECT MAX(at) AS at FROM sports_desk_snapshots WHERE series = ?').bind(series).first<{ at: number | null }>()
+    if (!latest?.at || now - latest.at >= SNAPSHOT_EVERY) {
+      const rows = quotes.filter(quote => quote.last !== null).slice(0, 600)
+      const statements = []
+      for (let start = 0; start < rows.length; start += 24) {
+        const chunk = rows.slice(start, start + 24)
+        statements.push(env.DB.prepare(`INSERT OR IGNORE INTO sports_desk_snapshots (ticker, series, at, last) VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`).bind(...chunk.flatMap(row => [row.ticker, series, now, row.last])))
+      }
+      if (Math.random() < 0.05) statements.push(env.DB.prepare('DELETE FROM sports_desk_snapshots WHERE at < ?').bind(now - SNAPSHOT_KEEP))
+      if (statements.length) await env.DB.batch(statements)
+    }
+    const old = await env.DB.prepare('SELECT ticker, last FROM sports_desk_snapshots WHERE series = ? AND at BETWEEN ? AND ? ORDER BY at ASC').bind(series, now - 90 * 60_000, now - 45 * 60_000).all<{ ticker: string; last: number | null }>()
+    const hourAgo: Record<string, number> = {}
+    for (const row of old.results) if (row.last !== null && hourAgo[row.ticker] === undefined) hourAgo[row.ticker] = row.last
+    return hourAgo
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Match files with serve and return statistics from Jeff Sackmann's public tennis data (the data behind Tennis Abstract, CC BY-NC-SA 4.0), with
+ * TennisMyLife's copy in the same columns as a second source for the men. Only these fixed files can be read.
+ */
+const TENNIS_SOURCES: Record<string, (year: number) => string> = {
+  'sackmann-atp': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_${year}.csv`,
+  'sackmann-atp-chall': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_qual_chall_${year}.csv`,
+  'sackmann-wta': year => `https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_${year}.csv`,
+  'tml-atp': year => `https://raw.githubusercontent.com/Tennismylife/TML-Database/master/${year}.csv`,
+}
+
+/** Passes one source file through unchanged (the page parses it), cached at the edge for six hours. */
+async function tennisSource(key: string, year: number) {
+  const response = await fetch(TENNIS_SOURCES[key](year), { headers: { Accept: 'text/csv, text/plain' }, cf: { cacheTtl: 6 * 3600, cacheEverything: true } } as RequestInit)
+  if (response.status === 404) throw new HttpError(404, 'That source has no file for this year yet.')
+  if (!response.ok || !response.body) throw new HttpError(502, 'The tennis statistics source is unavailable right now.')
+  return new Response(response.body, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } })
+}
+
+/** One analyzer-only ESPN board (soccer or tennis) for a day, kept in KV once everything on it has finished. */
+async function proBoard(env: Env, league: string, date: string, today: string) {
+  const key = `sports-desk/pro/${league}/${date}`
+  const stored = await env.FILES.getWithMetadata<unknown>(key, 'arrayBuffer').catch(() => null)
+  const tennis = league === 'ATP' || league === 'WTA'
+  type Board = { events: EspnScoreboard['events'] } | { matches: TennisMatch[] }
+  const cached = stored?.value ? parseStored<Board | null>(new TextDecoder().decode(stored.value), null) : null
+  if (cached) return cached
+  const raw = await espnFetch(espnPathUrl(EXTRA_ESPN_PATHS[league], date), 20)
+  const board: Board = tennis ? { matches: parseTennisScoreboard(raw, league as 'ATP' | 'WTA') } : { events: parseScoreboard(raw).events }
+  const items: { state: string }[] = 'matches' in board ? board.matches : board.events
+  if (date < today && items.every(item => item.state === 'post')) await env.FILES.put(key, new TextEncoder().encode(JSON.stringify(board)), { expirationTtl: ESPN_CACHE_TTL }).catch(() => undefined)
+  return board
+}
+
+/** Temperature, wind and rain at a venue's city for the hour nearest the start, from Open-Meteo (no key). */
+async function weather(city: string, region: string, at: number) {
+  const geo = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=5&language=en&format=json`, { cf: { cacheTtl: 30 * 86400, cacheEverything: true } } as RequestInit)
+  if (!geo.ok) throw new HttpError(502, 'The weather service is unavailable right now.')
+  const places = ((await geo.json()) as { results?: { latitude: number; longitude: number; admin1?: string; country_code?: string; country?: string }[] }).results ?? []
+  const wanted = region.toLowerCase()
+  const place = places.find(item => wanted && (item.admin1?.toLowerCase() === wanted || item.country?.toLowerCase() === wanted)) ?? places.find(item => item.country_code === 'US') ?? places[0]
+  if (!place) throw new HttpError(404, 'That city was not found.')
+  const forecast = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude.toFixed(3)}&longitude=${place.longitude.toFixed(3)}&hourly=temperature_2m,wind_speed_10m,precipitation&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC&forecast_days=7`, { cf: { cacheTtl: 1800, cacheEverything: true } } as RequestInit)
+  if (!forecast.ok) throw new HttpError(502, 'The weather service is unavailable right now.')
+  const hourly = ((await forecast.json()) as { hourly?: { time: string[]; temperature_2m: number[]; wind_speed_10m: number[]; precipitation: number[] } }).hourly
+  if (!hourly?.time?.length) throw new HttpError(502, 'The weather service had no forecast.')
+  let best = 0
+  for (let index = 0; index < hourly.time.length; index++) if (Math.abs(Date.parse(`${hourly.time[index]}Z`) - at) < Math.abs(Date.parse(`${hourly.time[best]}Z`) - at)) best = index
+  return { tempF: hourly.temperature_2m[best] ?? 60, windMph: hourly.wind_speed_10m[best] ?? 0, precipMm: hourly.precipitation[best] ?? 0, hour: hourly.time[best] }
+}
+
 interface KalshiMarket {
+  expected_expiration_time?: string
+  no_bid_dollars?: string
+  no_ask_dollars?: string
+  previous_price_dollars?: string
+  strike_type?: string
+  floor_strike?: number
+  cap_strike?: number
   ticker?: string
   event_ticker?: string
   title?: string
@@ -169,7 +282,10 @@ function readMarket(market: KalshiMarket) {
 /**
  * GET (admin) `?espn=<sport>&dates=YYYYMMDD,…` (up to 16 days) or `&weeks=1,2,…&seasontype=2` returns ESPN scoreboards, finished ones cached in KV;
  * `?injuries=<sport>` returns ESPN's league injury report; `?summary=<sport>&event=<ESPN id>` returns one matchup's box score, leaders and latest plays. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
- * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. POST (admin, same origin) `add`, `settle`,
+ * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. For the Kalshi Pro Analyzer: `?series=1` lists Kalshi's sports series,
+ * `?markets=<series>` returns its open markets with both sides' quotes, strikes and the price about an hour ago (from D1 `sports_desk_snapshots`), `?pro=<league>&dates=…`
+ * reads soccer or tennis scoreboards from ESPN, `?tennisdata=<source>&year=YYYY` passes through one tennis match file with serve statistics
+ * (Jeff Sackmann's data or TennisMyLife's copy), and `?weather=<city>&region=…&at=<ISO time>` reads Open-Meteo. POST (admin, same origin) `add`, `settle`,
  * `remove` or `clear` paper tickets. No route here places, changes or cancels an order on Kalshi.
  */
 export async function sportsDesk(request: Request, env: Env) {
@@ -197,6 +313,42 @@ export async function sportsDesk(request: Request, env: Env) {
       const started = Date.now()
       const boards = await Promise.all(queries.map(async query => ({ ...query, board: await espnBoard(env, espnSport as SportId, query, today) })))
       return json({ sport: espnSport, today, boards, latency: Date.now() - started })
+    }
+    if (url.searchParams.has('series')) {
+      const data = await kalshi('/series?category=Sports', 3600) as { series?: { ticker?: string; title?: string; tags?: unknown }[] }
+      const series = (data.series ?? []).map(item => ({ ticker: String(item.ticker ?? ''), title: String(item.title ?? '').slice(0, 120), tags: Array.isArray(item.tags) ? item.tags.map(String).slice(0, 8) : [] })).filter(item => seriesPattern.test(item.ticker))
+      return json({ series, fetchedAt: new Date().toISOString() })
+    }
+    const seriesTicker = url.searchParams.get('markets')
+    if (seriesTicker) {
+      if (!seriesPattern.test(seriesTicker)) throw new HttpError(400, 'That series ticker is not valid.')
+      const started = Date.now()
+      const data = await kalshi(`/markets?series_ticker=${seriesTicker}&status=open&limit=500`) as { markets?: KalshiMarket[] }
+      const quotes = (data.markets ?? []).map(market => readQuote(market, seriesTicker)).filter(quote => tickerPattern.test(quote.ticker))
+      const hourAgo = await snapshot(env, seriesTicker, quotes)
+      return json({ series: seriesTicker, quotes: quotes.map(quote => ({ ...quote, hourAgo: hourAgo[quote.ticker] ?? null })), latency: Date.now() - started, fetchedAt: new Date().toISOString() })
+    }
+    const proLeague = url.searchParams.get('pro')
+    if (proLeague) {
+      if (!(proLeague in EXTRA_ESPN_PATHS)) throw new HttpError(400, 'Choose a league.')
+      const today = easternDay(Date.now())
+      const dates = (url.searchParams.get('dates') ?? today).split(',').filter(value => /^\d{8}$/.test(value)).slice(0, 14)
+      const started = Date.now()
+      const boards = await Promise.all(dates.map(async date => ({ date, board: await proBoard(env, proLeague, date, today).catch(() => null) })))
+      return json({ league: proLeague, today, boards, latency: Date.now() - started })
+    }
+    const source = url.searchParams.get('tennisdata')
+    if (source) {
+      const year = Number(url.searchParams.get('year'))
+      if (!(source in TENNIS_SOURCES) || !Number.isInteger(year) || year < 2015 || year > new Date().getUTCFullYear() + 1) throw new HttpError(400, 'Choose a tennis source and year.')
+      return tennisSource(source, year)
+    }
+    const city = url.searchParams.get('weather')
+    if (city) {
+      const region = (url.searchParams.get('region') ?? '').slice(0, 40)
+      const at = Date.parse(url.searchParams.get('at') ?? '')
+      if (city.length > 60 || !Number.isFinite(at)) throw new HttpError(400, 'Give a city and a start time.')
+      return json({ weather: await weather(city, region, at) })
     }
     const summarySport = url.searchParams.get('summary')
     if (summarySport) {
