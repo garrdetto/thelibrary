@@ -31,8 +31,8 @@ const AXES: { key: RadarAxis; label: string }[] = [
   { key: 'health', label: 'Rest / injury health' },
 ]
 
-const tooltipStyle = { background: '#0d131f', border: '1px solid #26344b', borderRadius: 4, fontSize: 11, color: '#d7e0ee' }
-const zColor = (z: number) => z >= 1 ? '#10b981' : z >= 0.35 ? '#6ee7b7' : z <= -1 ? '#f43f5e' : z <= -0.35 ? '#fda4af' : '#8090a8'
+const tooltipStyle = { background: 'var(--sdk-panel)', border: '1px solid var(--sdk-line-2)', borderRadius: 10, fontSize: 12, color: 'var(--sdk-text)', boxShadow: '0 6px 20px rgba(16,24,40,.14)' }
+const zColor = (z: number) => z >= 1 ? '#0a9d6c' : z >= 0.35 ? '#6ee7b7' : z <= -1 ? '#d12c4b' : z <= -0.35 ? '#fda4af' : '#8090a8'
 
 function DepthChart({ book, side, stake }: { book: OrderBook; side: LegSide; stake: number }) {
   const asks = asksFor(book, side)
@@ -56,13 +56,13 @@ function DepthChart({ book, side, stake }: { book: OrderBook; side: LegSide; sta
     <div className="sdk-chart">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-          <CartesianGrid stroke="#1e293b" strokeDasharray="2 3"/>
-          <XAxis dataKey="price" tick={{ fill: '#8090a8', fontSize: 10 }} tickFormatter={value => `${value}¢`}/>
-          <YAxis tick={{ fill: '#8090a8', fontSize: 10 }} tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)}/>
+          <CartesianGrid stroke="rgba(128,140,160,.28)" strokeDasharray="2 3"/>
+          <XAxis dataKey="price" tick={{ fill: '#7d8796', fontSize: 10 }} tickFormatter={value => `${value}¢`}/>
+          <YAxis tick={{ fill: '#7d8796', fontSize: 10 }} tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)}/>
           <Tooltip contentStyle={tooltipStyle} formatter={(value: unknown, name: unknown) => [`${count(Number(value))} contracts`, String(name)]} labelFormatter={label => `${label}¢`}/>
-          <Area type="stepAfter" dataKey="bids" name="Bids" stroke="#10b981" fill="rgba(16,185,129,.18)" isAnimationActive={false} connectNulls={false}/>
-          <Area type="stepBefore" dataKey="asks" name="Asks" stroke="#f43f5e" fill="rgba(244,63,94,.16)" isAnimationActive={false} connectNulls={false}/>
-          {fill.contracts ? <ReferenceLine x={Math.round(fill.vwap * 100)} stroke="#38bdf8" strokeDasharray="4 3" label={{ value: `VWAP ${cents(fill.vwap)}`, fill: '#38bdf8', fontSize: 10, position: 'insideTopRight' }}/> : null}
+          <Area type="stepAfter" dataKey="bids" name="Bids" stroke="#0a9d6c" fill="rgba(10,157,108,.16)" isAnimationActive={false} connectNulls={false}/>
+          <Area type="stepBefore" dataKey="asks" name="Asks" stroke="#d12c4b" fill="rgba(209,44,75,.14)" isAnimationActive={false} connectNulls={false}/>
+          {fill.contracts ? <ReferenceLine x={Math.round(fill.vwap * 100)} stroke="#257de0" strokeDasharray="4 3" label={{ value: `VWAP ${cents(fill.vwap)}`, fill: '#257de0', fontSize: 10, position: 'insideTopRight' }}/> : null}
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -151,11 +151,11 @@ function MatchupView({ matchup, book, probability, stake, now }: { matchup: Matc
       <div className="sdk-chart">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart data={radar} outerRadius="70%">
-            <PolarGrid stroke="#26344b"/>
-            <PolarAngleAxis dataKey="axis" tick={{ fill: '#8090a8', fontSize: 9 }}/>
+            <PolarGrid stroke="rgba(128,140,160,.35)"/>
+            <PolarAngleAxis dataKey="axis" tick={{ fill: '#7d8796', fontSize: 9 }}/>
             <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false}/>
-            <Radar name={away.abbr} dataKey={away.abbr} stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.18} isAnimationActive={false}/>
-            <Radar name={home.abbr} dataKey={home.abbr} stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.18} isAnimationActive={false}/>
+            <Radar name={away.abbr} dataKey={away.abbr} stroke="#f47230" fill="#f47230" fillOpacity={0.18} isAnimationActive={false}/>
+            <Radar name={home.abbr} dataKey={home.abbr} stroke="#257de0" fill="#257de0" fillOpacity={0.18} isAnimationActive={false}/>
             <Legend wrapperStyle={{ fontSize: 10 }}/>
             <Tooltip contentStyle={tooltipStyle}/>
           </RadarChart>
