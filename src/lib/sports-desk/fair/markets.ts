@@ -1,5 +1,6 @@
 import type { EspnEvent } from '../espn'
-import type { ProLeague } from './leagues'
+import { leagueSeries, type ProLeague, type SeriesKind } from './leagues'
+import { liveIndex, type KalshiLive } from './live'
 import { nameKey, surfaceOf, type TennisMatch, type Tour } from './tennis'
 
 /** A Kalshi market as the analyzer reads it: both sides' quotes, the strike for totals and spreads, and the 24-hour reference price. */
@@ -30,37 +31,34 @@ export interface KalshiQuote {
   hourAgo?: number | null
   /** The competition the market's rules name (tennis: "Australian Open Men Singles Round of 64"). */
   competition?: string | null
+  /** Kalshi's id for the team or player YES names (custom_strike), which its live-score feed uses too. */
+  strikeId?: string | null
+  /** Contracts resting at the best bid and ask. */
+  bidSize?: number | null
+  askSize?: number | null
 }
 
 export interface KalshiSeries { ticker: string; title: string; tags: string[] }
 
-export type MarketKind = 'winner' | 'total' | 'spread' | 'games'
+export type MarketKind = SeriesKind
 
-/** Which analyzer league and market kind a Kalshi series belongs to, from its ticker first and its title second; anything else (props, futures) is skipped. */
-/**
- * Kalshi lists dozens of tennis series under the KXATP and KXWTA prefixes: set and game winners, exact scores, set spreads, total sets, doubles,
- * tournament winners and even women's table tennis (KXWTABLETENNISMATCH). Only singles match winners (tour, Challenger and ITF) and total games
- * are priced.
- */
 /** The competition a match market's rules name ("…match in the 2026 Australian Open Men Singles Round of 64 after a ball has been played, then…"), without the year. */
 export function competitionOf(rules: string | undefined) {
   const found = typeof rules === 'string' ? /\bmatch in the (?:\d{4} )?(.+?)(?: after a ball has been played)?,? then\b/i.exec(rules) : null
   return found ? found[1].trim().slice(0, 80) : null
 }
 
-const TENNIS_WINNER = /^KX((ATP|WTA)(CHALLENGER)?MATCH|CHALLENGERMATCH|ITFW?MATCH)$/
-const TENNIS_GAMES = /^KX(ATP|WTA)(GAME|G)TOTAL$/
-
+/**
+ * Which analyzer league and market kind a Kalshi series belongs to: only the series each league names (full-matchup winners, totals and spreads;
+ * tennis singles match winners and total games). Everything else Kalshi lists under the same prefixes (quarters, halves, props, futures, the WNBA,
+ * other "Premier Leagues", table tennis) is left out.
+ */
 export function classifySeries(series: KalshiSeries, leagues: readonly ProLeague[]): { league: ProLeague; kind: MarketKind } | null {
   const ticker = series.ticker.toUpperCase()
-  const title = series.title
-  const league = leagues.find(item => item.kalshiPrefixes.some(prefix => ticker.startsWith(prefix))) ?? leagues.find(item => item.kalshiWords.test(title))
-  if (!league) return null
-  if (league.kind === 'tennis') return TENNIS_WINNER.test(ticker) ? { league, kind: 'winner' } : TENNIS_GAMES.test(ticker) ? { league, kind: 'games' } : null
-  if (/FUTURE|CHAMP|MVP|WINS|SEASON|DRAFT|AWARD|PROP|PLAYER|POINTS[A-Z]*LEADER/.test(ticker) && !/GAME|MATCH|TOTAL|SPREAD/.test(ticker)) return null
-  if (/TOTAL|O\/U|OVER/.test(ticker) || /\btotal\b|over\/under/i.test(title)) return { league, kind: 'total' }
-  if (/SPREAD/.test(ticker) || /\bspread\b|wins by/i.test(title)) return { league, kind: 'spread' }
-  if (/GAME|MATCH/.test(ticker) || /\bwinner\b|\bto win\b|\bmatch\b|\bgame\b/i.test(title)) return { league, kind: 'winner' }
+  for (const league of leagues) {
+    const found = leagueSeries(league).find(item => item.ticker === ticker)
+    if (found) return { league, kind: found.kind }
+  }
   return null
 }
 
@@ -150,44 +148,62 @@ function tournamentFrom(title: string) {
 
 /**
  * Tennis matchups as Kalshi lists them: each match event has one winner market per player (YES names the player). ESPN's listing of the same two
- * players within four days, when there is one, supplies the start time, live score, round and tournament; otherwise the start is Kalshi's
- * scheduled start, or two and a half hours before its expected expiry.
+ * players within four days, when there is one, supplies the start time, live score, round and tournament. Otherwise Kalshi's own live scoreboard
+ * (its milestone for the event) supplies them: the scheduled start, tournament, round and, in play, the games per set, matched to the players by
+ * Kalshi's player ids. Without either, the start is Kalshi's scheduled start, or two and a half hours before its expected expiry.
  */
-export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind: MarketKind }[], tour: Tour, espn: readonly TennisMatch[]): TennisMatch[] {
+export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind: MarketKind }[], tour: Tour, espn: readonly TennisMatch[], live: readonly KalshiLive[] = []): TennisMatch[] {
   const events = new Map<string, KalshiQuote[]>()
   for (const { quote, kind } of quotes) if (kind === 'winner' && quote.side) events.set(quote.event, [...(events.get(quote.event) ?? []), quote])
+  const scoreboard = liveIndex(live)
   const out: TennisMatch[] = []
   for (const [event, markets] of events) {
     const names = [...new Map(markets.map(market => [nameKey(market.side), market.side.trim()])).entries()]
     if (names.length !== 2) continue
     const [[keyA, nameA], [keyB, nameB]] = names.sort((a, b) => a[0].localeCompare(b[0]))
-    const starts = Date.parse(markets[0].starts ?? '')
+    const kalshi = scoreboard.get(event)
+    const starts = Date.parse(kalshi?.start ?? '') || Date.parse(markets[0].starts ?? '')
     const expires = Date.parse(markets[0].expires ?? '') || Date.parse(markets[0].closes ?? '')
     const guess = Number.isFinite(starts) ? starts : Number.isFinite(expires) ? expires - 2.5 * 3_600_000 : Date.now()
     const pair = [keyA, keyB].sort().join('|')
     const listed = espn.filter(match => [match.p1.id, match.p2.id].sort().join('|') === pair && Math.abs(match.at - guess) < 4 * 86_400_000)
       .sort((a, b) => (a.state === 'post' ? 1 : 0) - (b.state === 'post' ? 1 : 0) || Math.abs(a.at - guess) - Math.abs(b.at - guess))[0]
     const title = markets[0].title
-    const tournament = listed?.tournament || markets.find(market => market.competition)?.competition || tournamentFrom(title)
+    const tournament = listed?.tournament || kalshi?.tournament || markets.find(market => market.competition)?.competition || tournamentFrom(title)
     const short = (name: string) => { const parts = name.split(/\s+/); return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : name }
     const flip = listed ? listed.p1.id === keyB : false
+    const p1 = flip ? { id: keyB, name: nameB, short: short(nameB) } : { id: keyA, name: nameA, short: short(nameA) }
+    const p2 = flip ? { id: keyA, name: nameA, short: short(nameA) } : { id: keyB, name: nameB, short: short(nameB) }
+    let state: TennisMatch['state'] = listed?.state ?? 'pre'
+    let sets: [number, number][] = listed && listed.state === 'in' ? (flip ? listed.sets.map(([a, b]) => [b, a] as [number, number]) : listed.sets) : []
+    let matchLive: TennisMatch['live']
+    let detail = listed?.detail ?? ''
+    if (kalshi && (!listed || listed.state === 'pre') && kalshi.state !== 'pre') {
+      const strike = new Map(markets.map(market => [nameKey(market.side), market.strikeId ?? null]))
+      const firstSurname = normalize(kalshi.title.split(/\s+vs\.?\s+/i)[0] ?? '')
+      const same = kalshi.p1Id && strike.get(p1.id) ? strike.get(p1.id) === kalshi.p1Id : kalshi.p1Id && strike.get(p2.id) ? strike.get(p2.id) !== kalshi.p1Id : normalize(p1.name).endsWith(firstSurname)
+      const orient = <T,>(pair: [T, T]): [T, T] => same ? pair : [pair[1], pair[0]]
+      state = kalshi.state
+      detail = kalshi.detail
+      sets = kalshi.sets.map(set => orient(set))
+      if (kalshi.state === 'in' && kalshi.setsWon) matchLive = { setsWon: orient(kalshi.setsWon), games: orient(kalshi.games ?? [0, 0]), points: kalshi.points ? orient(kalshi.points) : null, matchTiebreak: kalshi.matchTiebreak }
+    }
     out.push({
       id: event,
       event,
       tour,
       tournament,
       surface: listed?.surface ?? surfaceOf(`${tournament} ${title}`),
-      round: listed?.round ?? '',
+      round: listed?.round || kalshi?.round || '',
       date: listed?.date ?? new Date(guess).toISOString(),
       at: listed?.at ?? guess,
-      state: listed?.state ?? 'pre',
+      state,
       bestOf: listed?.bestOf ?? (tour === 'ATP' && /australian open|roland|french open|wimbledon|us open/i.test(`${tournament} ${title}`) ? 5 : 3),
-      p1: flip ? { id: keyB, name: nameB, short: short(nameB) } : { id: keyA, name: nameA, short: short(nameA) },
-      p2: flip ? { id: keyA, name: nameA, short: short(nameA) } : { id: keyB, name: nameB, short: short(nameB) },
-      sets: listed && listed.state === 'in' ? (flip ? listed.sets.map(([a, b]) => [b, a] as [number, number]) : listed.sets) : [],
+      p1, p2, sets,
       winner: null,
-      detail: listed?.detail ?? '',
+      detail,
       source: 'kalshi',
+      ...(matchLive ? { live: matchLive } : {}),
     })
   }
   return out

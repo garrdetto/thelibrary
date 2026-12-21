@@ -40,6 +40,22 @@ export interface TennisMatch {
   source?: 'espn' | 'sackmann' | 'kalshi'
   /** Kalshi event ticker, for matchups listed from Kalshi. */
   event?: string
+  /** In play: sets won, games in the current set (player 1 first), the point score and whether the decider is a ten-point match tiebreak. */
+  live?: { setsWon: [number, number]; games: [number, number]; points: [string, string] | null; matchTiebreak: boolean }
+}
+
+/** A set is over at 6 games with a two-game lead, or at 7 (after 7-5 or the 7-6 tiebreak). */
+const setDone = ([a, b]: [number, number]) => (Math.max(a, b) >= 6 && Math.abs(a - b) >= 2) || Math.max(a, b) >= 7
+
+/** Sets won and the current set's games from a games-per-set line whose last set may still be in play. */
+export function scoreState(sets: readonly [number, number][]): { setsWon: [number, number]; games: [number, number] } {
+  const won: [number, number] = [0, 0]
+  let games: [number, number] = [0, 0]
+  for (const set of sets) {
+    if (setDone(set)) won[set[0] > set[1] ? 0 : 1]++
+    else games = [set[0], set[1]]
+  }
+  return { setsWon: won, games }
 }
 
 /** One key per player across sources: the full name without accents, case or punctuation. */
@@ -287,6 +303,74 @@ export function matchWin(pa: number, pb: number, bestOf: 3 | 5 = 3) {
     return value
   }
   return at(0, 0)
+}
+
+/** Win chance in a tiebreak played to `target` points (7, or 10 for a match tiebreak), a serving first, from a given point score. */
+export function tiebreakFrom(pa: number, pb: number, a = 0, b = 0, target = 7) {
+  const serverIsA = (point: number) => Math.floor((point + 1) / 2) % 2 === 0
+  const fromEven = pa * (1 - pb) / (pa * (1 - pb) + (1 - pa) * pb)
+  const memo = new Map<number, number>()
+  const at = (x: number, y: number): number => {
+    if (x >= target && x - y >= 2) return 1
+    if (y >= target && y - x >= 2) return 0
+    if (x >= target - 1 && y >= target - 1) {
+      if (x === y) return fromEven
+      const win = serverIsA(x + y) ? pa : 1 - pb
+      return x > y ? win + (1 - win) * fromEven : win * fromEven
+    }
+    const key = x * 64 + y
+    const cached = memo.get(key)
+    if (cached !== undefined) return cached
+    const win = serverIsA(x + y) ? pa : 1 - pb
+    const value = win * at(x + 1, y) + (1 - win) * at(x, y + 1)
+    memo.set(key, value)
+    return value
+  }
+  return at(a, b)
+}
+
+/** A set to six from a game score, a serving the next game when `aServesNext` (tiebreak at 6-6). */
+export function setWinFrom(pa: number, pb: number, gamesA: number, gamesB: number, aServesNext: boolean) {
+  const holdA = gameWin(pa)
+  const holdB = gameWin(pb)
+  const memo = new Map<number, number>()
+  const at = (a: number, b: number, aServes: boolean): number => {
+    if ((a >= 6 && a - b >= 2) || a >= 7) return 1
+    if ((b >= 6 && b - a >= 2) || b >= 7) return 0
+    if (a === 6 && b === 6) return aServes ? tiebreakFrom(pa, pb) : 1 - tiebreakFrom(pb, pa)
+    const key = a * 32 + b * 2 + (aServes ? 1 : 0)
+    const cached = memo.get(key)
+    if (cached !== undefined) return cached
+    const win = aServes ? holdA : 1 - holdB
+    const value = win * at(a + 1, b, !aServes) + (1 - win) * at(a, b + 1, !aServes)
+    memo.set(key, value)
+    return value
+  }
+  return at(gamesA, gamesB, aServesNext)
+}
+
+/**
+ * In-play match win chance for player a: the current set from its game score (who serves next is not known, so both are averaged), then the sets
+ * still needed. With `matchTiebreak` the deciding set is a ten-point tiebreak, as at most Challenger and ITF events.
+ */
+export function liveMatchWin(pa: number, pb: number, bestOf: 3 | 5, setsWon: [number, number], games: [number, number], matchTiebreak = false) {
+  const need = bestOf === 5 ? 3 : 2
+  if (setsWon[0] >= need) return 1
+  if (setsWon[1] >= need) return 0
+  const fullSet = (setWin(pa, pb, true) + setWin(pa, pb, false)) / 2
+  const decider = matchTiebreak ? (tiebreakFrom(pa, pb, 0, 0, 10) + 1 - tiebreakFrom(pb, pa, 0, 0, 10)) / 2 : fullSet
+  const rest = (a: number, b: number): number => {
+    if (a >= need) return 1
+    if (b >= need) return 0
+    const p = a === need - 1 && b === need - 1 ? decider : fullSet
+    return p * rest(a + 1, b) + (1 - p) * rest(a, b + 1)
+  }
+  const [a, b] = setsWon
+  const deciding = a === need - 1 && b === need - 1
+  const current = deciding && matchTiebreak
+    ? (tiebreakFrom(pa, pb, games[0], games[1], 10) + 1 - tiebreakFrom(pb, pa, games[1], games[0], 10)) / 2
+    : (setWinFrom(pa, pb, games[0], games[1], true) + setWinFrom(pa, pb, games[0], games[1], false)) / 2
+  return current * rest(a + 1, b) + (1 - current) * rest(a, b + 1)
 }
 
 export interface MatchSimulation {
