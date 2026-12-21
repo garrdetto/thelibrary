@@ -26,7 +26,7 @@ export const FOX_LAKE_SHADOW_MAP = 1024
 export const FOX_LAKE_CASCADE_MAP = 2048
 export const FOX_LAKE_SHADOW_DARKNESS = 0.45
 /** With shadows the sun is stronger and the sky fill weaker than the soft even picture, so shade reads (Home Builder's balance). */
-export const FOX_LAKE_SUNLIT = { key: 1.35, fill: 1.2 }
+export const FOX_LAKE_SUNLIT = { key: 1.5, fill: 0.8, groundLift: { day: 0.08, night: 0.3 } }
 
 /** A lighter needle-and-leaf-litter floor than the lake country's own, so the ground under the woods reads as forest floor, not scorched earth. */
 export const FOX_LAKE_WOODS_FLOOR = { needles: [0.47, 0.4, 0.27], moss: [0.37, 0.44, 0.22] }

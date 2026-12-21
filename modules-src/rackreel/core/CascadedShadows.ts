@@ -51,10 +51,10 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
   csm.depthClamp = true
   // Unfiltered: with the reversed depth buffer on WebGPU, Babylon's filtered modes (PCF, PCSS) drew no shade at all in
   // Life Sim (checked in Chrome on 2026-12-21), so the cascades are sampled directly. The bias is small because the
-  // cascades' depth range is long: at 0.0004 the hunter's own shadow had gone.
+  // casters' bounds are kept to a box round the camera (below), so the depth range is short enough for this bias.
   csm.filter = ShadowGenerator.FILTER_NONE
-  csm.bias = 0.00015
-  csm.normalBias = 0.006
+  csm.bias = 0.0005
+  csm.normalBias = 0.012
   csm.setDarkness(0.45)
   const map = csm.getShadowMap()!
   map.renderList = []
