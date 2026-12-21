@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, shownItems, itemPose, trackPoint, dellsRaceSceneLayout } from './shared/DellsScenery';
+import { DELLS_LAYOUT, quarterS, groundY, hillFoot, hillSpan, inPits, landReach, pitRamp, shapesLand, shownItems, itemPose, trackPoint, dellsRaceSceneLayout, dellsBoardBackLat, dellsFrontstretchWalkway } from './shared/DellsScenery';
 import { buildDellsItems, buildItem } from './dells-items';
 import { buildDellsInfield } from './dells-infield.js';
 import { canvasTexture, faceUp, planar, seeded, sheetGeometry, bothSides } from './dells-geo.js';
@@ -192,7 +192,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   const at = (s, lat, y) => { const c = center(s); return [c.x + c.nx * lat, y, c.z + c.nz * lat]; };
   const add = (geo, mat, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = shadow; scene.add(m); return m; };
   const DS = THREE.DoubleSide;
-  const foot = hillFoot(b);
+  const foot = hillFoot(b), walkway = builder ? null : dellsFrontstretchWalkway(layout, b);
   const H = layout.hill, reach = H.climb + H.top + H.back;
 
   // ---- hillside ----
@@ -243,10 +243,17 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
       if (models) models.row('terrace', s0, s1, aisles, s => at(s, lat, y(s)));
       else add(ribbon(s => at(s, lat - 0.11, y(s)), s => at(s, lat + 0.11, y(s)), s0, s1, segs, 2.4, 'across'), woodDark);
     }
-    const backLat = foot + B.firstRow + (B.rows - 1) * B.pitch + 0.35, lastTop = s => ground(s, backLat) + B.seat;
-    for (const dy of [0.55, 1.05]) add(ribbon(s => at(s, backLat, lastTop(s) + dy), s => at(s, backLat, lastTop(s) + dy + 0.05), s0, s1, segs, 3, 'along'), rail);
+    const backLat = dellsBoardBackLat(layout, b), lastTop = s => ground(s, backLat) + B.seat;
+    const openings = walkway ? aisles.filter(s => s > 1 && s < L - 1) : [], runs = [];
+    let start = s0;
+    for (const s of openings) { runs.push([start, s - 0.75]); start = s + 0.75; }
+    runs.push([start, s1]);
     const posts = [];
-    for (let s = s0; s <= s1 + 0.01; s += 3) posts.push([s, backLat, lastTop(s), 1.1]);
+    for (const [a, z] of runs) {
+      for (const dy of [0.55, 1.05]) add(ribbon(s => at(s, backLat, lastTop(s) + dy), s => at(s, backLat, lastTop(s) + dy + 0.05), a, z, Math.max(1, Math.ceil((z - a) / 1.5)), 3, 'along'), rail);
+      for (let s = a; s < z; s += 3) posts.push([s, backLat, lastTop(s), 1.1]);
+      posts.push([z, backLat, lastTop(z), 1.1]);
+    }
     for (const s of aisles) for (let k = 0; k < B.rows; k++) {
       const lat = foot + B.firstRow + k * B.pitch;
       posts.push([s - 0.7, lat, ground(s - 0.7, lat) + B.seat, 0.95], [s + 0.7, lat, ground(s + 0.7, lat) + B.seat, 0.95]);
@@ -266,6 +273,21 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const postMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6).translate(0, 0.5, 0), rail, posts.length), po = new THREE.Object3D();
     posts.forEach(([s, lat, y, h], i) => { po.position.set(...at(s, lat, y)); po.scale.set(1, h, 1); po.updateMatrix(); postMesh.setMatrixAt(i, po.matrix); });
     postMesh.frustumCulled = false; scene.add(postMesh);
+  }
+
+  // Concrete walkway between the back row and the building fronts, independent of the inside-wall walkway.
+  if (walkway) {
+    const { inner, outer } = walkway, n = Math.ceil(L / 0.75), across = 4, pos = [], idx = [], uv = [];
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= across; j++) {
+      const s = L * i / n, lat = inner + (outer - inner) * j / across, k = i * (across + 1) + j;
+      pos.push(...at(s, lat, ground(s, lat) + 0.09)); uv.push(s / 5, j / across);
+      if (i < n && j < across) idx.push(k, k + 1, k + across + 1, k + 1, k + across + 2, k + across + 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xbbbab4, map: TEX.concrete || null, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    add(faceUp(geo), mat).name = 'Dells 10 ft front-stretch walkway';
   }
 
   // ---- metal grandstand on top of the hill in turn 1 ----
@@ -377,7 +399,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const g = items.get(item.id);
     if (!g || item.id === 'frontstretch-entry' || !['concession','pressbox','building'].includes(item.kind)) continue;
     const y = item.kind === 'concession' ? item.h * 4.1 / 3.4 : item.h + (item.kind === 'pressbox' ? 0.22 : 0.3);
-    models.place('vent', [g.position.x,g.position.y+y,g.position.z], g.rotation.y);
+    models.place('vent', [g.position.x,g.position.y+y*g.scale.y,g.position.z], g.rotation.y);
   }
   const pitBuilding = { ...DELLS_PIT_BUILDING, lat: HW + DELLS_PIT_BUILDING.lat };
 
@@ -509,5 +531,5 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   function nearItem(s, lat) { const p = trackPoint(s, lat, b); return placed.some(it => Math.hypot(p.x - it.x, p.z - it.z) < it.r); }
   bothSides(scene);
   host.add(scene);
-  return { seats, ground, items, infield, reach: landReach(layout, b), inPits: (s, lat) => inPits(mod(s, P), lat, layout, b) || nearItem(s, lat), topLat: foot + H.climb };
+  return { seats, ground, items, infield, walkway, reach: landReach(layout, b), inPits: (s, lat) => (walkway && mod(s, P) <= L && lat >= walkway.inner && lat <= walkway.outer) || inPits(mod(s, P), lat, layout, b) || nearItem(s, lat), topLat: foot + H.climb };
 }

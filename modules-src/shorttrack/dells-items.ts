@@ -79,7 +79,7 @@ function logCorners(g: THREE.Group, it: SceneryItem, ctx: Ctx, clear?: [number, 
   for (const y of courses) for (const x of [-1, 1]) for (const z of [-1, 1]) {
     const across = (Math.floor(y / 0.28) % 2) === 0
     dummy.rotation.set(across ? 0 : Math.PI / 2, 0, across ? Math.PI / 2 : 0)
-    dummy.position.set(x * (it.w / 2 - (across ? 0.025 : 0.19)), y, z * (it.d / 2 - (across ? 0.19 : 0.025)))
+    dummy.position.set(x * (it.w / 2 - (across ? 0.025 : 0.19)), y, z * (it.d / 2 - (across ? 0.19 : z < 0 ? 0.16 : 0.025)))
     dummy.updateMatrix(); ends.setMatrixAt(i++, dummy.matrix)
   }
   ends.castShadow = true; ends.receiveShadow = true; g.add(ends)
@@ -161,10 +161,11 @@ function concession(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
     for (let r = 0; r < 3; r++) part(inner, new THREE.BoxGeometry(1.6 - r * 0.3, 0.05, 0.02), menuText, x - 0.3, 3.5 - r * 0.15, -D / 2 - 0.06).castShadow = false
   }
   const bin = mat(ctx, 'bin', () => matte(0x24527a))
-  for (const x of [-6.6, 6.6]) part(inner, new THREE.CylinderGeometry(0.32, 0.28, 0.95, 10), bin, x, 0.875, -D / 2 - 0.8)
+  for (const x of [-6.6, 6.6]) part(inner, new THREE.CylinderGeometry(0.32, 0.28, 0.95, 10), bin, x, 0.875, it.frontstretchLog ? D / 2 - 0.45 : -D / 2 - 0.8)
   part(inner, new THREE.BoxGeometry(0.9, 2.1, 0.06), dark, W / 2 - 1.2, 1.45, D / 2 + 0.03)
   const table = mat(ctx, 'table', () => matte(0x8a6a46))
-  for (const [x, z] of [[-4, -6.5], [0, -7.5], [4, -6.5]]) {
+  for (const [x, offset] of [[-4, -6.5], [0, -7.5], [4, -6.5]]) {
+    const z = it.frontstretchLog ? -offset : offset
     part(inner, new THREE.BoxGeometry(1.8, 0.08, 0.8), table, x, 0.75, z)
     for (const dz of [-0.65, 0.65]) part(inner, new THREE.BoxGeometry(1.8, 0.06, 0.3), table, x, 0.45, z + dz)
     for (const dx of [-0.7, 0.7]) part(inner, new THREE.BoxGeometry(0.08, 0.75, 1.5), table, x + dx, 0.375, z)
@@ -271,7 +272,7 @@ export function buildItem(it: SceneryItem, layout: DellsLayout, b: Bends, base: 
   if (it.id === 'frontstretch-entry') frontstretchPavilion(g, it, ctx)
   else if (it.kind === 'pressbox' && it.name === 'Scorers’ booth') frontstretchScorers(g, it, ctx)
   else BUILDERS[it.kind](g, it, ctx)
-  if (it.frontstretchLog) g.scale.y = 1.2
+  if (it.frontstretchLog) g.scale.y = it.raceHeightScale ?? 1.2
   const y = it.kind === 'infield' || it.kind === 'parking' ? 0.05 : 0
   g.position.set(pose.x, itemBaseY(it, base(it.q), layout, b) + y, pose.z); g.rotation.y = pose.yaw
   g.userData.itemId = it.id

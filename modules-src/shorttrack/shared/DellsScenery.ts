@@ -40,7 +40,7 @@ export type ItemSurface = 'asphalt' | 'gravel' | 'concrete' | 'grass' | 'dirt'
 /** A placed item: `q` along the lap in quarters, `lat` metres out from the centreline (negative is the infield), `yaw`
  * degrees turned from facing the track, `w` wide (along the track when unturned), `d` deep, `h` tall, `rise` metres
  * above the ground at its centre. Items outside the walkway level the ground under them to their own height. */
-export type SceneryItem = { id: string; kind: ItemKind; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: ItemSurface; frontstretchLog?: boolean }
+export type SceneryItem = { id: string; kind: ItemKind; name: string; q: number; lat: number; yaw: number; w: number; d: number; h: number; rise: number; color: string; surface: ItemSurface; frontstretchLog?: boolean; raceHeightScale?: number }
 /** One dab of the land brush: `add` raises (or with a negative `h` lowers) the land by `h` at the centre, falling off
  * smoothly to nothing at radius `r`; `level` pulls the land toward height `h` with weight `k` at the centre. */
 export type LandStroke = { q: number; lat: number; r: number; h: number; mode: 'add' | 'level'; k: number }
@@ -116,6 +116,51 @@ export function withFrontstretchScorers(layout: DellsLayout, b: Bends): DellsLay
 
 const DELLS_PHOTO_BOOTH = 'pressbox'
 const DELLS_PHOTO_PAVILION = 'frontstretch-entry'
+export const DELLS_FRONTSTRETCH_WALK_WIDTH = 10 * 0.3048
+
+export function dellsBoardBackLat(layout: DellsLayout, b: Bends): number {
+  const { firstRow, rows, pitch } = layout.boards
+  return hillFoot(b) + firstRow + (rows - 1) * pitch + 0.35
+}
+
+export function dellsFrontstretchWalkway(layout: DellsLayout, b: Bends) {
+  const inner = dellsBoardBackLat(layout, b)
+  return { inner, outer: inner + DELLS_FRONTSTRETCH_WALK_WIDTH }
+}
+
+/** Line up the fronts behind the crowd's walkway. Only an oversized custom layout spills into a second row. */
+function alignFrontstretch(items: SceneryItem[], layout: DellsLayout, b: Bends): SceneryItem[] {
+  const row = items.filter(it => it.lat > b.HW && it.q >= 0 && it.q < 1 &&
+    (it.kind === 'building' || it.kind === 'pressbox' || it.kind === 'concession') || it.id === DELLS_PHOTO_PAVILION)
+    .sort((a, z) => a.q - z.q)
+  const placed = new Map<SceneryItem, SceneryItem>(), gap = 1.2
+  let cursor = 0, face = dellsFrontstretchWalkway(layout, b).outer
+  const half = (it: SceneryItem) => Math.min(b.L / 2, (it.w + 1.3) / 2)
+  while (cursor < row.length) {
+    let end = cursor + 1, span = half(row[cursor]) * 2
+    while (end < row.length && span + gap + half(row[end]) * 2 <= b.L) span += gap + half(row[end++]) * 2
+    const line = row.slice(cursor, end), centres: number[] = []
+    let at = 0
+    for (const it of line) {
+      const w = half(it)
+      const center = Math.max(it.q * b.L, at + w)
+      centres.push(center); at = center + w + gap
+    }
+    at = b.L
+    for (let j = line.length - 1; j >= 0; j--) {
+      const w = half(line[j])
+      centres[j] = Math.min(centres[j], at - w)
+      at = centres[j] - w - gap
+    }
+    line.forEach((it, j) => placed.set(it, {
+      ...it, q: centres[j] / b.L, lat: face + it.d / 2, yaw: 0, frontstretchLog: true,
+      raceHeightScale: it.id === DELLS_PHOTO_PAVILION ? 1.2 : 1.2 * 1.15,
+    }))
+    face += Math.max(...line.map(it => it.d)) + DELLS_FRONTSTRETCH_WALK_WIDTH
+    cursor = end
+  }
+  return items.map(it => placed.get(it) ?? it)
+}
 
 export function dellsRaceSceneLayout(layout: DellsLayout, b: Bends): DellsLayout {
   const restored = withFrontstretchScorers(layout, b)
@@ -133,8 +178,7 @@ export function dellsRaceSceneLayout(layout: DellsLayout, b: Bends): DellsLayout
     items.push({ id: DELLS_PHOTO_PAVILION, kind: 'building', name: 'Front-stretch pavilion', q: 0.5, lat: hillFoot(b) + 19, yaw: 0, w: 8.4, d: 5.4, h: 2.75, rise: 0, color: '#304538', surface: 'concrete' })
   }
   // Race-only finish: leave author dimensions and the building's ground anchor intact.
-  const decorated = items.map(it => it.lat > b.HW && it.q >= 0 && it.q < 1 &&
-    (it.kind === 'building' || it.kind === 'pressbox' || it.kind === 'concession') ? { ...it, frontstretchLog: true } : it)
+  const decorated = alignFrontstretch(items, layout, b)
   return { ...restored, items: decorated, metal: { ...layout.metal, height: layout.metal.height * 0.7 } }
 }
 
