@@ -41,6 +41,8 @@ const WHITE: Rgb = [1, 1, 1]
 export interface Stand {
   node: TransformNode
   center: Vector3
+  /** Half the stand's width: host worlds plant wider stands than the lake country's 128 m. */
+  half: number
   casters: Mesh[]
   meshes: Mesh[]
 }
@@ -169,7 +171,7 @@ export class Foliage {
       }
     }
     const node = new TransformNode(`stand_${si}_${sj}`, this.ctx.scene)
-    const stand: Stand = { node, center: new Vector3(x0 + STAND_SIZE / 2, 0, z0 + STAND_SIZE / 2), casters: [], meshes: [] }
+    const stand: Stand = { node, center: new Vector3(x0 + STAND_SIZE / 2, 0, z0 + STAND_SIZE / 2), half: STAND_SIZE / 2, casters: [], meshes: [] }
     for (const kind of TREE_KINDS) {
       if (!this.treeMatrices[kind].length) continue
       const matrices = this.treeMatrices[kind].toArray()
@@ -227,7 +229,7 @@ export class Foliage {
       }
       const [ci, cj] = key.split(',').map(Number)
       const node = new TransformNode(`hosted_${ci}_${cj}`, this.ctx.scene)
-      const stand: Stand = { node, center: new Vector3((ci + 0.5) * standSize, 0, (cj + 0.5) * standSize), casters: [], meshes: [] }
+      const stand: Stand = { node, center: new Vector3((ci + 0.5) * standSize, 0, (cj + 0.5) * standSize), half: standSize / 2, casters: [], meshes: [] }
       for (const kind of TREE_KINDS) {
         if (!this.treeMatrices[kind].length) continue
         const matrices = this.treeMatrices[kind].toArray()
@@ -327,8 +329,8 @@ export class Foliage {
   }
 
   private nearFocus(stand: Stand, focus: Vector3): boolean {
-    const dx = Math.max(Math.abs(stand.center.x - focus.x) - STAND_SIZE / 2, 0)
-    const dz = Math.max(Math.abs(stand.center.z - focus.z) - STAND_SIZE / 2, 0)
+    const dx = Math.max(Math.abs(stand.center.x - focus.x) - stand.half, 0)
+    const dz = Math.max(Math.abs(stand.center.z - focus.z) - stand.half, 0)
     return dx * dx + dz * dz < SHADOW_STAND_RADIUS * SHADOW_STAND_RADIUS
   }
 

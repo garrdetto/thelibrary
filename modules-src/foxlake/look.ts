@@ -24,7 +24,7 @@ export const FOX_LAKE_SHADOWS = false
 export const FOX_LAKE_SHADOW_MAP = 1024
 /** Cascaded sun shadows (High detail, `?shadows=on` while they are tuned): each cascade's map size and how dark shade is (0 black, 1 none). */
 export const FOX_LAKE_CASCADE_MAP = 2048
-export const FOX_LAKE_SHADOW_DARKNESS = 0.45
+export const FOX_LAKE_SHADOW_DARKNESS = 0.2
 /** With shadows the sun is stronger and the sky fill weaker than the soft even picture, so shade reads (Home Builder's balance). */
 export const FOX_LAKE_SUNLIT = { key: 1.5, fill: 0.8, groundLift: { day: 0.08, night: 0.3 } }
 
