@@ -30,4 +30,5 @@ export function buildDellsRaceway(opts: {
   TEX: Record<string, THREE.Texture | null | undefined>
   glassMat: THREE.Material
   layout?: DellsLayout
+  builder?: boolean
 }): { seats: number[][]; ground: (s: number, lat: number) => number; items: Map<string, THREE.Group>; reach: number; inPits: (s: number, lat: number) => boolean; topLat: number }

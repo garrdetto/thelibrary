@@ -113,11 +113,28 @@ function concession(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   }
 }
 
+function lapSiding(color: string) {
+  const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 128
+  const g = canvas.getContext('2d')!
+  for (let y = 0; y < 128; y += 16) {
+    g.fillStyle = y % 32 ? '#e2ddd8' : '#eee9e3'; g.fillRect(0, y, 256, 16)
+    g.fillStyle = '#7f7772'; g.fillRect(0, y, 256, 2)
+    g.fillStyle = '#f8f3ed'; g.fillRect(0, y + 2, 256, 1)
+    for (let i = 0; i < 18; i++) {
+      const x = (i * 97 + y * 13) % 256, grain = y + 4 + (i * 7) % 11
+      g.fillStyle = i % 2 ? '#d8d2cb' : '#ece6e0'; g.fillRect(x, grain, 10 + (i * 19) % 37, 1)
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4
+  return new THREE.MeshStandardMaterial({ color, map, roughness: 1, metalness: 0 })
+}
+
 function pressbox(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
-  const wall = mat(ctx, `wall${it.color}`, () => matte(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
+  const wall = mat(ctx, `lapSiding${it.color}`, () => lapSiding(it.color)), roof = mat(ctx, 'roofBrown', () => matte(0x5b3a2a))
   const trim = mat(ctx, 'pbTrim', () => matte(0xf2f2ee)), dark = mat(ctx, 'dark', () => matte(0x2a2622))
   const steel = mat(ctx, 'steel', () => new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.8, metalness: 0.35 }))
-  const hw = it.w / 2, hd = it.d / 2, sill = Math.min(1.1, it.h * 0.35), glassH = Math.max(0.6, it.h - sill - 0.5)
+  const hw = it.w / 2, hd = it.d / 2, glassH = Math.min(1.8, it.h * 0.46), sill = it.h - glassH - Math.min(0.5, it.h * 0.15)
+  part(g, new THREE.BoxGeometry(it.w - 0.18, 0.75, it.d - 0.18), mat(ctx, 'scorersFooting', () => matte(0x5a5148)), 0, -0.36, 0)
   part(g, new THREE.BoxGeometry(it.w, sill, it.d), wall, 0, sill / 2, 0)
   part(g, new THREE.BoxGeometry(it.w, it.h - sill - glassH, it.d), wall, 0, it.h - (it.h - sill - glassH) / 2, 0)
   part(g, new THREE.BoxGeometry(it.w, glassH, 0.12), wall, 0, sill + glassH / 2, hd - 0.06)
@@ -131,7 +148,7 @@ function pressbox(g: THREE.Group, it: SceneryItem, ctx: Ctx) {
   part(g, new THREE.BoxGeometry(0.9, Math.min(2, it.h * 0.7), 0.06), dark, hw * 0.5, Math.min(2, it.h * 0.7) / 2, hd + 0.03)
   for (const x of [-hw + 0.8, hw - 0.8]) part(g, new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6), steel, x, it.h + 0.9, 0)
   part(g, new THREE.BoxGeometry(it.w * 0.45, 0.06, 0.06), steel, 0, it.h + 1.55, 0)
-  const sign = mat(ctx, 'pbSign', () => new THREE.MeshStandardMaterial({ map: signTexture('PRESS'), roughness: 0.9, metalness: 0 }))
+  const sign = mat(ctx, 'pbSign', () => new THREE.MeshStandardMaterial({ map: signTexture('SCORERS'), roughness: 0.9, metalness: 0 }))
   part(g, new THREE.BoxGeometry(Math.min(3.2, it.w * 0.5), 0.6, 0.1), [trim, trim, trim, trim, trim, sign], 0, it.h + 0.55, -hd - 0.95)
 }
 

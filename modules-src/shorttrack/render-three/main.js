@@ -1034,7 +1034,7 @@ if(!TRACK.bareInfield&&!DELLS){ // pit road on the front stretch, with stall lin
 // press box / suites on top of the front-stretch grandstand
 const glassMat=new THREE.MeshStandardMaterial({color:0x1b2a3a,roughness:.08,metalness:.9,emissive:0xffe6b0,emissiveIntensity:0});
 // Setup Lab test track: Dells Raceway Park's hillside, plank bleachers, turn 1 grandstand, press box and pits
-const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,AP,S_LINE,TEX,glassMat,models:details,layout:DELLS_LAYOUT_NOW}):null;
+const DELLS_SET=DELLS?buildDellsRaceway({scene,center,ribbon,wallTop,P,L,TURN,HW,AP,S_LINE,TEX,glassMat,models:details,layout:DELLS_LAYOUT_NOW,builder:new URLSearchParams(location.search).get('builder')==='1'}):null;
 // the owner's Track builder layout (admin console), else the built-in one; never waits more than 2.5 s
 async function loadDellsLayout(){
   if(new URLSearchParams(location.search).get('builder')==='1'){try{const d=JSON.parse(sessionStorage.getItem('dells-builder-draft')||'null');if(d)return normalizeDellsLayout(d);}catch{}}

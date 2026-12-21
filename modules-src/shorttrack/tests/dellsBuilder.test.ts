@@ -68,3 +68,19 @@ test('3D builder: a parking lot levels the land under it; layouts without items 
   const bad = normalizeDellsLayout({ items: [{ kind: 'rocket', w: 1e6, color: 'red', id: 'x' }, { id: 'x' }] })
   assert.equal(bad.items![0].kind, 'building'); assert.equal(bad.items![0].w, DELLS_LIMITS.itemSize[1]); assert.notEqual(bad.items![0].id, bad.items![1].id)
 })
+
+
+test('Dells race scenery puts the scorers above the start line and restores missing legacy booths', async () => {
+  const { withFrontstretchScorers } = await import('../shared/DellsScenery')
+  const defaults = withFrontstretchScorers(DELLS_LAYOUT, b).items!
+  const booth = defaults.find(i => i.kind === 'pressbox')!
+  assert.equal(quarterS(booth.q, b), b.L / 2)
+  assert.equal(booth.color, '#543628')
+  const saved = { ...DELLS_LAYOUT, items: [defaults[0]] }
+  assert.deepEqual(withFrontstretchScorers(saved, b).items, defaults)
+  assert.equal(saved.items.length, 1)
+  const old = { ...DELLS_LAYOUT, items: [{ ...booth, q: 0, color: '#d9d4c8' }] }
+  assert.deepEqual(withFrontstretchScorers(old, b).items, [booth])
+  const ownerBooth = { ...booth, id: 'my-pressbox', q: 0.6, w: 12 }
+  assert.deepEqual(withFrontstretchScorers({ ...DELLS_LAYOUT, items: [ownerBooth] }, b).items, [ownerBooth])
+})

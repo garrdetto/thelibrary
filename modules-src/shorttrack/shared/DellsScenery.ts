@@ -51,7 +51,7 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; w: number; d: number;
   parking: { label: 'Parking lot', w: 60, d: 36, h: 0, color: '#3d3f42', surface: 'asphalt' },
   infield: { label: 'Infield', w: 50, d: 24, h: 0, color: '#4f7a3a', surface: 'grass' },
   concession: { label: 'Concession stand', w: 12, d: 5, h: 3.4, color: '#e9e4d6', surface: 'concrete' },
-  pressbox: { label: 'Press box', w: 18, d: 6, h: 7, color: '#d9d4c8', surface: 'concrete' },
+  pressbox: { label: 'Press box', w: 18, d: 6, h: 7, color: '#543628', surface: 'concrete' },
 }
 
 export type TerrainArea = { id: string; name: string; from: number; to: number; inner: number; outer: number; height: number; grade: number }
@@ -80,7 +80,7 @@ export const DELLS_LAYOUT: DellsLayout = {
 /** The built-in placed items: the concession stand behind the plank bleachers and the press box over the start line. */
 export const DELLS_ITEMS: SceneryItem[] = [
   { id: 'concession', kind: 'concession', name: 'Concession stand', q: 0.3, lat: 0, yaw: 0, w: 12, d: 5, h: 3.4, rise: 0, color: '#e9e4d6', surface: 'concrete' },
-  { id: 'pressbox', kind: 'pressbox', name: 'Press box', q: 0, lat: 0, yaw: 0, w: 18, d: 6, h: 7, rise: 0, color: '#d9d4c8', surface: 'concrete' },
+  { id: 'pressbox', kind: 'pressbox', name: 'Scorers’ booth', q: 0.5, lat: 0, yaw: 0, w: 18, d: 6, h: 7, rise: 0, color: ITEM_KINDS.pressbox.color, surface: 'concrete' },
 ]
 
 /** Where the built-in items stand out from the centreline (they sit on the hilltop, which moves with the hill). */
@@ -95,6 +95,23 @@ export function defaultItems(layout: Pick<DellsLayout, 'hill' | 'boards'>, b: Be
 /** The items a layout shows: its own list, or the built-in ones placed for this track. */
 export function layoutItems(layout: DellsLayout, b: Bends): SceneryItem[] {
   return layout.items ?? defaultItems(layout, b)
+}
+
+export function withFrontstretchScorers(layout: DellsLayout, b: Bends): DellsLayout {
+  const defaults = defaultItems(layout, b)
+  if (!layout.items) return { ...layout, items: defaults }
+  const booth = defaults[1]
+  const items = layout.items.map(it => {
+    if (it.id !== booth.id || it.kind !== 'pressbox') return it
+    const legacy = it.color.toLowerCase() === '#d9d4c8'
+    return legacy ? { ...it, q: it.q === 0 ? booth.q : it.q, color: booth.color } : it
+  })
+  if (!items.some(it => it.kind === 'pressbox' && it.q >= 0 && it.q < 1 && it.lat > b.HW)) {
+    let id = booth.id
+    for (let n = 1; items.some(it => it.id === id); n++) id = `frontstretch-scorers-${n}`
+    items.push({ ...booth, id })
+  }
+  return { ...layout, items }
 }
 
 /** The items the scenery builds: the layout's own, less any drawn inside the track (the infield is built from the
