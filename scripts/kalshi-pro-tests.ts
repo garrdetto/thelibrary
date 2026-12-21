@@ -1,15 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, trendingPicks, weatherFactor, type FairRow } from '../src/lib/sports-desk/fair/board'
-import { tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
+import { resultMonths, tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
 import { LEAGUE_BY_KEY, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
-import { classifySeries, competitionOf, eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
+import { classifySeries, competitionOf, eventFor, resultsToMatches, settledMatches, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote } from '../src/lib/sports-desk/fair/markets'
 import { expectedScores, fitScoring, negBinDraw, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame } from '../src/lib/sports-desk/fair/scoring'
-import { gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
+import { blendedElo, gameWin, holdBreakFromShare, lastTen, matchWin, mergeMatches, nameKey, parseCsv, parseSackmannCsv, parseTennisScoreboard, predictTennis, rateTennis, setWin, simulateMatch, surfaceOf, tiebreakWin, type ServeLine, type TennisMatch } from '../src/lib/sports-desk/fair/tennis'
 import { fatigueShift, MIN_RATED, rankResearch, researchTennis } from '../src/lib/sports-desk/fair/research'
 import { mulberry32, normal } from '../src/lib/sports-desk/math'
 import type { EspnEvent } from '../src/lib/sports-desk/espn'
 
+const blendedEloOf = (ratings: ReturnType<typeof rateTennis>, id: string) => blendedElo(ratings, id, 'hard')
 const close = (actual: number, expected: number, tolerance: number, message?: string) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message ?? ''} expected ${expected}, got ${actual}`)
 
 function league(teams: number, perTeam: number, base: number, phi: number, seed: number, spread = 0.25) {
@@ -364,6 +365,12 @@ test("Kalshi's real tennis series: only singles match winners and total games ar
   assert.equal(kind('KXATPCHALLENGERMATCH', 'ATP Challenger Singles Match ')?.kind, 'winner')
   assert.equal(kind('KXATPGAMETOTAL', 'ATP Total Games')?.kind, 'games')
   assert.equal(kind('KXWTAGTOTAL', 'WTA Total Games')?.kind, 'games')
+  assert.equal(kind('KXITFMATCH', "ITF Men's Singles Match")?.league.key, 'ATP')
+  assert.equal(kind('KXITFWMATCH', "ITF Women's Singles Match")?.league.key, 'WTA')
+  assert.equal(kind('KXCHALLENGERMATCH', 'Challenger ATP ')?.league.key, 'ATP')
+  assert.equal(kind('KXWTACHALLENGERMATCH', 'WTA Challenger Singles Match')?.league.key, 'WTA')
+  assert.equal(kind('KXITFSETWINNER', "ITF Men's Singles Set Winner"), null)
+  assert.equal(kind('KXITFWDOUBLES', "ITF Women's Doubles Match"), null)
   // Each of these used to pass as a match winner or total games.
   for (const [ticker, title] of [['KXWTABLETENNISMATCH', "Women's Table Tennis Match"], ['KXATPSETWINNER', 'ATP Set Winner'], ['KXATPGWINNER', 'ATP Game Winner'], ['KXATPS2GWINNER', 'ATP set 2 game winner'], ['KXATPEXACTMATCH', 'ATP Exact Match Score'], ['KXATPDOUBLES', 'ATP Doubles Match'], ['KXATPTOTALSETS', 'ATP Total Sets'], ['KXATPTIEBREAK', 'Tiebreak to occur in Match'], ['KXATPFINALS', 'ATP Finals Winner'], ['KXATPANYSET', 'ATP Any Set Winner'], ['KXATPGAMESPREAD', 'ATP Game Spread']]) {
     assert.equal(kind(ticker, title), null, ticker)
@@ -387,4 +394,39 @@ test('tennis research makes no call when a player has too few rated matches', ()
   assert.equal(research.pick, null)
   assert.equal(research.grade, null)
   assert.ok(research.flags.some(flag => flag.includes('Too little data')))
+})
+
+test("Kalshi's settled ITF markets become results that rate players", () => {
+  const rules = (a: string, b: string) => `If ${a} wins the ${a} vs ${b} professional men's tennis match in the 2026 M25 Lima Final, then the market resolves to Yes.`
+  const markets = [
+    { event: 'KXITFMATCH-26DEC20LOPDAR', side: 'Noah Lopez', result: 'yes', competition: competitionOf(rules('Noah Lopez', 'Vito Antonio Darderi')), closes: '2026-12-20T19:19:53Z' },
+    { event: 'KXITFMATCH-26DEC20LOPDAR', side: 'Vito Antonio Darderi', result: 'no', competition: competitionOf(rules('Vito Antonio Darderi', 'Noah Lopez')), closes: '2026-12-20T19:19:53Z' },
+    { event: 'KXITFMATCH-26DEC19VOID', side: 'A Player', result: 'scalar', competition: null, closes: '2026-12-19T10:00:00Z' },
+    { event: 'KXITFMATCH-26DEC19VOID', side: 'B Player', result: 'scalar', competition: null, closes: '2026-12-19T10:00:00Z' },
+    { event: 'KXITFMATCH-26DEC18ONE', side: 'Lonely Player', result: 'yes', competition: null, closes: '2026-12-18T10:00:00Z' },
+  ]
+  const results = settledMatches(markets)
+  assert.deepEqual(results, [['26DEC20LOPDAR', 'Noah Lopez', 'Vito Antonio Darderi', 1, 'M25 Lima Final', Date.parse('2026-12-20T19:19:53Z') / 1000]])
+  const [match] = resultsToMatches(results, 'ATP')
+  assert.equal(match.id, 'kalshi:26DEC20LOPDAR')
+  assert.equal(match.state, 'post')
+  assert.equal(match.winner, 1)
+  assert.equal(match.bestOf, 3)
+  assert.deepEqual(match.sets, [])
+  assert.equal(match.p2.id, nameKey('Vito Antonio Darderi'))
+  // Results without a score move the ratings and the record, but not the game-share form.
+  const loser = { id: 'l', name: 'Lo Ser', short: 'L. Ser' }
+  const winner = { id: 'w', name: 'Win Ner', short: 'W. Ner' }
+  const unscored: TennisMatch[] = Array.from({ length: 12 }, (_, index) => ({ ...match, id: `k${index}`, at: Date.UTC(2026, 10, 1 + index), date: new Date(Date.UTC(2026, 10, 1 + index)).toISOString(), p1: winner, p2: loser, winner: 1 as const }))
+  const ratings = rateTennis(unscored)
+  assert.ok(blendedEloOf(ratings, 'w') > blendedEloOf(ratings, 'l') + 100)
+  const last = lastTen(ratings, unscored, 'w', 'hard', 'ATP', Date.UTC(2026, 11, 1))
+  assert.equal(last.wins, 10)
+  assert.equal(last.form, 0)
+  assert.ok(last.rows.every(row => row.score === '—' && row.weight === 0))
+  // A Kalshi result for a match ESPN already has is dropped in favour of the scored copy.
+  const espnCopy: TennisMatch = { ...unscored[0], id: 'espn-1', sets: [[6, 3], [6, 4]] }
+  assert.deepEqual(mergeMatches([espnCopy], [unscored[0]]).map(item => item.id), ['espn-1'])
+  assert.deepEqual(resultMonths(Date.UTC(2026, 11, 21)), ['202612', '202611', '202610', '202609', '202608'])
+  assert.deepEqual(resultMonths(Date.UTC(2027, 1, 3)).slice(0, 3), ['202702', '202701', '202612'])
 })

@@ -433,7 +433,8 @@ export function blendedElo(ratings: TennisRatings, player: string, surface: Surf
 
 /** Glicko-2 per player overall and per surface, updated match by match in date order, then the game-share scale and the serve-point factor k fitted on the later 60% of matches. */
 export function rateTennis(matches: readonly TennisMatch[]): TennisRatings {
-  const done = matches.filter(match => match.state === 'post' && match.winner && match.sets.length).sort((a, b) => a.at - b.at)
+  // A match without a score (Kalshi's settled results) still moves the ratings by its result; only scored matches fit the game-share scale.
+  const done = matches.filter(match => match.state === 'post' && match.winner).sort((a, b) => a.at - b.at)
   const overall: Record<string, GlickoRating> = {}
   const surface: Record<string, Record<Surface, GlickoRating>> = {}
   const counts: Record<string, Record<Surface, number>> = {}
@@ -598,11 +599,12 @@ export function lastTen(ratings: TennisRatings, matches: readonly TennisMatch[],
       opponentId: first ? match.p2.id : match.p1.id,
       servePoints: ownLine?.svpt ?? 0,
       won,
-      score: match.sets.map(([a, b]) => first ? `${a}-${b}` : `${b}-${a}`).join(' '),
+      score: match.sets.length ? match.sets.map(([a, b]) => first ? `${a}-${b}` : `${b}-${a}`).join(' ') : '—',
       gameShare: share,
       expectedShare: expected,
-      residual: share - expected,
-      weight: 0.35 * Math.pow(0.65, rank) * (match.surface === surface ? 1 : 0.5) * (0.75 + 0.5 * percentile(opponentElo)),
+      residual: match.sets.length ? share - expected : 0,
+      // A result without a score (Kalshi's settled markets) counts in the record but not in the game-share form.
+      weight: match.sets.length ? 0.35 * Math.pow(0.65, rank) * (match.surface === surface ? 1 : 0.5) * (0.75 + 0.5 * percentile(opponentElo)) : 0,
     }
   })
   const weightSum = rows.reduce((sum, row) => sum + row.weight, 0)

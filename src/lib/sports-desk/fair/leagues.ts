@@ -37,8 +37,8 @@ export const PRO_LEAGUES: ProLeague[] = [
   { key: 'LIGUE1', label: 'Ligue 1', short: 'LIGUE 1', kind: 'team', sport: null, espn: 'soccer/fra.1', kalshiPrefixes: ['KXLIGUE1'], kalshiWords: /ligue 1/i, draws: true, historyDays: 98, periods: 2, periodSeconds: 2700, outdoor: true, initial: false },
   { key: 'UCL', label: 'Champions League', short: 'UCL', kind: 'team', sport: null, espn: 'soccer/uefa.champions', kalshiPrefixes: ['KXUCL'], kalshiWords: /champions league/i, draws: true, historyDays: 98, periods: 2, periodSeconds: 2700, outdoor: true, initial: false },
   { key: 'MLS', label: 'MLS', short: 'MLS', kind: 'team', sport: null, espn: 'soccer/usa.1', kalshiPrefixes: ['KXMLS'], kalshiWords: /\bMLS\b|major league soccer/i, draws: true, historyDays: 98, periods: 2, periodSeconds: 2700, outdoor: true, initial: false },
-  { key: 'ATP', label: 'ATP tennis', short: 'ATP', kind: 'tennis', sport: null, espn: 'tennis/atp', kalshiPrefixes: ['KXATP'], kalshiWords: /\bATP\b|challenger/i, draws: false, historyDays: 84, periods: 0, periodSeconds: 0, outdoor: true, initial: true },
-  { key: 'WTA', label: 'WTA tennis', short: 'WTA', kind: 'tennis', sport: null, espn: 'tennis/wta', kalshiPrefixes: ['KXWTA'], kalshiWords: /\bWTA\b/i, draws: false, historyDays: 84, periods: 0, periodSeconds: 0, outdoor: true, initial: true },
+  { key: 'ATP', label: "Men's tennis: ATP, Challenger, ITF", short: 'ATP', kind: 'tennis', sport: null, espn: 'tennis/atp', kalshiPrefixes: ['KXATP', 'KXCHALLENGER', 'KXITFMATCH'], kalshiWords: /\bATP\b|challenger/i, draws: false, historyDays: 84, periods: 0, periodSeconds: 0, outdoor: true, initial: true },
+  { key: 'WTA', label: "Women's tennis: WTA, WTA 125, ITF", short: 'WTA', kind: 'tennis', sport: null, espn: 'tennis/wta', kalshiPrefixes: ['KXWTA', 'KXITFW'], kalshiWords: /\bWTA\b/i, draws: false, historyDays: 84, periods: 0, periodSeconds: 0, outdoor: true, initial: true },
 ]
 
 export const LEAGUE_BY_KEY: Record<string, ProLeague> = Object.fromEntries(PRO_LEAGUES.map(league => [league.key, league]))

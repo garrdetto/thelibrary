@@ -96,7 +96,8 @@ function workload(matches: readonly TennisMatch[], player: string, at: number): 
   const last = mine.reduce((latest, match) => Math.max(latest, match.at), -Infinity)
   return {
     matches6d: recent.length,
-    sets6d: recent.reduce((sum, match) => sum + match.sets.length, 0),
+    // A result without a score counts as two sets.
+    sets6d: recent.reduce((sum, match) => sum + (match.sets.length || 2), 0),
     restDays: Number.isFinite(last) ? Math.max(0, (at - last) / DAY) : null,
     rated: mine.length,
   }

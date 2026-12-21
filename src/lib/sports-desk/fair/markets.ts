@@ -18,6 +18,8 @@ export interface KalshiQuote {
   previous: number | null
   /** Kalshi's expected expiry, roughly when the matchup ends. */
   expires?: string | null
+  /** Kalshi's scheduled start (occurrence_datetime): on ITF markets the expected expiry is the start too. */
+  starts?: string | null
   volume: number
   volume24h: number
   openInterest: number
@@ -37,7 +39,8 @@ export type MarketKind = 'winner' | 'total' | 'spread' | 'games'
 /** Which analyzer league and market kind a Kalshi series belongs to, from its ticker first and its title second; anything else (props, futures) is skipped. */
 /**
  * Kalshi lists dozens of tennis series under the KXATP and KXWTA prefixes: set and game winners, exact scores, set spreads, total sets, doubles,
- * tournament winners and even women's table tennis (KXWTABLETENNISMATCH). Only singles match winners and total games are priced.
+ * tournament winners and even women's table tennis (KXWTABLETENNISMATCH). Only singles match winners (tour, Challenger and ITF) and total games
+ * are priced.
  */
 /** The competition a match market's rules name ("…match in the 2026 Australian Open Men Singles Round of 64 after a ball has been played, then…"), without the year. */
 export function competitionOf(rules: string | undefined) {
@@ -45,7 +48,7 @@ export function competitionOf(rules: string | undefined) {
   return found ? found[1].trim().slice(0, 80) : null
 }
 
-const TENNIS_WINNER = /^KX(ATP|WTA)(CHALLENGER)?MATCH$/
+const TENNIS_WINNER = /^KX((ATP|WTA)(CHALLENGER)?MATCH|CHALLENGERMATCH|ITFW?MATCH)$/
 const TENNIS_GAMES = /^KX(ATP|WTA)(GAME|G)TOTAL$/
 
 export function classifySeries(series: KalshiSeries, leagues: readonly ProLeague[]): { league: ProLeague; kind: MarketKind } | null {
@@ -147,8 +150,8 @@ function tournamentFrom(title: string) {
 
 /**
  * Tennis matchups as Kalshi lists them: each match event has one winner market per player (YES names the player). ESPN's listing of the same two
- * players within four days, when there is one, supplies the start time, live score, round and tournament; otherwise the start is put two and a half
- * hours before Kalshi's expected expiry.
+ * players within four days, when there is one, supplies the start time, live score, round and tournament; otherwise the start is Kalshi's
+ * scheduled start, or two and a half hours before its expected expiry.
  */
 export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind: MarketKind }[], tour: Tour, espn: readonly TennisMatch[]): TennisMatch[] {
   const events = new Map<string, KalshiQuote[]>()
@@ -158,8 +161,9 @@ export function kalshiTennisMatches(quotes: readonly { quote: KalshiQuote; kind:
     const names = [...new Map(markets.map(market => [nameKey(market.side), market.side.trim()])).entries()]
     if (names.length !== 2) continue
     const [[keyA, nameA], [keyB, nameB]] = names.sort((a, b) => a[0].localeCompare(b[0]))
+    const starts = Date.parse(markets[0].starts ?? '')
     const expires = Date.parse(markets[0].expires ?? '') || Date.parse(markets[0].closes ?? '')
-    const guess = Number.isFinite(expires) ? expires - 2.5 * 3_600_000 : Date.now()
+    const guess = Number.isFinite(starts) ? starts : Number.isFinite(expires) ? expires - 2.5 * 3_600_000 : Date.now()
     const pair = [keyA, keyB].sort().join('|')
     const listed = espn.filter(match => [match.p1.id, match.p2.id].sort().join('|') === pair && Math.abs(match.at - guess) < 4 * 86_400_000)
       .sort((a, b) => (a.state === 'post' ? 1 : 0) - (b.state === 'post' ? 1 : 0) || Math.abs(a.at - guess) - Math.abs(b.at - guess))[0]
@@ -201,4 +205,54 @@ export function resolvePlayer(key: string, name: string, known: Record<string, s
     return nameKey(words[words.length - 1] ?? '') === surname && nameKey(words[0] ?? '').startsWith(initial)
   })
   return matches.length === 1 ? matches[0][0] : key
+}
+
+/** Every Kalshi singles match series, by tour: the matchups the analyzer prices and, once settled, results to rate players on. */
+export const TENNIS_RESULT_SERIES: Record<Tour, string[]> = {
+  ATP: ['KXATPMATCH', 'KXCHALLENGERMATCH', 'KXATPCHALLENGERMATCH', 'KXITFMATCH'],
+  WTA: ['KXWTAMATCH', 'KXWTACHALLENGERMATCH', 'KXITFWMATCH'],
+}
+
+export interface SettledMarket { event: string; side: string; result: string; competition: string | null; closes: string | null }
+
+/** One settled Kalshi match: the event without its series, the two players as Kalshi names them, the winner, the competition and when it closed (seconds). */
+export type KalshiResult = [event: string, a: string, b: string, winner: 1 | 2, competition: string, at: number]
+
+/** Settled match markets grouped by event: two players, one market settled Yes. Voided or one-sided events are left out. */
+export function settledMatches(markets: readonly SettledMarket[]): KalshiResult[] {
+  const events = new Map<string, SettledMarket[]>()
+  for (const market of markets) if (market.side && (market.result === 'yes' || market.result === 'no')) events.set(market.event, [...(events.get(market.event) ?? []), market])
+  const out: KalshiResult[] = []
+  for (const [event, group] of events) {
+    const sides = [...new Map(group.map(market => [nameKey(market.side), market])).values()]
+    if (sides.length !== 2) continue
+    const won = sides.filter(market => market.result === 'yes')
+    if (won.length !== 1) continue
+    const closes = Math.max(...sides.map(market => Date.parse(market.closes ?? '') || 0))
+    if (!closes) continue
+    out.push([event.slice(event.indexOf('-') + 1), sides[0].side.trim(), sides[1].side.trim(), won[0] === sides[0] ? 1 : 2, (sides.find(market => market.competition)?.competition ?? '').slice(0, 80), Math.round(closes / 1000)])
+  }
+  return out
+}
+
+/** Kalshi results as finished matches without a score, for the ratings. */
+export function resultsToMatches(results: readonly KalshiResult[], tour: Tour): TennisMatch[] {
+  const short = (name: string) => { const parts = name.split(/\s+/); return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : name }
+  return results.map(([event, a, b, winner, competition, at]) => ({
+    id: `kalshi:${event}`,
+    tour,
+    tournament: competition,
+    surface: surfaceOf(competition),
+    round: '',
+    date: new Date(at * 1000).toISOString(),
+    at: at * 1000,
+    state: 'post' as const,
+    bestOf: tour === 'ATP' && /australian open|roland|french open|wimbledon|us open/i.test(competition) ? 5 : 3,
+    p1: { id: nameKey(a), name: a, short: short(a) },
+    p2: { id: nameKey(b), name: b, short: short(b) },
+    sets: [],
+    winner,
+    detail: 'Final',
+    source: 'kalshi' as const,
+  }))
 }
