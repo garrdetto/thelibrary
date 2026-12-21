@@ -68,3 +68,89 @@ test('3D builder: a parking lot levels the land under it; layouts without items 
   const bad = normalizeDellsLayout({ items: [{ kind: 'rocket', w: 1e6, color: 'red', id: 'x' }, { id: 'x' }] })
   assert.equal(bad.items![0].kind, 'building'); assert.equal(bad.items![0].w, DELLS_LIMITS.itemSize[1]); assert.notEqual(bad.items![0].id, bad.items![1].id)
 })
+
+
+test('Dells race scenery puts the scorers above the start line and restores missing legacy booths', async () => {
+  const { withFrontstretchScorers } = await import('../shared/DellsScenery')
+  const defaults = withFrontstretchScorers(DELLS_LAYOUT, b).items!
+  const booth = defaults.find(i => i.kind === 'pressbox')!
+  assert.equal(quarterS(booth.q, b), b.L / 2)
+  assert.equal(booth.color, '#543628')
+  const saved = { ...DELLS_LAYOUT, items: [defaults[0]] }
+  assert.deepEqual(withFrontstretchScorers(saved, b).items, defaults)
+  assert.equal(saved.items.length, 1)
+  const old = { ...DELLS_LAYOUT, items: [{ ...booth, q: 0, color: '#d9d4c8' }] }
+  assert.deepEqual(withFrontstretchScorers(old, b).items, [booth])
+  const ownerBooth = { ...booth, id: 'my-pressbox', q: 0.6, w: 12 }
+  assert.deepEqual(withFrontstretchScorers({ ...DELLS_LAYOUT, items: [ownerBooth] }, b).items, [ownerBooth])
+})
+
+test('Dells race scene reduces the grandstand height by 30% without shrinking the footprint or editing the saved layout', async () => {
+  const { dellsRaceSceneLayout } = await import('../shared/DellsScenery')
+  for (const height of [20, 11.5]) {
+    const saved = { ...DELLS_LAYOUT, metal: { ...DELLS_LAYOUT.metal, height } }
+    const race = dellsRaceSceneLayout(saved, b)
+    assert.equal(race.metal.height, height * 0.7)
+    assert.equal(race.metal.width, saved.metal.width)
+    assert.equal(saved.metal.height, height)
+    assert.ok(race.items!.some(i => i.id === 'frontstretch-entry'))
+    assert.ok(race.items!.some(i => i.name === 'Scorers’ booth' && i.q > 0.5 && i.color === '#65472e'))
+  }
+})
+
+test('Dells front-stretch roofs retain the log finish and receive the requested height scales', async () => {
+  const { dellsRaceSceneLayout } = await import('../shared/DellsScenery')
+  const { buildItem } = await import('../dells-items')
+  const { Box3, Mesh, MeshStandardMaterial, Vector3 } = await import('three')
+  const pad = { ...normalizeDellsLayout({ items: [{ kind: 'parking', q: 0.5, lat: b.HW + 20 }] }).items![0] }
+  const otherBuilding = { ...pad, id: 'back-cabin', kind: 'building' as const, q: 2.5 }
+  const tower = { ...pad, id: 'flag-stand', kind: 'spotter' as const }
+  const saved = { ...DELLS_LAYOUT, items: [pad, otherBuilding, tower] }
+  const race = dellsRaceSceneLayout(saved, b)
+  for (const it of saved.items) assert.deepEqual(race.items!.find(i => i.id === it.id), it)
+  const ctx = { glassMat: new MeshStandardMaterial(), mats: new Map() }
+  for (const id of ['pressbox', 'frontstretch-entry']) {
+    const it = race.items!.find(i => i.id === id)!
+    assert.equal(it.frontstretchLog, true)
+    const group = buildItem(it, race, b, () => 0, ctx)
+    const neutral = buildItem({ ...it, frontstretchLog: false }, race, b, () => 0, ctx)
+    const tall = new Box3().setFromObject(group).getSize(new Vector3())
+    const prior = new Box3().setFromObject(neutral).getSize(new Vector3())
+    assert.deepEqual(group.position.toArray(), neutral.position.toArray())
+    assert.ok(Math.abs(tall.y / prior.y - (id === 'frontstretch-entry' ? 1.2 : 1.2 * 1.15)) < 1e-6)
+    assert.ok(Math.abs(tall.x - prior.x) < 1e-6 && Math.abs(tall.z - prior.z) < 1e-6)
+    const materials = new Set<string>()
+    group.traverse(o => { if (o instanceof Mesh && !Array.isArray(o.material)) materials.add(o.material.name) })
+    assert.ok(materials.has('Brown rounded log siding'))
+  }
+})
+
+test('Dells aligns saved front-stretch buildings behind a ten-foot walkway without overlap', async () => {
+  const { dellsRaceSceneLayout, dellsFrontstretchWalkway, dellsBoardBackLat } = await import('../shared/DellsScenery')
+  const saved = normalizeDellsLayout({ ...DELLS_LAYOUT, items: [
+    { id: 'pressbox', kind: 'pressbox', q: 0.5814, lat: 62.4, w: 37, d: 16, h: 14, color: '#cb7b0b' },
+    { id: 'pressbox-left', kind: 'pressbox', q: 0.1551, lat: 60.6, w: 37, d: 16, h: 8.25, color: '#cb7b0b' },
+    { id: 'pressbox-right', kind: 'pressbox', q: 0.9103, lat: 62.5, w: 37, d: 16, h: 8.25, color: '#cb7b0b' },
+    { id: 'concession', kind: 'concession', q: 0.3, lat: 48, w: 12, d: 5, h: 3.4, yaw: 20 },
+    { id: 'frontstretch-entry', kind: 'building', q: 0.5, lat: b.HW + 22, w: 8.4, d: 5.4, h: 2.75 },
+    { id: 'pit-office', kind: 'building', q: 2.2, lat: 70, w: 13, d: 7, h: 4 },
+  ] })
+  const original = JSON.stringify(saved), walk = dellsFrontstretchWalkway(saved, b), race = dellsRaceSceneLayout(saved, b)
+  assert.equal(walk.inner, dellsBoardBackLat(saved, b))
+  assert.ok(Math.abs(walk.outer - walk.inner - 3.048) < 1e-9)
+  const buildings = race.items!.filter(it => it.frontstretchLog).sort((a, z) => a.q - z.q)
+  assert.equal(buildings.length, 5)
+  let lastEdge = 0
+  for (const it of buildings) {
+    assert.ok(Math.abs(it.lat - it.d / 2 - walk.outer) < 1e-9, 'the front wall meets the far edge of the walkway')
+    assert.equal(it.yaw, 0)
+    const [left, right] = [it.q * b.L - it.w / 2, it.q * b.L + it.w / 2]
+    assert.ok(left >= lastEdge && right <= b.L, it.id + ' should fit without covering another building')
+    lastEdge = right
+    assert.equal(it.raceHeightScale, it.id === 'frontstretch-entry' ? 1.2 : 1.2 * 1.15)
+  }
+  const pavilion = buildings.find(it => it.id === 'frontstretch-entry')!
+  assert.ok(pavilion.lat > saved.items!.find(it => it.id === pavilion.id)!.lat)
+  assert.deepEqual(race.items!.find(it => it.id === 'pit-office'), saved.items!.find(it => it.id === 'pit-office'))
+  assert.equal(JSON.stringify(saved), original)
+})

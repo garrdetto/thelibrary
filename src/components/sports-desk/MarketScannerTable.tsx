@@ -17,8 +17,8 @@ interface Props {
   draft: Set<string>
   onSelect: (matchupId: string) => void
   onAdd: (leg: Leg) => void
-  source: 'sim' | 'kalshi'
-  onSource: (source: 'sim' | 'kalshi') => void
+  source: 'board' | 'kalshi'
+  onSource: (source: 'board' | 'kalshi') => void
   kalshi: { sport: SportId; markets: KalshiMarketRow[]; loading: boolean; error: string | null; fetchedAt: string | null }
   onKalshiSport: (sport: SportId) => void
   onKalshiBook: (market: KalshiMarketRow) => void
@@ -87,10 +87,10 @@ export function MarketScannerTable(props: Props) {
 
   const header = <div className="sdk-toolbar">
     <div className="sdk-seg" role="group" aria-label="Market source">
-      <button type="button" aria-pressed={source === 'sim'} onClick={() => onSource('sim')}>SIM BOARD</button>
-      <button type="button" aria-pressed={source === 'kalshi'} onClick={() => onSource('kalshi')}>KALSHI LIVE DATA</button>
+      <button type="button" aria-pressed={source === 'board'} onClick={() => onSource('board')} title="Today's ESPN matchups with the model's probability, priced on their Kalshi books">PRICED BOARD</button>
+      <button type="button" aria-pressed={source === 'kalshi'} onClick={() => onSource('kalshi')} title="Every open Kalshi winner market in a series, with no model probability">ALL KALSHI MARKETS</button>
     </div>
-    {source === 'sim' ? <>
+    {source === 'board' ? <>
       <input type="search" placeholder="Filter markets" value={query} onChange={event => setQuery(event.target.value)} aria-label="Filter markets"/>
       <label className="sdk-field"><input type="checkbox" style={{ width: 'auto' }} checked={positiveOnly} onChange={event => setPositiveOnly(event.target.checked)}/> Positive EV only</label>
       <span className="sdk-dim">{rows.length} of {legs.length} sides</span>
