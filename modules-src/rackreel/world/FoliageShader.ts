@@ -12,6 +12,7 @@ import { Effect } from '@babylonjs/core/Materials/effect'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Light } from '@babylonjs/core/Lights/light'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -535,11 +536,14 @@ export class FoliageShading {
     this.groundColor.set(sky.groundColor.r * skyPower, sky.groundColor.g * skyPower, sky.groundColor.b * skyPower)
     this.pickLamps()
     const shadows = ctx.shadows
-    const map = shadows.getShadowMapForRendering()
+    // Cascaded shadows (`core/CascadedShadows.ts`) keep their cascades in a texture array this shader can't read, so
+    // grass and leaves go unshadowed with them and the sampler gets a one-texel stand-in.
+    const cascaded = 'numCascades' in shadows
+    const map = cascaded ? this.standIn() : shadows.getShadowMapForRendering()
     this.lightMatrix.copyFrom(shadows.getTransformMatrix())
     const camera = scene.activeCamera
     if (camera) this.depthValues.set(sun.getDepthMinZ(camera), sun.getDepthMinZ(camera) + sun.getDepthMaxZ(camera))
-    this.shadowInfo.set(shadows.getDarkness(), shadows.depthScale, shadows.frustumEdgeFalloff, map && sun.shadowEnabled && scene.shadowsEnabled ? 1 : 0)
+    this.shadowInfo.set(shadows.getDarkness(), shadows.depthScale, shadows.frustumEdgeFalloff, map && !cascaded && sun.shadowEnabled && scene.shadowsEnabled ? 1 : 0)
     const swap = map !== this.shadowTexture
     this.shadowTexture = map
     const ambient = scene.ambientColor
@@ -549,6 +553,13 @@ export class FoliageShading {
       mat.ambient.set(ambient.r * mat.ambientScale, ambient.g * mat.ambientScale, ambient.b * mat.ambientScale)
       if (swap && map) mat.setTexture('shadowSampler', map)
     }
+  }
+
+  private standInTexture: RawTexture | null = null
+
+  private standIn(): RawTexture {
+    if (!this.standInTexture) this.standInTexture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, this.scene, false, false)
+    return this.standInTexture
   }
 
   /** The point lights among the probe mesh's first four light sources: the lamps a standard material on that mesh would use. */
