@@ -263,3 +263,65 @@ test('quarry world keeps terrain bricks queued when a save fails, and accepts a 
   assert.ok(saved.has(4242), 'the retry saves it')
   assert.equal(w.dirtyBricks.size, 0)
 })
+
+test('quarry world stores, forwards and replays imprint tiles, and turns away malformed ones', async () => {
+  const { deflateRawSync } = await import('node:zlib')
+  const { QuarryWorld, imprintTiles } = await import('../src/server/quarry-world')
+  const saved = new Map<number, number>()
+  const statement = (sql: string, args: unknown[] = []) => ({
+    sql, args,
+    bind: (...a: unknown[]) => statement(sql, a),
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({}),
+  })
+  const DB = {
+    prepare: (sql: string) => statement(sql),
+    batch: async (list: Array<{ sql: string; args: unknown[] }>) => {
+      for (const s of list) if (s.sql.startsWith('INSERT INTO quarry_imprints')) saved.set(s.args[0] as number, (s.args[1] as ArrayBuffer).byteLength)
+      return []
+    },
+  }
+  const world = new QuarryWorld({ blockConcurrencyWhile: (f: () => Promise<void>) => f() } as never, { DB } as never)
+  const w = world as unknown as {
+    loaded: Promise<void>; imprints: Map<number, Uint8Array>; dirtyImprints: Set<number>; players: Map<string, unknown>
+    flushTimer: ReturnType<typeof setTimeout> | null
+    flush(): Promise<void>; onImprints(player: unknown, text: string): Promise<void>; sendImprints(player: unknown): Promise<void>
+  }
+  await w.loaded
+  const tile = new Uint8Array(64 * 64 * 2)
+  for (let i = 0; i < tile.length; i += 2) tile[i] = 128
+  tile[200] = 90
+  tile[201] = 140
+  const packet = (idx: number, raw: Uint8Array) => {
+    const z = new Uint8Array(deflateRawSync(raw))
+    const out = new Uint8Array(8 + z.length)
+    new DataView(out.buffer).setUint32(0, idx, true)
+    new DataView(out.buffer).setUint32(4, z.length, true)
+    out.set(z, 8)
+    return Buffer.from(out).toString('base64')
+  }
+  const sent: Record<string, string[]> = { a: [], b: [] }
+  const player = (key: string) => ({ key, imprints: 80, imprintsAt: Date.now(), socket: { send: (text: string) => sent[key].push(text) } })
+  const a = player('a'), b = player('b')
+  w.players.set('a', a)
+  w.players.set('b', b)
+
+  assert.equal(await imprintTiles(new Uint8Array(Buffer.from(packet(4096, tile), 'base64'))), null, 'a tile past the site is refused')
+  assert.equal(await imprintTiles(new Uint8Array(Buffer.from(packet(3, tile.subarray(0, 100)), 'base64'))), null, 'a short tile is refused')
+
+  await w.onImprints(a, packet(1234, tile))
+  assert.ok(w.imprints.has(1234))
+  assert.ok(w.dirtyImprints.has(1234))
+  assert.equal(sent.a.length, 0, 'the sender does not get its own tiles back')
+  assert.equal(JSON.parse(sent.b[0]).t, 'i', 'everyone else does')
+
+  if (w.flushTimer) { clearTimeout(w.flushTimer); w.flushTimer = null }
+  await w.flush()
+  assert.ok(saved.has(1234), 'the tile is saved')
+
+  sent.b.length = 0
+  await w.sendImprints(b)
+  const replay = await imprintTiles(new Uint8Array(Buffer.from(JSON.parse(sent.b[0]).d, 'base64')))
+  assert.equal(replay?.[0]?.[0], 1234, 'a joining player gets the saved tiles')
+})

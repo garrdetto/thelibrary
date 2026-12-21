@@ -9,3 +9,13 @@ Babylon fishing and hunting module; Life Sim runs on its code. Moved out of AGEN
 - `GameExtension.claimsInteract()` (E in a vehicle: the host keeps the press instead of getting the player out) and `GameExtension.vehiclePrompt()` (the prompt line while driving a land vehicle) let Life Sim's trucks use E for truck prompts and show them in the cab.
 
 - Module tuning: `index.ts` runs `prepareModuleTuning` (`engine/tuning/client.ts`) before `new Game`, writing the Control center settings (Admin → Module settings → Control center, fields in `engine/tuning/spec.ts`) into `ATV_TUNING`, `BOAT_TUNING`, `REEL_TUNING`, `SWAY_TUNING` and `DEFAULT_GRAPHICS`; a closed module shows its message instead of booting. Life Sim's lake builds its own `Game` and is not tuned. Keep those tables as mutable objects read at runtime; `scripts/module-tuning/tuning.test.ts` checks every target.
+
+### Lake rendering
+
+Standalone Rack & Reel enables RR_LAKE in World.ts for the GLSL and WGSL sky and water shaders. Keep the two versions in sync. The reflected clouds approximate the first two noise octaves of the sky without a reflection pass. Terrain vertex colors bake shoreline dampness and local occlusion. Hosts supplying a site or terrain keep their own look.
+
+Pause → Graphics saves the adaptive resolution ceiling in tl-rackreel-graphics alongside the independent Shadows switch. Low (default), Medium, High and Ultra cap at 900, 1080, 1440 and 2160 lines respectively. Use ?quality=low|medium|high|ultra to override the saved ceiling or ?res=1080 to pin resolution and disable adaptation.
+
+LakeDetail.ts finishes the standalone cabin, canopy and hunter templates before instancing. The merged standing seams follow the cabin generator dimensions. A local 128 m ambient mask bakes the footpath and contact shading onto UV2. The grass builder follows the same path via grass holes. The four presets also scale grass draw distance to 62%, 76%, 90% and 100%. Host worlds retain the original grass and model setup.
+
+Lakefront.ts groups shoreline rocks and plants by shoreline sector. The pier hardware and boat accessories follow their parent meshes. All additions are visual only, distance culled and confined to the standalone lake. The RR_LAKE shaders estimate short water reflections and contact darkening from the stationary pier frame and the moving boat, with no reflection render target.

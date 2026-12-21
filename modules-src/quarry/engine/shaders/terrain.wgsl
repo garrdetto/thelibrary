@@ -3,7 +3,7 @@
 @group(1) @binding(1) var tNormal: texture_2d_array<f32>;   // BC5 rg
 @group(1) @binding(2) var tArm: texture_2d_array<f32>;      // ao, rough, metal
 @group(1) @binding(3) var sAniso: sampler;
-@group(1) @binding(4) var tImprint: texture_2d<f32>;      // tyre / track ruts, 128 = undisturbed, +-0.1 m
+@group(1) @binding(4) var tImprint: texture_2d<f32>;      // r: tyre / track ruts, 128 = undisturbed, +-0.1 m; g: compaction
 @group(1) @binding(5) var sClamp: sampler;
 
 struct VIn { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) w0: vec4f, @location(3) w1: vec4f };
@@ -43,6 +43,11 @@ const TEXL = array<i32, 8>(0, 1, 2, 3, 4, 5, 2, 3);
 fn imprintH(p: vec2f) -> f32 {
   let uv = (p + 256.0) / 512.0;
   return (textureSampleLevel(tImprint, sClamp, uv, 0.0).r - 0.50196) * 0.2;
+}
+// how many passes have ironed the ground here: 0 loose, about 0.2 after one pass, 0.8 after eight
+fn imprintC(p: vec2f) -> f32 {
+  let uv = (p + 256.0) / 512.0;
+  return textureSampleLevel(tImprint, sClamp, uv, 0.0).g;
 }
 
 // cellular grit: pebbles / clods (F1 distance -> dome height, per-cell tint)
@@ -209,6 +214,7 @@ fn t_b(w: array<f32, 8>, a: i32, b: i32) -> f32 { return g_tb; }
   }
   // ---- tyre and track imprints: micro-displacement from the imprint map ----
   let impFade = (1.0 - smoothstep(40.0, 70.0, dist)) * smoothstep(0.5, 0.8, N.y) * soft;
+  var packed = 0.0;
   if (impFade > 0.01) {
     let e = 0.0625;
     let h0 = imprintH(p.xz);
@@ -219,17 +225,20 @@ fn t_b(w: array<f32, 8>, a: i32, b: i32) -> f32 { return g_tb; }
     let g = vec2f(hx - hxm, hz - hzm) / (2.0 * e);
     let comp = clamp(-h0 * 28.0, 0.0, 1.0) * impFade;         // pressed rut band (saturates at ~3.5 cm)
     let berm = clamp(h0 * 30.0, 0.0, 1.0) * impFade;          // squeezed-out loose lip
+    // traffic: many passes pack the fines into a dark, smooth, faintly satin floor; a fresh or scrubbed rut is churned
+    packed = smoothstep(0.15, 0.85, imprintC(p.xz)) * impFade;
+    let churn = comp * (1.0 - packed);
     // the tyre irons the loose grit flat: inside the rut the pebble relief and clod colour noise are pressed out,
     // which is what makes a fresh track read against the grainy ground around it
-    res.n = normalize(mix(res.n, N, 0.7 * comp));
+    res.n = normalize(mix(res.n, N, max(0.7 * comp, 0.5 * packed)));
     let lum = dot(res.albedo, vec3f(0.3, 0.5, 0.2));
     res.albedo = mix(res.albedo, vec3f(lum) * vec3f(1.04, 0.99, 0.9), 0.6 * comp);
     // then the rut's own shape: walls, lugs, and the cavities between them
     res.n = normalize(res.n + vec3f(-g.x, 0.0, -g.y) * 4.5 * impFade);
     let cav = clamp(((hx + hxm + hz + hzm) * 0.25 - h0) * 90.0, 0.0, 1.0) * impFade;
-    res.albedo *= (1.0 - 0.38 * comp - 0.35 * cav) * (1.0 + 0.4 * berm);
+    res.albedo *= (1.0 - 0.38 * comp - 0.35 * cav - 0.14 * packed) * (1.0 + 0.4 * berm + 0.08 * churn);
     res.ao *= (1.0 - 0.25 * comp) * (1.0 - 0.45 * cav);
-    res.rough -= 0.12 * comp;   // pressed fines: a faint satin, still well short of shiny
+    res.rough += 0.06 * (berm + churn) - 0.12 * comp - 0.16 * packed;   // pressed fines: a satin sheen, still well short of shiny
   }
   // large-scale tint variation breaks up tiling at distance
   let macroV = fbm2(p.xz * 0.021 + vec2f(3.1, 7.7));
@@ -240,7 +249,7 @@ fn t_b(w: array<f32, 8>, a: i32, b: i32) -> f32 { return g_tb; }
   res.albedo *= 1.0 - 0.25 * wet;
   // matte soils
   let rmin = mix(ROUGH_MIN[a], ROUGH_MIN[b], t_b(w, a, b));
-  res.rough = max(res.rough, rmin - 0.18 * wet);
+  res.rough = max(res.rough, rmin - 0.18 * wet - 0.2 * packed);
 
   var o: GOut;
   o.albedo = vec4f(res.albedo, res.ao);

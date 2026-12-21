@@ -170,7 +170,7 @@ export class GrassBuilder {
   private readonly slope = new Float32Array(LATTICE_NODES * LATTICE_NODES)
   private readonly near: GrassHole[] = []
 
-  constructor(private readonly terrain: Terrain, private readonly holes: readonly GrassHole[]) {}
+  constructor(private readonly terrain: Terrain, private readonly holes: readonly GrassHole[], private readonly lakeLook = false) {}
 
   build(cx: number, cz: number, out: GrassChunkData): void {
     const { terrain } = this
@@ -254,15 +254,23 @@ export class GrassBuilder {
         const want = (0.06 + 0.74 * open * open) * (trail < 2.4 ? 0.1 : 1) * (0.72 + patch * 0.28)
         if (hash(gx, gz, 23) > want) continue
         const scale = (0.42 + hash(gx, gz, 24) * 0.62) * (0.75 + patch * 0.45)
-        const tall = scale * (0.8 + hash(gx, gz, 26) * 0.6)
+        // Short, spreading clumps at the waterline and in heavily grazed patches.
+        const meadow = this.lakeLook ? (0.43 + 0.39 * patch) * Math.min(1, 0.43 + h * 0.68) : 1
+        const tall = scale * (0.8 + hash(gx, gz, 26) * 0.6) * meadow
         const y = h - 0.03
-        composeInstance(matrices, count * 16, x, y, z, hash(gx, gz, 25) * 6.283, scale, tall, scale)
+        const spread = this.lakeLook ? scale * (1.1 + 0.35 * (1 - patch)) : scale
+        composeInstance(matrices, count * 16, x, y, z, hash(gx, gz, 25) * 6.283, spread, tall, spread)
         const dry = Math.min(1, Math.max(0, patch * 1.6 - 0.45 + (hash(gx, gz, 27) - 0.5) * 0.6)) * (1 - density * 0.7)
         const light = 0.82 + hash(gx, gz, 28) * 0.36
         const c = count * 4
         colors[c] = (LUSH[0] + (DRY[0] - LUSH[0]) * dry) * light
         colors[c + 1] = (LUSH[1] + (DRY[1] - LUSH[1]) * dry) * light
         colors[c + 2] = (LUSH[2] + (DRY[2] - LUSH[2]) * dry) * light * (0.9 + hash(gx, gz, 29) * 0.2)
+        if (this.lakeLook) {
+          colors[c] *= 0.94 + dry * 0.12
+          colors[c + 1] *= 0.95 - dry * 0.05
+          colors[c + 2] *= 1.22 + patch * 0.17
+        }
         colors[c + 3] = hash(gx, gz, 30)
         if (y < out.minY) out.minY = y
         if (y + tall * 0.6 > out.maxY) out.maxY = y + tall * 0.6
