@@ -229,8 +229,11 @@ async function boot(options: MontelloBoot): Promise<void> {
     if (roomCode) postRoom(roomCode)
     else inviteRequested = true
   })
-  setShadowProxies(FOX_LAKE_SHADOWS)
-  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: FOX_LAKE_LOOK, tailored: true, shadowMapSize: FOX_LAKE_SHADOW_MAP, shadows: FOX_LAKE_SHADOWS, reverseDepth: true })
+  // `?shadows=on` (testing only): sun shadows with the ordinary depth buffer, which the cached shadow layer needs.
+  const shadowTest = new URLSearchParams(location.search).get('shadows') === 'on'
+  const shadows = FOX_LAKE_SHADOWS || shadowTest
+  setShadowProxies(shadows)
+  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: FOX_LAKE_LOOK, tailored: true, shadowMapSize: FOX_LAKE_SHADOW_MAP, shadows, reverseDepth: !shadows })
   window.__foxlake = { game, town }
   await game.start()
 }
