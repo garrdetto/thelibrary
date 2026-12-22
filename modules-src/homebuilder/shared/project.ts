@@ -49,8 +49,14 @@ const level = z.number().int().min(0).max(3)
 const deckSide = z.enum(['front', 'left', 'right', 'back'])
 
 // Door and window styles (native kDoorStyles, kWindowStyles in Document.cpp).
-export const DOOR_STYLES = ['flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed'] as const
-export const WINDOW_STYLES = ['standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning'] as const
+export const DOOR_STYLES = [
+  'flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'craftsman', 'shaker', 'sidelights', 'bifold', 'modern-slot', 'louvered',
+  'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed', 'garage-windows', 'garage-board', 'garage-plank',
+] as const
+export const WINDOW_STYLES = [
+  'standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning', 'single-hung', 'hopper', 'french-casement', 'craftsman',
+  'end-vent', 'glass-block',
+] as const
 const openingStyle = z.enum([...new Set<string>([...DOOR_STYLES, ...WINDOW_STYLES])] as [string, ...string[]])
 
 // One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).

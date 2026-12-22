@@ -184,6 +184,8 @@ private:
   wgpu::BindGroupLayout grassLayout_;
   wgpu::RenderPipeline prepassPipeline_;
   wgpu::RenderPipeline pbrPipeline_;
+  wgpu::RenderPipeline ghostPipeline_;
+  wgpu::RenderPipeline ghostModelPipeline_;
   wgpu::RenderPipeline skyPipeline_;
   wgpu::RenderPipeline shadowPipeline_;
   wgpu::RenderPipeline maskPipeline_;
@@ -250,6 +252,7 @@ private:
 
   std::vector<DrawRange> drawRanges_;
   std::vector<DrawRange> shadowRanges_;
+  std::vector<DrawRange> ghostRanges_;
   uint32_t grassTileCount_ = 0;
 
   wgpu::TextureFormat surfaceFormat_ = wgpu::TextureFormat::Undefined;

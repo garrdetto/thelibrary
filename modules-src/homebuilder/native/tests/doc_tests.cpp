@@ -2624,6 +2624,41 @@ TEST_CASE("walls keep a wainscot and openings keep their style through JSON, and
   CHECK(odd.style == 0);
 }
 
+TEST_CASE("every door, garage door and window style builds finite geometry and keeps its key through JSON") {
+  for (const ObjectKind kind : {ObjectKind::Door, ObjectKind::Window}) {
+    const uint32_t count = kind == ObjectKind::Door ? kDoorStyleCount : kWindowStyleCount;
+    for (uint32_t style = 0; style < count; ++style) {
+      Document document;
+      Object host = wall({0.0f, 0.0f}, {8.0f, 0.0f});
+      host.id = 1;
+      const bool garage = kind == ObjectKind::Door && style >= kFirstGarageStyle;
+      Object object = kind == ObjectKind::Door ? opening(kind, 1, 4.0f, garage ? 2.75f : 1.6f, garage ? 2.15f : 2.1f)
+                                               : opening(kind, 1, 4.0f, 1.4f, 1.3f, 0.9f);
+      object.id = 2;
+      object.style = style;
+      document.objects = {host, object};
+      document.nextId = 3;
+      REQUIRE(validate(document).clean());
+      Document loaded;
+      REQUIRE(fromJson(toJson(document), loaded).ok);
+      CHECK(loaded.objects[1].style == style);
+      const hb::arch::Model model = hb::arch::build(loaded);
+      size_t vertices = 0;
+      bool finite = true;
+      for (const auto& part : model.parts) {
+        if (part.owner != 2 || !(part.variants & hb::arch::VariantFull)) continue;
+        vertices += part.mesh.vertices.size();
+        for (const auto& vertex : part.mesh.vertices) {
+          for (int i = 0; i < 3; ++i) finite = finite && std::isfinite(vertex.position[i]);
+        }
+      }
+      INFO("kind " << static_cast<int>(kind) << " style " << style);
+      CHECK(vertices > 24);
+      CHECK(finite);
+    }
+  }
+}
+
 TEST_CASE("the history names the latest steps, newest first") {
   Editor editor;
   const ObjectId first = editor.create(wall({0.0f, 0.0f}, {4.0f, 0.0f}));

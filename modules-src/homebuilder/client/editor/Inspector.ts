@@ -4,7 +4,7 @@ import { catalogModel } from './catalog'
 import { finishGroups, finishIndexOf, finishes } from './finishes'
 import type { FinishGroup, FinishKey } from './finishes'
 import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
-import { round, wallLength } from './plan'
+import { doorWidth, round, wallLength } from './plan'
 
 type NumberField = {
   type: 'number'
@@ -156,11 +156,20 @@ const doorStyleLabels: Record<number, string> = {
   [DoorStyle.Sliding]: 'Sliding patio door',
   [DoorStyle.Dutch]: 'Dutch door',
   [DoorStyle.Barn]: 'Plank barn door',
+  [DoorStyle.Craftsman]: 'Craftsman (lites over panels)',
+  [DoorStyle.Shaker]: 'Shaker five-panel',
+  [DoorStyle.Sidelights]: 'Entry with sidelights',
+  [DoorStyle.Bifold]: 'Bi-fold closet doors',
+  [DoorStyle.ModernSlot]: 'Modern, glass slot',
+  [DoorStyle.Louvered]: 'Louvered',
   [DoorStyle.GarageRaised]: 'Garage, raised panel',
   [DoorStyle.GarageCarriage]: 'Garage, carriage house',
   [DoorStyle.GarageFlush]: 'Garage, flush panel',
   [DoorStyle.GarageGlass]: 'Garage, full-view glass',
   [DoorStyle.GarageRibbed]: 'Garage, ribbed steel',
+  [DoorStyle.GarageWindows]: 'Garage, raised panel with windows',
+  [DoorStyle.GarageBoard]: 'Garage, board and batten',
+  [DoorStyle.GaragePlank]: 'Garage, modern horizontal plank',
 }
 
 const doorStyleOptions = Object.entries(doorStyleLabels).map(([value, label]) => ({ value: Number(value), label }))
@@ -175,6 +184,12 @@ const windowStyleOptions = [
   { value: 6, label: 'Prairie' },
   { value: 7, label: 'With transom' },
   { value: 8, label: 'Awning' },
+  { value: 9, label: 'Single-hung' },
+  { value: 10, label: 'Hopper' },
+  { value: 11, label: 'French casement (pair)' },
+  { value: 12, label: 'Craftsman (lites over one)' },
+  { value: 13, label: 'End-vent slider' },
+  { value: 14, label: 'Glass block' },
 ] as const
 
 const isGarage = (record: ObjectRecord) => record.kind === ObjectKind.Door && record.style >= FIRST_GARAGE_STYLE
@@ -193,10 +208,10 @@ const doorStyleField: ChoiceField = {
       record.size = [Math.max(record.size[0], 2.75), Math.max(record.size[1], 2.15), 0]
       record.finish = finishIndexOf('trim-white')
     } else if (!garage && wasGarage) {
-      record.size = [value === DoorStyle.French || value === DoorStyle.Sliding ? 1.8 : 0.9, 2.1, 0]
+      record.size = [doorWidth(value), 2.1, 0]
       record.finish = finishIndexOf('wood-oak')
-    } else if ((value === DoorStyle.French || value === DoorStyle.Sliding) && record.size[0] < 1.2) {
-      record.size = [1.8, record.size[1], 0]
+    } else if (!garage && doorWidth(value) > 1.2 && record.size[0] < 1.2) {
+      record.size = [doorWidth(value), record.size[1], 0]
     }
   },
 }

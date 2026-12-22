@@ -29,10 +29,12 @@ export class CameraInput {
   }
 
   private onPointerDown = (event: PointerEvent) => {
+    if (event.button === 1) event.preventDefault()
     this.element.focus({ preventScroll: true })
     this.element.setPointerCapture(event.pointerId)
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    this.panning = event.button === 2 || event.shiftKey
+    // Left or right drag orbits; the middle button or Shift pans.
+    this.panning = event.button === 1 || event.shiftKey
     if (this.pointers.size === 2) this.pinchDistance = this.currentPinch()
   }
 

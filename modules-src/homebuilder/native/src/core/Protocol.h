@@ -22,6 +22,7 @@ enum class CommandType : uint16_t {
   Grade = 21,
   SetLawn = 22,
   SetGroundOverlay = 23,
+  SetGhost = 24,
   ShowLab = 30,
 };
 
@@ -201,7 +202,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 9;
+constexpr uint32_t kProtocolVersion = 10;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

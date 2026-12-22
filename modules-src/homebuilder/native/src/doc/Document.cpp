@@ -250,8 +250,10 @@ std::string_view pathEdgingKey(uint32_t edging) { return kPathEdgings[edging < k
 
 namespace {
 constexpr std::string_view kDoorStyles[] = {"flush", "panel", "half-glass", "full-glass", "french", "sliding", "dutch", "barn",
-  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed"};
-constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning"};
+  "craftsman", "shaker", "sidelights", "bifold", "modern-slot", "louvered",
+  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed", "garage-windows", "garage-board", "garage-plank"};
+constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning",
+  "single-hung", "hopper", "french-casement", "craftsman", "end-vent", "glass-block"};
 static_assert(sizeof(kDoorStyles) / sizeof(kDoorStyles[0]) == kDoorStyleCount);
 static_assert(sizeof(kWindowStyles) / sizeof(kWindowStyles[0]) == kWindowStyleCount);
 

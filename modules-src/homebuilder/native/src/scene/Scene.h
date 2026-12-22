@@ -27,6 +27,7 @@ struct Transform {
 enum RenderFlags : uint32_t {
   RenderHighlight = 1u << 0,
   RenderGround = 1u << 1,
+  RenderGhost = 1u << 2,
 };
 
 struct MeshRenderer {
@@ -112,6 +113,9 @@ public:
   const std::vector<uint32_t>& modelUse() const { return modelUse_; }
   void setSelected(doc::ObjectId id);
   doc::ObjectId selected() const { return selected_; }
+  /** Draws one object half see-through and without shadows (a placement preview); kNoObject for none. */
+  void setGhost(doc::ObjectId id);
+  doc::ObjectId ghost() const { return ghost_; }
   void showLab(bool on);
   void frameLot(const doc::Lot& lot);
   /** The lot on the ground: min x, min z, max x, max z, in metres. */
@@ -138,6 +142,8 @@ private:
   void applyObject(entt::entity entity, const doc::Object& object);
   void rebuildArch(const doc::Document& document);
   void applyArchHighlight();
+  uint32_t flagsFor(doc::ObjectId id) const;
+  void applyFlags();
 
   struct ItemState {
     uint32_t model = 0;
@@ -159,6 +165,7 @@ private:
   std::vector<Material> materials_;
   std::unordered_map<doc::ObjectId, entt::entity> objects_;
   doc::ObjectId selected_ = doc::kNoObject;
+  doc::ObjectId ghost_ = doc::kNoObject;
   entt::entity ground_ = entt::null;
   uint32_t lawnMaterial_ = 0;
   uint32_t deckFinishBase_ = 0;
