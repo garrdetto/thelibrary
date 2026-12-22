@@ -5,6 +5,7 @@ import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCo
 import { buildEventCards, tickerDate } from '../src/lib/sports-desk/fair/events'
 import { applyLiveData, liveIndex, readMilestone } from '../src/lib/sports-desk/fair/live'
 import { impliedLine, liveWatches } from '../src/lib/sports-desk/fair/live-watch'
+import { americanOdds, breakoutScore, liveOdds } from '../src/lib/sports-desk/fair/live-odds'
 import { feePerContract } from '../src/lib/sports-desk/orderbook'
 import { resultMonths, tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
 import { LEAGUE_BY_KEY, leagueSeries, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
@@ -258,6 +259,25 @@ test('live odds keep the pre-match projection beside the live model and Kalshi b
     assert.ok(signal.row.edge >= 0.04 && signal.row.ev > 0)
     assert.equal(signal.backed, signal.row.preModelP! > signal.row.ask)
   }
+  const lines = liveOdds([watch])
+  const homeWin = lines.find(line => line.id.endsWith(':win-home'))!
+  close(homeWin.start!, 0.5, 1e-9)
+  close(homeWin.now!, 0.69, 1e-9)
+  close(homeWin.move!, 0.19, 1e-9)
+  assert.ok(homeWin.reasons.some(reason => reason.startsWith('Odds started at 50%')))
+  assert.ok(lines.some(line => line.kind === 'total' && line.label.startsWith('Over')) && lines.some(line => line.kind === 'total' && line.label.startsWith('Under')))
+  for (let index = 1; index < lines.length; index++) assert.ok(lines[index - 1].score >= lines[index].score, 'live odds are ranked by breakout score')
+})
+
+test('breakout ratings need research above the odds, and the research before the start for Breakout', () => {
+  assert.equal(americanOdds(0.4), '+150')
+  assert.equal(americanOdds(0.6), '−150')
+  assert.equal(breakoutScore({ now: 0.3, preModel: 0.45, liveModel: 0.4, start: 0.45, remaining: 0.6 }).grade, 'breakout')
+  assert.equal(breakoutScore({ now: 0.3, preModel: 0.25, liveModel: 0.35, start: 0.3, remaining: 0.6 }).grade, 'watch')
+  assert.equal(breakoutScore({ now: 0.5, preModel: 0.45, liveModel: 0.48, start: 0.5, remaining: 0.6 }).grade, 'steady')
+  const early = breakoutScore({ now: 0.3, preModel: 0.45, liveModel: 0.4, start: 0.45, remaining: 0.8 }).score
+  const late = breakoutScore({ now: 0.3, preModel: 0.45, liveModel: 0.4, start: 0.45, remaining: 0.1 }).score
+  assert.ok(early > late, 'more time left ranks higher')
 })
 
 const fairRow = (id: string, eventId: string, modelP: number, ask: number, extra: Partial<FairRow> = {}): FairRow => ({ id, league: 'NBA', leagueLabel: 'NBA', eventId, event: eventId, startsAt: 0, state: 'pre', kind: 'winner', market: id, ticker: `T-${id}`, side: 'yes', ask, bid: ask - 0.02, modelP, fair: fairCents(modelP), ...pricing(modelP, ask), projection: '', volume24h: 100, volume: 1000, last: ask, previous: ask, hourAgo: ask, underdog: false, eventTicker: `KXNBAGAME-${eventId}`, series: 'KXNBAGAME', outcome: 'home', openInterest: 0, expires: null, ...extra })
