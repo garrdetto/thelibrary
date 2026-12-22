@@ -212,7 +212,7 @@ export default function ExcelWorkbench() {
           <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} onCommand={onCommand} showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
           <SelectionBar bench={bench}/>
           <div className="xw-legend">
-            <span><i style={{ background: 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
+            <span><i style={{ background: showStyles ? 'linear-gradient(45deg,color-mix(in srgb,var(--lib-accent) 75%,transparent) 30%,transparent 30%)' : 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3c9cff' }}/> Used by the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3ccf7a' }}/> Uses the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #f5b942' }}/> Breaks the pattern</span>
