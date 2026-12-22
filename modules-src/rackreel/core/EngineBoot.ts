@@ -90,9 +90,13 @@ export async function createEngine(canvas: HTMLCanvasElement): Promise<EngineBoo
     engine.onEndFrameObservable.addOnce(() => {
       drawn = true
     })
+    let leaving = false
+    window.addEventListener('pagehide', () => {
+      leaving = true
+    })
     const device = (engine as unknown as { _device?: { lost?: Promise<{ reason?: string; message?: string }> } })._device
     void device?.lost?.then((info) => {
-      if (info?.reason === 'destroyed' || engine.isDisposed) return
+      if (info?.reason === 'destroyed' || engine.isDisposed || leaving) return
       if (replaced) return
       replaced = true
       const now = Date.now()
