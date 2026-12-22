@@ -18,12 +18,8 @@ export const DISPLAY_OPTIONS: Record<DisplayPage, DisplayOption[]> = {
   ],
   live: [
     { key: 'intro', label: 'Explanation at the top' },
-    { key: 'winner', label: 'Win chances' },
-    { key: 'total', label: 'Total' },
-    { key: 'margin', label: 'Margin' },
-    { key: 'pace', label: 'Scoring pace' },
-    { key: 'signals', label: 'Live opportunities' },
-    { key: 'reasons', label: 'Reasons under each opportunity' },
+    { key: 'american', label: 'Odds as +/− numbers' },
+    { key: 'pre', label: 'Research before the start' },
   ],
   underestimated: [
     { key: 'intro', label: 'Explanation at the top' },
