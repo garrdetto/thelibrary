@@ -1,8 +1,9 @@
 /**
  * Picks the renderer: Babylon's WebGPU engine whenever the browser hands out an adapter, the WebGL2 engine only when it has none or
  * `?gpu=webgl` asks for it. Every custom shader in the module is written in WGSL for the WebGPU engine, so nothing is transpiled from
- * GLSL there. If the WebGPU engine cannot start, loses its device or draws no frame in its first 8 visible seconds, the page reloads
- * itself once onto WebGL2.
+ * GLSL there. If the WebGPU engine cannot start or draws no frame in its first 8 visible seconds, the page reloads itself once onto
+ * WebGL2. If it loses its device, the canvas stops showing anything, so the page reloads: on WebGPU the first time, on WebGL2 if the
+ * device was lost again within ten minutes.
  */
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import { Engine } from '@babylonjs/core/Engines/engine'
@@ -21,7 +22,7 @@ import '@babylonjs/core/Engines/WebGPU/Extensions/engine.rawTexture'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.readTexture'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTargetTexture'
-import { wantsWebGpu, webGlAddress } from './Backend'
+import { afterDeviceLoss, DEVICE_LOSS_KEY, wantsWebGpu, webGlAddress } from './Backend'
 import type { Backend } from './Backend'
 
 export interface EngineBoot {
@@ -89,7 +90,31 @@ export async function createEngine(canvas: HTMLCanvasElement): Promise<EngineBoo
     engine.onEndFrameObservable.addOnce(() => {
       drawn = true
     })
-    engine.onContextLostObservable.add(() => replace('WebGPU device lost'))
+    let leaving = false
+    window.addEventListener('pagehide', () => {
+      leaving = true
+    })
+    const device = (engine as unknown as { _device?: { lost?: Promise<{ reason?: string; message?: string }> } })._device
+    void device?.lost?.then((info) => {
+      if (info?.reason === 'destroyed' || engine.isDisposed || leaving) return
+      if (replaced) return
+      replaced = true
+      const now = Date.now()
+      let previous: number | null = null
+      try {
+        const stored = sessionStorage.getItem(DEVICE_LOSS_KEY)
+        previous = stored === null ? null : Number(stored)
+        sessionStorage.setItem(DEVICE_LOSS_KEY, String(now))
+      } catch {
+        previous = now
+      }
+      if (afterDeviceLoss(previous, now) === 'webgl2') {
+        void restartOnWebGl(`WebGPU device lost again (${info?.message ?? 'no reason given'})`)
+        return
+      }
+      console.warn(`WebGPU device lost (${info?.message ?? 'no reason given'}), reloading`)
+      location.reload()
+    })
     return {
       engine,
       backend: 'webgpu',
