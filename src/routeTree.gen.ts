@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AxiomRadarRouteImport } from './routes/axiom-radar'
+import { Route as ExcelRouteImport } from './routes/excel'
 import { Route as GenealogyRouteImport } from './routes/genealogy'
 import { Route as GsproRouteImport } from './routes/gspro'
 import { Route as KalshiProAnalyzerRouteImport } from './routes/kalshi-pro-analyzer'
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const AxiomRadarRoute = AxiomRadarRouteImport.update({
   id: '/axiom-radar',
   path: '/axiom-radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExcelRoute = ExcelRouteImport.update({
+  id: '/excel',
+  path: '/excel',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GenealogyRoute = GenealogyRouteImport.update({
@@ -68,6 +74,7 @@ const AdminGsproRoute = AdminGsproRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
@@ -79,6 +86,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
@@ -91,6 +99,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
@@ -104,6 +113,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AxiomRadarRoute: typeof AxiomRadarRoute
+  ExcelRoute: typeof ExcelRoute
   GenealogyRoute: typeof GenealogyRoute
   GsproRoute: typeof GsproRoute
   KalshiProAnalyzerRoute: typeof KalshiProAnalyzerRoute
@@ -161,6 +174,13 @@ declare module '@tanstack/react-router' {
       path: '/axiom-radar'
       fullPath: '/axiom-radar'
       preLoaderRoute: typeof AxiomRadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/excel': {
+      id: '/excel'
+      path: '/excel'
+      fullPath: '/excel'
+      preLoaderRoute: typeof ExcelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/genealogy': {
@@ -218,6 +238,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AxiomRadarRoute: AxiomRadarRoute,
+  ExcelRoute: ExcelRoute,
   GenealogyRoute: GenealogyRoute,
   GsproRoute: GsproRoute,
   KalshiProAnalyzerRoute: KalshiProAnalyzerRoute,

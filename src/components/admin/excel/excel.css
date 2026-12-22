@@ -155,3 +155,35 @@
 .xw-menu-list button{padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--lib-text);font:inherit;font-size:14.5px;text-align:left;cursor:pointer}
 .xw-menu-list button:hover,.xw-menu-list button:focus-visible{background:color-mix(in srgb,var(--lib-accent) 12%,transparent)}
 .xw-menu-list p{margin:4px 10px 2px;font-size:12.5px}
+.xw-page{min-height:100dvh;display:flex;flex-direction:column;background:var(--lib-bg);color:var(--lib-text)}
+.xw-appbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--lib-line);background:var(--lib-panel)}
+.xw-appbar h1{display:inline-flex;align-items:center;gap:8px;margin:0;font-size:17px;color:var(--lib-strong)}
+.xw-appbar h1 svg{color:#3ccf7a}
+.xw-appbar-side{display:inline-flex;align-items:center;gap:10px;margin-left:auto}
+.xw-page-main{flex:1;min-width:0;padding:14px max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}
+.xw-page .xw-grid{height:max(360px,calc(100dvh - 330px))}
+.xw-gate{min-height:60vh;display:grid;place-items:center;align-content:center;gap:12px;text-align:center;color:var(--lib-muted)}
+.xw-gate h2{margin:0;color:var(--lib-strong)}
+.xw-gate p{margin:0}
+input.xw-addr{width:120px;min-width:84px;cursor:text}
+input.xw-addr:focus{outline:2px solid color-mix(in srgb,var(--lib-accent) 60%,transparent);outline-offset:0}
+.xw-grid{user-select:none}
+.xw-head.is-sel{background:color-mix(in srgb,var(--lib-accent) 22%,var(--lib-panel2,var(--lib-panel)));color:var(--lib-strong)}
+.xw-head.is-col,.xw-head.is-row{cursor:pointer}
+.xw-head.is-col{cursor:s-resize}.xw-head.is-row{cursor:e-resize}
+.xw-corner{cursor:pointer}
+.xw-selbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--lib-line);border-radius:10px;background:var(--lib-panel);font-size:13.5px;color:var(--lib-muted)}
+.xw-selbar-stats{display:flex;flex-wrap:wrap;align-items:center;gap:14px;font-variant-numeric:tabular-nums}
+.xw-selbar-stats b{color:var(--lib-strong);font-weight:650}
+.xw-selbar .xw-link{display:inline-flex;align-items:center;gap:4px;font-size:13.5px}
+.xw-selstats{flex-basis:100%}
+.xw-selstats dd{font-size:15px}
+.xw-find{display:grid;gap:8px;padding:10px;border:1px solid var(--lib-line);border-radius:12px;background:var(--lib-panel)}
+.xw-find .xw-input{flex:1;min-width:180px}
+.xw-find-list{list-style:none;margin:0;padding:0;max-height:180px;overflow:auto;display:grid;gap:2px}
+.xw-find-list button{display:flex;gap:12px;width:100%;padding:4px 8px;border:0;border-radius:7px;background:none;color:var(--lib-text);font:inherit;text-align:left;cursor:pointer}
+.xw-find-list button:hover,.xw-find-list button.is-picked{background:color-mix(in srgb,var(--lib-accent) 14%,transparent)}
+.xw-find-list .is-formula{color:color-mix(in srgb,var(--lib-accent) 70%,var(--lib-text))}
+.xw-keys{font-size:13.5px;color:var(--lib-muted)}
+.xw-keys summary{cursor:pointer;font-weight:650;color:var(--lib-soft)}
+.xw-keys ul{margin:6px 0 0;padding-left:18px;display:grid;gap:4px;line-height:1.5}
