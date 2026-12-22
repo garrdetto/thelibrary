@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, Maximize2, Minimize2, Moon, RefreshCw, Sun, SunMoon } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Maximize2, Minimize2, Moon, Radio, RefreshCw, Sun, SunMoon } from 'lucide-react'
 import { count } from './format'
 
 export interface FeedStatus {
@@ -50,6 +50,7 @@ export function DeskHeader({ standalone, feed, live, open, bankroll, kelly, full
         {KELLY.map(value => <button key={value} type="button" aria-pressed={kelly === value} onClick={() => onKelly(value)}>{value.toFixed(2)}x</button>)}
       </div>
     </div>
+    <a className="sdk-btn" href="/kalshi-pro-analyzer#live" title="Live odds: matchups in play, with the pre-match projection beside Kalshi's price before the start and now"><Radio size={14} aria-hidden/> Live odds</a>
     <a className="sdk-btn" href="/kalshi-pro-analyzer" title="Open the Kalshi Pro Analyzer: independent fair prices for winners, totals, spreads and tennis on a full page"><ExternalLink size={14} aria-hidden/> Pro Analyzer</a>
     <button type="button" className="sdk-btn is-primary" onClick={onSync} disabled={syncing} title="Re-read the blotter and market data, then recompute every probability and combo (R)">
       <RefreshCw size={14} className={syncing ? 'spin' : undefined} aria-hidden/> Sync &amp; recompute
