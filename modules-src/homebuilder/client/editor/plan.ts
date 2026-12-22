@@ -27,10 +27,10 @@ export type Plan = {
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle' | 'align' | 'length'
 /** A snapped point; `guides` are the corners it lines up with, `match` the length of an existing wall it matches. */
 export type Snap = { point: Point; kind: SnapKind; wall?: number; guides?: Point[]; match?: number }
-const ALIGN_REACH = 0.3
+const ALIGN_REACH = 0.35
 /** How near a wall end (or a wall) a point must come to snap to it while drawing: wide, so walls join easily. */
-export const END_REACH = 0.6
-const WALL_REACH = 0.4
+export const END_REACH = 0.8
+const WALL_REACH = 0.55
 const LENGTH_REACH = 0.2
 export type WallEnd = { id: number; end: 'a' | 'b' }
 
@@ -130,10 +130,11 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
       const lights = Array.isArray(raw.lights) ? raw.lights : []
       let style = 0
       for (const side of railings) if (sides.includes(side as string)) style |= 1 << sides.indexOf(side as string)
+      if (railings.includes('open')) style |= 1
       if (lights.includes('posts')) style |= 1 << 4
       if (lights.includes('stairs')) style |= 1 << 5
       const stairs = raw.stairs && typeof raw.stairs === 'object' ? (raw.stairs as Record<string, unknown>) : null
-      const stairSide = stairs ? sides.indexOf(stairs.side as string) : -1
+      const stairSide = stairs ? (typeof stairs.edge === 'number' ? stairs.edge : sides.indexOf(stairs.side as string)) : -1
       const common = {
         ...record,
         id,
@@ -149,7 +150,12 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         return { ...common, host: num(raw.host), position: [num(raw.offset), num(raw.elevation, 0.45), num(raw.side, 1) < 0 ? -1 : 1] }
       }
       const centre = pair(raw.position)
-      return { ...common, position: [centre[0], num(raw.elevation, 0.45), centre[1]], yaw: num(raw.yaw) }
+      const free: ObjectRecord = { ...common, position: [centre[0], num(raw.elevation, 0.45), centre[1]], yaw: num(raw.yaw) }
+      if (Array.isArray(raw.outline) && raw.outline.length >= 3) {
+        free.outline = raw.outline.map((point) => pair(point))
+        for (const edge of Array.isArray(raw.house) ? raw.house : []) if (typeof edge === 'number' && edge >= 0 && edge < 32) free.flags = (free.flags | (1 << edge)) >>> 0
+      }
+      return free
     }
     case 'path': {
       const record = emptyRecord(ObjectKind.Path)

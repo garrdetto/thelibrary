@@ -21,6 +21,7 @@ import {
   WallView,
   drainEvents,
   emptyRecord,
+  encode,
   readObjectRecord,
   writeObjectRecord,
 } from '../modules-src/homebuilder/client/wasm/Protocol'
@@ -689,4 +690,56 @@ test('wall ends snap from farther away, but never back to the corner being drawn
   const short = snapPoint(plan, 0, [4, 0.4], { from: [4, 0] })
   assert.notEqual(short.kind, 'end')
   assert.ok(Math.hypot(short.point[0] - 4, short.point[1]) > 0.3)
+})
+
+test('traced decks: they fill the outline outside the house, sit flush on its walls and snap to its outside', async () => {
+  const { snapDeckPoint, traceDeck, rectangleCorners, ringArea } = await import('../modules-src/homebuilder/client/editor/deckTrace')
+  const { defaultDeckSettings, deckCorners } = await import('../modules-src/homebuilder/client/editor/deck')
+  const wall = (id: number, a: [number, number], b: [number, number]) => ({ id, kind: 'wall', level: 0, a, b, height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' })
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [wall(1, [-3, -2.5], [3, -2.5]), wall(2, [3, -2.5], [3, 2.5]), wall(3, [3, 2.5], [-3, 2.5]), wall(4, [-3, 2.5], [-3, -2.5])] }))!
+  const inRoom = (point: [number, number]) => Math.abs(point[0]) < 2.9 && Math.abs(point[1]) < 2.4
+  const context = { plan, level: 0, inRoom, settings: defaultDeckSettings() }
+  // The house's outer corner and its faces snap first, from a little farther off than before.
+  const corner = snapDeckPoint(plan, 0, [3.6, 3.0])
+  assert.equal(corner.kind, 'corner')
+  assert.deepEqual(corner.point, [3.1, 2.6])
+  const face = snapDeckPoint(plan, 0, [3.5, 0.52])
+  assert.equal(face.kind, 'face')
+  assert.deepEqual(face.point, [3.1, 0.5])
+  assert.equal(snapDeckPoint(plan, 0, [6.3, 4.9], { first: [6.5, 5], corners: 3 }).kind, 'close')
+  // A rectangle dragged over the house's corner becomes an L flush against both walls.
+  const result = traceDeck(rectangleCorners([1, 1], [6, 5], 0), context)
+  assert.ok(result.ok)
+  const record = result.record
+  assert.ok(result.trimmed)
+  assert.equal(record.outline?.length, 6)
+  assert.ok(Math.abs(result.area - (20 - 2.1 * 1.6)) < 1e-6, `area ${result.area}`)
+  const world = deckCorners(record, plan)!
+  assert.ok(Math.abs(Math.abs(ringArea(world)) - result.area) < 0.01)
+  for (const [x, z] of world) assert.ok(!inRoom([x, z]) && !(x > -3.1 && x < 3.1 && z > -2.6 && z < 2.6 && (x < 3.099 && z < 2.599)), `corner ${x}, ${z} is in the house`)
+  let houseEdges = 0
+  for (let i = 0; i < 6; i++) if (record.flags & (1 << i)) houseEdges++
+  assert.equal(houseEdges, 2)
+  assert.ok(record.model > 0 && !(record.flags & (1 << (record.model - 1))), 'stairs leave from an open edge')
+  // Traced by hand around the corner, against the faces, the deck keeps exactly that outline.
+  const traced = traceDeck([[3.1, -1], [6, -1], [6, 5], [-1, 5], [-1, 2.6], [3.1, 2.6]], context)
+  assert.ok(traced.ok && !traced.trimmed && traced.record.outline?.length === 6)
+  // Drawn wholly inside, or around the whole house, it is refused with a reason.
+  assert.ok(!traceDeck(rectangleCorners([-2, -2], [2, 2], 0), context).ok)
+  assert.ok(!traceDeck(rectangleCorners([-5, -5], [5, 5], 0), context).ok)
+  assert.ok(!traceDeck([[0, 5], [4, 9], [4, 5], [0, 9]], context).ok, 'a crossed outline')
+  // The file shape and plan records carry the outline, the house edges and edge stairs.
+  const json = {
+    id: 9, kind: 'deck', position: [record.position[0], record.position[2]], yaw: record.yaw, outline: record.outline, house: [1, 2],
+    elevation: 0.45, width: record.size[0], depth: record.size[2], boards: 0, railings: ['open'], stairs: { edge: 4, offset: 0, width: 1.2 }, lights: [], finish: 'deck-cedar', railing: 'trim-white',
+  }
+  assert.ok(projectObjectSchema.safeParse(json).success)
+  assert.ok(!projectObjectSchema.safeParse({ ...json, position: undefined, yaw: undefined, host: 1, offset: 0, side: 1 }).success, 'only free decks are traced')
+  const parsed = parsePlan(JSON.stringify({ objects: [json] }))!.decks[0]
+  assert.deepEqual(parsed.outline, record.outline)
+  assert.equal(parsed.flags, 0b110)
+  assert.equal(parsed.style & 1, 1)
+  assert.equal(parsed.model, 5)
+  const round = readObjectRecord(new DataView(encode.update(parsed)), 0)
+  assert.equal(round.kind, ObjectKind.Deck)
 })
