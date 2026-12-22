@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type DisplayPage = 'games' | 'underestimated' | 'combos' | 'markets' | 'research' | 'projections'
+export type DisplayPage = 'games' | 'live' | 'underestimated' | 'combos' | 'markets' | 'research' | 'projections'
 
 export interface DisplayOption { key: string; label: string }
 
@@ -15,6 +15,15 @@ export const DISPLAY_OPTIONS: Record<DisplayPage, DisplayOption[]> = {
     { key: 'lines', label: 'Spread, total and games' },
     { key: 'lastPlay', label: 'Last play' },
     { key: 'suggestion', label: 'Suggestion box on cards' },
+  ],
+  live: [
+    { key: 'intro', label: 'Explanation at the top' },
+    { key: 'winner', label: 'Win chances' },
+    { key: 'total', label: 'Total' },
+    { key: 'margin', label: 'Margin' },
+    { key: 'pace', label: 'Scoring pace' },
+    { key: 'signals', label: 'Live opportunities' },
+    { key: 'reasons', label: 'Reasons under each opportunity' },
   ],
   underestimated: [
     { key: 'intro', label: 'Explanation at the top' },
@@ -107,4 +116,24 @@ export function useUnderView() {
   useEffect(() => { try { if (localStorage.getItem(VIEW_KEY) === 'advanced') setView('advanced') } catch { /* storage unavailable */ } }, [])
   const choose = useCallback((next: UnderView) => { setView(next); try { localStorage.setItem(VIEW_KEY, next) } catch { /* storage unavailable */ } }, [])
   return [view, choose] as const
+}
+
+const LIVE_SPORTS_KEY = 'kpa-live-sports'
+
+/** The sports switched off on the Live odds tab, remembered in this browser; every sport is on until switched off. */
+export function useLiveSports() {
+  const [off, setOff] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LIVE_SPORTS_KEY) ?? '[]') as unknown
+      if (Array.isArray(raw)) setOff(new Set(raw.filter((item): item is string => typeof item === 'string')))
+    } catch { /* storage unavailable */ }
+  }, [])
+  const toggle = useCallback((sport: string, on: boolean) => setOff(current => {
+    const next = new Set(current)
+    if (on) next.delete(sport); else next.add(sport)
+    try { localStorage.setItem(LIVE_SPORTS_KEY, JSON.stringify([...next])) } catch { /* storage unavailable */ }
+    return next
+  }), [])
+  return [off, toggle] as const
 }

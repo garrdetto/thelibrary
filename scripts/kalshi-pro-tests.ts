@@ -4,6 +4,7 @@ import { polymarketSlug, readPolymarket, scanCards } from '../src/lib/sports-des
 import { buildFairBoard, fairCents, pricing, priceCombo, remainingShare, smartCombos, weatherFactor, type FairBoard, type FairEvent, type FairRow } from '../src/lib/sports-desk/fair/board'
 import { buildEventCards, tickerDate } from '../src/lib/sports-desk/fair/events'
 import { applyLiveData, liveIndex, readMilestone } from '../src/lib/sports-desk/fair/live'
+import { impliedLine, liveWatches } from '../src/lib/sports-desk/fair/live-watch'
 import { feePerContract } from '../src/lib/sports-desk/orderbook'
 import { resultMonths, tennisHistoryDays } from '../src/lib/sports-desk/fair/client'
 import { LEAGUE_BY_KEY, leagueSeries, PRO_LEAGUES } from '../src/lib/sports-desk/fair/leagues'
@@ -217,6 +218,46 @@ test('the board prices every matched quote on both sides, with projections and i
   const rates = expectedScores(fitScoring(games), tonight.home.id, tonight.away.id)
   assert.ok(rates.home > 80 && rates.home < 150 && rates.away > 80 && rates.away < 150, `rates ${rates.home} ${rates.away}`)
   close(fair.projTotal, rates.home + rates.away, 12)
+})
+
+test('live odds keep the pre-match projection beside the live model and Kalshi before and now', () => {
+  close(impliedLine([{ line: 220.5, above: 0.5 }], 15)!, 220.5, 1e-9, 'a 50¢ over at 220.5 implies 220.5')
+  assert.ok(impliedLine([{ line: 220.5, above: 0.7 }, { line: 230.5, above: 0.4 }], 15)! > 220.5)
+  assert.equal(impliedLine([], 10), null)
+  const { games } = league(12, 40, 112, 300, 21, 0.04)
+  const toEvent = (game: ScoreGame, index: number): EspnEvent => ({ id: `h${index}`, date: new Date(game.at).toISOString(), state: 'post', completed: true, period: 4, clock: 0, detail: 'Final', neutral: false, home: { ...team(game.home, `City${game.home}`, `Club${game.home}`, game.home.toUpperCase()), score: game.homeScore }, away: { ...team(game.away, `City${game.away}`, `Club${game.away}`, game.away.toUpperCase()), score: game.awayScore }, possession: null, week: null, seasonType: 2 })
+  const history = games.map(toEvent)
+  const now = games[games.length - 1].at + 86_400_000
+  const live: EspnEvent = { ...history[0], id: 'live', state: 'in', completed: false, period: 3, clock: 360, detail: 'Q3 6:00', date: new Date(now - 3_600_000).toISOString(), home: { ...history[0].home, score: 90 }, away: { ...history[0].away, score: 60 } }
+  const homeName = live.home.location
+  const awayName = live.away.location
+  const base = { event: 'KXNBAGAME-L', closes: new Date(now + 6 * 3_600_000).toISOString(), title: `${awayName} at ${homeName}` }
+  const quotes = [
+    { quote: quote({ ...base, ticker: 'KXNBAGAME-L-H', side: homeName, yesAsk: 0.7, yesBid: 0.68, noAsk: 0.32, previous: 0.5 }), kind: 'winner' as const },
+    { quote: quote({ ...base, ticker: 'KXNBATOTAL-L-224', series: 'KXNBATOTAL', side: 'Over 224.5 points', floor: 224.5, strikeType: 'greater', yesAsk: 0.5, yesBid: 0.48, noAsk: 0.52, previous: 0.5 }), kind: 'total' as const },
+  ]
+  const board = buildFairBoard({ now, trials: 8000, team: [{ league: LEAGUE_BY_KEY.NBA, events: [live], history, injuries: [], quotes, stack: { live: 0.5 }, weather: {} }], tennis: [] })
+  const [fair] = board.events
+  assert.ok(fair.pre, 'a live matchup keeps its pre-match projection')
+  assert.ok(fair.projTotal >= 150, 'the live projection includes the points already scored')
+  assert.ok(fair.pHome > fair.pre!.pHome, 'a 30-point lead raises the live home chance above the pre-match one')
+  close(fair.remaining!, 1 - (2 * 720 + 360) / 2880, 1e-9)
+  const home = board.rows.find(row => row.kind === 'winner' && row.side === 'yes')!
+  close(home.preModelP!, fair.pre!.pHome, 1e-9)
+  const over = board.rows.find(row => row.market === 'Over 224.5')!
+  assert.deepEqual(over.line, { value: 224.5, yes: 'over' })
+  const cards = buildEventCards(board, [], { minEdge: 0.03, now })
+  const [watch] = liveWatches(cards, { minEdge: 0.03 })
+  assert.equal(watch.card.state, 'in')
+  const homeSide = watch.sides.find(side => side.key === 'home')!
+  close(homeSide.kalshiPre!, 0.5, 1e-9)
+  close(homeSide.kalshiNow!, 0.69, 1e-9)
+  close(watch.total!.kalshiNow!, 224.5, 0.5)
+  close(watch.total!.pace!, 150 / (1 - fair.remaining!), 1e-9)
+  for (const signal of watch.signals) {
+    assert.ok(signal.row.edge >= 0.04 && signal.row.ev > 0)
+    assert.equal(signal.backed, signal.row.preModelP! > signal.row.ask)
+  }
 })
 
 const fairRow = (id: string, eventId: string, modelP: number, ask: number, extra: Partial<FairRow> = {}): FairRow => ({ id, league: 'NBA', leagueLabel: 'NBA', eventId, event: eventId, startsAt: 0, state: 'pre', kind: 'winner', market: id, ticker: `T-${id}`, side: 'yes', ask, bid: ask - 0.02, modelP, fair: fairCents(modelP), ...pricing(modelP, ask), projection: '', volume24h: 100, volume: 1000, last: ask, previous: ask, hourAgo: ask, underdog: false, eventTicker: `KXNBAGAME-${eventId}`, series: 'KXNBAGAME', outcome: 'home', openInterest: 0, expires: null, ...extra })

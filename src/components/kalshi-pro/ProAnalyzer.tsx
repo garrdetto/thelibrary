@@ -4,11 +4,13 @@ import { polymarketSlug, scanCards, type PolymarketLine, type ScanFlag } from '@
 import { smartCombos, type BoardInput, type ComboFilter, type FairBoard, type FairRow } from '@/lib/sports-desk/fair/board'
 import { fetchPolymarket, loadLeague, loadScan, priceBoard, refreshLeague, saveScan, type LoadedLeague } from '@/lib/sports-desk/fair/client'
 import { buildEventCards, suggestedCards, type EventCard } from '@/lib/sports-desk/fair/events'
+import { liveWatches } from '@/lib/sports-desk/fair/live-watch'
 import { LEAGUE_BY_KEY, PRO_LEAGUES, type ProLeague } from '@/lib/sports-desk/fair/leagues'
 import { BetSlip } from './BetSlip'
-import { useDisplay, useUnderView } from './display'
+import { useDisplay, useLiveSports, useUnderView } from './display'
 import { DisplayMenu } from './Popover'
 import { CombosPanel } from './CombosPanel'
+import { LivePanel } from './LivePanel'
 import { MatchupCard, type CardActions } from './MatchupCard'
 import { MatchupDetail } from './MatchupDetail'
 import { OddsTable } from './OddsTable'
@@ -21,7 +23,7 @@ import { UnderestimatedPanel } from './UnderestimatedPanel'
 import { ago, chance, dayLabel, payout, price } from './ui'
 import './kalshi-pro.css'
 
-type Tab = 'games' | 'underestimated' | 'combos' | 'markets' | 'research' | 'projections'
+type Tab = 'games' | 'live' | 'underestimated' | 'combos' | 'markets' | 'research' | 'projections'
 type StateFilter = 'all' | 'live' | 'upcoming'
 type Mode = 'auto' | 'light' | 'dark'
 
@@ -64,6 +66,8 @@ export default function ProAnalyzer() {
   const [mode, setMode] = useState<Mode>(readMode)
   const display = useDisplay()
   const [underView, setUnderView] = useUnderView()
+  const [liveOff, setLiveSport] = useLiveSports()
+  const [onlySignals, setOnlySignals] = useState(false)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const started = useRef(new Set<string>())
   const priceSerial = useRef(0)
@@ -100,6 +104,7 @@ export default function ProAnalyzer() {
 
   useEffect(() => { for (const league of PRO_LEAGUES) if (wanted.has(league.key)) load(league) }, [wanted, load])
   useEffect(() => { if (Object.keys(loaded).length) reprice(loaded) }, [loaded, reprice])
+  useEffect(() => { if (window.location.hash === '#live') setTab('live') }, [])
   useEffect(() => { void loadScan().then(scan => { if (scan) setSavedScan({ scannedAt: scan.scannedAt, flags: scan.flags }) }) }, [])
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5000); return () => window.clearInterval(timer) }, [])
   useEffect(() => { try { if (mode === 'auto') localStorage.removeItem(MODE_KEY); else localStorage.setItem(MODE_KEY, mode) } catch { /* storage unavailable */ } }, [mode])
@@ -182,7 +187,7 @@ export default function ProAnalyzer() {
 
   const openView = (next: View, league?: ProLeague) => {
     setView(next)
-    if (tab !== 'games' && tab !== 'underestimated') setTab('games')
+    if (tab !== 'games' && tab !== 'underestimated' && tab !== 'live') setTab('games')
     if (league && !wanted.has(league.key)) setWanted(current => new Set([...current, league.key]))
   }
 
@@ -241,6 +246,9 @@ export default function ProAnalyzer() {
   const tennis = useMemo(() => (board?.tennis ?? []).filter(card => inScope(card.league)), [board, inScope])
   const research = useMemo(() => (board?.research ?? []).filter(item => inScope(item.league)), [board, inScope])
   const events = useMemo(() => (board?.events ?? []).filter(event => inScope(event.league)), [board, inScope])
+  const watches = useMemo(() => liveWatches(cards.filter(card => inScope(card.league)), { minEdge }), [cards, inScope, minEdge])
+  const liveSignals = useMemo(() => watches.filter(watch => !liveOff.has(watch.card.group)).reduce((total, watch) => total + watch.signals.length, 0), [watches, liveOff])
+  const loadingKeys = useMemo(() => new Set(Object.entries(status).filter(([, item]) => item.loading).map(([key]) => key)), [status])
   const [researchView, setResearchView] = useState<'research' | 'last10'>('research')
 
   const loading = Object.values(status).some(item => item.loading)
@@ -251,6 +259,7 @@ export default function ProAnalyzer() {
   const errors = Object.entries(status).filter(([, item]) => item.error)
   const TABS: { id: Tab; label: string; count?: number }[] = [
     { id: 'games', label: 'Games', count: scoped.length },
+    { id: 'live', label: 'Live odds', count: liveSignals },
     { id: 'underestimated', label: 'Underestimated Odds (+EV)', count: flaggedCount },
     { id: 'combos', label: 'Combos' },
     { id: 'markets', label: 'All markets' },
@@ -321,6 +330,9 @@ export default function ProAnalyzer() {
               <h2>{group.label === 'Live' ? <><i className="kpa-pulse is-live" aria-hidden/> Live</> : group.label}<small>{group.cards.length}</small></h2>
               <div className="kpa-grid">{group.cards.map(card => <MatchupCard key={card.id} card={card} now={now} actions={actions}/>)}</div>
             </section>)}
+          </PanelBoundary> : null}
+          {board && tab === 'live' ? <PanelBoundary name="Live odds">
+            <LivePanel watches={watches} off={liveOff} onSport={setLiveSport} onlySignals={onlySignals} onOnlySignals={setOnlySignals} loaded={loadedKeys} loading={loadingKeys} onLoad={league => setWanted(current => new Set([...current, league.key]))} inSlip={inSlip} onAdd={add} onOpen={id => setDetailId(id)} shown={shown}/>
           </PanelBoundary> : null}
           {board && tab === 'underestimated' ? <PanelBoundary name="Underestimated odds">
             <UnderestimatedPanel flags={shownFlags.filter(flag => inScope(flag.league))} rows={rowMap} cards={cardMap} shown={shown} view={underView} onView={setUnderView} now={now} inSlip={inSlip} onAdd={add} onOpen={id => setDetailId(id)} scannedAt={scannedAt ?? savedScan?.scannedAt ?? null} stale={!flags.length && Boolean(savedScan)}/>
