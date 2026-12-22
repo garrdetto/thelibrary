@@ -294,6 +294,12 @@ void App::applyCommands() {
         scene_.setGroundOverlay(command.contours != 0, glm::vec2(command.brush[0], command.brush[1]), command.radius);
         break;
       }
+      case CommandType::SetGhost: {
+        IdCommand command;
+        if (!readPayload(record, command)) return;
+        scene_.setGhost(command.id);
+        break;
+      }
       case CommandType::ShowLab: {
         IdCommand command;
         if (!readPayload(record, command)) return;

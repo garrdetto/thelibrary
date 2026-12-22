@@ -83,15 +83,18 @@ constexpr uint32_t kNoStairs = 0;
 /** Door styles (a door's style): entry doors, patio doors, then garage doors (wide, from the ground, no handle at hand height). */
 enum class DoorStyle : uint32_t {
   Flush = 0, Panel = 1, HalfGlass = 2, FullGlass = 3, French = 4, Sliding = 5, Dutch = 6, Barn = 7,
-  GarageRaised = 8, GarageCarriage = 9, GarageFlush = 10, GarageGlass = 11, GarageRibbed = 12
+  Craftsman = 8, Shaker = 9, Sidelights = 10, Bifold = 11, ModernSlot = 12, Louvered = 13,
+  GarageRaised = 14, GarageCarriage = 15, GarageFlush = 16, GarageGlass = 17, GarageRibbed = 18,
+  GarageWindows = 19, GarageBoard = 20, GaragePlank = 21
 };
-constexpr uint32_t kDoorStyleCount = 13;
-constexpr uint32_t kFirstGarageStyle = 8;
+constexpr uint32_t kDoorStyleCount = 22;
+constexpr uint32_t kFirstGarageStyle = 14;
 /** Window styles (a window's style). */
 enum class WindowStyle : uint32_t {
-  Standard = 0, Picture = 1, DoubleHung = 2, Colonial = 3, Casement = 4, Sliding = 5, Prairie = 6, Transom = 7, Awning = 8
+  Standard = 0, Picture = 1, DoubleHung = 2, Colonial = 3, Casement = 4, Sliding = 5, Prairie = 6, Transom = 7, Awning = 8,
+  SingleHung = 9, Hopper = 10, FrenchCasement = 11, Craftsman = 12, EndVent = 13, GlassBlock = 14
 };
-constexpr uint32_t kWindowStyleCount = 9;
+constexpr uint32_t kWindowStyleCount = 15;
 /** How high a wall's outside wainscot (brick or stone below the siding) may reach. */
 constexpr float kMaxWainscot = kMaxWallHeight;
 enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3, Gambrel = 4, Mansard = 5, Saltbox = 6, DutchGable = 7, Butterfly = 8 };

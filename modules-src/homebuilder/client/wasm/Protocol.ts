@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 
 export const CommandType = {
   SetQuality: 1,
@@ -18,6 +18,7 @@ export const CommandType = {
   Grade: 21,
   SetLawn: 22,
   SetGroundOverlay: 23,
+  SetGhost: 24,
   ShowLab: 30,
 } as const
 
@@ -76,10 +77,14 @@ export const RoofFlag = { RidgeCaps: 1 << 0, Gutters: 1 << 1, Dormer: 1 << 2, Do
 /** Door styles (native doc::DoorStyle); garage doors start at FIRST_GARAGE_STYLE. Window styles (native doc::WindowStyle). */
 export const DoorStyle = {
   Flush: 0, Panel: 1, HalfGlass: 2, FullGlass: 3, French: 4, Sliding: 5, Dutch: 6, Barn: 7,
-  GarageRaised: 8, GarageCarriage: 9, GarageFlush: 10, GarageGlass: 11, GarageRibbed: 12,
+  Craftsman: 8, Shaker: 9, Sidelights: 10, Bifold: 11, ModernSlot: 12, Louvered: 13,
+  GarageRaised: 14, GarageCarriage: 15, GarageFlush: 16, GarageGlass: 17, GarageRibbed: 18, GarageWindows: 19, GarageBoard: 20, GaragePlank: 21,
 } as const
-export const FIRST_GARAGE_STYLE = 8
-export const WindowStyle = { Standard: 0, Picture: 1, DoubleHung: 2, Colonial: 3, Casement: 4, Sliding: 5, Prairie: 6, Transom: 7, Awning: 8 } as const
+export const FIRST_GARAGE_STYLE = 14
+export const WindowStyle = {
+  Standard: 0, Picture: 1, DoubleHung: 2, Colonial: 3, Casement: 4, Sliding: 5, Prairie: 6, Transom: 7, Awning: 8,
+  SingleHung: 9, Hopper: 10, FrenchCasement: 11, Craftsman: 12, EndVent: 13, GlassBlock: 14,
+} as const
 
 export const WallView = { Full: 0, Cutaway: 1, Low: 2, Hidden: 3 } as const
 

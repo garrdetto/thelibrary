@@ -125,7 +125,7 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   createPipelines(device);
   createShadowMap(gpu);
   packMaterials(gpu, scene);
-  return pbrPipeline_ && prepassPipeline_ && prepassModelPipeline_ && pbrModelPipeline_ && shadowModelPipeline_ && skyPipeline_ &&
+  return pbrPipeline_ && ghostPipeline_ && ghostModelPipeline_ && prepassPipeline_ && prepassModelPipeline_ && pbrModelPipeline_ && shadowModelPipeline_ && skyPipeline_ &&
     shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
     tonemapPipeline_ && grassPipeline_;
 }
@@ -202,9 +202,13 @@ void Renderer::createPipelines(const Device& device) {
 
   const wgpu::ShaderModule pbr = gpu::createShader(gpu, "pbr", {shaders::k_common, shaders::k_sky_model, shaders::k_lighting, shaders::k_pbr});
   auto meshPipeline = [&](const char* label, const char* entry, wgpu::TextureFormat format, const wgpu::PipelineLayout& layout, bool writeDepth,
-                        wgpu::CompareFunction compare, wgpu::CullMode cull = wgpu::CullMode::Back) {
+                        wgpu::CompareFunction compare, wgpu::CullMode cull = wgpu::CullMode::Back, bool blend = false) {
     wgpu::ColorTargetState color{};
     color.format = format;
+    wgpu::BlendState blendState{};
+    blendState.color = {wgpu::BlendOperation::Add, wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::OneMinusSrcAlpha};
+    blendState.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One};
+    if (blend) color.blend = &blendState;
     wgpu::FragmentState fragmentState{};
     fragmentState.module = pbr;
     fragmentState.entryPoint = entry;
@@ -241,6 +245,13 @@ void Renderer::createPipelines(const Device& device) {
   pbrModelPipeline_ = meshPipeline("pbr model", "fs_model", kHdrFormat,
     gpu::createPipelineLayout(gpu, "pbr model", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::LessEqual,
     wgpu::CullMode::None);
+  // Placement previews: drawn last, half see-through over the finished frame, writing no depth.
+  ghostPipeline_ = meshPipeline("pbr ghost", "fs_main", kHdrFormat,
+    gpu::createPipelineLayout(gpu, "pbr ghost", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::Less,
+    wgpu::CullMode::Back, true);
+  ghostModelPipeline_ = meshPipeline("pbr ghost model", "fs_model", kHdrFormat,
+    gpu::createPipelineLayout(gpu, "pbr ghost model", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::Less,
+    wgpu::CullMode::None, true);
 
   {
     const wgpu::ShaderModule module = gpu::createShader(gpu, "grass",
@@ -603,6 +614,9 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     items.push_back({renderer.mesh, set, renderer.castsShadow, model, {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    const bool ghostA = (a.data.material.y & RenderGhost) != 0;
+    const bool ghostB = (b.data.material.y & RenderGhost) != 0;
+    if (ghostA != ghostB) return !ghostA;
     if (a.model != b.model) return !a.model;
     return a.set != b.set ? a.set < b.set : a.mesh < b.mesh;
   });
@@ -611,13 +625,16 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   std::vector<InstanceData> casters;
   drawRanges_.clear();
   shadowRanges_.clear();
+  ghostRanges_.clear();
   for (const Item& item : items) {
-    if (drawRanges_.empty() || drawRanges_.back().mesh != item.mesh || drawRanges_.back().set != item.set) {
-      drawRanges_.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
+    const bool ghost = (item.data.material.y & RenderGhost) != 0;
+    std::vector<DrawRange>& ranges = ghost ? ghostRanges_ : drawRanges_;
+    if (ranges.empty() || ranges.back().mesh != item.mesh || ranges.back().set != item.set || ranges.back().model != item.model) {
+      ranges.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
     }
-    drawRanges_.back().count++;
+    ranges.back().count++;
     all.push_back(item.data);
-    if (item.casts) {
+    if (item.casts && !ghost) {
       // Model parts keep their texture set in the shadow pass, for the cut-out test.
       const int shadowSet = item.model ? item.set : -1;
       if (shadowRanges_.empty() || shadowRanges_.back().mesh != item.mesh || shadowRanges_.back().set != shadowSet) {
@@ -1038,6 +1055,12 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetBindGroup(0, skyGroup_);
     pass.Draw(3);
     stats.draws++;
+    if (!ghostRanges_.empty()) {
+      pass.SetPipeline(ghostPipeline_);
+      pass.SetBindGroup(0, sceneGroup_);
+      pass.SetBindGroup(1, targets.lightingGroup);
+      drawMeshes(pass, ghostRanges_, {ghostPipeline_, ghostModelPipeline_, 2, 2, false, true});
+    }
     pass.End();
   }
 

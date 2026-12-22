@@ -4,6 +4,12 @@
 
 const FLAG_SELECTED: u32 = 1u;
 const FLAG_GROUND: u32 = 2u;
+const FLAG_GHOST: u32 = 4u;
+
+/** Placement previews draw half see-through; everything else is opaque. */
+fn coverage(in: VertexOut) -> f32 {
+  return select(1.0, 0.5, (in.flags & FLAG_GHOST) != 0u);
+}
 
 struct VertexIn {
   @location(0) position: vec3f,
@@ -259,7 +265,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let dxMetres = dpdx(uvMetres);
   let dyMetres = dpdy(uvMetres);
   let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
-  return vec4f(groundOverlay(in, shade(in, material, geometric, surface, v)), 1.0);
+  return vec4f(groundOverlay(in, shade(in, material, geometric, surface, v)), coverage(in));
 }
 
 @fragment
@@ -273,7 +279,7 @@ fn fs_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @locatio
   if (cutAway(material, in.uv, dx, dy)) { discard; }
   let v = normalize(frame.cameraPos.xyz - in.world);
   let surface = modelSurface(material, basis, in.uv, dx, dy);
-  return vec4f(shade(in, material, geometric, surface, v), 1.0);
+  return vec4f(shade(in, material, geometric, surface, v), coverage(in));
 }
 
 /** Deck lamps: small warm point lights with a smooth cut-off at their range (no shadows). */

@@ -155,6 +155,11 @@ export class Engine {
     this.push(CommandType.Select, encode.id(id))
   }
 
+  /** Draws one object (a preview) half see-through, without shadows; 0 for none. */
+  setGhost(id: number) {
+    this.push(CommandType.SetGhost, encode.id(id))
+  }
+
   setView(mode: number, level: number) {
     this.push(CommandType.SetView, encode.view(mode, level))
   }

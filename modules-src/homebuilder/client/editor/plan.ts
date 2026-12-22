@@ -27,7 +27,10 @@ export type Plan = {
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle' | 'align' | 'length'
 /** A snapped point; `guides` are the corners it lines up with, `match` the length of an existing wall it matches. */
 export type Snap = { point: Point; kind: SnapKind; wall?: number; guides?: Point[]; match?: number }
-const ALIGN_REACH = 0.25
+const ALIGN_REACH = 0.3
+/** How near a wall end (or a wall) a point must come to snap to it while drawing: wide, so walls join easily. */
+export const END_REACH = 0.6
+const WALL_REACH = 0.4
 const LENGTH_REACH = 0.2
 export type WallEnd = { id: number; end: 'a' | 'b' }
 
@@ -223,13 +226,16 @@ export function nearestWall(plan: Plan, level: number, point: Point, reach: numb
  * to 15° steps with a length on the 5 cm grid, and otherwise to the grid. `free` (Alt) turns snapping off.
  */
 export function snapPoint(plan: Plan, level: number, raw: Point, options: { from?: Point; free?: boolean; reach?: number; exclude?: number[] } = {}): Snap {
-  const reach = options.reach ?? 0.25
+  const reach = options.reach ?? END_REACH
+  const wallReach = options.reach ?? WALL_REACH
   const exclude = options.exclude ?? []
   if (options.free) return { point: clampToLot(plan, [round(raw[0]), round(raw[1])]), kind: 'free' }
   let bestEnd: Point | null = null
   for (const wall of plan.walls) {
     if (wall.level !== level || exclude.includes(wall.id)) continue
     for (const end of [wall.a, wall.b]) {
+      // The corner being drawn from never pulls the pointer back to itself, so short walls stay easy to draw.
+      if (options.from && distance(end, options.from) < JOIN_TOLERANCE) continue
       if (distance(end, raw) <= reach && (!bestEnd || distance(end, raw) < distance(bestEnd, raw))) bestEnd = end
     }
   }
@@ -251,7 +257,7 @@ export function snapPoint(plan: Plan, level: number, raw: Point, options: { from
       const angle = snapTo(Math.atan2(raw[1] - from[1], raw[0] - from[0]), ANGLE_STEP)
       const dir: Point = [Math.cos(angle), Math.sin(angle)]
       const along = (t: number): Point => [round(from[0] + dir[0] * t), round(from[1] + dir[1] * t)]
-      const tolerance = Math.max(reach, length * Math.sin(ANGLE_STEP / 2) + GRID)
+      const tolerance = Math.max(wallReach, length * Math.sin(ANGLE_STEP / 2) + GRID)
       // Along the locked angle: line the corner up with another wall's corner, or match another wall's length, before the grid.
       let pick: { t: number; kind: SnapKind; guides?: Point[]; match?: number } | null = null
       for (const corner of corners) {
@@ -283,7 +289,7 @@ export function snapPoint(plan: Plan, level: number, raw: Point, options: { from
       }
     }
   }
-  const onWall = nearestWall(plan, level, raw, reach, exclude)
+  const onWall = nearestWall(plan, level, raw, wallReach, exclude)
   if (onWall) {
     const length = wallLength(onWall.wall)
     const offset = Math.max(0, Math.min(length, snapTo(onWall.offset, GRID)))
@@ -408,9 +414,92 @@ export const defaultWall = (level: number, a: Point, b: Point): ObjectRecord => 
   finish2: finishIndex('drywall-white', 'drywall-white'),
 })
 
+/** The usual width of an entry door of this style: pairs, patio doors, sidelights and bi-folds are wider. */
+export function doorWidth(style: number): number {
+  if (style === DoorStyle.French || style === DoorStyle.Sliding) return 1.8
+  if (style === DoorStyle.Sidelights) return 1.7
+  if (style === DoorStyle.Bifold) return 1.5
+  return 0.9
+}
+
 export const defaultOpening = (kind: number, host: number, offset: number, style = 0): ObjectRecord =>
   kind === ObjectKind.Door
     ? style >= DoorStyle.GarageRaised
       ? { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [2.75, 2.15, 0], finish: finishIndex('trim-white', 'trim-white') }
-      : { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [style === DoorStyle.French || style === DoorStyle.Sliding ? 1.8 : 0.9, 2.1, 0], finish: finishIndex('wood-oak', 'wood-oak') }
+      : { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [doorWidth(style), 2.1, 0], finish: finishIndex('wood-oak', 'wood-oak') }
     : { ...emptyRecord(ObjectKind.Window), host, style, position: [offset, 0.9, 0], size: [1.2, 1.2, 0], finish: finishIndex('trim-white', 'trim-white') }
+
+/** Walls further apart than this across their line, or turned more than about a degree, never merge. */
+const MERGE_ACROSS = 0.06
+const MERGE_TURN = 0.02
+const MERGE_OVERLAP = 0.05
+
+/** Whether two walls lie on one line and share more than a few centimetres of it. */
+export function wallsOverlap(first: ObjectRecord, second: ObjectRecord): boolean {
+  if (first.level !== second.level) return false
+  const length = wallLength(first)
+  const other = wallLength(second)
+  if (length < 1e-6 || other < 1e-6) return false
+  const dx = (first.b[0] - first.a[0]) / length
+  const dz = (first.b[1] - first.a[1]) / length
+  const ox = (second.b[0] - second.a[0]) / other
+  const oz = (second.b[1] - second.a[1]) / other
+  if (Math.abs(dx * oz - dz * ox) > MERGE_TURN) return false
+  const across = Math.max(MERGE_ACROSS, Math.min(first.thickness, second.thickness) / 2)
+  const along: number[] = []
+  for (const end of [second.a, second.b]) {
+    const rx = end[0] - first.a[0]
+    const rz = end[1] - first.a[1]
+    if (Math.abs(rx * dz - rz * dx) > across) return false
+    along.push(rx * dx + rz * dz)
+  }
+  return Math.min(length, Math.max(...along)) - Math.max(0, Math.min(...along)) > MERGE_OVERLAP
+}
+
+/** What merging overlapping walls changes: the wall kept (stretched over all of them), the walls removed, and what they held, moved onto it. */
+export type WallMerge = { keep: ObjectRecord; remove: number[]; moved: ObjectRecord[] }
+
+/**
+ * Walls drawn over one another on the same line become one wall: the oldest of them is stretched to cover them all, and the
+ * doors, windows, wall items and decks on the others move onto it where they stood. Null when `wallId` overlaps no other wall.
+ */
+export function mergeOverlaps(plan: Plan, wallId: number): WallMerge | null {
+  const start = plan.walls.find((wall) => wall.id === wallId)
+  if (!start) return null
+  const group = [start]
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const wall of plan.walls) {
+      if (group.includes(wall) || !group.some((member) => wallsOverlap(member, wall))) continue
+      group.push(wall)
+      grew = true
+    }
+  }
+  if (group.length < 2) return null
+  const keep = group.reduce((oldest, wall) => (wall.id < oldest.id ? wall : oldest))
+  const length = wallLength(keep)
+  const d: Point = [(keep.b[0] - keep.a[0]) / length, (keep.b[1] - keep.a[1]) / length]
+  const along = (point: Point) => (point[0] - keep.a[0]) * d[0] + (point[1] - keep.a[1]) * d[1]
+  let low = 0
+  let high = length
+  for (const wall of group) for (const end of [wall.a, wall.b]) {
+    low = Math.min(low, along(end))
+    high = Math.max(high, along(end))
+  }
+  const a: Point = [round(keep.a[0] + d[0] * low), round(keep.a[1] + d[1] * low)]
+  const b: Point = [round(keep.a[0] + d[0] * high), round(keep.a[1] + d[1] * high)]
+  const ids = new Set(group.map((wall) => wall.id))
+  const moved: ObjectRecord[] = []
+  for (const record of plan.records) {
+    if (!record.host || !ids.has(record.host)) continue
+    if (record.kind !== ObjectKind.Door && record.kind !== ObjectKind.Window && record.kind !== ObjectKind.Item && record.kind !== ObjectKind.Deck) continue
+    const host = group.find((wall) => wall.id === record.host)!
+    const hostLength = wallLength(host) || 1
+    const hd: Point = [(host.b[0] - host.a[0]) / hostLength, (host.b[1] - host.a[1]) / hostLength]
+    const point: Point = [host.a[0] + hd[0] * record.position[0], host.a[1] + hd[1] * record.position[0]]
+    const reversed = hd[0] * d[0] + hd[1] * d[1] < 0
+    const side = record.kind === ObjectKind.Item || record.kind === ObjectKind.Deck ? (reversed ? -record.position[2] : record.position[2]) : record.position[2]
+    moved.push({ ...record, size: [...record.size], a: [...record.a], b: [...record.b], host: keep.id, position: [round(along(point) - low), record.position[1], side] })
+  }
+  return { keep: { ...keep, size: [...keep.size], a, b }, remove: group.filter((wall) => wall !== keep).map((wall) => wall.id), moved }
+}

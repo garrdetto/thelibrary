@@ -1,5 +1,5 @@
 import type { Engine, RoomLabel } from '../wasm/Engine'
-import { ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
+import { FIRST_GARAGE_STYLE, ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
 import { deckOnWall, isDeck } from './deck'
@@ -16,6 +16,7 @@ import {
   endsAt,
   fitOpeningOffset,
   levelElevation,
+  mergeOverlaps,
   parsePlan,
   projectOnWall,
   projectToScreen,
@@ -139,6 +140,7 @@ export class BuildEditor {
         this.measure = measure
       },
       inRoom: (level, point) => this.engine.ceiling(level, point[0], point[1]) !== null,
+      mergeWalls: (ids) => this.mergeWalls(ids),
     })
 
     this.placer = new ItemPlacer({
@@ -183,6 +185,11 @@ export class BuildEditor {
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerup', this.onPointerUp)
     canvas.addEventListener('pointercancel', this.onPointerCancel)
+    // The see-through door or window preview stays on the canvas: it goes when the pointer leaves or anything else is used.
+    canvas.addEventListener('pointerleave', () => this.tools.clearGhost())
+    document.addEventListener('pointerdown', (event) => {
+      if (event.target !== canvas) this.tools.clearGhost()
+    }, { capture: true })
     canvas.addEventListener('dblclick', () => this.tools.finish())
     canvas.addEventListener('keydown', this.onCanvasKey, { capture: true })
     window.addEventListener('keydown', this.onGlobalKey)
@@ -288,6 +295,11 @@ export class BuildEditor {
     this.selection = object
     // The next path drawn is made like the last one chosen.
     if (isPath(object)) this.tools.pathSettings = settingsOf(object)
+    // The next door, garage door or window placed is made like this one.
+    if (isOpening(object)) {
+      const tool = object.kind === ObjectKind.Window ? 'window' : object.style >= FIRST_GARAGE_STYLE ? 'garage' : 'door'
+      this.tools.openings[tool] = { style: object.style, size: [object.size[0], object.size[1]], sill: object.position[1], finish: object.finish }
+    }
     this.buttons.rotate.disabled = !turns(object)
     this.buttons.rotate.textContent = onWall(object) && !isOpening(object) ? 'Other side' : 'Rotate 15°'
     this.buttons.rotate.hidden = !turns(object)
@@ -311,6 +323,24 @@ export class BuildEditor {
     this.planCache = parsePlan(this.engine.serialize()) ?? emptyPlan
     this.planRevision = this.doc.revision
     return this.planCache
+  }
+
+  /**
+   * Inside an open edit: every wall in `ids` that lies over another wall on the same line merges with it into one wall, so
+   * overlapping walls never stack. Returns how many walls were merged away.
+   */
+  mergeWalls(ids: number[]): number {
+    let merged = 0
+    for (const id of ids) {
+      const merge = mergeOverlaps(this.plan(), id)
+      if (!merge) continue
+      this.engine.update(merge.keep)
+      for (const record of merge.moved) this.engine.update(record)
+      for (const removed of merge.remove) this.engine.remove(removed)
+      this.engine.flush()
+      merged += merge.remove.length
+    }
+    return merged
   }
 
   private createNow(record: ObjectRecord): number {
@@ -549,7 +579,7 @@ export class BuildEditor {
     }
     // Touch keeps tap-to-place, so one finger still orbits and two still pinch while a drawing tool is on.
     if (this.tools.active && this.tools.draggable && !this.placer.active && event.pointerType !== 'touch') {
-      // Drawing tools take the left button for themselves: a drag draws instead of orbiting (Ctrl-drag or the middle button orbits).
+      // Drawing tools take the left button for themselves: a drag draws instead of orbiting (right-drag or Ctrl-drag orbits).
       event.stopImmediatePropagation()
       event.preventDefault()
       this.canvas.focus({ preventScroll: true })
@@ -755,6 +785,7 @@ export class BuildEditor {
       this.releasePointer(drag.pointerId)
       this.drag = null
       if (drag.active) {
+        if (drag.original.kind === ObjectKind.Wall) this.mergeWalls(drag.moves.map((move) => move.record.id))
         this.engine.commit()
         this.engine.flush()
         this.hooks.announce(drag.node ? 'Corner moved.' : 'Moved.')
@@ -880,6 +911,7 @@ export class BuildEditor {
   }
 
   private onGlobalKey = (event: KeyboardEvent) => {
+    this.tools.clearGhost()
     if (event.key === 'Escape' && this.placer.active) {
       // Placement may start from a catalog button, which keeps the focus; Escape stops it wherever the focus is.
       event.preventDefault()
@@ -1039,6 +1071,7 @@ export class BuildEditor {
 
   /** Applies an inspector change. A path's width, paving and edging apply to every path joined to it, as one step. */
   private applyInspector(record: ObjectRecord) {
+    this.tools.clearGhost()
     const before = this.selection
     if (!isPath(record) || !before || before.id !== record.id) {
       this.engine.update(record)

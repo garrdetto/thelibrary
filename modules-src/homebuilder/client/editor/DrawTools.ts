@@ -27,7 +27,12 @@ export type ToolHost = {
   measure: (measure: Measure | null) => void
   /** Whether a plan point is inside a room on a level (the house a deck must stay out of). */
   inRoom: (level: number, point: Point) => boolean
+  /** Inside the open edit, merges each of these walls with any wall it overlaps on the same line; returns how many merged away. */
+  mergeWalls: (ids: number[]) => number
 }
+
+/** The door, garage door or window a tool places next: the last style and size chosen in the panel for that tool. */
+export type OpeningTemplate = { style: number; size: [number, number]; sill: number; finish: number }
 
 /** How far a free deck's first corner may be from a wall for the deck to line up with that wall. */
 const DECK_ALIGN_REACH = 2
@@ -48,9 +53,9 @@ const toolHints: Record<ToolName, string> = {
   select: '',
   wall: 'Wall: press and drag to draw one wall, or click corner by corner. Enter or double-click finishes, Escape stops. Alt turns off snapping.',
   room: 'Room: drag from one corner to the opposite one, or click both corners. Escape stops.',
-  door: 'Door: click a wall to put a door in it. Choose its style in the panel.',
-  garage: 'Garage door: click a wall to put a garage door in it. Choose its style in the panel.',
-  window: 'Window: click a wall to put a window in it. Choose its style in the panel.',
+  door: 'Door: point at a wall to see the door there, click to put it in. Choose its style in the panel; the next door is made the same.',
+  garage: 'Garage door: point at a wall to see the garage door there, click to put it in. Choose its style in the panel.',
+  window: 'Window: point at a wall to see the window there, click to put it in. Choose its style in the panel; the next window is made the same.',
   dormer: 'Dormer: click a roof slope where the dormer\'s front wall should stand. It gets a window; size and pitch are in the panel.',
   deck: 'Deck: drag out from the face of a wall for a deck on a ledger there, or across open ground for a free-standing one (clicking both corners works too). Decks stop at the house and line up with angled walls. Escape stops.',
   path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
@@ -79,6 +84,10 @@ export class DrawTools {
   /** New paths are made of this (the last path chosen or a preset), and run as smooth curves when `curved`. */
   pathSettings: PathSettings = defaultPathSettings()
   curved = false
+  /** What each opening tool places next, set from the last door, garage door or window chosen. */
+  openings: Partial<Record<'door' | 'garage' | 'window', OpeningTemplate>> = {}
+  /** True while the preview is only a see-through opening under the pointer, not a piece being drawn. */
+  private ghost = false
 
   constructor(private readonly host: ToolHost) {}
 
@@ -89,6 +98,11 @@ export class DrawTools {
   /** True while a preview transaction is open. */
   get busy() {
     return this.preview.length > 0
+  }
+
+  /** True while a see-through opening follows the pointer. */
+  get ghosting() {
+    return this.ghost && this.busy
   }
 
   /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
@@ -130,7 +144,7 @@ export class DrawTools {
 
   /** Drops the preview and any half-drawn chain. Returns whether there was one. */
   cancel(): boolean {
-    const had = this.busy || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
+    const had = (this.busy && !this.ghost) || this.segmentStart !== null || this.corner !== null || this.deckStart !== null || this.pathPoints.length > 0
     this.dropPreview()
     this.pathPoints = []
     this.pathPlaced = []
@@ -186,8 +200,15 @@ export class DrawTools {
   private dropPreview() {
     if (!this.preview.length) return
     this.preview = []
+    if (this.ghost) this.host.engine.setGhost(0)
+    this.ghost = false
     this.host.engine.cancel()
     this.host.engine.flush()
+  }
+
+  /** Takes the see-through opening off the wall (the pointer left the wall or the view). */
+  clearGhost() {
+    if (this.ghost) this.dropPreview()
   }
 
   /** Opens the preview transaction with these objects, or updates the open one. */
@@ -222,6 +243,8 @@ export class DrawTools {
     const placed = this.preview
     if (!placed.length) return placed
     this.preview = []
+    if (this.ghost) this.host.engine.setGhost(0)
+    this.ghost = false
     this.host.engine.commit()
     this.host.engine.flush()
     return placed
@@ -269,18 +292,20 @@ export class DrawTools {
     }
     if (distance(start, snap.point) < MIN_WALL) return
     this.hoverWall(ground, free)
+    const merged = this.preview.length ? this.host.mergeWalls(this.preview.map((record) => record.id)) : 0
     const placed = this.commitPreview()
     if (!placed.length) return
     const length = distance(start, snap.point)
+    const joined = merged ? ' It runs on as one wall with the wall it overlaps.' : ''
     const closed = this.chainStart !== null && distance(snap.point, this.chainStart) <= JOIN_TOLERANCE
     if (closed) {
       this.cancel()
-      this.host.announce(`Wall added, ${length.toFixed(2)} m. The walls close a loop.`)
+      this.host.announce(`Wall added, ${length.toFixed(2)} m. The walls close a loop.${joined}`)
       return
     }
     this.previous = start
     this.segmentStart = snap.point
-    this.host.announce(`Wall added, ${length.toFixed(2)} m.`)
+    this.host.announce(`Wall added, ${length.toFixed(2)} m.${joined}`)
   }
 
   private roomWalls(a: Point, b: Point): ObjectRecord[] {
@@ -321,11 +346,12 @@ export class DrawTools {
     const depth = Math.abs(snap.point[1] - corner[1])
     if (width < MIN_WALL || depth < MIN_WALL) return
     this.hoverRoom(ground, free)
+    const merged = this.preview.length ? this.host.mergeWalls(this.preview.map((record) => record.id)) : 0
     if (!this.commitPreview().length) return
     this.corner = null
     this.host.measure(null)
     this.host.status(toolHints.room)
-    this.host.announce(`Room walls added, ${width.toFixed(2)} × ${depth.toFixed(2)} m.`)
+    this.host.announce(`Room walls added, ${width.toFixed(2)} × ${depth.toFixed(2)} m.${merged ? ` ${merged === 1 ? 'One wall' : `${merged} walls`} joined the walls already there.` : ''}`)
   }
 
   private hostWall(ground: Point | null, hit: PickHit | null): { wall: ObjectRecord; offset: number } | null {
@@ -343,24 +369,59 @@ export class DrawTools {
     return near ? { wall: near.wall, offset: near.offset } : null
   }
 
+  /** The opening this tool would place in `wall` at `offset`, made like the last one chosen for the tool. */
+  private openingFor(wall: ObjectRecord, offset: number): ObjectRecord {
+    const tool = this.tool === 'garage' ? 'garage' : this.tool === 'window' ? 'window' : 'door'
+    const kind = tool === 'window' ? ObjectKind.Window : ObjectKind.Door
+    const template = this.openings[tool]
+    const record = defaultOpening(kind, wall.id, 0, template?.style ?? (tool === 'garage' ? DoorStyle.GarageRaised : 0))
+    if (template) {
+      record.size = [template.size[0], template.size[1], 0]
+      record.position[1] = template.sill
+      record.finish = template.finish
+    }
+    if (kind === ObjectKind.Door) record.size[1] = Math.min(record.size[1], Math.max(0.5, wall.size[1] - 0.3))
+    else record.position[1] = Math.max(0, Math.min(record.position[1], wall.size[1] - record.size[1] - 0.1))
+    record.position[0] = fitOpeningOffset(wall, offset, record.size[0])
+    return record
+  }
+
   private hoverOpening(ground: Point | null, hit: PickHit | null) {
     const found = this.hostWall(ground, hit)
     const name = this.tool === 'door' ? 'door' : this.tool === 'garage' ? 'garage door' : 'window'
-    this.host.status(found ? `Click to put a ${name} in wall #${found.wall.id}.` : toolHints[this.tool])
+    if (!found) {
+      this.clearGhost()
+      this.host.status(toolHints[this.tool])
+      return
+    }
+    // A half see-through preview of the opening follows the pointer along the wall; clicking keeps it.
+    if (this.busy && !this.ghost) this.dropPreview()
+    const record = this.openingFor(found.wall, found.offset)
+    const shown = this.host.engine.quietly(() => this.showPreview([record]))
+    if (shown) {
+      this.ghost = true
+      this.host.engine.setGhost(this.preview[0].id)
+      this.host.engine.flush()
+    }
+    this.host.status(`Click to put the ${name} in wall #${found.wall.id}. Escape stops.`)
   }
 
   private clickOpening(ground: Point | null, hit: PickHit | null) {
     const found = this.hostWall(ground, hit)
-    const kind = this.tool === 'window' ? ObjectKind.Window : ObjectKind.Door
     const name = this.tool === 'door' ? 'Door' : this.tool === 'garage' ? 'Garage door' : 'Window'
     if (!found) {
+      this.clearGhost()
       this.host.announce(`${name}s go in a wall. Click on a wall.`)
       return
     }
-    const record = defaultOpening(kind, found.wall.id, 0, this.tool === 'garage' ? DoorStyle.GarageRaised : 0)
-    if (this.tool === 'garage') record.size[1] = Math.min(record.size[1], Math.max(0.5, found.wall.size[1] - 0.3))
-    record.position[0] = fitOpeningOffset(found.wall, found.offset, record.size[0])
-    const id = this.host.createNow(record)
+    const record = this.openingFor(found.wall, found.offset)
+    let id = 0
+    if (this.ghost && this.busy) {
+      this.showPreview([record])
+      id = this.commitPreview()[0]?.id ?? 0
+    } else {
+      id = this.host.createNow(record)
+    }
     if (!id) return
     this.host.select(id)
     this.host.announce(`${name} added, ${round(record.size[0])} m wide.`)

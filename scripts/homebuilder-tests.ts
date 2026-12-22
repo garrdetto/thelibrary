@@ -650,3 +650,43 @@ test('roof features parse and dormers sit on the slope below the ridge', () => {
   assert.equal(dormerOn(gable, [1, 5.45, 0.5], normal), null)
   assert.equal(dormerOn(gable, [1, 3.7, 3], [0, 1, 0]), null)
 })
+
+test('overlapping walls on one line merge into one wall and keep what they hold', async () => {
+  const { mergeOverlaps, wallsOverlap } = await import('../modules-src/homebuilder/client/editor/plan')
+  const wall = (id: number, a: number[], b: number[]) => ({ id, kind: 'wall', level: 0, a, b, height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' })
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [
+    wall(1, [0, 0], [6, 0]),
+    wall(2, [8, 0.03], [4, 0.03]),
+    wall(3, [6, 0], [6, 4]),
+    wall(4, [0, 1], [6, 1]),
+    { id: 5, kind: 'window', host: 2, offset: 1, sill: 0.9, width: 1, height: 1.2, finish: 'trim-white', style: 'casement' },
+  ] }))!
+  const [first, second, corner, parallel] = plan.walls
+  assert.ok(wallsOverlap(first, second))
+  assert.ok(!wallsOverlap(first, corner))
+  assert.ok(!wallsOverlap(first, parallel))
+  // Touching end to end is a joint, not an overlap.
+  assert.ok(!wallsOverlap(first, { ...second, a: [6, 0], b: [9, 0] }))
+  const merge = mergeOverlaps(plan, 2)!
+  assert.equal(merge.keep.id, 1)
+  assert.deepEqual(merge.keep.a, [0, 0])
+  assert.deepEqual(merge.keep.b, [8, 0])
+  assert.deepEqual(merge.remove, [2])
+  // The window stood 1 m from wall 2's start at x = 8, so it stays at x = 7 on the merged wall.
+  assert.equal(merge.moved.length, 1)
+  assert.equal(merge.moved[0].host, 1)
+  assert.equal(merge.moved[0].position[0], 7)
+  assert.equal(mergeOverlaps(plan, 3), null)
+})
+
+test('wall ends snap from farther away, but never back to the corner being drawn from', async () => {
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [
+    { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [4, 0], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+  ] }))!
+  const near = snapPoint(plan, 0, [4.45, 0.3])
+  assert.equal(near.kind, 'end')
+  assert.deepEqual(near.point, [4, 0])
+  const short = snapPoint(plan, 0, [4, 0.4], { from: [4, 0] })
+  assert.notEqual(short.kind, 'end')
+  assert.ok(Math.hypot(short.point[0] - 4, short.point[1]) > 0.3)
+})
