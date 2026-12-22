@@ -152,7 +152,7 @@ export async function createEngineSetup(canvas: HTMLCanvasElement, shadowMapSize
   sky.groundColor = new Color3(0.4, 0.37, 0.29)
   sky.specular = Color3.Black()
 
-  const shadowLayers = cascaded ? createCascadedShadows(scene, sun, shadowMapSize, camera) : createShadowLayers(scene, sun, shadowMapSize)
+  const shadowLayers = cascaded ? createCascadedShadows(scene, sun, shadowMapSize) : createShadowLayers(scene, sun, shadowMapSize)
   const shadows = shadowLayers.shadows
 
   const pipeline = new DefaultRenderingPipeline('grade', true, scene, [camera])

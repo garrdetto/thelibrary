@@ -12,7 +12,6 @@
  * The casters are redrawn every frame, so the lists handed in should stay near the player (Game's
  * `SHADOW_CASTER_REACH`, the town's merged proxies per cell).
  */
-import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { CascadedShadowGenerator } from '@babylonjs/core/Lights/Shadows/cascadedShadowGenerator'
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
@@ -42,13 +41,8 @@ const REFREEZE_FRAMES = 90
 
 export const CASCADE_DEFAULTS: CascadeOptions = { reach: 240, cascades: 3 }
 
-/**
- * `camera` is the player's view. The cascades are split from it even while another camera renders (the sky cube that
- * lights the town's PBR, the tailor's garment paint): split from such a camera they could come out degenerate, and a
- * shadow lookup with them can turn a whole baked texture black.
- */
-export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size: number, camera: Camera, options: CascadeOptions = CASCADE_DEFAULTS): ShadowLayers {
-  const csm = new CascadedShadowGenerator(size, sun, undefined, camera)
+export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size: number, options: CascadeOptions = CASCADE_DEFAULTS): ShadowLayers {
+  const csm = new CascadedShadowGenerator(size, sun)
   csm.numCascades = Math.max(2, Math.min(4, Math.round(options.cascades)))
   csm.shadowMaxZ = options.reach
   csm.lambda = 0.82
@@ -75,7 +69,8 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
   const boxMax = new Vector3()
   const box = new BoundingInfo(boxMin, boxMax)
   scene.onBeforeRenderObservable.add(() => {
-    const eye = camera.globalPosition
+    const eye = scene.activeCamera?.globalPosition
+    if (!eye) return
     const r = options.reach + CASTER_MARGIN
     boxMin.set(eye.x - r, eye.y - CASTER_BELOW, eye.z - r)
     boxMax.set(eye.x + r, eye.y + CASTER_ABOVE, eye.z + r)
