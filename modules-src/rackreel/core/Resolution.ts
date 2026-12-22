@@ -48,15 +48,32 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
   let high = 0
   const state = { lines: 0, scale: 1 }
 
-  const apply = () => {
+  // A new scaling level resizes the canvas. On WebGPU, a resize in the middle of a frame destroys the canvas texture
+  // that frame is drawing to, and Chrome then drops the whole frame's GPU work, including one-off jobs such as
+  // expanding the lighting lookup table of the PBR materials or painting a garment, which leaves them black for the
+  // whole visit. So a change asked for during a frame waits for the start of the next one.
+  let pending = Number.NaN
+  const setLevel = (level: number) => {
+    if (Math.abs(level - engine.getHardwareScalingLevel()) > 1e-4) engine.setHardwareScalingLevel(level)
+  }
+  engine.onBeginFrameObservable.add(() => {
+    if (Number.isNaN(pending)) return
+    const level = pending
+    pending = Number.NaN
+    setLevel(level)
+  })
+  const apply = (now = false) => {
     const cssLines = canvas.clientHeight || window.innerHeight || 720
     const lines = renderLines(cssLines, window.devicePixelRatio || 1, cap, slow)
     const level = cssLines / lines
     state.lines = Math.round(lines)
     state.scale = level
-    if (Math.abs(level - engine.getHardwareScalingLevel()) > 1e-4) engine.setHardwareScalingLevel(level)
+    if (now) {
+      pending = Number.NaN
+      setLevel(level)
+    } else pending = level
   }
-  apply()
+  apply(true)
 
   return {
     get lines() {
@@ -66,7 +83,7 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
       return state.scale
     },
     pinned: pinnedLines > 0,
-    refit: apply,
+    refit: () => apply(true),
     setCap(lines) {
       if (pinnedLines) return
       low = high = 0
