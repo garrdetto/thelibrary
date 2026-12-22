@@ -10,6 +10,7 @@ import { spills } from '@/lib/excel/functions'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import type { Selection, Workbench } from './useWorkbench'
 import { RuleSwatch } from './RuleSwatch'
+import { GoToBox } from './SelectionTools'
 
 type Props = { bench: Workbench; editRequest: number; onAsk: (task: ExcelTask, focus: ExcelFocus) => void; onGo: (sheet: string, ref: string) => void }
 
@@ -74,7 +75,7 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
     : { kind: 'cell', sheet: sheet.name, cell: cellName(selection.row, selection.col), formula: changed && draft.trim().startsWith('=') ? draft.trim().slice(1) : cell?.formula ?? null }
 
   return <div className="xw-fbar">
-    <div className="xw-addr" aria-label="Selected cell">{address}</div>
+    <GoToBox bench={bench}/>
     <textarea ref={input} className="xw-ftext" value={draft} rows={Math.min(10, Math.max(1, draft.split('\n').length))} spellCheck={false} aria-label={`Formula in ${address}`}
       placeholder={valueOnly ? 'This cell holds a typed value. Type a formula starting with = to replace it.' : 'Type a formula starting with =, or ask the AI to write one'} disabled={Boolean(inArray)}
       onChange={event => { setDraft(event.target.value); setCaret(event.target.selectionStart); setHideSuggest(false); setPick(0) }}

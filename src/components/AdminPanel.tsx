@@ -24,7 +24,6 @@ const MusicLibrary = lazy<ComponentType<{ onOpenPerson: (id: string) => void }>>
 const TrackBuilder = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/TrackBuilder'))
 const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/PcImages'))
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
-const ExcelWorkbench = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/excel/ExcelWorkbench'))
 const QuarrySettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarrySettings'))
 const ModuleControl = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ModuleControl'))
 
@@ -45,7 +44,7 @@ const sections = [
   { id: 'people', area: 'site', group: 'Accounts', label: 'People & permissions', icon: Users, title: 'People & permissions', blurb: 'Click anyone to choose what they can use and see: studios, the music player, Axiom Radar and modules you have hidden from everyone else. Passwords are never shown; reset one if someone forgets theirs.' },
   { id: 'music', area: 'site', group: 'Accounts', label: 'Music player', icon: ListMusic, title: 'Music player', blurb: 'Upload MP3s and choose who hears them. People you switch on get a player in the corner, with your tracks and live Wisconsin radio, that keeps playing as they move around the site.' },
   { id: 'pc-images', area: 'site', group: 'Tools', label: 'PC images', icon: Monitor, title: 'Pictures from my PC', blurb: 'Describe a picture and your own PC makes it with your own plans: Claude Code draws it, ChatGPT (through Codex) or Gemini (through Antigravity) makes it, and it comes back to this page. Only the owner can use it.' },
-  { id: 'excel', area: 'site', group: 'Tools', label: 'Excel workbench', icon: FileSpreadsheet, title: 'Excel workbench', blurb: 'Open a workbook right here to edit formulas, conditional formats, named ranges and macros, see how sheets link together, find broken or inconsistent formulas, and get fixes and ideas from AI. The file never leaves your browser; the AI only ever sees formulas, rules and code, never cell values.' },
+  { id: 'excel', area: 'site', group: 'Tools', label: 'Excel workbench', icon: FileSpreadsheet, title: 'Excel workbench', blurb: 'Open a workbook to edit formulas, conditional formats, named ranges and macros, see how sheets link together, find broken or inconsistent formulas, and get fixes and ideas from AI. The file never leaves your browser; the AI only ever sees formulas, rules and code, never cell values. Opens on its own page.' },
   { id: 'image-editor', area: 'site', group: 'Tools', label: 'Image editor', icon: ImageUp, title: 'Image editor', blurb: 'Upload images in bulk, select text to remove, rewrite or fill with Gemini, and save them as numbered files: name1, name2 and on until you change the name.' },
   { id: 'clipart', area: 'site', group: 'Tools', label: 'Clipart generator', icon: Brush, title: 'HD clipart generator', blurb: 'Turn batches of photographs into realistic HD clipart with free Cloudflare Workers AI image-to-image engines (or Gemini), with full style control, a reference image, before-and-after preview and ZIP export.' },
   { id: 'gspro', area: 'site', group: 'Tools', label: 'GSPro Analyzer', icon: LandPlot, title: 'GSPro Analyzer', blurb: 'Stream every GSPro shot live from your simulator PC, save it, and break it down by club with dispersion, gapping and tips. Opens on its own page.' },
@@ -109,6 +108,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
     if (next === 'axiom-radar') { window.location.assign('/axiom-radar'); return }
     if (next === 'gspro') { window.location.assign('/gspro'); return }
     if (next === 'sports-desk') { window.location.assign('/sports-desk'); return }
+    if (next === 'excel') { window.location.assign('/excel'); return }
     if (leave(next)) return
     setSection(next)
     setPerson(null)
@@ -174,7 +174,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'gspro' && <p className="race-loading"><a href="/gspro">Open the GSPro Analyzer</a> It runs on its own page.</p>}
         {section === 'pc-images' && <Suspense fallback={<Loading text="Opening PC images…"/>}><PcImages/></Suspense>}
         {section === 'sports-desk' && <p className="race-loading"><a href="/sports-desk">Open the quant desk</a> It runs on its own page. <a href="/kalshi-pro-analyzer">Kalshi Pro Analyzer</a></p>}
-        {section === 'excel' && <Suspense fallback={<Loading text="Opening the Excel workbench…"/>}><ExcelWorkbench/></Suspense>}
+        {section === 'excel' && <p className="race-loading"><a href="/excel">Open the Excel workbench</a> It runs on its own page.</p>}
         {section === 'image-editor' && <Suspense fallback={<Loading text="Opening the image editor…"/>}><ImageEditor/></Suspense>}
         {section === 'clipart' && <Suspense fallback={<Loading text="Opening the clipart generator…"/>}><ClipartGenerator/></Suspense>}
         {section === 'track-builder' && <Suspense fallback={<Loading text="Opening the track builder…"/>}><TrackBuilder/></Suspense>}
