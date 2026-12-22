@@ -78,6 +78,18 @@ bool readPayload(const RecordView& record, T& out) {
   return true;
 }
 
+/** The traced outline after a command's fixed part, if it carries one. */
+std::vector<glm::vec2> readOutline(const RecordView& record, size_t offset) {
+  std::vector<glm::vec2> outline;
+  if (record.size < offset + 4) return outline;
+  uint32_t count = 0;
+  std::memcpy(&count, record.payload + offset, 4);
+  if (count > kMaxOutlineWire || record.size < offset + 4 + count * 8u) return outline;
+  outline.resize(count);
+  for (uint32_t i = 0; i < count; ++i) std::memcpy(&outline[i], record.payload + offset + 4 + i * 8u, 8);
+  return outline;
+}
+
 }
 
 App::App() : commands_(kCommandBytes), events_(kEventBytes) {
@@ -194,9 +206,13 @@ void App::applyCommands() {
         CreateObjectCommand command;
         if (!readPayload(record, command)) return;
         doc::EditStatus status = doc::EditStatus::Ok;
-        const doc::ObjectId id = editor_.create(fromRecord(command.object), &status);
+        doc::Object object = fromRecord(command.object);
+        object.outline = readOutline(record, sizeof(CreateObjectCommand));
+        const doc::ObjectId id = editor_.create(object, &status);
         if (status != doc::EditStatus::Ok) {
-          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit." : refusal(command.object.kind));
+          reportRejected(status, status == doc::EditStatus::Full ? "The project has reached its object limit."
+                                 : object.outline.empty()             ? refusal(command.object.kind)
+                                                                      : "The project has too many traced deck corners.");
           return;
         }
         CreatedEvent created{command.tag, id};
@@ -207,9 +223,14 @@ void App::applyCommands() {
         ObjectRecord command;
         if (!readPayload(record, command)) return;
         doc::Object object = fromRecord(command);
+        object.outline = readOutline(record, sizeof(ObjectRecord));
         if (const doc::Object* current = editor_.document().find(object.id)) object.name = current->name;
         const doc::EditStatus status = editor_.update(object);
-        if (status != doc::EditStatus::Ok) reportRejected(status, status == doc::EditStatus::Rejected ? refusal(command.kind) : "That object no longer exists.");
+        if (status != doc::EditStatus::Ok) {
+          reportRejected(status, status != doc::EditStatus::Rejected ? "That object no longer exists."
+                                 : object.outline.empty()               ? refusal(command.kind)
+                                                                        : "The project has too many traced deck corners.");
+        }
         break;
       }
       case CommandType::DeleteObject: {
@@ -342,7 +363,12 @@ void App::emitObject(doc::ObjectId id) {
   const doc::Object* object = editor_.document().find(id);
   if (!object) return;
   const ObjectRecord record = toRecord(*object);
-  events_.pushWithText(static_cast<uint16_t>(EventType::ObjectState), &record, sizeof(record), object->name);
+  const uint32_t count = static_cast<uint32_t>(std::min<size_t>(object->outline.size(), kMaxOutlineWire));
+  std::vector<uint8_t> fixed(sizeof(record) + 4 + count * 8u);
+  std::memcpy(fixed.data(), &record, sizeof(record));
+  std::memcpy(fixed.data() + sizeof(record), &count, 4);
+  if (count) std::memcpy(fixed.data() + sizeof(record) + 4, object->outline.data(), count * 8u);
+  events_.pushWithText(static_cast<uint16_t>(EventType::ObjectState), fixed.data(), static_cast<uint16_t>(fixed.size()), object->name);
 }
 
 void App::flush() {

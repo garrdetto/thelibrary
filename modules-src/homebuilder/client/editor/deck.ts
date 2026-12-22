@@ -35,17 +35,45 @@ export function deckDefaults(record: ObjectRecord): ObjectRecord {
   }
 }
 
-const deckRecord = (): ObjectRecord => ({
+/** What a new deck is made of: its decking, its railings and fascia, and the boards' angle. */
+export type DeckSettings = { finish: number; finish2: number; pitch: number }
+
+export type DeckPreset = { label: string; finish: string; railing: string; boards: number }
+
+export const deckPresets: readonly DeckPreset[] = [
+  { label: 'Cedar, white railings', finish: 'deck-cedar', railing: 'trim-white', boards: 0 },
+  { label: 'Cedar, diagonal boards', finish: 'deck-cedar', railing: 'trim-white', boards: 45 },
+  { label: 'Cedar, boards out from the house', finish: 'deck-cedar', railing: 'wood-cedar', boards: 90 },
+  { label: 'Teak oil, black metal railings', finish: 'deck-teak', railing: 'metal-black', boards: 0 },
+  { label: 'Ipe hardwood, bronze railings', finish: 'deck-ipe', railing: 'metal-bronze', boards: 0 },
+  { label: 'Weathered grey, white railings', finish: 'deck-grey', railing: 'trim-white', boards: 0 },
+  { label: 'Composite brown, black railings', finish: 'deck-composite', railing: 'metal-black', boards: 0 },
+  { label: 'Walnut stain, cedar railings', finish: 'wood-walnut', railing: 'wood-cedar', boards: 0 },
+]
+
+export const deckPresetSettings = (preset: DeckPreset): DeckSettings => ({ finish: finishIndex(preset.finish), finish2: finishIndex(preset.railing), pitch: preset.boards })
+export const defaultDeckSettings = (): DeckSettings => deckPresetSettings(deckPresets[0])
+export const deckSettingsOf = (record: ObjectRecord): DeckSettings => ({ finish: record.finish, finish2: record.finish2, pitch: record.pitch })
+
+/** The preset a deck (or the settings for the next one) matches, or -1. */
+export const deckPresetOf = (settings: DeckSettings) =>
+  deckPresets.findIndex((preset) => {
+    const wanted = deckPresetSettings(preset)
+    return wanted.finish === settings.finish && wanted.finish2 === settings.finish2 && Math.abs(wanted.pitch - settings.pitch) < 0.5
+  })
+
+export const deckRecord = (settings: DeckSettings = defaultDeckSettings()): ObjectRecord => ({
   ...emptyRecord(ObjectKind.Deck),
-  finish: finishIndex('deck-cedar'),
-  finish2: finishIndex('trim-white'),
+  finish: settings.finish,
+  finish2: settings.finish2,
+  pitch: settings.pitch,
 })
 
 /**
  * A free deck spanning two corners on the ground. With `yaw` (degrees, as the engine turns free decks) its sides run along
  * that direction instead of square to the lot, so a deck beside an angled wall lines up with it.
  */
-export function freeDeck(a: Point, b: Point, elevation = DEFAULT_DECK_HEIGHT, yaw = 0): ObjectRecord {
+export function freeDeck(a: Point, b: Point, elevation = DEFAULT_DECK_HEIGHT, yaw = 0, settings: DeckSettings = defaultDeckSettings()): ObjectRecord {
   const radians = (yaw * Math.PI) / 180
   const x: Point = [Math.cos(radians), -Math.sin(radians)]
   const z: Point = [Math.sin(radians), Math.cos(radians)]
@@ -57,7 +85,7 @@ export function freeDeck(a: Point, b: Point, elevation = DEFAULT_DECK_HEIGHT, ya
   const sw = Math.sign(dw || 1) * depth * 0.5
   const cx = a[0] + x[0] * su + z[0] * sw
   const cz = a[1] + x[1] * su + z[1] * sw
-  return deckDefaults({ ...deckRecord(), position: [round(cx), elevation, round(cz)], yaw: round(((yaw % 360) + 360) % 360), size: [round(width), 0, round(depth)] })
+  return deckDefaults({ ...deckRecord(settings), position: [round(cx), elevation, round(cz)], yaw: round(((yaw % 360) + 360) % 360), size: [round(width), 0, round(depth)] })
 }
 
 /** The yaw that runs a free deck's sides along a wall (its x axis along the wall), between 0 and 180. */
@@ -90,6 +118,7 @@ export function deckCorners(record: ObjectRecord, plan: Plan): Point[] | null {
   const hw = record.size[0] * 0.5
   const hd = record.size[2] * 0.5
   const at = (u: number, w: number): Point => [centre[0] + x[0] * u + z[0] * w, centre[1] + x[1] * u + z[1] * w]
+  if (record.outline?.length) return record.outline.map((point) => at(point[0], point[1]))
   return [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)]
 }
 
@@ -180,7 +209,7 @@ export function wallSide(wall: ObjectRecord, point: Point): 1 | -1 {
 }
 
 /** A deck on a wall's ledger from `start` (offset along the wall) to the cursor: its width along the wall, depth out from the face. */
-export function ledgerDeck(wall: ObjectRecord, start: number, side: 1 | -1, cursor: Point, keepWidth = 1, keepDepth = 1): ObjectRecord {
+export function ledgerDeck(wall: ObjectRecord, start: number, side: 1 | -1, cursor: Point, keepWidth = 1, keepDepth = 1, settings: DeckSettings = defaultDeckSettings()): ObjectRecord {
   const length = wallLength(wall)
   const projected = projectOnWall(wall, cursor)
   const reached = Math.max(0, Math.min(length, projected.offset))
@@ -194,7 +223,7 @@ export function ledgerDeck(wall: ObjectRecord, start: number, side: 1 | -1, curs
   const out = (across * side - wall.thickness * 0.5) * keepDepth
   const depth = Math.max(DECK_LIMITS.minSide, Math.min(DECK_LIMITS.maxDepth, out))
   return deckDefaults({
-    ...deckRecord(),
+    ...deckRecord(settings),
     host: wall.id,
     level: wall.level,
     position: [round(middle), ledgerHeight(wall.level), side],
@@ -202,8 +231,15 @@ export function ledgerDeck(wall: ObjectRecord, start: number, side: 1 | -1, curs
   })
 }
 
-/** How long the deck side is that stairs leave from (front and back run along the width, left and right along the depth). */
+export const isTraced = (record: ObjectRecord) => isDeck(record) && !!record.outline?.length
+
+/** How long the deck side (or traced edge) is that stairs leave from (front and back run along the width, left and right along the depth). */
 export const stairSideLength = (record: ObjectRecord) => {
+  if (record.outline?.length) {
+    const a = record.outline[record.model - 1]
+    const b = record.outline[record.model % record.outline.length]
+    return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0
+  }
   const side = record.model - 1
   return side === DeckSide.Front || side === DeckSide.Back ? record.size[0] : record.size[2]
 }

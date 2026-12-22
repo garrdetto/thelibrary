@@ -189,6 +189,248 @@ Gap stairGap(const Object& deck, DeckSide side, const Edge& edge) {
 
 bool attached(const Object& deck) { return deck.host != doc::kNoObject; }
 
+/** Edge i of a traced deck's outline, from corner i to corner i + 1 (the outline runs counter-clockwise, so out is to the right). */
+Edge tracedEdge(const Object& deck, size_t i) {
+  const glm::vec2 a = deck.outline[i];
+  const glm::vec2 b = deck.outline[(i + 1) % deck.outline.size()];
+  const float length = glm::distance(a, b);
+  const glm::vec2 dir = length > 1e-6f ? (b - a) / length : glm::vec2(1.0f, 0.0f);
+  return {a, dir, {dir.y, -dir.x}, length};
+}
+
+bool againstHouse(const Object& deck, size_t edge) { return deck.traced() && edge < 32 && (deck.flags & (1u << edge)); }
+
+/** The side or edge the stairs leave from, and where along it; false for none. */
+bool stairRun(const Object& deck, Edge& edge, Gap& gap) {
+  if (deck.model == doc::kNoStairs) return false;
+  if (deck.traced()) {
+    if (deck.model > deck.outline.size()) return false;
+    edge = tracedEdge(deck, deck.model - 1);
+    const float middle = edge.length * 0.5f + deck.a.x;
+    gap = {middle - deck.a.y * 0.5f, middle + deck.a.y * 0.5f, true};
+    return true;
+  }
+  const auto side = static_cast<DeckSide>(deck.model - 1);
+  edge = edgeOf(deck, side);
+  gap = stairGap(deck, side, edge);
+  return gap.open;
+}
+
+/** Whether the stairs' side or edge has a railing along the rest of it. */
+bool stairSideRailed(const Object& deck) {
+  if (deck.traced()) return (deck.style & 1u) && !againstHouse(deck, deck.model - 1);
+  return deck.style & (1u << (deck.model - 1));
+}
+
+/**
+ * The outline moved in by a distance per edge (0 keeps an edge where it is), corners mitred where the moved edges meet. Very
+ * sharp corners would mitre far past the outline; they are cut back to the corner moved square to its first edge.
+ */
+std::vector<glm::vec2> insetRing(const std::vector<glm::vec2>& ring, const std::vector<float>& distance) {
+  const size_t n = ring.size();
+  std::vector<glm::vec2> out(n);
+  float largest = 0.0f;
+  for (const float d : distance) largest = std::max(largest, d);
+  for (size_t i = 0; i < n; ++i) {
+    const size_t before = (i + n - 1) % n;
+    const glm::vec2 d0 = glm::normalize(ring[i] - ring[before]);
+    const glm::vec2 d1 = glm::normalize(ring[(i + 1) % n] - ring[i]);
+    const glm::vec2 in0(-d0.y, d0.x);
+    const glm::vec2 in1(-d1.y, d1.x);
+    const glm::vec2 p0 = ring[before] + in0 * distance[before];
+    const glm::vec2 p1 = ring[i] + in1 * distance[i];
+    glm::vec2 corner;
+    if (!geom::intersectLines(p0, d0, p1, d1, corner) || glm::distance(corner, ring[i]) > 4.0f * largest + 0.01f) corner = ring[i] + in1 * distance[i];
+    out[i] = corner;
+  }
+  return out;
+}
+
+/** Where a line through the outline at `across` (measured along `normal`) runs inside it, as spans along `axis`. */
+std::vector<glm::vec2> spans(const std::vector<glm::vec2>& ring, glm::vec2 axis, glm::vec2 normal, float across) {
+  std::vector<float> hits;
+  const size_t n = ring.size();
+  for (size_t i = 0; i < n; ++i) {
+    const glm::vec2 a = ring[i];
+    const glm::vec2 b = ring[(i + 1) % n];
+    const float sa = glm::dot(a, normal) - across;
+    const float sb = glm::dot(b, normal) - across;
+    if ((sa < 0.0f) == (sb < 0.0f)) continue;
+    const float t = sa / (sa - sb);
+    hits.push_back(glm::dot(a + (b - a) * t, axis));
+  }
+  std::sort(hits.begin(), hits.end());
+  std::vector<glm::vec2> out;
+  for (size_t i = 0; i + 1 < hits.size(); i += 2) {
+    if (hits[i + 1] - hits[i] > 1e-4f) out.push_back({hits[i], hits[i + 1]});
+  }
+  return out;
+}
+
+/** The spans of a timber `width` wide centred on `across`: only where all of it is inside the outline. */
+std::vector<glm::vec2> fullSpans(const std::vector<glm::vec2>& ring, glm::vec2 axis, glm::vec2 normal, float across, float width) {
+  std::vector<glm::vec2> out = spans(ring, axis, normal, across);
+  for (const float side : {across - width * 0.5f, across + width * 0.5f}) {
+    const std::vector<glm::vec2> edge = spans(ring, axis, normal, side);
+    std::vector<glm::vec2> kept;
+    for (const glm::vec2 span : out) {
+      for (const glm::vec2 other : edge) {
+        const glm::vec2 both(std::max(span.x, other.x), std::min(span.y, other.y));
+        if (both.y - both.x > 0.02f) kept.push_back(both);
+      }
+    }
+    out = std::move(kept);
+  }
+  return out;
+}
+
+/** A timber or trim run between two rings of an outline (corner i to i + 1 on each), from y0 to y1 in the deck's frame. */
+void ringPiece(Context& c, uint32_t finish, const std::vector<glm::vec2>& outer, const std::vector<glm::vec2>& inner, size_t i, float y0, float y1) {
+  const size_t j = (i + 1) % outer.size();
+  const glm::vec2 ring[4] = {outer[i], outer[j], inner[j], inner[i]};
+  // Skip runs folded over by a sharp corner (their inner side would cross the outer one).
+  const glm::vec2 along = outer[j] - outer[i];
+  if (glm::dot(along, inner[j] - inner[i]) <= 0.0f || glm::dot(along, along) < 1e-6f) return;
+  std::array<glm::vec3, 8> p;
+  for (int k = 0; k < 4; ++k) {
+    p[k] = c.f.world(ring[k].x, y0, ring[k].y);
+    p[4 + k] = c.f.world(ring[k].x, y1, ring[k].y);
+  }
+  const glm::vec2 dir = glm::normalize(along);
+  c.meshes[finish].solid(p, c.axisX() * dir.x + c.axisZ() * dir.y, c.shift());
+}
+
+void buildTracedBoards(Context& c) {
+  const Object& d = c.deck;
+  const std::vector<glm::vec2>& outline = d.outline;
+  const float top = c.f.elevation;
+  const float angle = glm::radians(d.pitch);
+  const glm::vec2 along(std::cos(angle), std::sin(angle));
+  const glm::vec2 across(-along.y, along.x);
+  const std::vector<std::array<uint32_t, 3>> triangles = geom::triangulate(outline);
+  float lo = 1e9f, hi = -1e9f, tlo = 1e9f, thi = -1e9f;
+  for (const glm::vec2& p : outline) {
+    lo = std::min(lo, glm::dot(p, across));
+    hi = std::max(hi, glm::dot(p, across));
+    tlo = std::min(tlo, glm::dot(p, along));
+    thi = std::max(thi, glm::dot(p, along));
+  }
+  const float pitch = kBoardWidth + kBoardGap;
+  const int count = static_cast<int>(std::ceil((hi - lo) / pitch));
+  const float first = (lo + hi) * 0.5f - (static_cast<float>(count) * pitch - kBoardGap) * 0.5f;
+  const glm::vec3 grain = c.axisX() * along.x + c.axisZ() * along.y;
+  for (int i = 0; i < count; ++i) {
+    const float a = first + static_cast<float>(i) * pitch;
+    const float b = a + kBoardWidth;
+    const float stagger = static_cast<float>(i % 3) * kMaxBoardLength / 3.0f;
+    std::vector<float> cuts;
+    for (float t = tlo - stagger + kMaxBoardLength; t < thi - 0.3f; t += kMaxBoardLength) {
+      if (t > tlo + 0.3f) cuts.push_back(t);
+    }
+    float start = tlo - 1.0f;
+    for (size_t k = 0; k <= cuts.size(); ++k) {
+      const float end = k < cuts.size() ? cuts[k] - kButtGap * 0.5f : thi + 1.0f;
+      // One board length across every triangle of the outline it crosses, its grain continuous from piece to piece.
+      const glm::vec2 shift = c.shift();
+      for (const auto& triangle : triangles) {
+        std::vector<glm::vec2> piece = {outline[triangle[0]], outline[triangle[1]], outline[triangle[2]]};
+        piece = geom::clipHalfPlane(piece, across * a, across);
+        piece = geom::clipHalfPlane(piece, across * b, -across);
+        piece = geom::clipHalfPlane(piece, along * start, along);
+        piece = geom::clipHalfPlane(piece, along * end, -along);
+        if (piece.size() < 3) continue;
+        std::vector<glm::vec3> world;
+        world.reserve(piece.size());
+        for (const glm::vec2& p : piece) world.push_back(c.f.world(p.x, top - kBoardThickness, p.y));
+        c.meshes[c.boards].prism(world, kBoardThickness, grain, shift);
+      }
+      start = k < cuts.size() ? cuts[k] + kButtGap * 0.5f : start;
+    }
+  }
+}
+
+void buildTracedFrame(Context& c) {
+  const Object& d = c.deck;
+  const std::vector<glm::vec2>& outline = d.outline;
+  const size_t n = outline.size();
+  const float top = c.f.elevation - kBoardThickness;
+  const float bottom = top - kJoistDepth;
+  const float rimOut = kBoardOverhang + kFasciaThickness;
+  std::vector<float> fasciaOuter(n), fasciaInner(n), rimOuter(n), rimInner(n);
+  for (size_t i = 0; i < n; ++i) {
+    const bool house = againstHouse(d, i);
+    fasciaOuter[i] = house ? 0.0f : kBoardOverhang;
+    fasciaInner[i] = house ? 0.0f : rimOut;
+    rimOuter[i] = house ? 0.0f : rimOut;
+    rimInner[i] = rimOuter[i] + kJoistWidth;
+  }
+  // Fascia dresses every open edge; against the house a ledger board takes the rim's place.
+  const std::vector<glm::vec2> fo = insetRing(outline, fasciaOuter);
+  const std::vector<glm::vec2> fi = insetRing(outline, fasciaInner);
+  const std::vector<glm::vec2> ro = insetRing(outline, rimOuter);
+  const std::vector<glm::vec2> ri = insetRing(outline, rimInner);
+  for (size_t i = 0; i < n; ++i) {
+    if (!againstHouse(d, i)) ringPiece(c, c.trim, fo, fi, i, bottom - 0.02f, top);
+    ringPiece(c, c.framing, ro, ri, i, bottom, top);
+  }
+
+  const float angle = std::fmod(d.pitch, 180.0f);
+  const bool diagonal = std::abs(angle) > 1.0f && std::abs(angle - 90.0f) > 1.0f && std::abs(angle - 180.0f) > 1.0f;
+  const bool boardsAcross = std::abs(std::cos(glm::radians(d.pitch))) >= std::abs(std::sin(glm::radians(d.pitch)));
+  const bool joistsOut = boardsAcross || diagonal;
+  const float spacing = diagonal ? 0.3f : kJoistSpacing;
+  // Joists run along `run`, set out across `step`; beams run along `step` under them.
+  const glm::vec2 run = joistsOut ? glm::vec2(0.0f, 1.0f) : glm::vec2(1.0f, 0.0f);
+  const glm::vec2 step = joistsOut ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
+  float slo = 1e9f, shi = -1e9f, rlo = 1e9f, rhi = -1e9f;
+  for (const glm::vec2& p : ri) {
+    slo = std::min(slo, glm::dot(p, step));
+    shi = std::max(shi, glm::dot(p, step));
+    rlo = std::min(rlo, glm::dot(p, run));
+    rhi = std::max(rhi, glm::dot(p, run));
+  }
+  const auto timber = [&](uint32_t finish, glm::vec2 axis, float at, float from, float to, float width, float y0, float y1) {
+    const glm::vec2 side(axis.y, axis.x);
+    const glm::vec2 lo = axis * from + side * (at - width * 0.5f);
+    const glm::vec2 hi = axis * to + side * (at + width * 0.5f);
+    c.box(finish, {std::min(lo.x, hi.x), y0, std::min(lo.y, hi.y)}, {std::max(lo.x, hi.x), y1, std::max(lo.y, hi.y)}, c.axisX() * axis.x + c.axisZ() * axis.y);
+  };
+  const int joists = std::max(0, static_cast<int>(std::ceil((shi - slo - kJoistWidth) / spacing)) - 1);
+  for (int i = 1; i <= joists; ++i) {
+    const float t = slo + (shi - slo) * static_cast<float>(i) / static_cast<float>(joists + 1);
+    for (const glm::vec2 span : fullSpans(ri, run, step, t, kJoistWidth)) timber(c.framing, run, t, span.x, span.y, kJoistWidth, bottom, top);
+  }
+
+  const float beamTop = bottom;
+  const float beamBottom = beamTop - kBeamDepth;
+  const float inset = std::min(0.45f, (rhi - rlo) * 0.25f);
+  const float firstBeam = rlo + inset;
+  const float lastBeam = rhi - inset;
+  const int gaps = std::max(1, static_cast<int>(std::ceil((lastBeam - firstBeam) / 3.0f)));
+  for (int i = 0; i <= gaps; ++i) {
+    const float t = firstBeam + (lastBeam - firstBeam) * static_cast<float>(i) / static_cast<float>(gaps);
+    for (const glm::vec2 span : fullSpans(ri, step, run, t, 0.09f)) {
+      if (span.y - span.x < 0.3f) continue;
+      timber(c.framing, step, t, span.x, span.y, 0.09f, beamBottom, beamTop);
+      const float pin = kPostSize * 0.5f + 0.05f;
+      const float length = span.y - span.x - 2.0f * pin;
+      const int bays = length > 0.0f ? std::max(1, static_cast<int>(std::ceil(length / kMaxPostSpacing))) : 0;
+      for (int k = 0; k <= bays; ++k) {
+        const float r = bays ? span.x + pin + length * static_cast<float>(k) / static_cast<float>(bays) : (span.x + span.y) * 0.5f;
+        const glm::vec2 at = step * r + run * t;
+        const float ground = c.ground(at.x, at.y);
+        const float foot = ground + kFootingTop;
+        if (foot > beamBottom - 0.05f) continue;
+        const float h = kPostSize * 0.5f;
+        c.box(c.framing, {at.x - h, foot, at.y - h}, {at.x + h, beamBottom, at.y + h}, kUp);
+        const float g = kFootingSize * 0.5f;
+        c.box(c.concrete, {at.x - g, ground - 0.3f, at.y - g}, {at.x + g, foot, at.y + g}, c.axisX());
+        if (!bays) break;
+      }
+    }
+  }
+}
+
 void buildBoards(Context& c) {
   const Object& d = c.deck;
   const float top = c.f.elevation;
@@ -377,7 +619,60 @@ void railPost(Context& c, glm::vec2 p, float bottom, float top, bool light) {
   c.lights.push_back({c.f.world(p.x, top - 0.05f, p.y), kWarmLight, 0.12f, 4.0f});
 }
 
+/** The guard along one deck edge from a to b (posts at both), opened where the stairs leave it. */
+void guardAlong(Context& c, const Edge& e, bool stairsHere, glm::vec2 a, float length, std::vector<glm::vec2>& posts) {
+  const float base = c.f.elevation;
+  if (length < 0.1f) return;
+  Edge stairEdge;
+  Gap gap;
+  if (stairsHere && stairRun(c.deck, stairEdge, gap) && stairs(c.deck, c.f, c.lot).risers > 0) {
+    const float s0 = glm::dot(a - e.start, e.dir);
+    const float g0 = std::clamp(gap.from - s0, 0.0f, length);
+    const float g1 = std::clamp(gap.to - s0, 0.0f, length);
+    if (g0 > 0.05f) buildGuard(c, a, a + e.dir * g0, base, posts);
+    else posts.push_back(a);
+    if (length - g1 > 0.05f) buildGuard(c, a + e.dir * g1, a + e.dir * length, base, posts);
+    else posts.push_back(a + e.dir * length);
+  } else {
+    buildGuard(c, a, a + e.dir * length, base, posts);
+  }
+}
+
+void placeRailPosts(Context& c, const std::vector<glm::vec2>& posts) {
+  const float base = c.f.elevation;
+  std::vector<glm::vec2> unique;
+  for (const glm::vec2& p : posts) {
+    if (std::none_of(unique.begin(), unique.end(), [&](glm::vec2 q) { return glm::distance(p, q) < 0.05f; })) unique.push_back(p);
+  }
+  const float bottom = base - kBoardThickness - kJoistDepth * 0.6f;
+  for (const glm::vec2& p : unique) railPost(c, p, bottom, base + kRailHeight + 0.06f, c.deck.style & doc::kDeckPostLights);
+}
+
+void buildTracedRailings(Context& c) {
+  const Object& d = c.deck;
+  if (!(d.style & 1u)) return;
+  const size_t n = d.outline.size();
+  // The guard stands on the boards, its posts square in the corners; next to the house its end post stands just off the wall.
+  std::vector<float> inset(n);
+  for (size_t i = 0; i < n; ++i) inset[i] = againstHouse(d, i) ? kRailPostSize * 0.5f + 0.01f : kBoardOverhang + kRailPostSize * 0.5f;
+  const std::vector<glm::vec2> ring = insetRing(d.outline, inset);
+  std::vector<glm::vec2> posts;
+  for (size_t i = 0; i < n; ++i) {
+    if (againstHouse(d, i)) continue;
+    const Edge e = tracedEdge(d, i);
+    const glm::vec2 a = ring[i];
+    const glm::vec2 b = ring[(i + 1) % n];
+    if (glm::dot(b - a, e.dir) <= 0.0f) continue;
+    guardAlong(c, e, d.model == i + 1, a, glm::distance(a, b), posts);
+  }
+  placeRailPosts(c, posts);
+}
+
 void buildRailings(Context& c) {
+  if (c.deck.traced()) {
+    buildTracedRailings(c);
+    return;
+  }
   const Object& d = c.deck;
   const float base = c.f.elevation;
   const bool lights = d.style & doc::kDeckPostLights;
@@ -419,9 +714,9 @@ void buildStairs(Context& c) {
   if (d.model == doc::kNoStairs) return;
   const Stairs run = stairs(d, c.f, c.lot);
   if (run.risers < 1) return;
-  const auto side = static_cast<DeckSide>(d.model - 1);
-  const Edge e = edgeOf(d, side);
-  const Gap gap = stairGap(d, side, e);
+  Edge e;
+  Gap gap;
+  if (!stairRun(d, e, gap)) return;
   const glm::vec2 left = e.start + e.dir * gap.from;
   const glm::vec2 right = e.start + e.dir * gap.to;
   const glm::vec3 out3 = c.axisX() * e.out.x + c.axisZ() * e.out.y;
@@ -520,7 +815,7 @@ void buildStairs(Context& c) {
       const float hb = kBalusterSize * 0.5f;
       c.box(c.trim, {q.x - hb, y + 0.18f, q.y - hb}, {q.x + hb, y + 0.9f - kRailBoard * 1.2f, q.y + hb}, kUp);
     }
-    if (!(c.deck.style & (1u << static_cast<uint32_t>(side)))) {
+    if (!stairSideRailed(c.deck)) {
       c.box(c.trim, {s0.x - h, top - kBoardThickness - kJoistDepth * 0.6f, s0.y - h}, {s0.x + h, top + 0.95f, s0.y + h}, kUp);
     }
   }
@@ -592,10 +887,9 @@ glm::vec2 groundUnder(const doc::Lot& lot, const Frame& f, const Edge& e, float 
 
 Stairs stairs(const Object& deck, const Frame& f, const doc::Lot& lot) {
   Stairs out;
-  if (deck.model == doc::kNoStairs) return out;
-  const auto side = static_cast<DeckSide>(deck.model - 1);
-  const Edge e = edgeOf(deck, side);
-  const Gap gap = stairGap(deck, side, e);
+  Edge e;
+  Gap gap;
+  if (!stairRun(deck, e, gap)) return out;
   const float width = gap.to - gap.from;
   // Try each riser count from the fewest: the first whose landing pad lies low enough for risers of at most kMaxRise, with no
   // part of any tread (nosing included) in the ground on the way down, is the run a builder would choose. The foot is the
@@ -630,8 +924,13 @@ Geometry build(const Object& deck, const Object* wall, const doc::Lot& lot) {
   const Frame f = frame(deck, wall);
   Context c{deck, f, lot, {}, {}, deck.finish, deck.finish2};
   c.seed = hash(deck.id * 7919u + 17u);
-  buildBoards(c);
-  buildFrame(c);
+  if (deck.traced()) {
+    buildTracedBoards(c);
+    buildTracedFrame(c);
+  } else {
+    buildBoards(c);
+    buildFrame(c);
+  }
   buildRailings(c);
   buildStairs(c);
   for (auto& [finish, mesh] : c.meshes.byFinish) {
@@ -648,7 +947,25 @@ Geometry buildSimple(const Object& deck, const Object* wall) {
   Context c{deck, f, flat, {}, {}, deck.finish, deck.finish2};
   const float hw = deck.size.x * 0.5f;
   const float hd = deck.size.z * 0.5f;
-  c.box(c.boards, {-hw, f.elevation - kBoardThickness - kJoistDepth, -hd}, {hw, f.elevation, hd}, c.axisX());
+  if (deck.traced()) {
+    const float y0 = f.elevation - kBoardThickness - kJoistDepth;
+    const float y1 = f.elevation;
+    Mesher mesher = c.meshes[c.boards];
+    const glm::vec3 grain = c.axisX();
+    for (const auto& t : geom::triangulate(deck.outline)) {
+      const glm::vec2 p[3] = {deck.outline[t[0]], deck.outline[t[1]], deck.outline[t[2]]};
+      mesher.triangle(f.world(p[0].x, y1, p[0].y), f.world(p[1].x, y1, p[1].y), f.world(p[2].x, y1, p[2].y), kUp, grain, {0.0f, 0.0f});
+      mesher.triangle(f.world(p[0].x, y0, p[0].y), f.world(p[1].x, y0, p[1].y), f.world(p[2].x, y0, p[2].y), -kUp, grain, {0.0f, 0.0f});
+    }
+    for (size_t i = 0; i < deck.outline.size(); ++i) {
+      const Edge e = tracedEdge(deck, i);
+      const glm::vec2 b = e.start + e.dir * e.length;
+      mesher.quad(f.world(e.start.x, y0, e.start.y), f.world(b.x, y0, b.y), f.world(b.x, y1, b.y), f.world(e.start.x, y1, e.start.y),
+                  c.axisX() * e.out.x + c.axisZ() * e.out.y, grain, {0.0f, 0.0f});
+    }
+  } else {
+    c.box(c.boards, {-hw, f.elevation - kBoardThickness - kJoistDepth, -hd}, {hw, f.elevation, hd}, c.axisX());
+  }
   for (auto& [finish, mesh] : c.meshes.byFinish) {
     if (!mesh.empty()) out.meshes.emplace_back(finish, std::move(mesh));
   }

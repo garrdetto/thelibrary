@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 8;
+constexpr uint32_t kSchemaVersion = 9;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -55,6 +55,10 @@ constexpr float kMaxDeckDepth = 20.0f;
 constexpr float kMinDeckElevation = 0.05f;
 constexpr float kMaxDeckElevation = 6.0f;
 constexpr float kMinStairWidth = 0.6f;
+// A traced deck's outline has at most this many corners, and a document at most kMaxOutlinePoints of them in all (so a full
+// document of decks still fits kMaxDocumentBytes).
+constexpr size_t kMaxDeckOutline = 32;
+constexpr size_t kMaxOutlinePoints = 4000;
 constexpr float kMaxStairWidth = 4.0f;
 // How far past the lot's edge a free deck's centre may stand: as far as a deck on the thickest wall at the lot's edge
 // reaches, so a deck whose wall is deleted keeps its place.
@@ -128,6 +132,10 @@ constexpr uint32_t kRoofFlagMask = kRoofRidgeCaps | kRoofGutters | kRoofDormer |
  *   either free (host 0: position x and z the centre, yawDegrees) or attached by its ledger to a wall (host: position.x the
  *   offset of the ledger's middle along the wall, position.z ±1 for the side it stands out from; level is the wall's).
  *   An attached deck moves with its wall and stands free where it was when the wall is deleted. See doc/Deck.h.
+ *   A free deck may instead be traced: `outline` its corners in its own frame (u along the frame's x axis, w along z, around
+ *   position x and z, turned by yawDegrees), counter-clockwise, at most kMaxDeckOutline; flags bit i set when edge i (corner i to
+ *   corner i + 1) lies against the house (no fascia, railing or stairs there); style bit 0 railings along every other edge; model
+ *   the stairs' edge + 1; size.x and size.z the outline's extents. An outline that is not a simple polygon is dropped.
  * - Path (driveways, walks, patios): centreline a → b on the lot (always on the ground), thickness its width, pitch its bend (the
  *   signed distance the middle of a circular arc bulges to the left of a → b; 0 is straight), finish (paving), style the edging
  *   (PathEdging), finish2 (the edging's finish). It follows the graded ground; paths whose ends meet join round. See doc/Path.h.
@@ -152,6 +160,7 @@ struct Object {
   uint32_t model = 0;
   uint32_t finish3 = 0;
   uint32_t flags = 0;
+  std::vector<glm::vec2> outline;
 
   glm::vec3 centre() const { return position + glm::vec3(0.0f, size.y * 0.5f, 0.0f); }
   bool isOpening() const { return kind == ObjectKind::Door || kind == ObjectKind::Window; }
@@ -160,6 +169,8 @@ struct Object {
   /** Anything that rides on a wall and is refitted when the wall changes: hosted objects and decks attached by a ledger. */
   bool onWall() const { return isHosted() || (kind == ObjectKind::Deck && host != kNoObject); }
   float length() const { return glm::length(b - a); }
+  /** A deck drawn as a traced outline rather than a rectangle. */
+  bool traced() const { return kind == ObjectKind::Deck && !outline.empty(); }
   bool operator==(const Object& other) const;
 };
 

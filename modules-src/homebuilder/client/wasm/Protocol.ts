@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 10
+export const PROTOCOL_VERSION = 11
 
 export const CommandType = {
   SetQuality: 1,
@@ -98,7 +98,9 @@ export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
  * overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits, gutters, window trim) and flags
  * (RoofFlag). Items use model (catalog index), size, level and either
  * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
- * position[1] (height above the floor) and position[2] (±1, the wall's side).
+ * position[1] (height above the floor) and position[2] (±1, the wall's side). A traced deck (free) has `outline`, its corners in
+ * its own frame (u along the yaw's x axis, w along z, around position), counter-clockwise; flags bit i marks edge i (corner i to
+ * i + 1) as against the house; style bit 0 is railings on every other edge, and model is the stairs' edge + 1.
  */
 export type ObjectRecord = {
   id: number
@@ -119,6 +121,7 @@ export type ObjectRecord = {
   model: number
   finish3: number
   flags: number
+  outline?: [number, number][]
 }
 
 export function emptyRecord(kind: number): ObjectRecord {
@@ -126,7 +129,28 @@ export function emptyRecord(kind: number): ObjectRecord {
 }
 
 export function copyRecord(object: ObjectRecord): ObjectRecord {
-  return { ...object, position: [...object.position], size: [...object.size], a: [...object.a], b: [...object.b] }
+  const copy: ObjectRecord = { ...object, position: [...object.position], size: [...object.size], a: [...object.a], b: [...object.b] }
+  if (object.outline) copy.outline = object.outline.map((point) => [point[0], point[1]])
+  else delete copy.outline
+  return copy
+}
+
+/** Mirror doc::kMaxDeckOutline and kMaxOutlinePoints. */
+export const MAX_DECK_OUTLINE = 32
+export const MAX_OUTLINE_POINTS = 4000
+
+/** The outline's bytes after a record: u32 count, then the corners as f32 pairs. */
+function outlineBytes(object: ObjectRecord) {
+  return 4 + (object.outline?.length ?? 0) * 8
+}
+
+function writeOutline(view: DataView, offset: number, object: ObjectRecord) {
+  const outline = object.outline ?? []
+  view.setUint32(offset, outline.length, true)
+  outline.forEach((point, index) => {
+    view.setFloat32(offset + 4 + index * 8, point[0], true)
+    view.setFloat32(offset + 8 + index * 8, point[1], true)
+  })
 }
 
 export type DocState = {
@@ -257,8 +281,15 @@ export function drainEvents(heap: Uint8Array, base: number): EngineEvent[] {
         inTransaction: data.getUint32(20, true) === 1,
         selected: data.getUint32(24, true),
       })
-    } else if (type === EventType.ObjectState && size >= OBJECT_RECORD_BYTES) {
-      events.push({ type: 'object', object: readObjectRecord(data, 0), name: text(OBJECT_RECORD_BYTES) })
+    } else if (type === EventType.ObjectState && size >= OBJECT_RECORD_BYTES + 4) {
+      const object = readObjectRecord(data, 0)
+      const count = data.getUint32(OBJECT_RECORD_BYTES, true)
+      const corners = OBJECT_RECORD_BYTES + 4 + count * 8 <= size ? count : 0
+      if (corners) {
+        object.outline = []
+        for (let i = 0; i < corners; i++) object.outline.push([data.getFloat32(OBJECT_RECORD_BYTES + 4 + i * 8, true), data.getFloat32(OBJECT_RECORD_BYTES + 8 + i * 8, true)])
+      }
+      events.push({ type: 'object', object, name: text(OBJECT_RECORD_BYTES + 4 + corners * 8) })
     } else if (type === EventType.Created && size >= 8) {
       events.push({ type: 'created', tag: data.getUint32(0, true), id: data.getUint32(4, true) })
     } else if (type === EventType.EditRejected && size >= 4) {
@@ -363,15 +394,18 @@ export const encode = {
   id: (value: number) => u32Payload(value),
   empty: () => new ArrayBuffer(0),
   create: (tag: number, object: ObjectRecord) => {
-    const payload = new ArrayBuffer(4 + OBJECT_RECORD_BYTES)
+    const payload = new ArrayBuffer(4 + OBJECT_RECORD_BYTES + outlineBytes(object))
     const view = new DataView(payload)
     view.setUint32(0, tag, true)
     writeObjectRecord(view, 4, object)
+    writeOutline(view, 4 + OBJECT_RECORD_BYTES, object)
     return payload
   },
   update: (object: ObjectRecord) => {
-    const payload = new ArrayBuffer(OBJECT_RECORD_BYTES)
-    writeObjectRecord(new DataView(payload), 0, object)
+    const payload = new ArrayBuffer(OBJECT_RECORD_BYTES + outlineBytes(object))
+    const view = new DataView(payload)
+    writeObjectRecord(view, 0, object)
+    writeOutline(view, OBJECT_RECORD_BYTES, object)
     return payload
   },
   capture: (width: number, height: number) => {

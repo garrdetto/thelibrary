@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 8
+export const PROJECT_SCHEMA_VERSION = 9
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -31,6 +31,8 @@ export const PROJECT_ENVELOPE_BYTES = 4096
 export const MAX_PROJECTS = 50
 export const MAX_OBJECTS = 5000
 export const MAX_NAME_BYTES = 80
+/** Mirrors doc::kMaxOutlinePoints: traced deck corners in a whole document. */
+export const MAX_OUTLINE_POINTS = 4000
 export const PROJECT_FILE_KIND = 'thelibrary-homebuilder-project'
 
 const finite = z.number().finite()
@@ -125,8 +127,13 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     width: finite,
     depth: finite,
     boards: finite,
-    railings: z.array(deckSide).max(4),
-    stairs: z.object({ side: deckSide, offset: finite, width: finite }).optional(),
+    // Schema 9: a traced deck's corners in its own frame (doc::kMaxDeckOutline), and the edges that lie against the house.
+    outline: z.array(vec2).min(3).max(32).optional(),
+    house: z.array(z.number().int().min(0).max(31)).max(32).optional(),
+    railings: z.array(z.enum(['front', 'left', 'right', 'back', 'open'])).max(4),
+    stairs: z.object({ side: deckSide.optional(), edge: z.number().int().min(0).max(31).optional(), offset: finite, width: finite })
+      .refine((stairs) => (stairs.side === undefined) !== (stairs.edge === undefined), 'Deck stairs name either a side or an edge.')
+      .optional(),
     lights: z.array(z.enum(['posts', 'stairs'])).max(2),
     finish,
     railing: finish,
@@ -137,7 +144,8 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     const none = (values: unknown[]) => values.every((value) => value === undefined)
     return (all(free) && none(attached)) || (all(attached) && none(free))
   }, 'A deck is either free (position, yaw) or attached to a wall (host, offset, side).')
-    .refine((deck) => deck.host === undefined || deck.stairs?.side !== 'back', 'A deck on a wall has no stairs at its back, which is the wall.'),
+    .refine((deck) => deck.host === undefined || deck.stairs?.side !== 'back', 'A deck on a wall has no stairs at its back, which is the wall.')
+    .refine((deck) => deck.outline === undefined || deck.host === undefined, 'Only a free-standing deck can be traced.'),
   // Driveways, walks and patios: a straight or arched centreline on the ground, with paving and an edging.
   z.object({
     id: objectId,
@@ -184,7 +192,10 @@ export const projectDocumentSchema = z.object({
     return lot.terrain.columns === grid.columns && lot.terrain.rows === grid.rows
   }, 'The grading grid does not fit the lot.'),
   nextId: z.number().int().min(1).max(4_294_967_295),
-  objects: z.array(projectObjectSchema).max(MAX_OBJECTS),
+  objects: z.array(projectObjectSchema).max(MAX_OBJECTS).refine(
+    (objects) => objects.reduce((sum, object) => sum + (object.kind === 'deck' ? object.outline?.length ?? 0 : 0), 0) <= MAX_OUTLINE_POINTS,
+    'The project has too many traced deck corners.',
+  ),
 })
 
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>
