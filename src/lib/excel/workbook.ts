@@ -4,7 +4,7 @@ import { toDisplay } from './functions'
 import { cellName, parseCell, parseSqref, type Area } from './refs'
 import { child, childrenOf, deepText, documentElement, localName, type XmlNode } from './xml'
 import { readVbaProject, type VbaProject } from './vba'
-import { colorOf, fillColor, formatNumber, readCellXfs, readTheme, type CellXf } from './styles'
+import { colorOf, fillColor, formatNumber, readBaseFont, readCellXfs, readTheme, type BaseFont, type CellXf } from './styles'
 
 export type Parts = Map<string, string | Uint8Array>
 export type CellValue = string | number | boolean | null
@@ -63,6 +63,19 @@ export type Sheet = {
   tables: string[]
   merged: Area[]
   colWidths: Map<number, number>
+  layout: SheetLayout
+}
+
+export type ColumnInfo = { min: number; max: number; width: number | null; hidden: boolean; style: number | null }
+export type SheetLayout = {
+  rowHeights: Map<number, number>
+  hiddenRows: Set<number>
+  rowStyles: Map<number, number>
+  columns: ColumnInfo[]
+  defaultRowHeight: number | null
+  defaultColWidth: number | null
+  baseColWidth: number
+  showGridLines: boolean
 }
 
 export type DefinedName = { name: string; scope: string | null; localSheetId: number | null; refersTo: string; hidden: boolean }
@@ -80,6 +93,7 @@ export type Workbook = {
   percentStyles: Set<number>
   theme: string[]
   xfs: CellXf[]
+  baseFont: BaseFont
   date1904: boolean
   externalBooks: Map<string, string>
   vba: VbaProject | null
@@ -197,9 +211,17 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
   const pendingShared: Cell[] = []
   let maxRow = 0, maxCol = 0
   let nextRow = 0
+  const rowHeights = new Map<number, number>()
+  const hiddenRows = new Set<number>()
+  const rowStyles = new Map<number, number>()
+  const isOn = (value: string | undefined) => value === '1' || value === 'true'
   for (const rowNode of childrenOf(child(root, 'sheetData'), 'row')) {
     const rowNumber = Number(rowNode.attrs.r ?? nextRow + 1)
     nextRow = rowNumber
+    const height = Number(rowNode.attrs.ht)
+    if (rowNode.attrs.ht !== undefined && Number.isFinite(height)) rowHeights.set(rowNumber, height)
+    if (isOn(rowNode.attrs.hidden)) hiddenRows.add(rowNumber)
+    if (isOn(rowNode.attrs.customFormat) && rowNode.attrs.s !== undefined) rowStyles.set(rowNumber, Number(rowNode.attrs.s))
     let nextCol = 0
     for (const node of rowNode.children) {
       if (localName(node.name) !== 'c') continue
@@ -261,9 +283,23 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
     if (!Number.isFinite(width)) continue
     for (let index = Number(col.attrs.min); index <= Math.min(Number(col.attrs.max), Number(col.attrs.min) + 200); index++) colWidths.set(index, width)
   }
+  const columns: ColumnInfo[] = childrenOf(child(root, 'cols'), 'col').map(col => {
+    const width = Number(col.attrs.width)
+    return { min: Number(col.attrs.min) || 1, max: Number(col.attrs.max) || Number(col.attrs.min) || 1, width: col.attrs.width !== undefined && Number.isFinite(width) ? width : null, hidden: isOn(col.attrs.hidden), style: col.attrs.style !== undefined ? Number(col.attrs.style) : null }
+  })
+  const format = child(root, 'sheetFormatPr')?.attrs ?? {}
+  const defaultRowHeight = Number(format.defaultRowHeight), defaultColWidth = Number(format.defaultColWidth), baseColWidth = Number(format.baseColWidth)
+  const view = child(child(root, 'sheetViews'), 'sheetView')
+  const layout: SheetLayout = {
+    rowHeights, hiddenRows, rowStyles, columns,
+    defaultRowHeight: format.defaultRowHeight !== undefined && defaultRowHeight > 0 ? defaultRowHeight : null,
+    defaultColWidth: format.defaultColWidth !== undefined && defaultColWidth > 0 ? defaultColWidth : null,
+    baseColWidth: format.baseColWidth !== undefined && baseColWidth > 0 ? baseColWidth : 8,
+    showGridLines: !(view?.attrs.showGridLines === '0' || view?.attrs.showGridLines === 'false'),
+  }
   return {
     ...meta, codeName: child(root, 'sheetPr')?.attrs.codeName ?? null, cells, formulaCells, maxRow, maxCol, cf, validations, x14Rules,
-    tables: [], merged, colWidths,
+    tables: [], merged, colWidths, layout,
   }
 }
 
@@ -289,6 +325,7 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
   const theme = sameStyles && previous ? previous.theme : readTheme(partText(parts, themePath))
   const styles = sameStyles && previous ? { dxfs: previous.dxfs, dateStyles: previous.dateStyles, percentStyles: previous.percentStyles } : readStyles(partText(parts, stylesPath), theme)
   const xfs = sameStyles && previous ? previous.xfs : readCellXfs(partText(parts, stylesPath), theme)
+  const baseFont = sameStyles && previous ? previous.baseFont : readBaseFont(partText(parts, stylesPath))
   const sheets: Sheet[] = []
   childrenOf(child(root, 'sheets'), 'sheet').forEach((node, index) => {
     const rId = node.attrs['r:id'] ?? Object.entries(node.attrs).find(([key]) => key.endsWith(':id'))?.[1] ?? ''
@@ -326,7 +363,7 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
   }
   const contentTypes = partText(parts, '[Content_Types].xml') ?? ''
   const workbook: Workbook = {
-    fileName, parts, workbookPath, sheets, names, dxfs: styles.dxfs, sharedStrings, dateStyles: styles.dateStyles, percentStyles: styles.percentStyles, theme, xfs,
+    fileName, parts, workbookPath, sheets, names, dxfs: styles.dxfs, sharedStrings, dateStyles: styles.dateStyles, percentStyles: styles.percentStyles, theme, xfs, baseFont,
     date1904: ['1', 'true'].includes(child(root, 'workbookPr')?.attrs.date1904 ?? ''), externalBooks, vba, vbaError,
     macroEnabled: /macroEnabled/i.test(contentTypes), hasCalcChain: rels.some(rel => rel.type === 'calcChain'), warnings,
   }

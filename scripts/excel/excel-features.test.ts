@@ -7,7 +7,9 @@ import { toDisplay, toStored, spills } from '../../src/lib/excel/functions'
 import { changeStructure, deleteSheet, impactOf, shiftStructure } from '../../src/lib/excel/structure'
 import { engineFor } from '../../src/lib/excel/calc'
 import { conditionalLooks } from '../../src/lib/excel/cf-render'
-import { formatNumber } from '../../src/lib/excel/styles'
+import { formatNumber, numberColor } from '../../src/lib/excel/styles'
+import { columnPixels, mergeAt, rowTops, styleIndexAt } from '../../src/lib/excel/layout'
+import { strToU8, zipSync } from 'fflate'
 import { compareWorkbooks, diffLines } from '../../src/lib/excel/compare'
 import { applyLookupConversion, applyTemplate, convertLookups, copyRules, nameCandidates, nameRange, previewLookupConversion, setValidations, templateFromRule, validationInput } from '../../src/lib/excel/refactor'
 import { callAt, checkFormula, completions, matchingBracket } from '../../src/lib/excel/assist'
@@ -219,4 +221,65 @@ test('the documentation export describes structure without cell values', () => {
   }
   const outline = JSON.stringify(buildOutline(workbook, { includeCode: false }))
   assert.ok(!outline.includes('_xlfn'))
+})
+
+function styledBook() {
+  const files: Record<string, string> = {
+    '[Content_Types].xml': '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml': '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    'xl/styles.xml': '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="m/d/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><color theme="1"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FF1F4E79"/><name val="Cambria"/><u val="double"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="medium"><color rgb="FFFF0000"/></right><top style="dashed"/><bottom style="double"><color rgb="FF0000FF"/></bottom></border></borders><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1" indent="2"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="30.7109375" customWidth="1"/><col min="3" max="3" width="9.140625" hidden="1"/><col min="5" max="6" width="12" style="3"/></cols><sheetData><row r="1" ht="30" customHeight="1"><c r="A1" s="1" t="inlineStr"><is><t>Quarterly report</t></is></c></row><row r="2" hidden="1"><c r="A2"><v>1</v></c></row><row r="3" s="3" customFormat="1"><c r="A3" s="2"><v>45000</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells></worksheet>',
+  }
+  return openWorkbook(zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)]))), 'styled.xlsx')
+}
+
+test('cell styles carry borders, fonts, alignment and the sheet layout Excel saved', () => {
+  const workbook = styledBook()
+  const sheet = findSheet(workbook, 'Report')!
+  const title = workbook.xfs[getCell(sheet, 1, 1)!.s]
+  assert.deepEqual(title.border.left, { width: 1, style: 'solid', color: '#000000' })
+  assert.deepEqual(title.border.right, { width: 2, style: 'solid', color: '#FF0000' })
+  assert.equal(title.border.top?.style, 'dashed')
+  assert.deepEqual(title.border.bottom, { width: 3, style: 'double', color: '#0000FF' })
+  assert.equal(title.fontName, 'Cambria')
+  assert.equal(title.fontSize, 16)
+  assert.equal(title.font, '#1F4E79')
+  assert.ok(title.bold && title.doubleUnderline)
+  assert.equal(title.align, 'center')
+  assert.equal(title.vertical, 'top')
+  assert.equal(title.wrap, true)
+  assert.equal(title.indent, 2)
+  assert.deepEqual(workbook.baseFont, { name: 'Calibri', size: 11 })
+  assert.equal(displayValue(workbook, getCell(sheet, 3, 1)), '3/15/2023')
+  assert.equal(sheet.layout.showGridLines, false)
+  assert.equal(sheet.layout.rowHeights.get(1), 30)
+  assert.ok(sheet.layout.hiddenRows.has(2))
+  assert.equal(sheet.layout.rowStyles.get(3), 3)
+  assert.deepEqual(sheet.merged, [{ r1: 1, c1: 1, r2: 1, c2: 2 }])
+  const widths = columnPixels(workbook, sheet, 6)
+  assert.deepEqual(widths.slice(1), [215, 64, 0, 64, 84, 84])
+  const tops = rowTops(workbook, sheet, 3, 0)
+  assert.deepEqual([...tops], [0, 40, 40, 60])
+  assert.equal(styleIndexAt(sheet, 3, 2), 3)
+  assert.equal(styleIndexAt(sheet, 4, 5), 3)
+  assert.equal(styleIndexAt(sheet, 4, 4), 0)
+  assert.deepEqual(mergeAt(sheet, 1, 2), { r1: 1, c1: 1, r2: 1, c2: 2 })
+})
+
+test('dates, accounting and coloured number formats render like Excel', () => {
+  assert.equal(formatNumber(45000, 'm/d/yyyy', false), '3/15/2023')
+  assert.equal(formatNumber(45000, 'mmm d, yyyy', false), 'Mar 15, 2023')
+  assert.equal(formatNumber(45000, 'dddd, mmmm dd', false), 'Wednesday, March 15')
+  assert.equal(formatNumber(45000.75, 'm/d/yy h:mm AM/PM', false), '3/15/23 6:00 PM')
+  assert.equal(formatNumber(1.5, '[h]:mm:ss', false), '36:00:00')
+  assert.equal(formatNumber(45000, 'mmm-yy', false), 'Mar-23')
+  const accounting = '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)'
+  assert.equal(formatNumber(1234.5, accounting, false), '$ 1,234.50')
+  assert.equal(formatNumber(-1234.5, accounting, false), '$ (1,234.50)')
+  assert.equal(formatNumber(0, accounting, false), '$ -')
+  assert.equal(formatNumber(1234567, '#,##0,"K"', false), '1,235K')
+  assert.equal(numberColor(-5, '0;[Red]-0'), '#FF0000')
+  assert.equal(numberColor(5, '0;[Red]-0'), null)
 })
