@@ -11,11 +11,35 @@ import type { Foliage } from './Foliage'
 import { hash } from './FoliagePlacement'
 import { smoothstep } from './Terrain'
 import { microBump } from './MicroBump'
-import { woodMaterial } from './Surfaces'
+import type { LakeFlora } from './LakeFlora'
+import { timberGrain } from './TimberGrain'
+
+/** Lays the wood scan along a merged mesh's boards and logs, splitting corners where the grain turns. */
+export function grain(mesh: Mesh): void {
+  const kinds = ['position', 'normal', 'color'] as const
+  const old = kinds.map((kind) => mesh.getVerticesData(kind))
+  const { uv, from, indices } = timberGrain({ positions: old[0]!, indices: mesh.getIndices()!, colors: old[2] })
+  kinds.forEach((kind, k) => {
+    const source = old[k]
+    if (!source) return
+    const size = kind === 'color' ? 4 : 3
+    const data = new Float32Array(from.length * size)
+    for (let i = 0; i < from.length; i++) for (let c = 0; c < size; c++) data[i * size + c] = source[from[i] * size + c]
+    mesh.setVerticesData(kind, data)
+  })
+  mesh.setVerticesData('uv', uv)
+  mesh.setIndices(indices, from.length)
+}
+
+/** The model files carry their own shade in the colors; in linear light that goes twice as deep, so it is lifted back. */
+function lift(mesh: Mesh, power: number): void {
+  const c = mesh.getVerticesData('color')!
+  for (let i = 0; i < c.length; i++) if (i % 4 < 3) c[i] = Math.max(0, c[i]) ** power
+  mesh.setVerticesData('color', c)
+}
 
 /** Work on the original templates once, before any instances or grass LODs are made. */
-export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: SkinnedTemplate): void {
-  meadowBlades(models.get('grass')!.parts.get('blades')!.mesh)
+export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: SkinnedTemplate, flora: LakeFlora): void {
   const cabin = models.get('cabin')!
   const scene = cabin.parts.values().next().value!.mesh.getScene()
   // Keep each part's baked colour atlas, including the instruments and hull markings.
@@ -43,27 +67,38 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
     }
     mesh.setVerticesData('color', c)
   }
-  const timber = woodMaterial(scene, 'rr-cabin-grain', false, [1, 0.99, 0.96], 57)
-  timber.bumpTexture!.level = 0.48
-  timber.specularColor.set(0, 0, 0)
-  timber.backFaceCulling = false
-  timber.twoSidedLighting = true
-  timber.ambientColor.set(0.55, 0.49, 0.42)
+  const timber = flora.timber()
+  for (const part of [models.get('treestand')!.parts.get('stand')!, models.get('boxblind')!.parts.get('blind')!]) {
+    const mesh = part.mesh
+    grain(mesh)
+    lift(mesh, 0.66)
+    mesh.material = timber
+  }
+  const { mesh: trunk, pivot: foot } = models.get('treestand')!.parts.get('trunk')!
+  const at = trunk.getVerticesData('position')!
+  const wrap = new Float32Array(at.length / 3 * 2)
+  for (let i = 0; i < wrap.length / 2; i++) {
+    // Mirrored halves meet without a seam at the back.
+    wrap[i * 2] = Math.abs(Math.atan2(at[i * 3] + foot.x, at[i * 3 + 2] + foot.z - 0.25)) / Math.PI
+    wrap[i * 2 + 1] = (at[i * 3 + 1] + foot.y) / 1.3
+  }
+  trunk.setVerticesData('uv', wrap)
+  trunk.setVerticesData('color', new Float32Array(at.length / 3 * 4).fill(1))
+  trunk.material = flora.bark()
+  const crown = models.get('treestand')!.parts.get('crown')!.mesh
+  const leaves = crown.getVerticesData('color')!
+  for (let i = 0; i < leaves.length; i += 4) { leaves[i] *= 1.05; leaves[i + 1] *= 0.78; leaves[i + 2] *= 0.7 }
+  crown.setVerticesData('color', leaves)
   for (const { mesh, pivot } of cabin.parts.values()) {
+    grain(mesh)
+    lift(mesh, 0.8)
     const p = mesh.getVerticesData('position')!
     const c = mesh.getVerticesData('color')!
-    const uv = new Float32Array(p.length / 3 * 2)
     for (let i = 0, j = 0; i < p.length; i += 3, j++) {
-      const x = p[i] + pivot.x
       const y = p[i + 1] + pivot.y
-      const z = p[i + 2] + pivot.z
-      // Continuous wrap around the log corners. Bend the grain at each course.
-      uv[2 * j] = (x + z) / 2.6 + 0.04 * Math.sin(y * 23)
-      uv[2 * j + 1] = y / 0.68 + z * 0.27 + 0.018 * Math.sin(x * 2 + z)
-      const gain = 1.18 - 0.36 * (1 - smoothstep(0.05, 0.85, y))
+      const gain = 1.04 - 0.36 * (1 - smoothstep(0.05, 0.85, y))
       for (let k = 0; k < 3; k++) c[4 * j + k] *= gain
     }
-    mesh.setVerticesData('uv', uv)
     mesh.setVerticesData('color', c)
     mesh.material = timber
   }
@@ -132,6 +167,7 @@ export function bakeClearing(ground: Mesh, foliage: Foliage, home: Vector3, dock
   const size = 1024
   const span = 128
   const scale = size / span
+  // Red is how much light reaches the ground, green is 1 off the footpath.
   const tex = new DynamicTexture('rr-clearing', size, ground.getScene(), true)
   const ctx = tex.getContext() as CanvasRenderingContext2D
   ctx.fillStyle = 'white'
@@ -139,6 +175,7 @@ export function bakeClearing(ground: Mesh, foliage: Foliage, home: Vector3, dock
   ctx.translate(size / 2, size / 2)
   ctx.scale(scale, scale)
   ctx.translate(-home.x, -home.z)
+  ctx.globalCompositeOperation = 'multiply'
   const shade = (x: number, z: number, radius: number, color: string) => {
     const fade = ctx.createRadialGradient(x, z, 0, x, z, radius)
     fade.addColorStop(0, color)
@@ -148,9 +185,9 @@ export function bakeClearing(ground: Mesh, foliage: Foliage, home: Vector3, dock
   }
   for (const t of foliage.colliders) {
     if (Math.max(Math.abs(t.x - home.x), Math.abs(t.z - home.z)) > 58) continue
-    shade(t.x, t.z, Math.min(5, t.r * 6), 'rgba(39,32,25,0.76)')
+    shade(t.x, t.z, Math.min(5, t.r * 6), 'rgba(60,255,255,0.8)')
   }
-  shade(home.x, home.z, 8.4, 'rgba(24,18,11,0.98)')
+  shade(home.x, home.z, 8.4, 'rgba(20,255,255,0.98)')
   const dx = dock.x - home.x
   const dz = dock.z - home.z
   const length = Math.hypot(dx, dz)
@@ -161,11 +198,7 @@ export function bakeClearing(ground: Mesh, foliage: Foliage, home: Vector3, dock
     const z = home.z + dz * t + dx / length * bend
     const r = 0.76 + hash(i, 3, 81) * 0.28
     if (i % 4 === 0) foliage.grassHoles.push({ x, z, r })
-    shade(x, z, r * 1.48, 'rgba(249,187,140,0.32)')
-    for (let j = 0; j < 9; j++) {
-      ctx.fillStyle = j % 2 ? 'rgba(65,41,25,0.23)' : 'rgba(255,236,188,0.42)'
-      ctx.fillRect(x + (hash(i, j, 83) - 0.5) * 2, z + (hash(i, j, 84) - 0.5) * 2, 0.16, 0.12)
-    }
+    shade(x, z, r * 1.4, 'rgba(255,40,255,0.5)')
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   tex.update(false)
@@ -230,41 +263,4 @@ export function fitStandingSeams(ground: Mesh, cabin: Cabin): void {
   roof.material = finish
   roof.freezeWorldMatrix()
   roof.addLODLevel(155, null)
-}
-
-/** Twenty tapered blades with a bent tip. Three triangles per blade, shared by every chunk. */
-function meadowBlades(mesh: Mesh): void {
-  const positions: number[] = []
-  const normals: number[] = []
-  const colors: number[] = []
-  const indices: number[] = []
-  for (let b = 0; b < 20; b++) {
-    const angle = b * 2.39996
-    const radius = Math.sqrt(hash(b, 0, 11)) * 0.17
-    const baseX = Math.cos(angle) * radius
-    const baseZ = Math.sin(angle) * radius
-    const yaw = angle + hash(b, 0, 12) - 0.5
-    const x = Math.cos(yaw)
-    const z = Math.sin(yaw)
-    const height = 0.19 + hash(b, 0, 13) * 0.35
-    const lean = 0.06 + hash(b, 0, 14) * 0.15
-    const width = 0.009 + hash(b, 0, 15) * 0.008
-    const straw = hash(b, 0, 16)
-    const start = positions.length / 3
-    for (let i = 0; i < 5; i++) {
-      const t = i < 2 ? 0 : i < 4 ? 0.58 : 1
-      const edge = (i % 2 ? 1 : -1) * width * (1 - t * t)
-      positions.push(baseX + x * lean * t * t - z * edge, height * t, baseZ + z * lean * t * t + x * edge)
-      const slope = 2 * lean * t / height
-      const inv = 1 / Math.hypot(1, slope)
-      normals.push(-x * inv, slope * inv, -z * inv)
-      colors.push(0.24 + (0.36 + 0.23 * straw) * t, 0.31 + 0.39 * t, 0.13 + 0.22 * t, 1)
-    }
-    for (const offset of [0, 1, 2, 2, 1, 3, 2, 3, 4]) indices.push(start + offset)
-  }
-  mesh.setVerticesData('position', new Float32Array(positions))
-  mesh.setVerticesData('normal', new Float32Array(normals))
-  mesh.setVerticesData('color', new Float32Array(colors))
-  mesh.setIndices(new Uint16Array(indices))
-  mesh.refreshBoundingInfo()
 }

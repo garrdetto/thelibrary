@@ -6,12 +6,21 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
-import type { ModelRig } from '../core/ModelLibrary'
+import type { AvatarRig } from '../core/SkinnedModel'
+import { DEFAULT_APPEARANCE } from '../shared/Appearance'
+import { DEFAULT_PERSON } from '../shared/PersonLook'
+import type { PersonLook } from '../shared/PersonLook'
 import { CHEERS, cheerPose, cheerWeight } from '../systems/Cheers'
 import type { CheerId } from '../systems/Cheers'
+import { STEERING, handAt } from '../systems/Steering'
 import { Avatar } from './Avatar'
+import type { HeadPaint } from './HeadPaint'
 
 const JOINTS = ['hips', 'torso', 'head', 'upperArmL', 'upperArmR', 'foreArmL', 'foreArmR', 'thighL', 'thighR', 'shinL', 'shinR'] as const
+
+/** How he looks as one of the lake country's people, and what he wears. */
+const HIS_LOOK: PersonLook = { ...DEFAULT_PERSON, body: 'm', tone: 'ginger', eyes: 'blue', hue: 'sandy', cut: 'long-1', whiskers: 'full', age: 0.35, weight: 0.45, belly: 0.75, muscle: 0.2, smile: 0.5 }
+const HIS_CLOTHES = ['jacket-tank', 'vest-denim', 'cap-backwards', 'pants-jorts', 'pack-none']
 
 export type WildManPlace = 'camp' | 'boat'
 
@@ -40,8 +49,11 @@ export class WildMan {
   private lastHop = 0
   private lastHopVel = 0
   private yaw = 0
+  private lift = 0
+  private readonly onRight = new Vector3()
+  private readonly onLeft = new Vector3()
 
-  constructor(rig: ModelRig, scene: Scene) {
+  constructor(rig: AvatarRig, scene: Scene, paint?: HeadPaint) {
     this.avatar = new Avatar(rig)
     this.root = rig.root
     for (const name of JOINTS) {
@@ -58,6 +70,17 @@ export class WildMan {
     this.can.parent = this.avatar.rightHand
     this.can.position.set(0.01, -0.29, 0.05)
     this.can.isPickable = false
+    if (rig.skin?.person) {
+      this.avatar.onFit = () => { const p = this.avatar.palmOffset('right'); this.can.position.set(p[0], p[1], p[2]) }
+      this.avatar.setOutfit(HIS_CLOTHES)
+      this.avatar.setAppearance({ ...DEFAULT_APPEARANCE, person: HIS_LOOK }, paint!)
+      this.avatar.overlay = (dt) => { this.saveBase(); this.lift = this.act(dt) }
+    }
+  }
+
+  /** The joint's turns this frame: the model's own rotation, or the pose a skinned body is about to take. */
+  private turns(name: string): Vector3 | undefined {
+    return this.avatar.overlay ? this.avatar.turns(name) : this.joints.get(name)?.rotation
   }
 
   get cheering(): CheerId | null {
@@ -80,35 +103,49 @@ export class WildMan {
 
   private restoreBase(): void {
     for (const [name, rot] of this.base) {
-      const j = this.joints.get(name)
-      if (j) j.rotation.copyFrom(rot)
+      this.turns(name)?.copyFrom(rot)
     }
   }
 
   private saveBase(): void {
-    for (const [name, j] of this.joints) {
-      if (name === 'mullet') continue
+    for (const name of JOINTS) {
+      const now = this.turns(name)
+      if (!now) continue
       const saved = this.base.get(name)
-      if (saved) saved.copyFrom(j.rotation)
-      else this.base.set(name, j.rotation.clone())
+      if (saved) saved.copyFrom(now)
+      else this.base.set(name, now.clone())
     }
   }
 
-  update(dt: number): void {
+  /** `wheel` is the boat's helm, when he is at it. */
+  update(dt: number, wheel: { root: TransformNode; steer: number } | null = null): void {
     this.clock += dt
     this.restoreBase()
     const atWheel = this.place === 'boat'
     this.avatar.update(dt, { stance: 'sit', hands: atWheel ? 'wheel' : 'free', speed: 0, crouch: false, castPower: 0, aimPitch: 0, climbPhase: 0 })
-    this.saveBase()
-    const hips = this.joints.get('hips')!
-    const head = this.joints.get('head')!
+    if (!this.avatar.overlay) {
+      this.saveBase()
+      this.lift = this.act(dt)
+    }
+    this.joints.get('hips')!.position.y += this.lift
+    if (atWheel && wheel && !this.cheer) {
+      const m = wheel.root.computeWorldMatrix(true)
+      const r = handAt(STEERING.bowboat, 'right', wheel.steer), l = handAt(STEERING.bowboat, 'left', wheel.steer)
+      this.avatar.solveHands(dt, Vector3.TransformCoordinatesFromFloatsToRef(r[0], r[1], r[2], m, this.onRight), Vector3.TransformCoordinatesFromFloatsToRef(l[0], l[1], l[2], m, this.onLeft))
+    } else this.avatar.solveHands(dt, null, null)
+  }
+
+  /** Turns his head, sips and cheers on top of the seated pose; returns how far his hips lift off the seat. */
+  private act(dt: number): number {
+    const atWheel = this.place === 'boat'
+    const head = this.turns('head')!
     this.lookTimer -= dt
     if (this.lookTimer <= 0) {
       this.lookTimer = 2 + Math.random() * 4
       this.lookTarget = (Math.random() - 0.5) * (atWheel ? 0.9 : 1.4)
     }
     this.look += (this.lookTarget - this.look) * Math.min(1, dt * 3)
-    head.rotation.y += this.look
+    head.y += this.look
     this.can.setEnabled(!atWheel)
     if (!atWheel && !this.cheer) {
       this.sipTimer -= dt
@@ -116,12 +153,12 @@ export class WildMan {
       if (this.sip >= 0) {
         this.sip += dt
         const k = Math.sin(Math.min(1, this.sip / 2) * Math.PI)
-        const r = this.joints.get('upperArmL')!
-        const f = this.joints.get('foreArmL')!
-        r.rotation.x += (-1.05 - r.rotation.x) * k
-        r.rotation.z += (0.25 - r.rotation.z) * k
-        f.rotation.x += (-2.15 - f.rotation.x) * k
-        head.rotation.x += -0.35 * k
+        const r = this.turns('upperArmL')!
+        const f = this.turns('foreArmL')!
+        r.x += (-1.05 - r.x) * k
+        r.z += (0.25 - r.z) * k
+        f.x += (-2.15 - f.x) * k
+        head.x += -0.35 * k
         if (this.sip >= 2) {
           this.sip = -1
           this.sipTimer = 6 + Math.random() * 7
@@ -142,11 +179,11 @@ export class WildMan {
         const w = cheerWeight(c.id, c.t)
         const pose = cheerPose(c.id, c.t)
         for (const [name, target] of Object.entries(pose.joints)) {
-          const j = this.joints.get(name)
+          const j = this.turns(name)
           if (!j || !target) continue
-          j.rotation.x += (target[0] - j.rotation.x) * w
-          j.rotation.y += (target[1] - j.rotation.y) * w
-          j.rotation.z += (target[2] - j.rotation.z) * w
+          j.x += (target[0] - j.x) * w
+          j.y += (target[1] - j.y) * w
+          j.z += (target[2] - j.z) * w
         }
         lift = w * (pose.stand * this.standLift + pose.onSeat * (this.seatLift - this.standLift))
         hop = w * pose.hop
@@ -155,11 +192,10 @@ export class WildMan {
         if (pose.stomp) this.onStomp?.()
       }
     }
-    hips.position.y += lift + hop
     this.root.rotation.y = this.yaw + spin
-    const headVel = (head.rotation.x - this.lastHead) / Math.max(1e-3, dt)
+    const headVel = (head.x - this.lastHead) / Math.max(1e-3, dt)
     const headAcc = (headVel - this.lastHeadVel) / Math.max(1e-3, dt)
-    this.lastHead = head.rotation.x
+    this.lastHead = head.x
     this.lastHeadVel = headVel
     const hopVel = (hop - this.lastHop) / Math.max(1e-3, dt)
     const hopAcc = (hopVel - this.lastHopVel) / Math.max(1e-3, dt)
@@ -170,5 +206,6 @@ export class WildMan {
     this.mullet = Math.max(-0.5, Math.min(0.85, this.mullet + this.mulletVel * dt))
     const m = this.joints.get('mullet')
     if (m) m.rotation.x = this.mullet + Math.sin(this.clock * 1.3) * 0.015
+    return lift + hop
   }
 }

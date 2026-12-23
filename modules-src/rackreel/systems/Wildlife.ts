@@ -4,9 +4,12 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
 import { disposeRig, instantiate } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
+import { instantiateAnimal } from '../core/AnimalRig'
+import type { AnimalKind, AnimalRig, AnimalTemplate } from '../core/AnimalRig'
+import type { AnimalControls } from './AnimalGait'
 import { PLAY_LIMIT, forestDensity } from '../world/Terrain'
 import type { Terrain } from '../world/Terrain'
-import { ALARM_RADIUS, BEAR_SHARE, BUCK_SHARE, ABANDONED_DOWN_SECONDS, COURT_RANGE, HERD_DESPAWN, HERD_SIZE, HERD_SPAWN_MAX, HERD_SPAWN_MIN, HERD_TURNOVER_SECONDS, IDLE_ACTS, LEAVE_GONE, LEAVE_SECONDS, MOUNT_PITCH, MOUNT_SECONDS, SAFE_DISTANCE, coverMatters, fleeSpeed, hipLift, mountOffset, nextIdle, react } from './Herd'
+import { ALARM_RADIUS, BEAR_SHARE, BUCK_SHARE, ABANDONED_DOWN_SECONDS, COURT_RANGE, HERD_DESPAWN, HERD_SIZE, HERD_SPAWN_MAX, HERD_SPAWN_MIN, HERD_TURNOVER_SECONDS, IDLE_ACTS, LEAVE_GONE, LEAVE_SECONDS, MOUNT_SECONDS, SAFE_DISTANCE, coverMatters, fleeSpeed, mountOffset, nextIdle, react } from './Herd'
 import type { DeerMood, IdleAct, Senses } from './Herd'
 import { SPECIES_BY_ID, classify, measure } from './LootTableManager'
 import type { LootTableManager, SpeciesTemplate, Specimen } from './LootTableManager'
@@ -17,7 +20,7 @@ export interface Animal {
   id: number
   template: SpeciesTemplate
   specimen: Specimen
-  rig: ModelRig
+  rig: AnimalRig
   antlers: ModelRig | null
   doe: boolean
   position: Vector3
@@ -26,8 +29,12 @@ export interface Animal {
   speed: number
   state: AnimalState
   stateTime: number
+  /** 0 standing .. 1 fallen over. */
+  fall: number
+  /** Heading last frame, and the eased rate it turns at. */
+  faced: number
+  turning: number
   fleeTime: number
-  gait: number
   scale: number
   wounds: number
   goal: Vector3
@@ -73,14 +80,18 @@ export interface ShotResult {
 
 const VITALS: Record<string, { y: number; z: number; r: number }> = { whitetail: { y: 1.05, z: 0.32, r: 0.24 }, blackbear: { y: 0.95, z: 0.3, r: 0.3 } }
 const ANTLER_BASE = new Vector3(0, 1.66, 0.73)
+/** How far the antlers' burrs sink into the skull. */
+const ANTLER_SEAT = 0.052
 const BODY: Record<string, { y: number; z: number; r: number }[]> = {
   whitetail: [{ y: 1.0, z: 0.0, r: 0.42 }, { y: 1.0, z: -0.45, r: 0.36 }, { y: 1.5, z: 0.95, r: 0.22 }],
   blackbear: [{ y: 0.9, z: 0.0, r: 0.55 }, { y: 0.92, z: -0.45, r: 0.5 }, { y: 1.0, z: 0.95, r: 0.3 }],
 }
-const WALK_PHASE: Record<string, number> = { legBL: 0, legFL: 0.25, legBR: 0.5, legFR: 0.75 }
-const WALK_LEGS = Object.keys(WALK_PHASE)
-const FRONT_LEGS = ['legFL', 'legFR']
-const BACK_LEGS = ['legBL', 'legBR']
+/** Rough homes of the four feet (right, forward), for the lie of the ground under each. */
+const FEET: readonly (readonly [number, number])[] = [[0.16, 0.42], [-0.16, 0.42], [0.16, -0.56], [-0.16, -0.56]]
+/** Metres within which each foot finds its own ground. */
+const FOOTING_RANGE = 45
+/** Height of the spine when the body lies on its side. */
+const LYING: Record<AnimalKind, number> = { deer: 0.23, bear: 0.27 }
 
 function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a))
@@ -91,6 +102,10 @@ export class Wildlife {
   private readonly herdScratch: (Animal | null)[] = []
   private readonly senses: Senses = { distance: 0, noise: 0, approaching: false, cover: 0, hearing: 0 }
   private nextId = 1
+  /** Layers of coat close up, 0 for none (the Graphics preset's `fur`). */
+  fur = 0
+  private readonly footing = new Float32Array(4)
+  private readonly controls: AnimalControls = { speed: 0, turn: 0, feeding: false, alert: false, fleeing: false, mounted: false, down: -1, side: 1, look: 0, stamp: 0, ground: null }
   private herdTimer = 0
   detection = 1
   vitalScale = 1
@@ -102,7 +117,7 @@ export class Wildlife {
   /** Counts down to the next herd turnover (`HERD_TURNOVER_SECONDS`). */
   turnoverTimer = HERD_TURNOVER_SECONDS
 
-  constructor(private readonly ctx: EngineContext, private readonly scene: Scene, private readonly terrain: Terrain, private readonly loot: LootTableManager, private readonly models: Map<ModelName, ModelTemplate>, private readonly rng: () => number = Math.random) {}
+  constructor(private readonly ctx: EngineContext, private readonly scene: Scene, private readonly terrain: Terrain, private readonly loot: LootTableManager, private readonly models: Map<ModelName, ModelTemplate>, private readonly bodies: Record<AnimalKind, AnimalTemplate>, private readonly rng: () => number = Math.random) {}
 
   /** A host world's wild land (Fox Lake: the woods round Montello) replaces the lake country's square: deer and bear live only where it says. */
   wild: ((x: number, z: number) => boolean) | null = null
@@ -240,8 +255,9 @@ export class Wildlife {
       specimen.sizeClass = 'average'
       specimen.measures = {}
     }
-    const model = this.models.get(template.model as ModelName)!
-    const rig = instantiate(model, null, this.scene, (m) => this.ctx.registerDynamic(m))
+    const key = id ?? this.nextId
+    const body = this.bodies[template.id === 'whitetail' ? 'deer' : 'bear']
+    const rig = instantiateAnimal(body, this.scene, key, (m) => this.ctx.registerDynamic(m), (m) => this.ctx.unregisterDynamic(m))
     rig.root.rotationQuaternion = new Quaternion()
     let antlers: ModelRig | null = null
     let scale = 1
@@ -250,10 +266,10 @@ export class Wildlife {
       if (!doe) {
         const head = rig.joints.get('head')!
         antlers = instantiate(this.models.get('antlers')!, head, this.scene, (m) => this.ctx.registerDynamic(m))
-        const headPivot = model.parts.get('head')!.pivot
+        const headPivot = body.model.joints.find((j) => j.name === 'head')!.bind
         const s = 0.62 + Math.max(0, specimen.value - 85) / 125 * 0.62
         antlers.root.scaling.setAll(s)
-        antlers.root.position.copyFrom(ANTLER_BASE.scale(1 - s).subtract(headPivot))
+        antlers.root.position.copyFrom(ANTLER_BASE.scale(1 - s).subtractFromFloats(headPivot[0], headPivot[1] + ANTLER_SEAT, headPivot[2]))
       }
     } else {
       scale = Math.cbrt(specimen.weightLb / 300) * 1.05
@@ -261,8 +277,8 @@ export class Wildlife {
     rig.root.scaling.setAll(scale)
     const heading = this.rng() * Math.PI * 2
     const animal: Animal = {
-      id: id ?? this.nextId++, template, specimen, rig, antlers, doe, position, heading, desired: heading, speed: 0, state: 'graze', stateTime: 2 + this.rng() * 5, fleeTime: 0,
-      gait: this.rng() * 10, scale, wounds: 0, goal: position.clone(), tagged: false, leaving: -1, downTime: 0, lastDistance: Infinity, alarm: 0, scan: 2 + this.rng() * 4, scanYaw: 0, stomp: 0, act: 'none', mate: 0,
+      id: id ?? this.nextId++, template, specimen, rig, antlers, doe, position, heading, desired: heading, speed: 0, state: 'graze', stateTime: 2 + this.rng() * 5, fall: 0, faced: heading, turning: 0, fleeTime: 0,
+      scale, wounds: 0, goal: position.clone(), tagged: false, leaving: -1, downTime: 0, lastDistance: Infinity, alarm: 0, scan: 2 + this.rng() * 4, scanYaw: 0, stomp: 0, act: 'none', mate: 0,
     }
     this.animals.push(animal)
     if (specimen.legendary) this.onLegendSpawn?.(animal)
@@ -288,7 +304,7 @@ export class Wildlife {
     const i = this.animals.indexOf(animal)
     if (i >= 0) this.animals.splice(i, 1)
     if (animal.antlers) disposeRig(animal.antlers, (m) => this.ctx.unregisterDynamic(m))
-    disposeRig(animal.rig, (m) => this.ctx.unregisterDynamic(m))
+    animal.rig.dispose()
   }
 
   alertAll(origin: Vector3, radius: number): void {
@@ -340,7 +356,7 @@ export class Wildlife {
       const c = Math.cos(a.heading)
       const s = Math.sin(a.heading)
       const test = (y: number, z: number, r: number): number | null => {
-        const center = new Vector3(a.position.x + z * s * a.scale, a.rig.root.position.y + y * a.scale, a.position.z + z * c * a.scale)
+        const center = new Vector3(a.position.x + z * s * a.scale, a.rig.root.position.y + (y + a.rig.motion.up) * a.scale, a.position.z + z * c * a.scale)
         const oc = origin.subtract(center)
         const b = Vector3.Dot(oc, direction)
         const disc = b * b - (oc.lengthSquared() - (r * a.scale) ** 2)
@@ -658,95 +674,68 @@ export class Wildlife {
   }
 
   private pose(a: Animal, dt: number, speed: number): void {
-    const root = a.rig.root
+    const { root, motion } = a.rig
     root.position.copyFrom(a.position)
-    const slope = this.terrain.heightAt(a.position.x + Math.sin(a.heading), a.position.z + Math.cos(a.heading)) - a.position.y
-    let pitch = a.state === 'down' ? 0 : -Math.atan(slope) * 0.8
-    const roll = a.state === 'down' ? Math.min(Math.PI / 2, a.downTime * 3.5) : 0
-    if (a.state === 'down') {
-      Quaternion.FromEulerAnglesToRef(pitch, a.heading, roll, root.rotationQuaternion!)
-      root.position.y += 0.35 * a.scale * Math.min(1, a.downTime * 3.5)
+    const down = a.state === 'down'
+    const s = Math.sin(a.heading), c = Math.cos(a.heading)
+    const { scale } = a
+    const eye = this.ctx.camera.globalPosition
+    const distance = Math.hypot(eye.x - a.position.x, eye.y - a.position.y, eye.z - a.position.z) / Math.max(1, this.ctx.camera.fov ? 0.9 / this.ctx.camera.fov : 1)
+    const ahead = this.terrain.heightAt(a.position.x + s * 0.5, a.position.z + c * 0.5), behind = this.terrain.heightAt(a.position.x - s * 0.5, a.position.z - c * 0.5)
+    const slope = ahead - behind
+    const pitch = down ? 0 : -Math.atan(slope) * 0.8
+    if (!down) root.position.y = (ahead + behind) / 2
+    a.fall = down ? Math.min(1, a.fall + dt * 1.5) : 0
+    const fall = a.fall * a.fall * (3 - 2 * a.fall)
+    const turning = dt > 0 ? wrapAngle(a.heading - a.faced) / dt : 0
+    a.faced = a.heading
+    a.turning += (turning - a.turning) * Math.min(1, dt * 4)
+    a.stomp = Math.max(0, a.stomp - dt)
+    a.scan -= dt
+    const mounted = a.act === 'mount'
+    if (a.state === 'graze' && a.scan <= 0) {
+      a.scan = a.scan < -2.5 ? 3 + this.rng() * 6 : a.scan
+      if (a.scan > 0) a.scanYaw = (this.rng() - 0.5) * 1.1
+    }
+    const lookingUp = a.state === 'graze' && (a.scan < 0 || a.act === 'look' || a.act === 'stand' || mounted)
+    const controls = this.controls
+    controls.speed = speed / scale
+    controls.turn = a.turning
+    controls.feeding = a.state === 'graze' && speed < 0.2 && !lookingUp
+    controls.alert = a.state === 'alert' || lookingUp
+    controls.fleeing = a.state === 'flee' || a.state === 'wounded'
+    controls.mounted = mounted
+    controls.down = down ? a.downTime : -1
+    controls.side = a.id % 2 ? 1 : -1
+    // Down, the head drops to the ground; a rack props it up.
+    controls.look = down ? controls.side * (a.antlers ? 0.5 : -0.5) : a.state === 'alert' || mounted ? 0 : a.act === 'look' ? Math.sin(a.stateTime * 0.8 + a.id) * 0.85 : a.act === 'stand' ? Math.sin(a.stateTime * 0.4 + a.id) * 0.35 : lookingUp ? a.scanYaw : 0
+    controls.stamp = a.stomp > 0 ? Math.max(0, Math.sin(a.stomp * 9)) : 0
+    controls.ground = null
+    if (!down && distance < FOOTING_RANGE) {
+      const ground = controls.ground = this.footing
+      for (let i = 0; i < 4; i++) {
+        const [x, z] = FEET[i]
+        const wx = a.position.x + (x * c + z * s) * scale, wz = a.position.z + (z * c - x * s) * scale
+        ground[i] = Math.max(-0.12, Math.min(0.12, (this.terrain.heightAt(wx, wz) - root.position.y - Math.tan(-pitch) * z * scale) / scale))
+      }
+    }
+    motion.update(dt, controls)
+    a.rig.apply()
+    a.rig.detail(distance, this.fur)
+    if (!down) {
+      Quaternion.FromEulerAnglesToRef(pitch, a.heading, 0, root.rotationQuaternion!)
       return
     }
-    const deer = a.template.id === 'whitetail'
-    const mounted = a.act === 'mount'
-    if (mounted) {
-      a.gait += dt * 5
-      pitch = MOUNT_PITCH + Math.sin(a.gait) * 0.03
-    }
-    const bounding = deer && speed > 6.5
-    const trot = Math.min(1, Math.max(0, (speed - 2) / 4))
-    if (bounding) {
-      a.gait += dt * (2.6 + speed * 0.12) * Math.PI * 2 / 2
-      const p = a.gait % (Math.PI * 2)
-      const air = Math.max(0, Math.sin(p))
-      root.position.y += air * 0.55 * a.scale
-      pitch += Math.cos(p) * 0.22
-      const reach = Math.sin(p - 0.4)
-      for (let i = 0; i < FRONT_LEGS.length; i++) {
-        const j = a.rig.joints.get(FRONT_LEGS[i])
-        if (j) j.rotation.x = -0.75 * reach + (FRONT_LEGS[i] === 'legFR' ? 0.08 : 0)
-      }
-      for (let i = 0; i < BACK_LEGS.length; i++) {
-        const j = a.rig.joints.get(BACK_LEGS[i])
-        if (j) j.rotation.x = 0.85 * reach + (BACK_LEGS[i] === 'legBR' ? 0.08 : 0)
-      }
-    } else {
-      const cadence = speed < 0.05 ? 0 : speed < 2 ? speed * 0.95 : 1.9 + speed * 0.35
-      a.gait += dt * cadence * Math.PI * 2
-      const amp = speed < 0.05 ? 0 : 0.32 + trot * 0.25
-      for (let i = 0; i < WALK_LEGS.length; i++) {
-        const name = WALK_LEGS[i]
-        const phase = WALK_PHASE[name]
-        const j = a.rig.joints.get(name)
-        if (!j) continue
-        const ph = trot > 0.5 ? (name === 'legFL' || name === 'legBR' ? 0 : 0.5) : phase
-        let target = Math.sin(a.gait + ph * Math.PI * 2) * amp
-        if (a.stomp > 0 && name === 'legFL') target = -Math.max(0, Math.sin(a.stomp * 9)) * 0.55
-        j.rotation.x += (target - j.rotation.x) * Math.min(1, dt * 14)
-      }
-      root.position.y += Math.abs(Math.sin(a.gait * 2)) * 0.025 * Math.min(1, speed)
-    }
-    a.stomp = Math.max(0, a.stomp - dt)
-    if (mounted) {
-      for (let i = 0; i < BACK_LEGS.length; i++) {
-        const j = a.rig.joints.get(BACK_LEGS[i])
-        if (j) j.rotation.x = -pitch
-      }
-      for (let i = 0; i < FRONT_LEGS.length; i++) {
-        const j = a.rig.joints.get(FRONT_LEGS[i])
-        if (j) j.rotation.x = -0.45
-      }
-      const lift = hipLift(pitch)
-      root.position.x += Math.sin(a.heading) * lift.z * a.scale
-      root.position.y += lift.y * a.scale
-      root.position.z += Math.cos(a.heading) * lift.z * a.scale
-    }
-    Quaternion.FromEulerAnglesToRef(pitch, a.heading, 0, root.rotationQuaternion!)
-    const head = a.rig.joints.get('head')
-    if (head) {
-      a.scan -= dt
-      if (a.state === 'graze' && a.scan <= 0) {
-        a.scan = a.scan < -2.5 ? 3 + this.rng() * 6 : a.scan
-        if (a.scan > 0) a.scanYaw = (this.rng() - 0.5) * 1.1
-      }
-      const standing = a.state === 'graze' && (a.act === 'look' || a.act === 'stand' || mounted)
-      const lookingUp = a.state === 'graze' && (a.scan < 0 || standing)
-      const grazing = a.state === 'graze' && speed < 0.2 && !lookingUp
-      const targetX = grazing ? 0.95 + Math.sin(a.gait * 0.3) * 0.05 : mounted ? 0.05 : a.state === 'alert' || lookingUp ? -0.32 : bounding ? 0.1 : a.state === 'walk' ? 0.12 + Math.sin(a.gait * 2) * 0.05 : 0.15
-      let targetY = a.act === 'look' ? Math.sin(a.stateTime * 0.8 + a.id) * 0.85 : a.act === 'stand' ? Math.sin(a.stateTime * 0.4 + a.id) * 0.35 : mounted ? 0 : lookingUp ? a.scanYaw : 0
-      if (a.state === 'alert') targetY = 0
-      if (grazing) a.gait += dt * 0.6
-      head.rotation.x += (targetX - head.rotation.x) * Math.min(1, dt * (a.state === 'alert' ? 6 : 2.5))
-      head.rotation.y += (targetY - head.rotation.y) * Math.min(1, dt * 3)
-      const eyes = a.rig.joints.get('headEyes')
-      if (eyes) {
-        eyes.rotation.x = head.rotation.x
-        eyes.rotation.y = head.rotation.y
-      }
-    }
-    const body = a.rig.joints.get('body')
-    if (body) body.position.y = bounding ? 0 : Math.abs(Math.sin(a.gait)) * 0.05 * trot
+    // It rolls onto its side and settles on the lie of the ground where its body lands.
+    const { side } = controls
+    const high = (a.rig.kind === 'deer' ? 1.05 : 0.8) * scale
+    const out = -side * high
+    const under = (right: number, forward: number) => this.terrain.heightAt(a.position.x + right * c + forward * s, a.position.z + forward * c - right * s)
+    const cross = Math.atan((under(out + 0.35, 0) - under(out - 0.35, 0)) / 0.7)
+    const along = Math.atan(under(out, 0.55) - under(out, -0.55)) / 1.1
+    const roll = fall * (side * Math.PI / 2 + cross)
+    root.position.y += fall * ((under(out, 0.55) + under(out, -0.55)) / 2 - a.position.y + LYING[a.rig.kind] * scale - Math.cos(side * Math.PI / 2 + cross) * high)
+    Quaternion.FromEulerAnglesToRef(-along * fall, a.heading, roll, root.rotationQuaternion!)
   }
 
   nearestDown(point: Vector3, range: number): Animal | null {

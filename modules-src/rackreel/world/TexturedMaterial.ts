@@ -6,6 +6,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { Scene } from '@babylonjs/core/scene'
 import { modelFileUrl } from '../core/ModelLibrary'
+import { FishBend } from './FishBend'
 import { microBump } from './MicroBump'
 
 const WET = { specular: new Color3(0.42, 0.42, 0.4), power: 72 }
@@ -57,6 +58,7 @@ export function texturedMaterial(scene: Scene, file: string, cache: Map<string, 
     const standard = new StandardMaterial(`rr-${file}`, scene)
     standard.diffuseTexture = texture
     finishTextured(standard, file)
+    if (file.startsWith('fish-')) new FishBend(standard)
     mat = standard
   }
   cache.set(key, mat)
