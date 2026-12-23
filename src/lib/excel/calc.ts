@@ -1,9 +1,11 @@
 import * as formulajs from '@formulajs/formulajs'
 import { isBrokenRef, isNameRef, tokenize, type RefToken, type Token } from './formula'
 import { MAX_COL, MAX_ROW, cellName, parseArea, type Area } from './refs'
-import { dependents } from './analyze'
-import type { Sheet, Workbook } from './workbook'
+import { dependents, precedents } from './analyze'
+import { resolveTableRef } from './tables'
+import type { Cell, Sheet, Workbook } from './workbook'
 import { formatNumber } from './styles'
+import { conditionalTotal, wildcard } from './conditional'
 
 export type ExcelError = { error: string; unsupported?: string }
 export type Scalar = number | string | boolean | null | ExcelError
@@ -13,7 +15,7 @@ export type Value = Scalar | Matrix | RefValue
 
 type Node =
   | { t: 'num'; v: number } | { t: 'str'; v: string } | { t: 'bool'; v: boolean } | { t: 'err'; v: string }
-  | { t: 'ref'; token: RefToken } | { t: 'name'; name: string; sheet: string | null }
+  | { t: 'ref'; token: RefToken } | { t: 'name'; name: string; sheet: string | null } | { t: 'table'; name: string; spec: string }
   | { t: 'fn'; name: string; args: Array<Node | null> }
   | { t: 'un'; op: string; a: Node } | { t: 'pct'; a: Node } | { t: 'bin'; op: string; a: Node; b: Node }
   | { t: 'arr'; rows: Node[][] } | { t: 'bad'; why: string; valid?: boolean }
@@ -51,7 +53,7 @@ function parse(formula: string): Node {
     if (token.type === 'name') {
       if (/^TRUE$/i.test(token.text)) return { t: 'bool', v: true }
       if (/^FALSE$/i.test(token.text)) return { t: 'bool', v: false }
-      if (peek()?.type === 'struct') { take(); return { t: 'bad', why: 'Table references', valid: true } }
+      if (peek()?.type === 'struct') return { t: 'table', name: token.text, spec: take().text }
       return { t: 'name', name: token.text, sheet: null }
     }
     if (token.type === 'func') {
@@ -150,6 +152,11 @@ export class Engine {
     if (!cell) return null
     if (cell.formula !== null && this.stale.has(key)) {
       if (this.active.has(key)) return 0
+      if (!this.preparing) {
+        this.prepare(sheet, cell)
+        const ready = this.overrides.get(key)
+        if (ready !== undefined) return ready
+      }
       this.active.add(key)
       const value = this.scalar(this.evaluate(this.ast(cell.formula), { sheet: sheet.name, row, col, dRow: 0, dCol: 0, locals: null }), row, col)
       this.active.delete(key)
@@ -158,6 +165,37 @@ export class Engine {
     }
     if (cell.error) return err(cell.error)
     return cell.value
+  }
+
+  private preparing = false
+
+  /** Works out everything a stale cell needs first, deepest first, so long chains (running balances) don't overflow the stack. */
+  private prepare(sheet: Sheet, cell: Cell) {
+    this.preparing = true
+    const seen = new Set<string>()
+    const stack: { sheet: Sheet; cell: Cell; open: boolean }[] = [{ sheet, cell, open: false }]
+    try {
+      while (stack.length) {
+        const top = stack[stack.length - 1]
+        const key = `${top.sheet.name}!${top.cell.row}:${top.cell.col}`
+        if (this.overrides.has(key)) { stack.pop(); continue }
+        if (top.open) { this.cell(top.sheet.name, top.cell.row, top.cell.col); stack.pop(); continue }
+        top.open = true
+        seen.add(key)
+        for (const ref of precedents(this.workbook, top.sheet, top.cell)) {
+          const target = ref.external ? undefined : this.sheets.get(ref.sheet.toLowerCase())
+          if (!target) continue
+          const visit = (next: Cell | undefined) => {
+            if (!next || next.formula === null) return
+            const nextKey = `${target.name}!${next.row}:${next.col}`
+            if (this.stale.has(nextKey) && !this.overrides.has(nextKey) && !seen.has(nextKey)) stack.push({ sheet: target, cell: next, open: false })
+          }
+          const { r1, r2, c1, c2 } = ref.area
+          if ((r2 - r1 + 1) * (c2 - c1 + 1) <= target.formulaCells.length) { for (let row = r1; row <= r2; row++) for (let col = c1; col <= c2; col++) visit(target.cells.get(`${row}:${col}`)) }
+          else for (const next of target.formulaCells) if (next.row >= r1 && next.row <= r2 && next.col >= c1 && next.col <= c2) visit(next)
+        }
+      }
+    } finally { this.preparing = false }
   }
 
   recalculated(sheet: string, row: number, col: number) {
@@ -225,12 +263,19 @@ export class Engine {
         if (local !== undefined) return local
         const scope = (node.sheet ?? ctx.sheet).toLowerCase()
         const target = this.names.get(`${scope}|${node.name.toLowerCase()}`) ?? this.names.get(`|${node.name.toLowerCase()}`)
-        if (target === undefined) return err('#NAME?')
+        if (target === undefined) {
+          const table = resolveTableRef(this.workbook, node.name, null, ctx.row)
+          return table ? { kind: 'ref', sheet: table.sheet, area: table.area } : err('#NAME?')
+        }
         if (this.active.has(`name:${node.name}`)) return err('#REF!')
         this.active.add(`name:${node.name}`)
         const value = this.evaluate(this.ast(target), { ...ctx, dRow: 0, dCol: 0, locals: null })
         this.active.delete(`name:${node.name}`)
         return value
+      }
+      case 'table': {
+        const target = resolveTableRef(this.workbook, node.name, node.spec, ctx.row + ctx.dRow)
+        return target ? { kind: 'ref', sheet: target.sheet, area: target.area } : err('#REF!')
       }
       case 'un': {
         const value = this.evaluate(node.a, ctx)
@@ -438,6 +483,7 @@ export class Engine {
           const out = byRows ? data.filter((_, index) => keep(include[index][0])) : data.map(row => row.filter((_, index) => keep(include[0]?.[index] ?? null)))
           return out.length && out[0].length ? out : args[2] ? this.arg(args[2], ctx) : err('#CALC!')
         }
+        case 'SUMIF': case 'COUNTIF': case 'AVERAGEIF': case 'SUMIFS': case 'COUNTIFS': case 'AVERAGEIFS': case 'MINIFS': case 'MAXIFS': return conditionalTotal(name, args.map(item => this.matrix(this.arg(item, ctx)) as Matrix | Scalar))
         case 'TEXT': {
           const value = scalarArg(0)
           if (isError(value)) return value
@@ -459,10 +505,6 @@ export class Engine {
       return isError(failure) ? failure : err('#VALUE!')
     }
   }
-}
-
-function wildcard(pattern: string) {
-  return new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/~\*/g, '\u0001').replace(/~\?/g, '\u0002').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\u0001/g, '\\*').replace(/\u0002/g, '\\?')}$`, 'i')
 }
 
 function lookup(needle: Scalar, list: Scalar[], mode: number, search: number) {
@@ -527,8 +569,8 @@ export function staleCells(workbook: Workbook, limit = 50_000) {
     stale.add(key)
     queue.push({ sheet, row: cell.row, col: cell.col })
   }
-  while (queue.length && stale.size < limit) {
-    const current = queue.shift()!
+  for (let at = 0; at < queue.length && stale.size < limit; at++) {
+    const current = queue[at]
     for (const item of dependents(workbook, current.sheet, current.row, current.col)) {
       const key = `${item.sheet}!${item.cell.row}:${item.cell.col}`
       if (stale.has(key)) continue
