@@ -21,8 +21,16 @@ mkdirSync(outDir, { recursive: true })
 const SPOTS = {
   lake: (t) => { const d = t.dock(); return [t.off(d.start, -3, 2.3, 1.2, d.yaw), t.off(d.end, 30, 0.5, 6, d.yaw)] },
   shore: (t) => { const d = t.dock(); return [t.off(d.start, 1, 1.5, -7, d.yaw), t.off(d.start, 9, 0, -13, d.yaw)] },
+  feet: (t) => t.person(2.2, 0.35),
   dock: (t) => { const d = t.dock(); return [t.off(d.start, 2, 1.9, 0.2, d.yaw), t.off(d.end, 3, 0.6, 0.5, d.yaw)] },
   cabin: (t) => { const c = t.game.cabin; return [t.off(c.root, 13, 2.6, 6, c.heading), t.off(c.root, 0, 2.0, 0, c.heading)] },
+  porch: (t) => { const c = t.game.cabin; return [t.off(c.root, 6.4, 1.9, 2.2, c.heading), t.off(c.root, 2, 1.5, -1.4, c.heading)] },
+  logs: (t) => { const c = t.game.cabin; return [t.off(c.root, 4.2, 1.7, 1.6, c.heading), t.off(c.root, 2.9, 1.4, 0.6, c.heading)] },
+  chimney: (t) => { const c = t.game.cabin; return [t.off(c.root, 9, 7.5, 7, c.heading), t.off(c.root, 0, 5.4, 0, c.heading)] },
+  perch: (t) => { const s = t.game.stands.find((x) => x.kind === 'ladder'); return [t.off(s.root, 1.8, 5.3, 2.4, s.heading), t.off(s.root, 0, 4.7, 0, s.heading)] },
+  camp: (t) => { const c = t.game.bowfish.camp ?? t.game.bowfish.man.root.position; return [t.off(c, 2.6, 1.7, 2.6), t.off(c, 0, 0.6, 0)] },
+  stand: (t) => { const s = t.game.stands.find((x) => x.kind === 'ladder'); return [t.off(s.root, 8, 2.4, 4, s.heading), t.off(s.root, 0, 3, 0, s.heading)] },
+  blind: (t) => { const s = t.game.stands.find((x) => x.kind === 'blind') ?? t.game.stands[0]; return [t.off(s.root, -7, 2.4, 4, s.heading), t.off(s.root, 0, 2, 0, s.heading)] },
   woods: (t) => { const p = t.woods(); return [t.up(p, 1.7), t.up(t.off(p, 12, 0, 0, 1), 2.4)] },
   ground: (t) => { const p = t.woods(); return [t.up(p, 1.3), t.up(t.off(p, 2.4, 0, 0, 1), 0)] },
   trunk: (t) => { const c = t.nearTree(); return [t.up({ x: c.x + c.r + 1.5, z: c.z + 0.6 }, 1.6), t.up(c, 1.5)] },
@@ -90,6 +98,9 @@ await page.evaluate(() => {
       a.heading = a.desired = game.cabin.heading + 0.4
       a.state = 'alert'; a.stateTime = 1e6
       t.held = a
+      h.teleport(t.off(at, -9, 0, 7, game.cabin.heading), 0)
+      game.wildlife.update = (dt) => { for (const b of game.wildlife.animals) { b.stateTime = 100; b.gait += 0; game.wildlife.pose(b, dt, t.pace ?? 0) } }
+      t.pace = 0
       const y = head ? 1.62 * a.scale : 0.95 * a.scale
       const eye = t.off(at, head ? dist * 0.9 + 0.7 : dist * 0.55, 0, head ? dist * 0.6 : dist * 0.95, a.heading)
       const target = head ? t.off(at, 0.85 * a.scale, 0, 0, a.heading) : at.clone()

@@ -91,6 +91,7 @@ import { Lighting, type LightingLook } from '../world/Lighting'
 import type { ControlRow } from '../ui/Controls'
 import { buildHighway } from '../world/Highway'
 import { Weeds } from '../world/Weeds'
+import { ContactShade } from '../world/ContactShade'
 
 type Tool = 'rod' | 'rifle' | 'none'
 export type PlayerMode = 'foot' | 'vehicle' | 'climb' | 'stand' | 'crew' | 'bowfish' | 'thrown'
@@ -317,6 +318,7 @@ export class Game {
   private readonly hud = new Hud()
   private skyMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private lakefront: Mesh[] = []
+  private contact: ContactShade | null = null
   private waterMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private avatar!: Avatar
   private rodRig!: ModelRig
@@ -547,7 +549,7 @@ export class Game {
     await lakeReady
     this.flora = await flora
     if (lakeLook) {
-      finishLakeModels(this.models, this.hunter)
+      finishLakeModels(this.models, this.hunter, this.flora!)
       setLakeClothes(true)
       const studio = await PeopleStudio.open(scene, this.hunter, tier.anisotropy)
       studio.onChange = () => { if (this.bowfish) { this.bowfish.dressed(); this.collectCasters() } }
@@ -569,7 +571,7 @@ export class Game {
     const site = this.options.site
     const landmarks = site ? siteLandmarks(site, this.terrain) : own
     if (site) setLakeShape({ center: site.lake.center, radius: site.lake.radius })
-    const pier = buildDock(this.ctx, landmarks)
+    const pier = buildDock(this.ctx, landmarks, lakeLook ? this.flora!.timber() : null)
     const inland = new Vector3(-Math.sin(own.spawnHeading), 0, -Math.cos(own.spawnHeading))
     this.cabin = new Cabin(this.terrain, own.spawn.add(inland.scale(cabinLayout.garage ? 22 : 18)), own.spawnHeading, cabinLayout)
     this.stands = site ? site.stands.map((c) => standSiteAt(this.terrain, c.kind, c)) : findStandSites(this.terrain, landmarks.spawn, [this.cabin.root, landmarks.dock.start, landmarks.utv])
@@ -602,6 +604,7 @@ export class Game {
     this.utvVehicle = this.vehicles.add('ATV', instantiate(this.models.get('utv')!, null, scene, reg), bought ? own.utv : garaged?.position ?? landmarks.utv, garaged?.heading ?? landmarks.utvHeading)
     this.boat = this.vehicles.add('BOAT', instantiate(this.models.get('boat')!, null, scene, reg), bought ? own.boat : landmarks.boat, landmarks.boatHeading)
     if (lakeLook) {
+      this.contact = new ContactShade(scene, (x, z) => this.terrain.heightAt(x, z))
       const length = Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z)
       const stones: Stone[] = []
       this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root, stones)
@@ -2019,6 +2022,7 @@ export class Game {
     this.waterMat.setFloat('time', this.time)
     this.waterMat.setVector3('cameraPos', this.ctx.camera.globalPosition)
     if (this.playing) this.update(dt)
+    this.shadeContacts(this.vehicles?.active?.position ?? this.foot)
     if (this.lakefront.length) {
       const boat = this.boat
       this.waterMat.setVector3('hullCenter', boat.root.position)
@@ -2150,6 +2154,23 @@ export class Game {
       const tail = this.heroRig.joints.get('tail')
       if (tail) tail.rotation.y = Math.sin(this.heroClock * 9) * 0.35
     }
+  }
+
+  private shadeContacts(focus: Vector3): void {
+    const { contact } = this
+    if (!contact) return
+    contact.begin()
+    if (this.mode === 'foot') contact.add(this.foot.x, this.foot.z, this.facing, 0.68, 0.6, this.foot.y)
+    for (const member of this.online.members) contact.add(member.at.x, member.at.z, 0, 0.66, 0.66, member.at.y)
+    for (const v of this.vehicles.vehicles) if (v.kind !== 'BOAT' && v.rig.root.isEnabled()) contact.add(v.position.x, v.position.z, v.heading, v.rig.root.name.startsWith('quad') ? 1.05 : 1.45, v.rig.root.name.startsWith('quad') ? 1.6 : 2.35, v.position.y)
+    const { camp } = this.bowfish.launch
+    contact.add(camp.x, camp.z, Math.atan2(this.bowfish.launch.shore.x - camp.x, this.bowfish.launch.shore.z - camp.z), 0.7, 0.6, 0)
+    for (const a of this.wildlife.animals) {
+      if (Math.abs(a.position.x - focus.x) > SHADOW_CASTER_REACH || Math.abs(a.position.z - focus.z) > SHADOW_CASTER_REACH) continue
+      const down = a.state === 'down' ? 1.45 : 1
+      contact.add(a.position.x, a.position.z, a.heading, 0.62 * a.scale * down, 1.25 * a.scale, a.position.y)
+    }
+    contact.end(this.lighting.night)
   }
 
   private updateCasters(focus: Vector3): void {

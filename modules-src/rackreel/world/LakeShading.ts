@@ -39,7 +39,7 @@ export interface Finish {
 
 const MATT: Finish = { metal: 0, rough: 1, shine: 0, skin: 0 }
 const FINISHES: readonly [RegExp, Finish][] = [
-  [/^rr-(utv|quad|boat|bowboat|gloss)$/, { metal: 0, rough: 0.34, shine: 0.3, skin: 0 }],
+  [/^rr-(utv|quad|boat|bowboat|gloss|camp-gear)$/, { metal: 0, rough: 0.34, shine: 0.3, skin: 0 }],
   [/^rr-boat-metal$|sight-metal|seam-finish/, { metal: 0.45, rough: 0.5, shine: 0.32, skin: 0 }],
   [/^rr-eye-/, { metal: 0, rough: 0.12, shine: 0.3, skin: 0 }],
   [/^rr-glasses-/, { metal: 0, rough: 0.25, shine: 0.25, skin: 0 }],
@@ -114,6 +114,9 @@ const GLSL_MAIN = `
 #ifdef LAKESHADE
 {
   vec3 lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3(0.0)), vec3(2.2));
+#ifdef LAKEDUST
+  lakeAlbedo += 0.02 * (1.0 - clamp(lakeAlbedo * 6.0, vec3(0.0), vec3(1.0)));
+#endif
 #ifdef SCANGROUND
   vec3 lakeOcclusion = vec3(baseAmbientColor.r);
 #else
@@ -138,7 +141,10 @@ const GLSL_MAIN = `
 const WGSL_MAIN = `
 #ifdef LAKESHADE
 {
-  let lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3f(0.0)), vec3f(2.2));
+  var lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3f(0.0)), vec3f(2.2));
+#ifdef LAKEDUST
+  lakeAlbedo += 0.02 * (1.0 - clamp(lakeAlbedo * 6.0, vec3f(0.0), vec3f(1.0)));
+#endif
 #ifdef SCANGROUND
   let lakeOcclusion = vec3f(baseAmbientColor.r);
 #else
@@ -165,7 +171,7 @@ class LakePlugin extends MaterialPluginBase {
   private readonly surface: Vector4
 
   constructor(material: Material, private readonly light: LakeLight, private readonly cube: () => BaseTexture | null, private readonly finish: Finish) {
-    super(material, 'LakeShading', 300, { LAKESHADE: false, LAKESHINE: false, LAKESKIN: false })
+    super(material, 'LakeShading', 300, { LAKESHADE: false, LAKESHINE: false, LAKESKIN: false, LAKEDUST: false })
     this.surface = new Vector4(finish.metal, finish.rough, finish.shine, finish.skin)
     this._enable(true)
   }
@@ -179,6 +185,8 @@ class LakePlugin extends MaterialPluginBase {
     defines.LAKESHADE = this.lit
     defines.LAKESHINE = this.lit && this.shines
     defines.LAKESKIN = this.lit && this.finish.skin > 0
+    // Nothing outdoors is darker than about two percent, however black its paint; only pupils are.
+    defines.LAKEDUST = this.lit && !this._material.name.startsWith('rr-eye-')
   }
 
   override getSamplers(samplers: string[]) { samplers.push('lakeCube') }

@@ -1,4 +1,6 @@
 /** Night carp bowfishing with Wisco Wild Man: his camp at the launch, the trip on his jon boat (he drives on autopilot, you shoot from the front deck), the bow, arrow and line, the carp drawn where refraction puts them, the fight, the tub and his cheering. */
+import { bucketShape, coolerShape, globeShape, lanternShape } from '../world/PropShapes'
+import type { PropShape } from '../world/PropShapes'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { AvatarRig } from '../core/SkinnedModel'
 import type { HeadPaint } from './HeadPaint'
@@ -7,12 +9,9 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { UniversalCamera } from '@babylonjs/core/Cameras/universalCamera'
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
-import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder'
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh'
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { EngineContext } from '../core/EngineSetup'
 import { instantiate, partMesh } from '../core/ModelLibrary'
@@ -300,29 +299,26 @@ export class Bowfishing {
     const { camp, shore } = this.launch
     const ground = this.host.terrain.heightAt(camp.x, camp.z)
     const face = Math.atan2(shore.x - camp.x, shore.z - camp.z)
-    const make = (mesh: Mesh, color: Color3, emissive = Color3.Black()) => {
-      const mat = new StandardMaterial(`${mesh.name}-mat`, scene)
-      mat.diffuseColor = color
-      mat.emissiveColor = emissive
-      mat.specularColor = new Color3(0.08, 0.08, 0.08)
-      mesh.material = mat
-      mesh.isPickable = false
-      mesh.receiveShadows = true
+    const gear = new StandardMaterial('rr-camp-gear', scene)
+    gear.specularColor = new Color3(0.03, 0.03, 0.03)
+    const glow = new StandardMaterial('wild-lantern-glow', scene)
+    glow.diffuseColor = new Color3(0.9, 0.75, 0.5)
+    glow.emissiveColor = new Color3(1, 0.72, 0.36)
+    glow.specularColor = Color3.Black()
+    const right = { x: Math.cos(face), z: -Math.sin(face) }
+    const place = (shape: PropShape, name: string, side: number, turn: number, material: StandardMaterial) => {
+      const mesh = shape.mesh(name, scene)
+      const x = camp.x + right.x * side, z = camp.z + right.z * side
+      mesh.position.set(x, side ? this.host.terrain.heightAt(x, z) - 0.006 : ground, z)
+      mesh.rotation.y = face + turn
+      mesh.material = material
       this.ctx.shadows.addShadowCaster(mesh)
       this.camp.push(mesh)
-      return mesh
     }
-    const right = { x: Math.cos(face), z: -Math.sin(face) }
-    const cooler = make(CreateBox('wild-cooler', { width: 0.62, height: 0.42, depth: 0.4 }, scene), new Color3(0.86, 0.86, 0.82))
-    cooler.position.set(camp.x, ground + 0.21, camp.z)
-    cooler.rotation.y = face
-    const lid = make(CreateBox('wild-cooler-lid', { width: 0.64, height: 0.06, depth: 0.42 }, scene), new Color3(0.14, 0.34, 0.6))
-    lid.position.set(camp.x, ground + 0.44, camp.z)
-    lid.rotation.y = face
-    const bucket = make(CreateCylinder('wild-bucket', { height: 0.37, diameterTop: 0.3, diameterBottom: 0.26, tessellation: 18 }, scene), new Color3(0.86, 0.42, 0.1))
-    bucket.position.set(camp.x + right.x * 0.65, this.host.terrain.heightAt(camp.x + right.x * 0.65, camp.z + right.z * 0.65) + 0.185, camp.z + right.z * 0.65)
-    const lantern = make(CreateCylinder('wild-lantern', { height: 0.22, diameter: 0.12, tessellation: 12 }, scene), new Color3(0.25, 0.2, 0.12), new Color3(1.0, 0.72, 0.32))
-    lantern.position.set(camp.x - right.x * 0.6, this.host.terrain.heightAt(camp.x - right.x * 0.6, camp.z - right.z * 0.6) + 0.11, camp.z - right.z * 0.6)
+    place(coolerShape(), 'wild-cooler', 0, 0, gear)
+    place(bucketShape(), 'wild-bucket', 0.65, 0.5, gear)
+    place(lanternShape(), 'wild-lantern', -0.6, 0.3, gear)
+    place(globeShape(), 'wild-lantern-globe', -0.6, 0.3, glow)
   }
 
   private placeAtCamp(): void {

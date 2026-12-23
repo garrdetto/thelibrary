@@ -90,6 +90,8 @@ class Batch {
   }
 }
 
+const SEDGE = [0x5d6a34, 0x6f7a3c, 0x838244, 0x9a8a54, 0x4f5e30] as const
+
 export interface Stone { x: number; y: number; z: number; size: number; yaw: number }
 
 /** Find the actual flooded edge on transects parallel to the pier. */
@@ -123,8 +125,9 @@ function shore(ctx: EngineContext, terrain: Terrain, dock: Mesh, length: number,
       if (p.y > -0.26) stones.push({ x: p.x, y: p.y - size * 0.25, z: p.z, size: size * 2.3, yaw: rnd(4) * tau })
       const q = at(x, lo - rnd(5) * 1.8)
       if (bed > -0.7 || rnd(6) < 0.18) {
-        for (let j = 0; j < 10; j++) {
-          batch.blade(q, j * 2.4 + x, 0.17 + rnd(20 + j) * 0.62, 0.023, 0.12 + rnd(40 + j) * 0.34, j % 3 ? 0x808339 : 0xb19b50)
+        for (let j = 0; j < 22; j++) {
+          const root = q.add(v((rnd(60 + j) - 0.5) * 0.24, 0, (rnd(90 + j) - 0.5) * 0.24))
+          batch.blade(root, j * 2.4 + x, 0.14 + rnd(20 + j) * 0.6, 0.006 + rnd(70 + j) * 0.005, 0.1 + rnd(40 + j) * 0.34, SEDGE[Math.floor(rnd(110 + j) * SEDGE.length)])
         }
         if (bed > 0.7 && rnd(7) > 0.48) {
           const head = q.add(v(0.08 * Math.sin(x), 0.81 + rnd(8) * 0.55, 0.06))

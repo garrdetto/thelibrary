@@ -411,6 +411,22 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/knitted_fleece/knitted_fleece_nor_gl_2k.jpg",
   "md5": "d8caf68f2d990d9ba0a32e3948c2cb19"
  },
+ "leather_white/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_diff_2k.jpg",
+  "md5": "1292cc2c6b26508dc242a4a12220d4a9"
+ },
+ "leather_white/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_disp_2k.jpg",
+  "md5": "e29a2e1b84cd387a3ed731fc49f56c01"
+ },
+ "leather_white/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_arm_2k.jpg",
+  "md5": "30c0b3ef790b0211f282f91085b6daf6"
+ },
+ "leather_white/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_nor_gl_2k.jpg",
+  "md5": "c45c0fac221ee5ffc2aa7eabde7bb79b"
+ },
  "namaqualand_boulder_05/namaqualand_boulder_05.bin": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_05/namaqualand_boulder_05.bin",
   "md5": "64bca194605dee7e361d43beabb3d4b7"
@@ -582,6 +598,22 @@
  "rough_linen/nor_gl.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_nor_gl_2k.jpg",
   "md5": "facad45539d3011e197bd87562ba1679"
+ },
+ "rough_wood/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_wood/rough_wood_diff_4k.jpg",
+  "md5": "3c6d37c559b9dd8ab9bf2d192f0ae629"
+ },
+ "rough_wood/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_wood/rough_wood_disp_4k.jpg",
+  "md5": "542fcd5f809b2a969a18945b3a0ac7f5"
+ },
+ "rough_wood/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_wood/rough_wood_arm_4k.jpg",
+  "md5": "c26de6fd2f6f6a92ef25318c4a876a4d"
+ },
+ "rough_wood/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rough_wood/rough_wood_nor_gl_4k.jpg",
+  "md5": "c5b3e30e8f00b38c93404f2b70c51729"
  },
  "sandy_gravel_02/Diffuse.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandy_gravel_02/sandy_gravel_02_diff_4k.jpg",
