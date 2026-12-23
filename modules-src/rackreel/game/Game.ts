@@ -764,6 +764,7 @@ export class Game {
     this.hud.setLoading(1, 'Ready')
     document.getElementById('loading')!.hidden = true
     document.getElementById('start')!.hidden = false
+    this.ctx.resolution.restart()
     this.ext?.loaded?.()
     if (!this.headingOut) this.lobbies.start()
     ;(document.getElementById('start-btn') as HTMLButtonElement).focus()

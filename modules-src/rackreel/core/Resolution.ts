@@ -26,6 +26,8 @@ export interface Resolution {
   refit(): void
   /** Caps the frame at this many lines from now on (a host's detail level); a `?res=` pin still wins. */
   setCap(lines: number): void
+  /** Forgets the slow frames so far and gives the page a fresh warm-up: call it once a world has finished loading. */
+  restart(): void
   /** Feeds a frame-rate sample; `now` in milliseconds. Steps the size when the rate has stayed low or high long enough. */
   update(now: number, fps: number): void
 }
@@ -42,6 +44,7 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
   const pinnedLines = param === 'native' ? Infinity : param && Number.isFinite(Number(param)) && Number(param) >= 360 ? Number(param) : 0
   let cap = pinnedLines || TARGET_LINES
   let slow = 1
+  let warmUntil = WARMUP_MS
   let lastSample = 0
   let lastChange = 0
   let low = 0
@@ -91,8 +94,15 @@ export function attachResolution(engine: AbstractEngine, canvas: HTMLCanvasEleme
       slow = 1
       apply()
     },
+    restart() {
+      warmUntil = performance.now() + WARMUP_MS
+      low = high = 0
+      if (slow === 1) return
+      slow = 1
+      apply()
+    },
     update(now, fps) {
-      if (pinnedLines || now < WARMUP_MS || now - lastSample < SAMPLE_MS) return
+      if (pinnedLines || now < warmUntil || now - lastSample < SAMPLE_MS) return
       lastSample = now
       if (now - lastChange < SETTLE_MS || !Number.isFinite(fps) || fps <= 0) return
       if (fps < LOW_FPS) {
