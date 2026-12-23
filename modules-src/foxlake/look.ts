@@ -30,7 +30,7 @@ export const FOX_LAKE_SHADOW_MAP = 1024
 export const FOX_LAKE_CASCADE_MAP = 2048
 export const FOX_LAKE_SHADOW_DARKNESS = 0.2
 /** With shadows the sun is stronger and the sky fill weaker than the soft even picture, so shade reads (Home Builder's balance). */
-export const FOX_LAKE_SUNLIT = { key: 1.5, fill: 0.8, groundLift: { day: 0.08, night: 0.3 } }
+export const FOX_LAKE_SUNLIT = { key: 1.05, fill: 0.8, groundLift: { day: 0.08, night: 0.3 } }
 /** The whole sunlit look High detail uses with shadows on. */
 export const FOX_LAKE_SHADOWED_LOOK = { ...FOX_LAKE_LOOK, ...FOX_LAKE_SUNLIT, shadowDarkness: FOX_LAKE_SHADOW_DARKNESS }
 

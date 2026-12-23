@@ -15,6 +15,7 @@
  * everything drawn farther. It needs a strong graphics card, and is only ever chosen by hand.
  */
 
+import type { LakeQuality } from '../../rackreel/world/LakeTier'
 import type { PhotoTier } from '../surfaces/PhotoSurfaces'
 
 export type DetailLevel = 'standard' | 'high' | '4k'
@@ -45,6 +46,8 @@ export interface DetailSettings {
   supersample: boolean
   /** Metres the surveyed country goes on past the town (`tello/world/Horizon.ts`). */
   horizon: number
+  /** Sizes of the scanned sky, bark and leaves, and how trees thin with distance (`rackreel/world/LakeTier.ts`). */
+  scans: LakeQuality
   /** How thick the daytime haze is, as a share of the lake country's. */
   haze: number
   /** Texture size other people's tailored clothes are painted at. */
@@ -52,9 +55,9 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, grassFull: 1, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, surfaces: 1024, anisotropy: 8, supersample: false, horizon: 1500, haze: 0.74, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1.4, grassFull: 1.6, treeLow: 200, treeOut: 820, bloom: true, msaa: 4, shadows: true, surfaces: 2048, anisotropy: 16, supersample: false, horizon: 2400, haze: 0.46, crowdCloth: 1024 },
-  '4k': { lines: 2160, cullReach: 1400, grass: 1.6, grassFull: 1.9, treeLow: 260, treeOut: 1340, bloom: true, msaa: 4, shadows: true, surfaces: 4096, anisotropy: 16, supersample: true, horizon: 3400, haze: 0.34, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, grassFull: 1, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, surfaces: 1024, anisotropy: 8, supersample: false, horizon: 1500, scans: 'low', haze: 1, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, grassFull: 1.6, treeLow: 200, treeOut: 820, bloom: true, msaa: 4, shadows: true, surfaces: 2048, anisotropy: 16, supersample: false, horizon: 2400, scans: 'high', haze: 0.7, crowdCloth: 1024 },
+  '4k': { lines: 2160, cullReach: 1400, grass: 1.6, grassFull: 1.9, treeLow: 260, treeOut: 1340, bloom: true, msaa: 4, shadows: true, surfaces: 4096, anisotropy: 16, supersample: true, horizon: 3400, scans: 'ultra', haze: 0.5, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'

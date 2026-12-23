@@ -37,7 +37,7 @@ export function surfaceMaterial(scene: Scene, name: string, spec: SurfaceSpec): 
     if (spec.painted.tint) mat.diffuseColor = spec.painted.tint
     return mat
   }
-  mat.diffuseColor = new Color3(...spec.color)
+  mat.diffuseColor = new Color3(...spec.color).toGammaSpace()
   new SurfacePlugin(mat, spec.layers.map(({ key, ...look }) => ({ set: scans.get(key), look: { bump: 1, drift: 0, contrast: 1, ...look } })), spec.drift ?? 0.16)
   return mat
 }

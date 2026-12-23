@@ -78,8 +78,11 @@ export class Floor {
   }
 
   /** Makes the pieces solid and stands people on them. */
-  finish(sink: StaticSink): void {
-    for (const { points, indices } of this.solids.values()) if (indices.length) sink.addGroundMesh(Float32Array.from(points), Uint32Array.from(indices))
+  async finish(sink: StaticSink, pace?: () => Promise<void>): Promise<void> {
+    for (const { points, indices } of this.solids.values()) {
+      if (indices.length) sink.addGroundMesh(Float32Array.from(points), Uint32Array.from(indices))
+      if (pace) await pace()
+    }
     this.solids.clear()
     this.land.floor = this
   }

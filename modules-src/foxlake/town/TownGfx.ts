@@ -14,13 +14,15 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { GfxHost } from '../fp/core/Geo'
-import { bakeCarEnv, carEnvTexture, disposeCarEnv, refreshCarEnv } from '../fp/physics/CarEnv'
+import { LakeLight } from '../../rackreel/world/LakeShading'
+import { skyPolynomial } from '../surfaces/SkyLight'
+import { bakeCarEnv, carEnvTexture, disposeCarEnv, lightCarEnv, refreshCarEnv } from '../fp/physics/CarEnv'
 import { sceneToTown } from '../region'
 
 const CELL = 128
 const NEAR = 190
-/** Sky light on the town's PBR surfaces by day: high enough that the shaded side of a house or car isn't murky. */
-const ENV_DAY = 1.15
+/** The sky's light is worked out again once the sun or moon has moved round by about four degrees. */
+const TURN = Math.cos((4 * Math.PI) / 180)
 
 export class TownGfx implements GfxHost {
   private readonly cells = new Map<string, Set<AbstractMesh>>()
@@ -31,6 +33,8 @@ export class TownGfx implements GfxHost {
   private baked = false
   private lastNight = -1
   private lastGlow = -1
+  private readonly light = new LakeLight()
+  private readonly toward = { x: 0, z: 0 }
 
   /** `moving` takes casters that move (vehicles, signs that come and go): Rack & Reel redraws those as they drift. */
   /** `toTown` turns a scene point into the host town's own coordinates (Fox Lake's by default; Tello passes its own). */
@@ -90,17 +94,24 @@ export class TownGfx implements GfxHost {
     this.baked = true
     bakeCarEnv(this.scene, sky)
     this.scene.environmentTexture = carEnvTexture()
-    this.scene.environmentIntensity = ENV_DAY
+    this.scene.environmentIntensity = 1
   }
 
-  /** Re-bakes the sky cube when night or the sunset glow has moved on noticeably. */
-  update(night: number, glow: number): void {
+  /** Lights the town's PBR surfaces with the sky as it is now, and draws the cube again, when night, the sunset glow or the sun or moon's bearing (x, z) has moved on noticeably. */
+  update(night: number, glow: number, x: number, z: number): void {
     if (!this.baked) return
-    if (Math.abs(night - this.lastNight) < 0.04 && Math.abs(glow - this.lastGlow) < 0.06) return
-    this.lastNight = night
-    this.lastGlow = glow
-    refreshCarEnv()
-    this.scene.environmentIntensity = ENV_DAY - night * 0.75
+    const l = Math.hypot(x, z) || 1
+    const still = Math.abs(night - this.lastNight) < 0.04 && Math.abs(glow - this.lastGlow) < 0.06
+    if (still && (x * this.toward.x + z * this.toward.z) / l > TURN) return
+    if (!still) {
+      this.lastNight = night
+      this.lastGlow = glow
+      refreshCarEnv()
+    }
+    this.toward.x = x / l
+    this.toward.z = z / l
+    this.light.set(night, glow, x, z)
+    lightCarEnv(skyPolynomial(this.light))
   }
 
   dispose(): void {

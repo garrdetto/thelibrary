@@ -50,9 +50,10 @@ import { TownGfx } from './TownGfx'
 import { TownHud } from './TownHud'
 import { Wading } from './Wading'
 import { RegionCuller } from '../core/RegionCuller'
-import { DETAIL, loadDetail, saveDetail } from '../core/Detail'
+import { DETAIL, DETAIL_NAMES, loadDetail, saveDetail } from '../core/Detail'
 import { Supersample } from '../core/Supersample'
 import { useEvenHaze } from '../surfaces/Haze'
+import { matchSunlight } from '../surfaces/Sunlight'
 import type { DetailLevel } from '../core/Detail'
 import type { DetailSwitch } from '../../rackreel/ui/PauseMenu'
 import { CasinoHost } from '../casino/CasinoHost'
@@ -167,15 +168,16 @@ export class FoxLakeTown implements GameExtension {
   private readonly culler = new RegionCuller(CULL_REACH)
   private level: DetailLevel = loadDetail()
   private supersample: Supersample | null = null
-  /** The Esc menu's High detail switch (Standard is everyone's default; see `core/Detail.ts`). */
+  /** The Esc menu's picture detail list (Standard is everyone's default; see `core/Detail.ts`). */
   readonly detail: DetailSwitch = {
     high: () => this.level !== 'standard',
-    setHigh: (on) => {
-      this.level = on ? 'high' : 'standard'
-      saveDetail(this.level)
-      this.applyDetail()
+    setHigh: (on) => this.chooseDetail(on ? 'high' : 'standard'),
+    levels: {
+      names: DETAIL_NAMES,
+      current: () => this.level,
+      choose: (level) => { if (level in DETAIL) this.chooseDetail(level as DetailLevel) },
     },
-    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges and sun shadows, farther, with more grass, trees and glow.',
+    note: 'Standard runs smoother on most computers. High draws a sharper picture (up to 1440p) with sun shadows, finer surfaces and more grass and trees, farther out. 4K draws 2160 lines on any screen with the largest surface and sky pictures and the longest view; it needs a strong graphics card and eases down when frames get slow.',
   }
   /** The photographed surfaces every wall, roof, road and lawn is laid with. */
   surfaces: PhotoSurfaces | null = null
@@ -215,10 +217,18 @@ export class FoxLakeTown implements GameExtension {
   async build(host: GameHost): Promise<void> {
     this.host = host
     useEvenHaze()
+    matchSunlight(host.ctx.scene)
     const land = this.land
     const { scene } = host.ctx
     this.gfx = new TownGfx(scene, (mesh, add) => (add ? host.addCaster(mesh) : host.removeCaster(mesh)))
     this.culler.attach(scene)
+    // The lighting sets the lake country's haze once a frame, just before drawing; by day the town's air is clearer.
+    let thinned = 0
+    scene.onBeforeRenderObservable.add(() => {
+      if (scene.fogDensity === thinned) return
+      const { haze } = DETAIL[this.level]
+      scene.fogDensity = thinned = scene.fogDensity * (haze + (1 - haze) * host.lighting.night)
+    })
     setRenderer(this.gfx)
     setAnisotropy(DETAIL[this.level].anisotropy)
     this.surfaces = usePhotoSurfaces(scene, DETAIL[this.level].surfaces, DETAIL[this.level].anisotropy)
@@ -251,6 +261,12 @@ export class FoxLakeTown implements GameExtension {
 
   // ------------------------------------------------------------ detail
 
+  private chooseDetail(level: DetailLevel): void {
+    this.level = level
+    saveDetail(level)
+    this.applyDetail()
+  }
+
   /** Puts the current detail level into effect: render size, how far town and woods are drawn, grass, trees, bloom and edge smoothing. */
   private applyDetail(): void {
     const host = this.host
@@ -267,6 +283,8 @@ export class FoxLakeTown implements GameExtension {
     if (host.ctx.backend !== 'webgpu') host.ctx.camera.minZ = 0.1
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)
+    host.setScanDetail(d.scans)
+    this.dropLakeMirror()
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
@@ -278,10 +296,18 @@ export class FoxLakeTown implements GameExtension {
     this.culler.update(0, host.ctx.camera.globalPosition, true)
   }
 
+  /** Rack & Reel's own lake is never in sight here, and its mirror draws the whole town a second time every frame. */
+  private dropLakeMirror(): void {
+    const targets = this.host.ctx.scene.customRenderTargets
+    const at = targets.findIndex((t) => t.name === 'lake-mirror')
+    if (at >= 0) targets.splice(at, 1)
+  }
+
   // ------------------------------------------------------------ ready
 
   async ready(host: GameHost): Promise<void> {
     const scene = host.ctx.scene
+    this.dropLakeMirror()
     const sky = scene.getMeshByName('sky') as Mesh | null
     if (sky) this.gfx.bakeSky(sky)
     this.cars = new Cars(scene, this.physics, this.models, host.vehicles)
@@ -564,12 +590,7 @@ export class FoxLakeTown implements GameExtension {
     this.cars.visuals(night)
     this.dev?.update(dt, night)
     this.mats.setNight(night)
-    this.gfx.update(night, this.host.clock.sky.glow)
-    // Lighting has just set the lake country's haze; by day the town's air is clearer.
-    const { scene } = this.host.ctx
-    scene.fogDensity *= DETAIL[this.level].haze + (1 - DETAIL[this.level].haze) * night
-    // The sky is drawn in linear light and materials take their fog in screen light: hand it over in theirs, so far land meets the sky.
-    scene.fogColor.copyFrom(this.host.lighting.fogColor).toGammaSpaceToRef(scene.fogColor)
+    this.gfx.update(night, this.host.clock.sky.glow, -this.host.ctx.sunDirection.x, -this.host.ctx.sunDirection.z)
     const focus = this.townFocus()
     this.houses.update(dt, focus)
     this.neighbors.update(dt, night, focus)

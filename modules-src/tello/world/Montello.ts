@@ -31,6 +31,7 @@ import { buildRetainingWalls } from './RetainingWall'
 import { buildEditedFeatures, railRuns } from './EditedFeatures'
 import { buildStorefronts } from './Storefronts'
 import { buildStreetDressing } from './StreetDressing'
+import { buildIsland } from './Island'
 import { buildIntersection, type Intersection } from './Intersection'
 import { buildFalls, type Falls } from './Falls'
 import { buildCornerGarage } from './CornerGarage'
@@ -139,8 +140,9 @@ export class Montello {
     const roads = [...(await buildRoads(scene, land, () => pace(), lawn, floor)), ...(await buildStreetPaint(scene, land, () => pace(), floor))]
     await pace('buildRoads')
     buildCurbs(this.root, s.mats, land, lawn, floor)
+    buildIsland(this.root, s.mats, land, lawn, floor)
     await pace('buildCurbs')
-    floor.finish(this.sink)
+    await floor.finish(this.sink, () => pace())
     await pace('floor')
     roads.push(...verges.meshes(scene, this.ground.material))
     await pace('buildCurbs')

@@ -25,12 +25,12 @@ test('the highest of two overlapping pieces is stood on, and slivers are left ou
   assert.ok(Math.abs(floor.at(3, 0)! - 0.36) < 1e-6)
 })
 
-test('the solid ground is wound upwards in the physics frame', () => {
+test('the solid ground is wound upwards in the physics frame', async () => {
   const land = flat(), floor = new Floor(land)
   floor.quad([[0, 0], [10, 0], [10, 2], [0, 2]], [0.2, 0.2, 0.2, 0.2])
   floor.quad([[0, 6], [10, 6], [10, 4], [0, 4]], [0.2, 0.2, 0.2, 0.2])
   let checked = 0
-  floor.finish({ addGroundMesh: (p: Float32Array, t: Uint32Array) => {
+  await floor.finish({ addGroundMesh: (p: Float32Array, t: Uint32Array) => {
     for (let k = 0; k < t.length; k += 3) {
       const [a, b, c] = [t[k] * 3, t[k + 1] * 3, t[k + 2] * 3]
       const up = (p[b + 2] - p[a + 2]) * (p[c] - p[a]) - (p[b] - p[a]) * (p[c + 2] - p[a + 2])

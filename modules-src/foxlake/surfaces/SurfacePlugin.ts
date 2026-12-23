@@ -12,8 +12,8 @@
  * and -1, which cuts a joint between slabs every five feet. The ground (`splat`) mixes
  * three scans (grass, soil, gravel) by the weights in the `splat` attribute, the higher material showing through first.
  *
- * Written in GLSL (WebGL2) and WGSL (WebGPU) so neither needs a translator at run time. For StandardMaterial; the picture is
- * tone mapped after it is drawn, so its colours are linear light and the scans are turned to linear as they are read.
+ * Written in GLSL (WebGL2) and WGSL (WebGPU) so neither needs a translator at run time. For StandardMaterial, which
+ * works in screen light (it is turned to linear as the pixel is written), so the scans are read as they are.
  */
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
@@ -75,7 +75,7 @@ ${w.fn('phNoise', `p: ${w.v2}`, w.f)} {
   ${val('v4', `c${i}`, `mix(cA${i}, cB${i}, phMix)`)}
   ${val('v2', `nB${i}`, `phBack * (dB${i}.xy * 2.0 - 1.0)`)}
   ${val('v3', `n${i}`, `${w.v3}(mix(dA${i}.xy * 2.0 - 1.0, nB${i}, phMix) * ${w.u}phScale${i}.y, mix(dA${i}.a, dB${i}.a, phMix))`)}
-  ${val('v3', `r${i}`, `mix(${w.v3}(1.0), pow(c${i}.rgb, ${w.v3}(2.2)) / ${w.u}phMean${i}.rgb, ${w.u}phScale${i}.z)`)}`
+  ${val('v3', `r${i}`, `mix(${w.v3}(1.0), c${i}.rgb / pow(${w.u}phMean${i}.rgb, ${w.v3}(1.0 / 2.2)), ${w.u}phScale${i}.z)`)}`
   const single = `
   ${mut('v3', 'phRatio', 'r0')} ${val('v3', 'phDetail', 'n0')}`
   const splat = `

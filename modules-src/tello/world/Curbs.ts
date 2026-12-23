@@ -30,11 +30,13 @@ const STEP = 1
 const OTHER_ROAD = -0.25
 /** A curb eases down to a driveway's lip over this distance along the flare. */
 const LIP = 0.12
+/** How far behind the pavement's edge the surface that the curb must meet is looked for. */
+const BESIDE = CURB_TOP + 0.1
 /** Half the width of a mapped sidewalk, near enough. */
 const OSM_WALK = 0.8
 
 /** Curb and gutter from the asphalt's side out to the lawn: `out` 0 is the street's edge, `up` 0 the asphalt. */
-const SECTION = sectionOf(
+export const CURB_SECTION = sectionOf(
   [[-GUTTER, 0.004], [-0.012, 0.004], [0.008, CURB - 0.034], [0.02, CURB - 0.012], [0.045, CURB], [CURB_TOP - 0.02, CURB], [CURB_TOP, CURB - 0.02], [CURB_TOP + 0.005, -0.16]],
   new Set([2, 3, 4, 5, 6]),
 )
@@ -230,14 +232,36 @@ export function buildCurbs(root: TransformNode, mats: Mats, land: TelloLand, law
       if (k) for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) returns.add(near(x + i * 1.2, z + j * 1.2))
     }
   }
-  for (const run of plan.edges) {
+  // Where a sidewalk comes right up to the curb the two are one height: the curb dips with it at driveways and corners.
+  const meet = (x: number, z: number, nx: number, nz: number, k: number): number => {
+    const walk = floor.at(x + nx * BESIDE, z + nz * BESIDE)
+    return walk === null ? k : Math.max(LIP, Math.min(1, (walk - land.heightAt(x, z) - ROAD) / CURB))
+  }
+  const drops = plan.edges.map((run) => {
     // An end that doesn't carry on round a corner slopes down to the street.
     const n = run.length
     const ends = [!returns.has(near(run[0].x, run[0].z)), !returns.has(near(run[n - 1].x, run[n - 1].z))]
     const drop = run.map((_p, i) => Math.min(1, ends[0] ? LIP + (i * (1 - LIP)) / 2 : 1, ends[1] ? LIP + ((n - 1 - i) * (1 - LIP)) / 2 : 1))
+    return drop.map((k, i) => meet(run[i].x, run[i].z, run[i].nx, run[i].nz, k))
+  })
+  const corners = plan.corners.map(({ arc, from, to }) => {
+    const p = arc.pts, n = p.length / 2
+    const [ox, oz] = arc.centre
+    const stations: SweepStation[] = []
+    for (let i = 0; i < n; i++) {
+      const x = p[i * 2], z = p[i * 2 + 1], len = Math.hypot(ox - x, oz - z) || 1
+      const t = i / (n - 1)
+      const ease = t * t * (3 - 2 * t)
+      const nx = (ox - x) / len, nz = (oz - z) / len
+      stations.push(at(x, z, nx, nz, meet(x, z, nx, nz, Math.max(LIP, from + (to - from) * ease))))
+    }
+    return stations
+  })
+  plan.edges.forEach((run, r) => {
+    const drop = drops[r]
     for (let s = 0; s + 1 < run.length; s += 40) {
       const part = run.slice(s, Math.min(run.length, s + 41))
-      sweep(chunks.get(part[0].x, -part[0].z, concrete, { cast: false }), part.map((p, i) => at(p.x, p.z, p.nx, p.nz, drop[s + i])), SECTION, 1)
+      sweep(chunks.get(part[0].x, -part[0].z, concrete, { cast: false }), part.map((p, i) => at(p.x, p.z, p.nx, p.nz, drop[s + i])), CURB_SECTION, 1)
     }
     for (let i = 0; i + 1 < run.length; i++) {
       const a = run[i], b = run[i + 1]
@@ -250,24 +274,15 @@ export function buildCurbs(root: TransformNode, mats: Mats, land: TelloLand, law
       lawn([p(a, CURB_TOP - 0.03), p(b, CURB_TOP - 0.03), p(b, wb), p(a, wa)], [ROAD + CURB * drop[i] - 0.012, ROAD + CURB * drop[i + 1] - 0.012, 0.14, 0.14])
       lawn([p(a, wa), p(b, wb), p(b, wb + 1.4), p(a, wa + 1.4)], [0.14, 0.14, -0.06, -0.06])
     }
-  }
-  for (const { arc, from, to } of plan.corners) {
-    const p = arc.pts, n = p.length / 2
-    const [ox, oz] = arc.centre
-    const stations: SweepStation[] = []
-    for (let i = 0; i < n; i++) {
-      const x = p[i * 2], z = p[i * 2 + 1], len = Math.hypot(ox - x, oz - z) || 1
-      const t = i / (n - 1)
-      const ease = t * t * (3 - 2 * t)
-      stations.push(at(x, z, (ox - x) / len, (oz - z) / len, Math.max(LIP, from + (to - from) * ease)))
-    }
+  })
+  for (const stations of corners) {
     for (let i = 0; i + 1 < stations.length; i++) {
       const a = stations[i], b = stations[i + 1]
       const top = (s: SweepStation, d: number): [number, number] => [s.x + s.lx * d, -(s.z + s.lz * d)]
       const ha = a.y + CURB * (a.k ?? 1), hb = b.y + CURB * (b.k ?? 1)
       floor.raised([top(a, 0), top(b, 0), top(b, CURB_TOP), top(a, CURB_TOP)], [ha, hb, hb, ha])
     }
-    sweep(chunks.get(p[0], -p[1], concrete, { cast: false }), stations, SECTION, 1)
+    sweep(chunks.get(stations[0].x, stations[0].z, concrete, { cast: false }), stations, CURB_SECTION, 1)
   }
   chunks.flush(root, 'tello-curbs')
   return { edges: plan.edges.length, corners: plan.corners.length }

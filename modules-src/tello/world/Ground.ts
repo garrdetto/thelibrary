@@ -22,8 +22,8 @@ import { isPhotographed, layByMetres, surfaceMaterial } from './Surfaces'
 export const GROUND_CHUNK = 64
 
 type Rgb = readonly [number, number, number]
-const mown: Rgb = [0.36, 0.47, 0.2]
-const meadow: Rgb = [0.42, 0.47, 0.22]
+const mown: Rgb = [0.335, 0.395, 0.215]
+const meadow: Rgb = [0.41, 0.425, 0.245]
 const dry: Rgb = [0.56, 0.52, 0.3]
 const stubble: Rgb = [0.62, 0.56, 0.36]
 const rgb = (c: readonly number[]): Rgb => [c[0], c[1], c[2]]
