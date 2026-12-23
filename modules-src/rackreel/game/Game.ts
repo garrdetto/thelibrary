@@ -82,7 +82,7 @@ import { formatValue as fmtValue } from '../systems/LootTableManager'
 import type { CabinSpot } from '../world/Cabin'
 import type { AvatarHands, AvatarStance } from './Avatar'
 import { Headlights } from './Headlights'
-import { ANCHOR_MAX_SPEED, BOARD_MAX_SPEED, BOARD_RANGE, CONSOLE_SEAT, DECK_SEATS, DECK_SEAT_NAMES, PASSENGER_SEAT, createAnchorLine, nextSeat, otherSeat, swivelToward } from './BoatSeats'
+import { ANCHOR_MAX_SPEED, BOARD_MAX_SPEED, BOARD_RANGE, CONSOLE_SEAT, DECK_SEATS, DECK_SEAT_NAMES, PASSENGER_SEAT, createAnchorLine, nextSeat, otherSeat, swivelToward, turnChair } from './BoatSeats'
 import type { DeckSeat } from './BoatSeats'
 import { VehicleCamera } from '../systems/VehicleCamera'
 import type { RemoteBoat } from './Online'
@@ -2334,6 +2334,7 @@ export class Game {
       root.rotation.set(0, this.onDeck ? this.swivel : 0, 0)
       root.position.set(seat.x, seat.y - HIP_HEIGHT, seat.z)
       const parent = root.parent as TransformNode
+      if (this.onDeck) turnChair(parent, seat.x, seat.z, this.swivel)
       this.foot.copyFrom(Vector3.TransformCoordinates(seat, parent.computeWorldMatrix(true))).addInPlaceFromFloats(0, -HIP_HEIGHT, 0)
     } else if (this.mode === 'vehicle' || this.mode === 'crew') {
       stance = 'sit'

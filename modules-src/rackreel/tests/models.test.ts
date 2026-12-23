@@ -33,7 +33,7 @@ test('every model part is made of something the module knows, and hangs from a p
 })
 
 test('vehicles have the joints that turn, and their wheels steer about the point the hands hold', () => {
-  const joints = { utv: ['steering', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'], quad: ['steering', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'], boat: ['steering', 'motor', 'prop'], bowboat: ['steering', 'motor', 'prop', 'leds'] }
+  const joints = { utv: ['steering', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'], quad: ['steering', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'], boat: ['steering', 'motor', 'prop', 'seat0', 'seat1', 'seat2', 'seat3'], bowboat: ['steering', 'motor', 'prop', 'leds'] }
   for (const [name, wanted] of Object.entries(joints)) {
     const parts = new Map(partsOf(name).map((p) => [p.name, p]))
     for (const j of wanted) assert.ok(parts.has(j), `${name}: ${j}`)

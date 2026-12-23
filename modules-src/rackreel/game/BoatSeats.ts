@@ -34,6 +34,20 @@ export function swivelToward(current: number, cameraYaw: number, boatHeading: nu
   return current + delta * Math.min(1, dt * SWIVEL_RATE)
 }
 
+const chairs = new WeakMap<TransformNode, (TransformNode | undefined)[]>()
+
+/** Swivels the chair someone sits in on a boat's deck round with them. Any other seat stays put. */
+export function turnChair(boat: TransformNode, x: number, z: number, swivel: number): void {
+  const k = DECK_SEATS.findIndex((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05)
+  if (k < 0) return
+  let own = chairs.get(boat)
+  if (!own) chairs.set(boat, (own = DECK_SEATS.map((_, i) => boat.getChildTransformNodes(false).find((n) => n.name === `boat-seat${i}`))))
+  const chair = own[k]
+  if (!chair) return
+  chair.rotationQuaternion = null
+  chair.rotation.y = swivel
+}
+
 let ropeMaterial: StandardMaterial | null = null
 
 export function createAnchorLine(scene: Scene, boat: TransformNode): Mesh {

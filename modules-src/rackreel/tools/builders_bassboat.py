@@ -100,10 +100,12 @@ def hatch(m, x0, x1, y0, y1, z):
     m.put('hull', 'metal', rbox((0.03, 0.009, 0.003), (at[0], at[1], at[2] + 0.003), 0.001, 1), (0.5, 0.5, 0.5))
 
 
-def fishing_seat(m, x, y, z, turn=0.0, low=False):
-    """A folding seat on a pedestal: moulded shell, two-tone cushions, hinge and post. `z` is the top of the cushion."""
+def fishing_seat(m, x, y, z, turn=0.0, low=False, joint='hull'):
+    """A folding seat on a pedestal: moulded shell, two-tone cushions, hinge and post. `z` is the top of the cushion. A `joint` of its own lets it swivel on the post."""
     place = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(turn, 4, 'Z')
-    put = lambda surf, bm, c, **o: m.put('hull', surf, xform(bm, place), c, **o)
+    if joint != 'hull':
+        m.joint(joint, (x, y, z), 'hull')
+    put = lambda surf, bm, c, on=joint, **o: m.put(on, surf, xform(bm, place), c, **o)
     vinyl = shade((0.2, 0.2, 0.21), 0.03, 8.0, 0.06)
     accent = shade((0.52, 0.53, 0.54), 0.03, 8.0, 0.06)
     tone = lambda co, n: accent(co, n) if abs((place.inverted() @ Vector(co)).x) < 0.115 else vinyl(co, n)
@@ -123,12 +125,12 @@ def fishing_seat(m, x, y, z, turn=0.0, low=False):
         base = [(-0.24, FLOOR_Z), (-0.23, z - 0.12), (0.25, z - 0.12), (0.22, FLOOR_Z)]
         put('flake', prism(base, w * 0.86, 'x', 0, 0.02, 3), shade(BOAT_RED, 0.02, 3.0, 0.04), dense=0.12)
         return
-    put('metal', lathe([(0, DECK_Z), (0.115, DECK_Z), (0.115, DECK_Z + 0.006), (0.06, DECK_Z + 0.018), (0.043, DECK_Z + 0.03), (0.037, DECK_Z + 0.05), (0.036, z - 0.13), (0.05, z - 0.125), (0.05, z - 0.105), (0, z - 0.105)], 'z', seg=30), STAINLESS)
+    put('metal', lathe([(0, DECK_Z), (0.115, DECK_Z), (0.115, DECK_Z + 0.006), (0.06, DECK_Z + 0.018), (0.043, DECK_Z + 0.03), (0.037, DECK_Z + 0.05), (0.036, z - 0.13), (0.05, z - 0.125), (0.05, z - 0.105), (0, z - 0.105)], 'z', seg=30), STAINLESS, 'hull')
     put('metal', rbox((0.17, 0.17, 0.012), (0, 0.02, z - 0.098), 0.003), (0.55, 0.55, 0.55))
     put('metal', tube([(0.03, 0, z - 0.11), (0.14, 0.02, z - 0.118)], [0.006, 0.006], 10), (0.6, 0.6, 0.6))
     for k in range(6):
         a = k / 6 * math.tau
-        put('metal', bolt((math.cos(a) * 0.092, math.sin(a) * 0.092, DECK_Z + 0.008), 'z', 0.0065, 0.004), (0.8, 0.8, 0.8))
+        put('metal', bolt((math.cos(a) * 0.092, math.sin(a) * 0.092, DECK_Z + 0.008), 'z', 0.0065, 0.004), (0.8, 0.8, 0.8), 'hull')
 
 
 def console(m, sx, helm):
@@ -341,8 +343,8 @@ def build_boat():
     m.put(h, 'carpet', rbox((0.5, 0.3, 0.16), (0, 0.38, FLOOR_Z + 0.08), 0.02, 3), shade(CARPET_C, 0.05, 9.0, 0.12), dense=0.1)
     for x0, x1, y0, y1 in ((-0.9, -0.2, 0.68, 1.66), (0.2, 0.9, 0.68, 1.66), (-0.15, 0.15, 0.68, 1.5), (-0.22, 0.22, 2.36, 2.84), (-0.86, -0.12, -1.84, -1.66 + 0.0), (0.12, 0.86, -1.84, -1.66), (-0.28, 0.28, -2.86, -2.32)):
         hatch(m, x0, x1, y0, y1, DECK_Z)
-    for x, y, _ in ((-0.41, 2.0, 0), (0.41, 2.0, 0), (-0.5, -2.07, 0), (0.5, -2.07, 0)):
-        fishing_seat(m, x, y + 0.04, 1.19 if y > 0 else 1.16)
+    for k, (x, y) in enumerate(((-0.41, 2.0), (0.41, 2.0), (-0.5, -2.07), (0.5, -2.07))):
+        fishing_seat(m, x, y + 0.04, 1.19 if y > 0 else 1.16, joint='seat%d' % k)
     for sx in (1, -1):
         fishing_seat(m, sx * 0.6, -1.1, 0.83, low=True)
     m.put(h, 'flake', prism([(-1.36, FLOOR_Z), (-1.36, 0.7), (-0.9, 0.7), (-0.86, FLOOR_Z)], 0.42, 'x', 0, 0.03, 3), red, dense=0.12)

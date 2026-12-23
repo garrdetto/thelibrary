@@ -16,7 +16,7 @@ import type { HeadPaint } from './HeadPaint'
 import type { NetAnimal } from '../systems/Wildlife'
 import { Avatar, HIP_HEIGHT } from './Avatar'
 import type { AvatarHands, AvatarStance } from './Avatar'
-import { createAnchorLine } from './BoatSeats'
+import { createAnchorLine, turnChair } from './BoatSeats'
 import { GearHands, placeRifle, placeRodInHand } from './Grips'
 import type { DeckSeat } from './BoatSeats'
 
@@ -485,6 +485,7 @@ export class Online {
     root.rotationQuaternion = null
     root.rotation.set(0, swivel, 0)
     root.position.set(seat[0], seat[1] - HIP_HEIGHT, seat[2])
+    turnChair(boat, seat[0], seat[2], swivel)
   }
 
   private rideFor(ownerId: string): TransformNode | null {

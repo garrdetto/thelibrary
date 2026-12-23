@@ -99,6 +99,7 @@ const SPOTS = {
   aimgrip: (t) => { t.game.pickTool('rifle'); t.game.scopeLock = true; return t.person(1.0, 1.4, 1.2) },
   wild: (t) => { const p = t.game.bowfish.wild.root.position, y = t.game.bowfish.wild.root.rotation.y; return [t.off(p, 2.3, 1.9, 0.7, y), t.off(p, 0, 1.25, 0, y)] },
   drive: (t) => t.ride(t.game.utvVehicle, 2.0, 1.3, 1.5),
+  deckseat: async (t) => { t.ride(t.game.boat, 2.2, 1.4, 1.7); t.game.toggleAnchor(); await t.frames(20); t.game.switchSeat(); await t.frames(60); const b = t.game.boat.root.position, y = t.game.boat.heading; return [t.off(b, 4.6, 1.9, 2.0, y), t.off(b, 1.9, 1.2, 0, y)] },
   helm: (t) => t.ride(t.game.boat, 2.2, 1.4, 1.7),
   boat: (t) => { const v = t.game.boat; return [t.off(v.root.position, 4.2, 2.1, 3.6, v.heading), t.off(v.root.position, 0, 0.5, 0, v.heading)] },
   fish: (t) => t.fish(['fish-muskie', 'fish-pike', 'fish-walleye', 'fish-smallmouth', 'fish-perch', 'fish-carp']),
