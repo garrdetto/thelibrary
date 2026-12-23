@@ -8,8 +8,8 @@ import type { Scene } from '@babylonjs/core/scene'
 
 export type DeckSeat = 0 | 1 | 2 | 3
 
-export const CONSOLE_SEAT = new Vector3(0.6, 1.16, -1.14)
-export const PASSENGER_SEAT = new Vector3(-0.6, 1.16, -1.14)
+export const CONSOLE_SEAT = new Vector3(0.6, 0.92, -1.14)
+export const PASSENGER_SEAT = new Vector3(-0.6, 0.92, -1.14)
 /** The four pedestal fishing seats: two on the front deck, two on the rear deck (the console and passenger seats are separate). */
 export const DECK_SEATS: readonly Vector3[] = [new Vector3(-0.41, 1.28, 2.0), new Vector3(0.41, 1.28, 2.0), new Vector3(-0.5, 1.25, -2.07), new Vector3(0.5, 1.25, -2.07)]
 export const DECK_SEAT_NAMES = ['front left', 'front right', 'rear left', 'rear right'] as const
@@ -32,6 +32,20 @@ export function swivelToward(current: number, cameraYaw: number, boatHeading: nu
   const target = cameraYaw - boatHeading
   const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current))
   return current + delta * Math.min(1, dt * SWIVEL_RATE)
+}
+
+const chairs = new WeakMap<TransformNode, (TransformNode | undefined)[]>()
+
+/** Swivels the chair someone sits in on a boat's deck round with them. Any other seat stays put. */
+export function turnChair(boat: TransformNode, x: number, z: number, swivel: number): void {
+  const k = DECK_SEATS.findIndex((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05)
+  if (k < 0) return
+  let own = chairs.get(boat)
+  if (!own) chairs.set(boat, (own = DECK_SEATS.map((_, i) => boat.getChildTransformNodes(false).find((n) => n.name === `boat-seat${i}`))))
+  const chair = own[k]
+  if (!chair) return
+  chair.rotationQuaternion = null
+  chair.rotation.y = swivel
 }
 
 let ropeMaterial: StandardMaterial | null = null

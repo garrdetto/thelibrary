@@ -1,5 +1,6 @@
 import { APPEARANCE_VERSION, DEFAULT_APPEARANCE, normalizeAppearance } from './Appearance'
 import type { Appearance } from './Appearance'
+import { CAMO_TOPS, LAKE_CHOICES, LAKE_CLOTHES } from './LakeClothes'
 
 export type Slot = 'rod' | 'reel' | 'line' | 'bait' | 'rifle' | 'scope' | 'call' | 'scent' | 'motor' | 'utvKit' | 'jacket' | 'vest' | 'cap' | 'pants' | 'pack'
 export type ShopGroup = 'Fishing' | 'Hunting' | 'Boats & vehicles' | 'Clothing'
@@ -13,6 +14,8 @@ export interface Item {
   blurb: string
   /** Drawn only on the tailored body (Life Sim): kept out of Rack & Reel's own catalog and wardrobe. */
   tailored?: boolean
+  /** Cut for the lake country's people only (`LakeClothes.ts`). */
+  lake?: boolean
 }
 
 export const ITEMS: Item[] = [
@@ -85,9 +88,19 @@ export const ITEMS: Item[] = [
   { id: 'pants-jorts', name: 'Jean shorts', slot: 'pants', group: 'Clothing', price: 35, blurb: 'Faded denim cut off above the knee.', tailored: true },
   { id: 'pack-none', name: 'No pack', slot: 'pack', group: 'Clothing', price: 0, blurb: 'Travel light.' },
   { id: 'pack-hunting', name: 'Hunting pack', slot: 'pack', group: 'Clothing', price: 140, blurb: 'Room for a thermos and a drag rope.' },
+  ...LAKE_CLOTHES,
 ]
 
 let tailoredClothes = false
+let lakeClothes = false
+
+/** The page draws the lake country's people, so the clothes cut for them are offered. */
+export function setLakeClothes(on: boolean): void {
+  lakeClothes = on
+}
+
+/** Tailored clothes the lake country has no pattern for: they carry numbers and stripes. */
+const NUMBERED = /jersey|bball/
 
 /** The page draws the tailored body (Life Sim), so the clothes made only for it are offered. Pages only; the Worker never calls it. */
 export function setTailoredClothes(on: boolean): void {
@@ -97,7 +110,8 @@ export function setTailoredClothes(on: boolean): void {
 /** Whether this page offers an item: everything, except the tailored-only clothes where the body isn't tailored. */
 export function offered(id: string): boolean {
   const item = ITEM_BY_ID[id]
-  return !item?.tailored || tailoredClothes
+  if (item?.lake) return lakeClothes
+  return !item?.tailored || tailoredClothes || (lakeClothes && !NUMBERED.test(id))
 }
 
 export const ITEM_BY_ID: Record<string, Item> = Object.fromEntries(ITEMS.map((i) => [i.id, i]))
@@ -362,7 +376,7 @@ export function gearEffects(l: Loadout): GearEffects {
     vitalScale: l.rifle === 'rifle-300' ? 1.25 : 1,
     scopeZoom: l.scope === 'scope-4x16' ? 1.7 : 1,
     scopeSteady: l.scope === 'scope-4x16' ? 0.7 : 1,
-    detection: (l.scent === 'scent-killer' ? 0.75 : 1) * (l.jacket === 'jacket-camo' ? 0.85 : 1),
+    detection: (l.scent === 'scent-killer' ? 0.75 : 1) * (CAMO_TOPS.has(l.jacket) ? 0.85 : 1),
     wadeDepth: l.pants === 'pants-waders' ? 1.6 : 1.05,
     boatPower: l.motor === 'motor-250' ? 1.3 : 1,
     utvPower: l.utvKit === 'utv-turbo' ? 1.3 : 1,
@@ -379,10 +393,10 @@ export type Look = Record<LookSlot, string>
  * catalog. Whatever is picked is given free and worn.
  */
 export const CHARACTER_CHOICES: Record<LookSlot, string[]> = {
-  jacket: ['jacket-camo', 'jacket-flannel', 'jacket-canvas', 'jacket-angler', 'jacket-tank', 'jacket-tee-white', 'jacket-tee-black', 'jacket-tee-navy', 'jacket-tee-heather', 'jacket-hoodie-grey', 'jacket-polo', 'jacket-jersey-red', 'jacket-jersey-white', 'jacket-jersey-blue', 'jacket-raglan', 'jacket-longsleeve'],
-  vest: ['vest-blaze', 'vest-none'],
-  cap: ['cap-blaze', 'cap-camo', 'cap-bucket', 'cap-backwards', 'cap-visor', 'cap-cowboy', 'cap-none'],
-  pants: ['pants-camo', 'pants-jeans', 'pants-khaki', 'pants-darkjeans', 'pants-chinos', 'pants-joggers', 'pants-shorts', 'pants-bball-red', 'pants-bball-white', 'pants-bball-blue', 'pants-gym', 'pants-jorts'],
+  jacket: ['jacket-camo', 'jacket-flannel', 'jacket-canvas', 'jacket-angler', 'jacket-tank', 'jacket-tee-white', 'jacket-tee-black', 'jacket-tee-navy', 'jacket-tee-heather', 'jacket-hoodie-grey', 'jacket-polo', 'jacket-jersey-red', 'jacket-jersey-white', 'jacket-jersey-blue', 'jacket-raglan', 'jacket-longsleeve', ...LAKE_CHOICES.jacket],
+  vest: ['vest-blaze', 'vest-none', ...LAKE_CHOICES.vest],
+  cap: ['cap-blaze', 'cap-camo', 'cap-bucket', 'cap-backwards', 'cap-visor', 'cap-cowboy', 'cap-none', ...LAKE_CHOICES.cap],
+  pants: ['pants-camo', 'pants-jeans', 'pants-khaki', 'pants-darkjeans', 'pants-chinos', 'pants-joggers', 'pants-shorts', 'pants-bball-red', 'pants-bball-white', 'pants-bball-blue', 'pants-gym', 'pants-jorts', ...LAKE_CHOICES.pants],
   pack: ['pack-none'],
 }
 
@@ -393,7 +407,7 @@ export function lookOf(p: Profile): Look {
 }
 
 /** Makes the character: checks every pick, gives and wears it, sets the look, and marks the profile verified. */
-export function createCharacter(p: Profile, look: Look, appearance?: unknown): string | null {
+export function createCharacter(p: Profile, look: Look, appearance?: unknown, version = APPEARANCE_VERSION): string | null {
   for (const slot of LOOK_SLOTS) if (!CHARACTER_CHOICES[slot].includes(look[slot])) return 'That outfit is not offered when making a character.'
   for (const slot of LOOK_SLOTS) {
     const id = look[slot]
@@ -401,7 +415,7 @@ export function createCharacter(p: Profile, look: Look, appearance?: unknown): s
     p.loadout[slot] = id
   }
   p.appearance = normalizeAppearance(appearance)
-  p.fitted = APPEARANCE_VERSION
+  p.fitted = version
   p.verified = true
   return null
 }
@@ -417,8 +431,8 @@ export function resetCharacter(p: Profile): void {
 }
 
 /** True when a made character is owed its one free change of face, hair and build. */
-export function owedMakeover(p: Profile): boolean {
-  return p.verified && p.fitted < APPEARANCE_VERSION
+export function owedMakeover(p: Profile, version = APPEARANCE_VERSION): boolean {
+  return p.verified && p.fitted < version
 }
 
 /** Every outfit in the catalog for a clothing slot: the free change of look may pick any of them. */
@@ -430,9 +444,9 @@ export function outfitChoices(slot: LookSlot): string[] {
  * The one free change of look for a character made before the current options existed: face, hair and build, and
  * (with `look`) any outfit in the catalog, which is then the player's to keep and wear.
  */
-export function makeover(p: Profile, appearance: unknown, look?: Look): string | null {
+export function makeover(p: Profile, appearance: unknown, look?: Look, version = APPEARANCE_VERSION): string | null {
   if (!p.verified) return 'Make your character first.'
-  if (p.fitted >= APPEARANCE_VERSION) return 'You have already updated your look.'
+  if (p.fitted >= version) return 'You have already updated your look.'
   if (look) {
     for (const slot of LOOK_SLOTS) if (!outfitChoices(slot).includes(look[slot])) return 'That outfit is not in the catalog.'
     for (const slot of LOOK_SLOTS) {
@@ -441,6 +455,6 @@ export function makeover(p: Profile, appearance: unknown, look?: Look): string |
     }
   }
   p.appearance = normalizeAppearance(appearance)
-  p.fitted = APPEARANCE_VERSION
+  p.fitted = version
   return null
 }

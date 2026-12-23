@@ -16,6 +16,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
+import type { PersonRig } from '../people/Person'
 import type { ArmChain } from '../systems/ArmReach'
 import type { HeadFrame } from '../systems/FaceShape'
 import type { Clip } from '../systems/Locomotion'
@@ -92,6 +93,8 @@ export interface SkinnedTemplate {
   tailor?: OutfitTailor
   /** Rigs never receive shadows (Life Sim's people). */
   noShadows?: boolean
+  /** Makes a shaped and dressed person instead of a copy of this model (the lake country's people). */
+  people?: (register?: (mesh: AbstractMesh) => void) => AvatarRig
 }
 
 /** What `instantiateSkinned` needs from a tailor: materials for an outfit at a texture size, shared and refcounted. */
@@ -127,6 +130,8 @@ export interface SkinRig {
   undress(): void
   /** Registers a mesh made for this rig later (its hair) the way its own meshes were. */
   register?: (mesh: AbstractMesh) => void
+  /** Set when this is one of the lake country's people: looks go through it instead of the painted heads. */
+  person?: PersonRig
 }
 
 /** What `Avatar` poses: named joint nodes under a root, the meshes they carry, and the skinned side when there is one. */
@@ -223,6 +228,7 @@ export async function loadSkinned(scene: Scene, name: string, material: (tag: st
 }
 
 export function instantiateSkinned(template: SkinnedTemplate, scene: Scene, register?: (mesh: AbstractMesh) => void): AvatarRig {
+  if (template.people) return template.people(register)
   const id = rigCount++
   const root = new TransformNode(`${template.name}-rig`, scene)
   const joints = new Map<string, TransformNode>()

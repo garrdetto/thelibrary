@@ -42,7 +42,10 @@ const REFREEZE_FRAMES = 90
 export const CASCADE_DEFAULTS: CascadeOptions = { reach: 240, cascades: 3 }
 
 export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size: number, options: CascadeOptions = CASCADE_DEFAULTS): ShadowLayers {
-  const csm = new CascadedShadowGenerator(size, sun)
+  // Full floats where the GPU has them: a half float steps in 1 cm in the nearest cascade and 16 cm in the farthest, which
+  // striped every surface the sun grazed. Without them the biases have to be big enough to hide those steps.
+  const precise = scene.getEngine().getCaps().textureFloatRender && scene.getEngine().getCaps().textureFloatLinearFiltering
+  const csm = new CascadedShadowGenerator(size, sun, true)
   csm.numCascades = Math.max(2, Math.min(4, Math.round(options.cascades)))
   csm.shadowMaxZ = options.reach
   csm.lambda = 0.82
@@ -56,8 +59,9 @@ export function createCascadedShadows(scene: Scene, sun: DirectionalLight, size:
   // casters' bounds are kept to a box round the camera (below), so the depth range is short enough for this bias.
   softenCascadeShadows()
   csm.filter = ShadowGenerator.FILTER_NONE
-  csm.bias = 0.0005
-  csm.normalBias = 0.012
+  csm.bias = precise ? 0.0002 : 0.0005
+  // Little normal offset: it moves the inner face of a thin panel out through the outer one, and the filter already allows for slope.
+  csm.normalBias = precise ? 0.002 : 0.012
   csm.setDarkness(0.45)
   const map = csm.getShadowMap()!
   map.renderList = []

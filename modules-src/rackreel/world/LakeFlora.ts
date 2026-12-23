@@ -24,7 +24,7 @@ export const LAKE_TREES: Record<TreeKind, readonly string[]> = {
 }
 export const LAKE_LEVELS = ['', '-mid', '-lo'] as const
 const PROPS = ['rock-a', 'rock-b', 'rock-c', 'rock-d', 'log-a', 'stump-a'] as const
-const PROP_SCANS: Record<string, string> = { rock: 'rock', log: 'log', stump: 'stump' }
+const PROP_SCANS: Record<string, string> = { rock: 'rock', log: 'log', stump: 'stump', timber: 'timber' }
 
 const TINTS: Record<Species, readonly Rgb[]> = {
   fir: [[1.16, 1.16, 1.12], [1.04, 1.12, 1.14], [1.22, 1.18, 1.02]],
@@ -76,7 +76,7 @@ export class LakeFlora {
       files.push([`${s}-bark`, `bark/${s}-color-${color}.avif`], [`${s}-bark-normal`, `bark/${s}-normal-${surface}.avif`])
     }
     files.push(['frond', `plants/frond-color-${small}.webp`], ['frond-normal', `plants/frond-normal-${surface}.webp`])
-    for (const s of Object.values(PROP_SCANS)) files.push([s, `props/${s}-color-${s === 'rock' ? color : small}.avif`], [`${s}-normal`, `props/${s}-normal-${surface}.avif`])
+    for (const s of Object.values(PROP_SCANS)) files.push([s, `props/${s}-color-${s === 'rock' || s === 'timber' ? color : small}.avif`], [`${s}-normal`, `props/${s}-normal-${surface}.avif`])
     const loaded = await Promise.all(files.map(async ([key, file]) => [key, await scanTexture(this.scene, file, { anisotropy: Math.min(8, tier.anisotropy) })] as const))
     if (this.size.color !== color || this.size.surface !== surface) {
       for (const [, texture] of loaded) texture.dispose()
@@ -99,7 +99,10 @@ export class LakeFlora {
 
   private scan(model: string): Material {
     const key = PROP_SCANS[model.split('-')[0]]
-    if (!key) return this.scene.defaultMaterial
+    return key ? this.worn(key) : this.scene.defaultMaterial
+  }
+
+  private worn(key: string): StandardMaterial {
     let material = this.scans.get(key)
     if (!material) {
       material = new StandardMaterial(`rr-scan-${key}`, this.scene)
@@ -109,6 +112,17 @@ export class LakeFlora {
     }
     return material
   }
+
+  /** Weathered boards and logs, shaded by the mesh's own colors (`timberUv` lays the grain). */
+  timber(): StandardMaterial {
+    const material = this.worn('timber')
+    material.backFaceCulling = false
+    material.twoSidedLighting = true
+    return material
+  }
+
+  /** Fir bark for trunks that aren't part of the woods. */
+  bark(): StandardMaterial { return this.worn('fir-bark') }
 
   private wrap(material: StandardMaterial, key: string): void {
     const frozen = material.isFrozen

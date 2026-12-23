@@ -10,7 +10,7 @@ import type { Scene } from '@babylonjs/core/scene'
 
 export const MODEL_NAMES = [
   'pine', 'pine-lo', 'hardwood', 'hardwood-lo', 'birch', 'birch-lo', 'grass', 'fern', 'cattail', 'rock', 'log',
-  'deer', 'antlers', 'bear', 'utv', 'boat', 'rod', 'rifle', 'treestand', 'cabin', 'quad', 'boxblind',
+  'antlers', 'utv', 'boat', 'rod', 'rifle', 'treestand', 'cabin', 'quad', 'boxblind',
   'fish-muskie', 'fish-pike', 'fish-walleye', 'fish-smallmouth', 'fish-perch', 'fish-carp', 'bowboat', 'wildman', 'bow',
 ] as const
 /** Models only the standalone lake country plants (`world/LakeFlora.ts`): trees with their `-mid` and `-lo` versions, scanned props and ground plants. */
@@ -46,6 +46,8 @@ interface PartHeader {
   offset: number
   bytes: number
   uv?: boolean
+  /** Normals in 16 bits, for paint that mirrors the sky. */
+  fine?: boolean
   material?: string
   parent?: string
   alias?: string
@@ -53,14 +55,24 @@ interface PartHeader {
 
 const BASE = new URL('./rackreel/models/', location.href.replace(/[^/]*$/, '')).href
 
+/** Raise it whenever a model file changes together with the code that reads it: browsers keep these files for a day. */
+const MODELS_VERSION = 2
+
 export function modelFileUrl(file: string): string {
-  return `${BASE}${file}`
+  return `${BASE}${file}?v=${MODELS_VERSION}`
+}
+
+/** Model files are gzipped on disk; a server or an older cached copy may hand them over already unpacked. */
+export async function unpacked(file: ArrayBuffer): Promise<ArrayBuffer> {
+  const start = new Uint8Array(file, 0, 2)
+  if (start[0] !== 0x1f || start[1] !== 0x8b) return file
+  return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
 
 export async function loadModel(scene: Scene, name: ModelName, material: (model: ModelName, part: string, tag: string) => Material): Promise<ModelTemplate> {
-  const response = await fetch(`${BASE}${name}.rrm`)
+  const response = await fetch(modelFileUrl(`${name}.rrm`))
   if (!response.ok) throw new Error(`Missing model ${name}`)
-  const buffer = await response.arrayBuffer()
+  const buffer = await unpacked(await response.arrayBuffer())
   const view = new DataView(buffer)
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3))
   if (magic !== 'RRM1') throw new Error(`Bad model ${name}`)
@@ -81,9 +93,8 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     let at = dataStart + part.offset
     const positions = new Float32Array(buffer.slice(at, at + part.vertices * 12))
     at += part.vertices * 12
-    const rawNormals = new Int8Array(buffer, at, part.vertices * 3)
-    at += part.vertices * 3
-    at = dataStart + part.offset + Math.ceil((part.vertices * 15) / 4) * 4
+    const rawNormals = part.fine ? new Int16Array(buffer.slice(at, at + part.vertices * 6)) : new Int8Array(buffer, at, part.vertices * 3)
+    at = dataStart + part.offset + Math.ceil((part.vertices * (part.fine ? 18 : 15)) / 4) * 4
     const rawColors = new Uint8Array(buffer, at, part.vertices * 4)
     at += part.vertices * 4
     let uvs: Float32Array | null = null
@@ -93,7 +104,7 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     }
     const indices = part.wide ? new Uint32Array(buffer.slice(at, at + part.indices * 4)) : new Uint16Array(buffer.slice(at, at + part.indices * 2))
     const normals = new Float32Array(part.vertices * 3)
-    for (let i = 0; i < normals.length; i++) normals[i] = rawNormals[i] / 127
+    for (let i = 0; i < normals.length; i++) normals[i] = rawNormals[i] / (part.fine ? 32767 : 127)
     const colors = new Float32Array(part.vertices * 4)
     for (let i = 0; i < colors.length; i++) {
       const c = rawColors[i] / 255
@@ -115,13 +126,19 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     data.applyToMesh(mesh, false)
     mesh.material = material(name, part.name, part.material ?? '')
     mesh.isPickable = false
-    mesh.receiveShadows = true
+    mesh.receiveShadows = !isClear(part.material)
     mesh.setEnabled(false)
     mesh.doNotSyncBoundingInfo = false
     parts.set(part.name, { name: part.name, pivot, mesh, parent: part.parent })
   }
   return { name, parts }
 }
+
+/** Glass neither casts nor catches shade. */
+function isClear(tag: string | undefined): boolean { return tag === 'surf:glass' || tag === 'surf:tint' }
+
+/** The meshes of a model that cast shadows. */
+export function shadeOf(rig: ModelRig): InstancedMesh[] { return rig.meshes.filter((m) => !/^rr-surf-(glass|tint)$/.test(m.material?.name ?? '')) }
 
 export function instantiate(template: ModelTemplate, parent: TransformNode | null, scene: Scene, register?: (mesh: InstancedMesh) => void): ModelRig {
   const root = new TransformNode(`${template.name}-rig`, scene)

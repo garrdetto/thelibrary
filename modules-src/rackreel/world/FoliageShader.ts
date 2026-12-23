@@ -267,10 +267,10 @@ void main() {
   light += lamp(point0, point0Color, n) + lamp(point1, point1Color, n);
 #ifdef LAKE
   // Linear light: the sun through the leaf as well as on it, and the sky's light box.
-  vec3 leaf = pow(max(base, vec3(0.0)), vec3(2.2));
+  vec3 leaf = pow(clamp(base, vec3(0.0), vec3(1.3)), vec3(2.2));
   vec3 through = leaf * vec3(1.15, 1.1, 0.55) * max(-facing, 0.0) * shape.z;
   light = sunColor * shadow * (leaf * max(facing, 0.0) + through) + leaf * (lakeBox(n, lakeAxis, lakeUp.rgb, lakeDown.rgb, lakeSun.rgb, lakeAway.rgb, lakeSide.rgb) + lamp(point0, point0Color, n) + lamp(point1, point1Color, n));
-  vec3 lit = pow(light, vec3(1.0 / 2.2));
+  vec3 lit = pow(clamp(light, vec3(0.0), vec3(6.0)), vec3(1.0 / 2.2));
 #else
   vec3 lit = clamp(light + ambient, 0.0, 1.0) * base;
 #endif
@@ -551,11 +551,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   light = light + mix(uniforms.groundColor, uniforms.skyColor, dot(n, uniforms.skyDir) * 0.5 + 0.5);
   light = light + lamp(uniforms.point0, uniforms.point0Color, n, fragmentInputs.vPositionW) + lamp(uniforms.point1, uniforms.point1Color, n, fragmentInputs.vPositionW);
 #ifdef LAKE
-  // Linear light: the sun through the leaf as well as on it, and the sky's light box.
-  let leaf = pow(max(base, vec3f(0.0)), vec3f(2.2));
+  // Linear light: the sun through the leaf as well as on it, and the sky's light box. Colors read past the edge of a tiny far-off blade run wild, so they are held in range.
+  let leaf = pow(clamp(base, vec3f(0.0), vec3f(1.3)), vec3f(2.2));
   let through = leaf * vec3f(1.15, 1.1, 0.55) * max(-facing, 0.0) * uniforms.shape.z;
   light = uniforms.sunColor * shadow * (leaf * max(facing, 0.0) + through) + leaf * (lakeBox(n, uniforms.lakeAxis, uniforms.lakeUp.rgb, uniforms.lakeDown.rgb, uniforms.lakeSun.rgb, uniforms.lakeAway.rgb, uniforms.lakeSide.rgb) + lamp(uniforms.point0, uniforms.point0Color, n, fragmentInputs.vPositionW) + lamp(uniforms.point1, uniforms.point1Color, n, fragmentInputs.vPositionW));
-  var lit = pow(light, vec3f(1.0 / 2.2));
+  var lit = pow(clamp(light, vec3f(0.0), vec3f(6.0)), vec3f(1.0 / 2.2));
 #else
   var lit = clamp(light + uniforms.ambient, vec3f(0.0), vec3f(1.0)) * base;
 #endif

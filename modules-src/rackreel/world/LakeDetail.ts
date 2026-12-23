@@ -11,10 +11,35 @@ import type { Foliage } from './Foliage'
 import { hash } from './FoliagePlacement'
 import { smoothstep } from './Terrain'
 import { microBump } from './MicroBump'
-import { woodMaterial } from './Surfaces'
+import type { LakeFlora } from './LakeFlora'
+import { timberGrain } from './TimberGrain'
+
+/** Lays the wood scan along a merged mesh's boards and logs, splitting corners where the grain turns. */
+export function grain(mesh: Mesh): void {
+  const kinds = ['position', 'normal', 'color'] as const
+  const old = kinds.map((kind) => mesh.getVerticesData(kind))
+  const { uv, from, indices } = timberGrain({ positions: old[0]!, indices: mesh.getIndices()!, colors: old[2] })
+  kinds.forEach((kind, k) => {
+    const source = old[k]
+    if (!source) return
+    const size = kind === 'color' ? 4 : 3
+    const data = new Float32Array(from.length * size)
+    for (let i = 0; i < from.length; i++) for (let c = 0; c < size; c++) data[i * size + c] = source[from[i] * size + c]
+    mesh.setVerticesData(kind, data)
+  })
+  mesh.setVerticesData('uv', uv)
+  mesh.setIndices(indices, from.length)
+}
+
+/** The model files carry their own shade in the colors; in linear light that goes twice as deep, so it is lifted back. */
+function lift(mesh: Mesh, power: number): void {
+  const c = mesh.getVerticesData('color')!
+  for (let i = 0; i < c.length; i++) if (i % 4 < 3) c[i] = Math.max(0, c[i]) ** power
+  mesh.setVerticesData('color', c)
+}
 
 /** Work on the original templates once, before any instances or grass LODs are made. */
-export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: SkinnedTemplate): void {
+export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: SkinnedTemplate, flora: LakeFlora): void {
   const cabin = models.get('cabin')!
   const scene = cabin.parts.values().next().value!.mesh.getScene()
   // Keep each part's baked colour atlas, including the instruments and hull markings.
@@ -42,27 +67,38 @@ export function finishLakeModels(models: Map<ModelName, ModelTemplate>, hunter: 
     }
     mesh.setVerticesData('color', c)
   }
-  const timber = woodMaterial(scene, 'rr-cabin-grain', false, [1, 0.99, 0.96], 57)
-  timber.bumpTexture!.level = 0.48
-  timber.specularColor.set(0, 0, 0)
-  timber.backFaceCulling = false
-  timber.twoSidedLighting = true
-  timber.ambientColor.set(0.55, 0.49, 0.42)
+  const timber = flora.timber()
+  for (const part of [models.get('treestand')!.parts.get('stand')!, models.get('boxblind')!.parts.get('blind')!]) {
+    const mesh = part.mesh
+    grain(mesh)
+    lift(mesh, 0.66)
+    mesh.material = timber
+  }
+  const { mesh: trunk, pivot: foot } = models.get('treestand')!.parts.get('trunk')!
+  const at = trunk.getVerticesData('position')!
+  const wrap = new Float32Array(at.length / 3 * 2)
+  for (let i = 0; i < wrap.length / 2; i++) {
+    // Mirrored halves meet without a seam at the back.
+    wrap[i * 2] = Math.abs(Math.atan2(at[i * 3] + foot.x, at[i * 3 + 2] + foot.z - 0.25)) / Math.PI
+    wrap[i * 2 + 1] = (at[i * 3 + 1] + foot.y) / 1.3
+  }
+  trunk.setVerticesData('uv', wrap)
+  trunk.setVerticesData('color', new Float32Array(at.length / 3 * 4).fill(1))
+  trunk.material = flora.bark()
+  const crown = models.get('treestand')!.parts.get('crown')!.mesh
+  const leaves = crown.getVerticesData('color')!
+  for (let i = 0; i < leaves.length; i += 4) { leaves[i] *= 1.05; leaves[i + 1] *= 0.78; leaves[i + 2] *= 0.7 }
+  crown.setVerticesData('color', leaves)
   for (const { mesh, pivot } of cabin.parts.values()) {
+    grain(mesh)
+    lift(mesh, 0.8)
     const p = mesh.getVerticesData('position')!
     const c = mesh.getVerticesData('color')!
-    const uv = new Float32Array(p.length / 3 * 2)
     for (let i = 0, j = 0; i < p.length; i += 3, j++) {
-      const x = p[i] + pivot.x
       const y = p[i + 1] + pivot.y
-      const z = p[i + 2] + pivot.z
-      // Continuous wrap around the log corners. Bend the grain at each course.
-      uv[2 * j] = (x + z) / 2.6 + 0.04 * Math.sin(y * 23)
-      uv[2 * j + 1] = y / 0.68 + z * 0.27 + 0.018 * Math.sin(x * 2 + z)
-      const gain = 1.18 - 0.36 * (1 - smoothstep(0.05, 0.85, y))
+      const gain = 1.04 - 0.36 * (1 - smoothstep(0.05, 0.85, y))
       for (let k = 0; k < 3; k++) c[4 * j + k] *= gain
     }
-    mesh.setVerticesData('uv', uv)
     mesh.setVerticesData('color', c)
     mesh.material = timber
   }

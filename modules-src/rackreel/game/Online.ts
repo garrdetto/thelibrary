@@ -16,7 +16,7 @@ import type { HeadPaint } from './HeadPaint'
 import type { NetAnimal } from '../systems/Wildlife'
 import { Avatar, HIP_HEIGHT } from './Avatar'
 import type { AvatarHands, AvatarStance } from './Avatar'
-import { createAnchorLine } from './BoatSeats'
+import { createAnchorLine, turnChair } from './BoatSeats'
 import { GearHands, placeRifle, placeRodInHand } from './Grips'
 import type { DeckSeat } from './BoatSeats'
 
@@ -376,7 +376,7 @@ export class Online {
   collectCasters(out: AbstractMesh[], focus: Vector3, reach: number): void {
     for (const r of this.remotes.values()) {
       if (Math.abs(r.shown.x - focus.x) > reach || Math.abs(r.shown.z - focus.z) > reach) continue
-      for (const m of r.avatar.meshes) out.push(m)
+      for (const m of r.avatar.meshes) if (m.metadata?.castsShadow !== false) out.push(m)
       if (r.vehicle) for (const m of r.vehicle.meshes) out.push(m)
     }
   }
@@ -413,6 +413,7 @@ export class Online {
       const rod = instantiate(this.models.get('rod')!, null, this.scene, reg)
       rod.root.parent = avatar.rightHand
       placeRodInHand(rod.root, avatar)
+      avatar.onFit = () => placeRodInHand(rod.root, avatar)
       const rifle = instantiate(this.models.get('rifle')!, null, this.scene, reg)
       rifle.root.parent = avatar.root
       r = { avatar, state: s, shown: new Vector3(...s.p), vehicle: null, vehicleKind: '', anchorLine: null, tag, rod, rifle }
@@ -484,6 +485,7 @@ export class Online {
     root.rotationQuaternion = null
     root.rotation.set(0, swivel, 0)
     root.position.set(seat[0], seat[1] - HIP_HEIGHT, seat[2])
+    turnChair(boat, seat[0], seat[2], swivel)
   }
 
   private rideFor(ownerId: string): TransformNode | null {

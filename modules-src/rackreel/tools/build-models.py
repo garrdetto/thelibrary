@@ -1,5 +1,6 @@
 import bpy
 import bmesh
+import gzip
 import json
 import math
 import os
@@ -291,9 +292,11 @@ def write_model(model):
         chunk = bytearray()
         for (x, y, z) in pos:
             chunk += struct.pack('<3f', x, z, y)
+        fine = getattr(model, 'fine', False)
         for (x, y, z) in nor:
             l = math.sqrt(x * x + y * y + z * z) or 1.0
-            chunk += struct.pack('<3b', int(round(x / l * 127)), int(round(z / l * 127)), int(round(y / l * 127)))
+            k = (32767 if fine else 127) / l
+            chunk += struct.pack('<3h' if fine else '<3b', int(round(x * k)), int(round(z * k)), int(round(y * k)))
         while len(chunk) % 4:
             chunk += b'\0'
         for (r, g, b) in col:
@@ -305,7 +308,7 @@ def write_model(model):
             chunk += struct.pack('<3I' if wide else '<3H', a, c, b)
         while len(chunk) % 4:
             chunk += b'\0'
-        header['parts'].append({'name': name, 'pivot': [piv[0], piv[2], piv[1]], 'vertices': vcount, 'indices': len(idx) * 3, 'wide': wide, 'offset': offset, 'bytes': len(chunk), 'uv': has_uv, 'material': model.materials.get(name, ''), **({'parent': model.parents[name]} if name in model.parents else {})})
+        header['parts'].append({'name': name, 'pivot': [piv[0], piv[2], piv[1]], 'vertices': vcount, 'indices': len(idx) * 3, 'wide': wide, 'offset': offset, 'bytes': len(chunk), 'uv': has_uv, 'material': model.materials.get(name, ''), **({'fine': True} if fine else {}), **({'parent': model.parents[name]} if name in model.parents else {})})
         offset += len(chunk)
         blobs.append(bytes(chunk))
     for name, (source, material, piv, parent) in getattr(model, 'aliases', {}).items():
@@ -315,11 +318,7 @@ def write_model(model):
         hj += b' '
     path = os.path.join(OUT, model.name + '.rrm')
     with open(path, 'wb') as f:
-        f.write(b'RRM1')
-        f.write(struct.pack('<I', len(hj)))
-        f.write(hj)
-        for b in blobs:
-            f.write(b)
+        f.write(gzip.compress(b'RRM1' + struct.pack('<I', len(hj)) + hj + b''.join(blobs), 9, mtime=0))
     tris = sum(p['indices'] for p in header['parts']) // 3
     print('wrote %s  parts=%d  tris=%d  bytes=%d' % (model.name, len(header['parts']), tris, os.path.getsize(path)))
     if PREVIEW:
@@ -862,8 +861,14 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_mes
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_meshy_hunter.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_skinned.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_meshy_animals.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_animals_rigged.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_meshy_vehicles.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_bowfish.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_kit.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_gear.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_rides.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_bassboat.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_nightboat.py'), encoding='utf8').read(), globals())
 
 
 def build_pine_lo():

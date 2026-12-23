@@ -207,7 +207,7 @@ neighbors, houses and the shops stay in the regular view.
 
 ## Detail levels (`core/Detail.ts`)
 
-Three levels: Standard (everyone's default), High and 4K. 4K draws 2160 lines on any screen (`core/Supersample.ts` lowers it only when frames stay slow) with 4096-pixel surfaces, and is only chosen by hand in the Esc menu. The picture shrinks when frames are slow, so `core/FullSize.ts` puts it back to full size once the town and its surfaces are up.
+Three levels: Standard (everyone's default), High and 4K. 4K draws 2160 lines on any screen (`core/Supersample.ts` lowers it only when frames stay slow) with 4096-pixel surfaces, and is only chosen by hand in the Esc menu. The picture shrinks when frames are slow, so `core/FullSize.ts` puts it back to full size once the town and its surfaces are up (`Resolution.restart`).
 
 Everyone loads on **Standard**: the frame is drawn at up to 1080 lines (High: 1440), town cells and woods are switched
 off past 700 m (High: 860 m), grass reaches 70 % as far as its usual 84 m (High: 140 %, about 118 m, with whole clumps drawn 60 % farther before

@@ -13,9 +13,13 @@ import { Scores } from '../../../engine/net/Scores'
 import { EYE_HEIGHT, SHADOW_EXTENT, createEngineSetup } from '../core/EngineSetup'
 import type { EngineContext } from '../core/EngineSetup'
 import { perfModeFromSearch } from '../core/PerfTrend'
-import { MODEL_NAMES, disposeRig, instantiate, loadModel, partMesh } from '../core/ModelLibrary'
+import { MODEL_NAMES, disposeRig, instantiate, loadModel, shadeOf } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
+import { animalTemplate, instantiateAnimal, wearCoats } from '../core/AnimalRig'
+import type { AnimalKind, AnimalTemplate } from '../core/AnimalRig'
 import { instantiateSkinned, loadSkinned } from '../core/SkinnedModel'
+import { createPerson } from '../people/Person'
+import { PeopleStudio } from '../people/Studio'
 import { HERO_TEXTURE, Tailor, cleanThroat, refitBody, throatMask } from './Tailor'
 import { HEAD_TEXTURE } from './HeadPaint'
 import type { SkinnedTemplate } from '../core/SkinnedModel'
@@ -27,7 +31,7 @@ import { RodFx } from '../systems/FishingFx'
 import { LootTableManager, SPECIES_BY_ID, formatValue } from '../systems/LootTableManager'
 import type { Specimen } from '../systems/LootTableManager'
 import { REEL_TUNING, SWAY_TUNING, SkillCheckManager } from '../systems/SkillCheckManager'
-import { ATV_TUNING, VehicleController } from '../systems/VehicleController'
+import { ATV_TUNING, VehicleController, steeringOf } from '../systems/VehicleController'
 import type { Vehicle } from '../systems/VehicleController'
 import { Wildlife } from '../systems/Wildlife'
 import type { Animal } from '../systems/Wildlife'
@@ -36,6 +40,7 @@ import { Foliage } from '../world/Foliage'
 import { FoliageShading } from '../world/FoliageShader'
 import { foliageMaterial } from '../world/FoliageTextures'
 import { creatureMaterial } from '../world/CreatureTextures'
+import { bendFish, limberFish } from '../world/FishBend'
 import { texturedMaterial } from '../world/TexturedMaterial'
 import type { CreatureSurface } from '../world/CreatureTextures'
 import type { FoliageKind } from '../world/FoliageTextures'
@@ -55,11 +60,12 @@ import type { CreatorMode, CreatorTab } from '../ui/CharacterCreator'
 import { packAppearance } from '../shared/Appearance'
 import type { Appearance } from '../shared/Appearance'
 import { HeadPaint } from './HeadPaint'
-import { lookOf, owedMakeover, setTailoredClothes } from '../shared/Economy'
+import { lookOf, owedMakeover, setLakeClothes, setTailoredClothes } from '../shared/Economy'
 import type { Look } from '../shared/Economy'
 import type { PanelTab } from '../ui/Panels'
 import { CABIN, Cabin, FOX_OUTFITTERS } from '../world/Cabin'
 import { buildStoreSign } from '../world/StoreSign'
+import { isSurface, surfaceMaterial, type SurfaceKind } from '../world/SurfaceMaterials'
 import { CAR_WHEELS, GroundWear, QUAD_WHEELS, UTV_WHEELS, WearPlugin } from '../world/GroundWear'
 import { Minimap } from '../ui/Minimap'
 import type { MapMarker } from '../ui/Minimap'
@@ -76,7 +82,7 @@ import { formatValue as fmtValue } from '../systems/LootTableManager'
 import type { CabinSpot } from '../world/Cabin'
 import type { AvatarHands, AvatarStance } from './Avatar'
 import { Headlights } from './Headlights'
-import { ANCHOR_MAX_SPEED, BOARD_MAX_SPEED, BOARD_RANGE, CONSOLE_SEAT, DECK_SEATS, DECK_SEAT_NAMES, PASSENGER_SEAT, createAnchorLine, nextSeat, otherSeat, swivelToward } from './BoatSeats'
+import { ANCHOR_MAX_SPEED, BOARD_MAX_SPEED, BOARD_RANGE, CONSOLE_SEAT, DECK_SEATS, DECK_SEAT_NAMES, PASSENGER_SEAT, createAnchorLine, nextSeat, otherSeat, swivelToward, turnChair } from './BoatSeats'
 import type { DeckSeat } from './BoatSeats'
 import { VehicleCamera } from '../systems/VehicleCamera'
 import type { RemoteBoat } from './Online'
@@ -89,6 +95,7 @@ import { Lighting, type LightingLook } from '../world/Lighting'
 import type { ControlRow } from '../ui/Controls'
 import { buildHighway } from '../world/Highway'
 import { Weeds } from '../world/Weeds'
+import { ContactShade } from '../world/ContactShade'
 
 type Tool = 'rod' | 'rifle' | 'none'
 export type PlayerMode = 'foot' | 'vehicle' | 'climb' | 'stand' | 'crew' | 'bowfish' | 'thrown'
@@ -285,6 +292,7 @@ export class Game {
   private models = new Map<ModelName, ModelTemplate>()
   private hunter!: SkinnedTemplate
   private vehicles!: VehicleController
+  private bodies!: Record<AnimalKind, AnimalTemplate>
   private wildlife!: Wildlife
   private fishing!: Fishing
   private readonly loot = new LootTableManager()
@@ -315,6 +323,7 @@ export class Game {
   private readonly hud = new Hud()
   private skyMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private lakefront: Mesh[] = []
+  private contact: ContactShade | null = null
   private waterMat!: import('@babylonjs/core/Materials/shaderMaterial').ShaderMaterial
   private avatar!: Avatar
   private rodRig!: ModelRig
@@ -533,6 +542,7 @@ export class Game {
     let loaded = 0
     const flora = scannedTrees ? LakeFlora.load(scene, this.shading, tier) : null
     const hunter = loadSkinned(scene, 'hunter', (tag) => texturedMaterial(scene, tag.slice(4), this.materials))
+    const bodies = Promise.all((['deer', 'bear'] as const).map(async (kind) => animalTemplate(await loadSkinned(scene, kind, (tag) => texturedMaterial(scene, tag.slice(4), this.materials)), kind)))
     const cabinLayout = this.options.outfitters ? FOX_OUTFITTERS : CABIN
     const names: ModelName[] = MODEL_NAMES.filter((name) => name !== 'cabin')
     names.push(cabinLayout.model)
@@ -541,10 +551,20 @@ export class Game {
       loaded++
       this.hud.setLoading(0.1 + (loaded / names.length) * 0.5, `Bringing in the ${name.replace('fish-', '').replace('-lo', '').replace('treestand', 'tree stand')}…`)
     }))
+    for (const [name, model] of this.models) if (name.startsWith('fish-')) limberFish(model)
     this.hunter = await hunter
+    const [deer, bear] = await bodies
+    this.bodies = { deer, bear }
+    if (picture) for (const body of [deer, bear]) wearCoats(body, scene)
     await lakeReady
     this.flora = await flora
-    if (lakeLook) finishLakeModels(this.models, this.hunter)
+    if (lakeLook) {
+      finishLakeModels(this.models, this.hunter, this.flora!)
+      setLakeClothes(true)
+      const studio = await PeopleStudio.open(scene, this.hunter, tier.anisotropy)
+      studio.onChange = () => { if (this.bowfish) { this.bowfish.dressed(); this.collectCasters() } }
+      this.hunter.people = (register) => createPerson(studio, register, (mesh) => this.ctx.unregisterDynamic(mesh))
+    }
     let throat: Uint8Array | null = null
     if (this.options.tailored) {
       setTailoredClothes(true)
@@ -561,7 +581,7 @@ export class Game {
     const site = this.options.site
     const landmarks = site ? siteLandmarks(site, this.terrain) : own
     if (site) setLakeShape({ center: site.lake.center, radius: site.lake.radius })
-    const pier = buildDock(this.ctx, landmarks)
+    const pier = buildDock(this.ctx, landmarks, lakeLook ? this.flora!.timber() : null)
     const inland = new Vector3(-Math.sin(own.spawnHeading), 0, -Math.cos(own.spawnHeading))
     this.cabin = new Cabin(this.terrain, own.spawn.add(inland.scale(cabinLayout.garage ? 22 : 18)), own.spawnHeading, cabinLayout)
     this.stands = site ? site.stands.map((c) => standSiteAt(this.terrain, c.kind, c)) : findStandSites(this.terrain, landmarks.spawn, [this.cabin.root, landmarks.dock.start, landmarks.utv])
@@ -594,9 +614,10 @@ export class Game {
     this.utvVehicle = this.vehicles.add('ATV', instantiate(this.models.get('utv')!, null, scene, reg), bought ? own.utv : garaged?.position ?? landmarks.utv, garaged?.heading ?? landmarks.utvHeading)
     this.boat = this.vehicles.add('BOAT', instantiate(this.models.get('boat')!, null, scene, reg), bought ? own.boat : landmarks.boat, landmarks.boatHeading)
     if (lakeLook) {
+      this.contact = new ContactShade(scene, (x, z) => this.terrain.heightAt(x, z))
       const length = Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z)
       const stones: Stone[] = []
-      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root, stones)
+      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, stones)
       this.foliage.layStones(this.flora!, stones)
       this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
     }
@@ -604,8 +625,8 @@ export class Game {
       this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
       this.waterMat.setFloat('pierHalf', Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z) / 2)
     }
-    this.lake?.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
-    this.headlights = new Headlights(scene, this.utvVehicle.root)
+    if (!site) this.lake?.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
+    this.headlights = new Headlights(scene, this.utvVehicle.root, this.surface('headlamp'))
     const side = new Vector3(Math.cos(landmarks.utvHeading), 0, -Math.sin(landmarks.utvHeading))
     this.quadSpot.copyFrom(landmarks.utv).addInPlace(side.scale(4.5))
     this.quadSpotHeading = landmarks.utvHeading
@@ -622,13 +643,14 @@ export class Game {
     this.anchorLine = createAnchorLine(scene, this.boat.root)
     this.dockEnd.copyFrom(landmarks.dock.end)
     this.avatar = new Avatar(instantiateSkinned(this.hunter, scene, reg))
-    if (this.avatar.rig.skin) this.avatar.rig.skin.clothSize = HERO_TEXTURE
+    if (this.avatar.rig.skin) this.avatar.rig.skin.clothSize = lakeLook && tier === LAKE_TIERS.low ? HERO_TEXTURE / 2 : HERO_TEXTURE
     this.avatar.groundAt = (x, z) => (this.mode === 'foot' && Math.abs(this.foot.y - this.terrain.heightAt(this.foot.x, this.foot.z)) < 0.05 ? this.terrain.heightAt(x, z) : -Infinity)
     this.buildGear(reg)
     this.bowfish = new Bowfishing({
       ctx: this.ctx, terrain: this.terrain, models: this.models, hud: this.hud, audio: this.audio, loot: this.loot, lighting: this.lighting, clock: this.clock,
       player: this.avatar, ledMaterial: this.ledMaterial, dock: { start: landmarks.dock.start, end: landmarks.dock.end }, parkedBoat: landmarks.boat,
       anyHour: this.options.bowfishAnyHour,
+      people: this.hunter.people, headPaint: this.headPaint,
       tubCarp: (specimen) => this.tubCarp(specimen),
       announce: (text) => this.online.announce(text),
       tripEnded: (at, facing) => {
@@ -640,7 +662,8 @@ export class Game {
         this.ctx.camera.fov = 0.9
       },
     })
-    this.wildlife = new Wildlife(this.ctx, scene, this.terrain, this.loot, this.models)
+    this.wildlife = new Wildlife(this.ctx, scene, this.terrain, this.loot, this.models, this.bodies)
+    this.wildlife.fur = picture ? tier.fur : 0
     if (this.options.site) this.wildlife.wild = (x, z) => this.options.site!.wild(x, z)
     this.wildlife.onTurnover = () => this.hud.toast('The deer have moved off. A fresh bunch is filtering in across the property.')
     this.wildlife.onLegendSpawn = (a) => this.hud.toast(a.template.id === 'whitetail' ? 'Fresh rubs and scrapes: a record-class buck is roaming these woods' : `Fresh sign: a record-class ${SPECIES_BY_ID[a.template.id].name.toLowerCase()} is moving nearby`, 'big')
@@ -741,6 +764,7 @@ export class Game {
     this.hud.setLoading(1, 'Ready')
     document.getElementById('loading')!.hidden = true
     document.getElementById('start')!.hidden = false
+    this.ctx.resolution.restart()
     this.ext?.loaded?.()
     if (!this.headingOut) this.lobbies.start()
     ;(document.getElementById('start-btn') as HTMLButtonElement).focus()
@@ -755,7 +779,14 @@ export class Game {
    */
   private async prewarmSpawns(): Promise<void> {
     const { scene, shadows } = this.ctx
-    const wild: ModelName[] = ['deer', 'antlers', 'bear']
+    const herd = [this.bodies.deer, this.bodies.bear].map((body) => instantiateAnimal(body, scene, 0))
+    for (const animal of herd) {
+      animal.root.position.set(0, -400, 0)
+      animal.motion.update(0, { speed: 0, turn: 0, feeding: false, alert: false, fleeing: false, mounted: false, down: -1, side: 1, look: 0, stamp: 0, ground: null })
+      animal.apply()
+      animal.detail(0, this.wildlife.fur)
+    }
+    const wild: ModelName[] = ['antlers']
     const fish = MODEL_NAMES.filter((name) => name.startsWith('fish-'))
     const rigs: ModelRig[] = []
     for (const name of wild) {
@@ -776,6 +807,7 @@ export class Game {
     while (performance.now() < deadline) {
       let ready = true
       for (const rig of wildRigs) for (const mesh of rig.meshes) for (const sub of mesh.sourceMesh.subMeshes ?? []) if (!shadows.isReady(sub, true, false)) ready = false
+      for (const animal of herd) for (const mesh of animal.meshes) for (const sub of mesh.subMeshes ?? []) if (!shadows.isReady(sub, false, false)) ready = false
       if (ready) break
       await nextFrame()
     }
@@ -785,6 +817,14 @@ export class Game {
     }
     await Promise.all([scene.whenReadyAsync(), this.fishing.prewarm()])
     for (const rig of rigs) disposeRig(rig)
+    for (const animal of herd) animal.dispose()
+  }
+
+  private surface(kind: SurfaceKind): StandardMaterial {
+    const key = `surf:${kind}`
+    let material = this.materials.get(key) as StandardMaterial | undefined
+    if (!material) this.materials.set(key, (material = surfaceMaterial(this.ctx.scene, kind)))
+    return material
   }
 
   private materialFor(model: ModelName, part: string, tag: string): Material {
@@ -794,20 +834,14 @@ export class Game {
         this.ledMaterial.diffuseColor = new Color3(0.2, 0.2, 0.2)
         this.ledMaterial.specularColor = new Color3(0.5, 0.5, 0.5)
         this.ledMaterial.emissiveColor = new Color3(0.02, 0.02, 0.02)
+        this.ledMaterial.backFaceCulling = false
       }
       return this.ledMaterial
     }
-    if (model === 'bowboat') {
-      const existing = this.materials.get('boat-metal')
-      if (existing) return existing
-      const mat = new StandardMaterial('rr-boat-metal', this.ctx.scene)
-      mat.diffuseColor = Color3.White()
-      mat.specularColor = new Color3(0.09, 0.09, 0.09)
-      mat.specularPower = 22
-      mat.ambientColor = new Color3(0.3, 0.3, 0.3)
-      mat.backFaceCulling = false
-      this.materials.set('boat-metal', mat)
-      return mat
+    if (tag.startsWith('surf:')) {
+      const kind = tag.slice(5)
+      if (!isSurface(kind)) throw new Error(`Unknown surface ${kind}`)
+      return this.surface(kind)
     }
     if (tag.startsWith('tex:')) return texturedMaterial(this.ctx.scene, tag.slice(4), this.materials)
     if (tag === 'needles' || tag === 'leaves' || tag === 'birchleaves') return foliageMaterial(this.ctx.scene, tag as FoliageKind)
@@ -895,6 +929,7 @@ export class Game {
 
   private setScanDetail(tier: LakeTier): void {
     this.lake?.setTier(tier)
+    if (this.lake && this.wildlife) this.wildlife.fur = tier.fur
     if (!this.flora) return
     this.foliage?.setTier(tier)
     void this.flora.dress(tier).catch((error) => console.warn('Rack & Reel: a texture size could not be loaded', error))
@@ -924,9 +959,9 @@ export class Game {
     this.ensureQuad()
   }
 
-  private ensureQuad(): void {
+  private ensureQuad(anyway = false): void {
     const owned = this.options.ridesBought ? this.rides.quad : this.progress.profile.owned.includes('quad')
-    if (this.quadAdded || !owned || !this.models.has('quad')) return
+    if (this.quadAdded || (!owned && !anyway) || !this.models.has('quad')) return
     this.quadAdded = true
     const spot = this.options.ridesBought ? { position: this.quadSpot.clone(), heading: this.quadSpotHeading } : this.cabin.parking(0)
     spot.position.y = this.terrain.heightAt(spot.position.x, spot.position.z)
@@ -934,7 +969,7 @@ export class Game {
     quad.seat.set(0, 1.12, -0.32)
     quad.power = 1.15
     this.quad = quad
-    this.casters.push(...quad.rig.meshes)
+    this.casters.push(...shadeOf(quad.rig))
   }
 
   /** The host world says which rides are bought: each is at the dock or the shore once it is, and out of sight (back at the cabin's square) when it is not. */
@@ -949,11 +984,7 @@ export class Game {
         v.position.copyFrom(away)
         return
       }
-      if (Vector3.Distance(v.position, away) < 5) {
-        v.position.copyFrom(at)
-        v.heading = heading
-        v.speed = 0
-      }
+      if (Vector3.Distance(v.position, away) < 5) this.vehicles.moor(v, at, heading)
     }
     place(this.utvVehicle, rides.utv, this.shoreUtv, this.shoreUtvHeading, this.hiddenUtv)
     place(this.boat, rides.boat, this.shoreBoat, this.shoreBoatHeading, this.hiddenBoat)
@@ -972,18 +1003,19 @@ export class Game {
     this.rodRig = instantiate(this.models.get('rod')!, null, scene, reg)
     this.rodRig.root.parent = this.avatar.rightHand
     placeRodInHand(this.rodRig.root, this.avatar)
+    this.avatar.onFit = () => placeRodInHand(this.rodRig.root, this.avatar)
     this.rodTip = new TransformNode('rod-tip', scene)
     this.rodTip.parent = this.rodRig.root
     this.rodTip.position.set(0, 0, 1.8)
-    this.rodFx = new RodFx(this.ctx, scene, partMesh(this.models.get('rod')!, 'rod'), this.rodRig.root, this.rodTip, this.rodRig.meshes)
+    this.rodFx = new RodFx(this.models.get('rod')!, this.rodRig, this.rodTip)
     this.rifleRig = instantiate(this.models.get('rifle')!, null, scene, reg)
     this.rifleRig.root.parent = this.avatar.root
     this.rifleRig.root.setEnabled(false)
   }
 
   private collectCasters(): void {
-    this.casters = [...this.avatar.meshes, ...this.rodRig.meshes, ...this.rifleRig.meshes, ...this.standRigs.flatMap((r) => r.meshes)]
-    for (const veh of this.vehicles.vehicles) this.casters.push(...veh.rig.meshes)
+    this.casters = [...this.avatar.meshes.filter((m) => m.metadata?.castsShadow !== false), ...this.rodRig.meshes, ...this.rifleRig.meshes, ...this.standRigs.flatMap((r) => r.meshes)]
+    for (const veh of this.vehicles.vehicles) this.casters.push(...shadeOf(veh.rig))
   }
 
   private bindInput(): void {
@@ -996,7 +1028,7 @@ export class Game {
       if (!this.progress.profile.verified) {
         await this.makeCharacter('create')
         if (this.progress.signedIn) this.hud.toast('Character saved to your account. Welcome to the northwoods.', 'big')
-      } else if (owedMakeover(this.progress.profile)) {
+      } else if (owedMakeover(this.progress.profile, this.progress.looks)) {
         await this.makeCharacter('makeover')
         this.hud.toast('Looking sharp. Your new look is saved.', 'big')
       }
@@ -2009,6 +2041,7 @@ export class Game {
     this.waterMat.setFloat('time', this.time)
     this.waterMat.setVector3('cameraPos', this.ctx.camera.globalPosition)
     if (this.playing) this.update(dt)
+    this.shadeContacts(this.vehicles?.active?.position ?? this.foot)
     if (this.lakefront.length) {
       const boat = this.boat
       this.waterMat.setVector3('hullCenter', boat.root.position)
@@ -2137,9 +2170,25 @@ export class Game {
     if (this.heroRig) {
       this.heroClock += dt
       this.heroRig.root.rotation.y = Math.PI / 2 + Math.sin(this.heroClock * 0.8) * 0.35
-      const tail = this.heroRig.joints.get('tail')
-      if (tail) tail.rotation.y = Math.sin(this.heroClock * 9) * 0.35
+      bendFish(this.heroRig, Math.sin(this.heroClock * 0.9) * 0.05, 0.07, this.heroClock * 6)
     }
+  }
+
+  private shadeContacts(focus: Vector3): void {
+    const { contact } = this
+    if (!contact) return
+    contact.begin()
+    if (this.mode === 'foot') contact.add(this.foot.x, this.foot.z, this.facing, 0.68, 0.6, this.foot.y)
+    for (const member of this.online.members) contact.add(member.at.x, member.at.z, 0, 0.66, 0.66, member.at.y)
+    for (const v of this.vehicles.vehicles) if (v.kind !== 'BOAT' && v.rig.root.isEnabled()) contact.add(v.position.x, v.position.z, v.heading, v.rig.root.name.startsWith('quad') ? 1.05 : 1.45, v.rig.root.name.startsWith('quad') ? 1.6 : 2.35, v.position.y)
+    const { camp } = this.bowfish.launch
+    contact.add(camp.x, camp.z, Math.atan2(this.bowfish.launch.shore.x - camp.x, this.bowfish.launch.shore.z - camp.z), 0.7, 0.6, 0)
+    for (const a of this.wildlife.animals) {
+      if (Math.abs(a.position.x - focus.x) > SHADOW_CASTER_REACH || Math.abs(a.position.z - focus.z) > SHADOW_CASTER_REACH) continue
+      const down = a.state === 'down' ? 1.45 : 1
+      contact.add(a.position.x, a.position.z, a.heading, 0.62 * a.scale * down, 1.25 * a.scale, a.position.y)
+    }
+    contact.end(this.lighting.night)
   }
 
   private updateCasters(focus: Vector3): void {
@@ -2282,6 +2331,7 @@ export class Game {
       root.rotation.set(0, this.onDeck ? this.swivel : 0, 0)
       root.position.set(seat.x, seat.y - HIP_HEIGHT, seat.z)
       const parent = root.parent as TransformNode
+      if (this.onDeck) turnChair(parent, seat.x, seat.z, this.swivel)
       this.foot.copyFrom(Vector3.TransformCoordinates(seat, parent.computeWorldMatrix(true))).addInPlaceFromFloats(0, -HIP_HEIGHT, 0)
     } else if (this.mode === 'vehicle' || this.mode === 'crew') {
       stance = 'sit'
@@ -2312,7 +2362,7 @@ export class Game {
     const st = this.fishing.state
     let hands: AvatarHands = 'free'
     if (stance === 'climb' || this.mode === 'thrown') hands = 'free'
-    else if (this.mode === 'vehicle' && v && this.deckSeat === null && (v.kind === 'ATV' || !this.fishing.busy && (Math.abs(v.speed) > 1.2 || this.tool !== 'rod'))) hands = 'wheel'
+    else if (this.mode === 'vehicle' && v && this.deckSeat === null && (v.kind === 'ATV' || !this.fishing.busy)) hands = 'wheel'
     else if (this.mode === 'crew' && !this.fishing.busy && (this.crewBoat?.speed ?? 0) > 1.2) hands = 'free'
     else if (this.tool === 'rifle') hands = this.aimHeld && document.pointerLockElement === this.canvas ? 'aim' : 'rifle'
     else if (this.tool === 'none') hands = 'free'
@@ -2340,12 +2390,17 @@ export class Game {
     const v = this.vehicles.active
     const inStand = this.mode === 'stand' || this.mode === 'climb'
     const crewSlow = this.mode !== 'crew' || this.fishing.busy || (this.crewBoat?.speed ?? 0) < 1.2
-    const showRod = this.mode !== 'bowfish' && this.mode !== 'thrown' && this.tool === 'rod' && !inStand && crewSlow && (!v || (v.kind === 'BOAT' && (this.fishing.busy || Math.abs(v.speed) < 1.2)))
+    const showRod = this.mode !== 'bowfish' && this.mode !== 'thrown' && this.tool === 'rod' && !inStand && crewSlow && (!v || (v.kind === 'BOAT' && (this.fishing.busy || this.deckSeat !== null)))
     const showRifle = this.tool === 'rifle' && this.mode !== 'bowfish' && this.mode !== 'thrown' && this.mode !== 'vehicle' && this.mode !== 'crew' && this.mode !== 'climb' && this.ads < 0.55 && !(this.mode === 'stand' && this.layout.firstPerson)
     this.rodRig.root.setEnabled(showRod)
     this.rifleRig.root.setEnabled(showRifle)
     if (showRifle) placeRifle(this.rifleRig.root, this.avatar, this.handsNow === 'aim', this.ctx.camera.rotation.x, this.recoil)
-    if (this.mode !== 'bowfish') this.gearHands.apply(dt, this.avatar, this.handsNow, { rod: this.rodRig.root, rifle: this.rifleRig.root, crank: this.rodFx.crankPhase })
+    const wheel = v ? steeringOf(v) : null
+    if (this.mode !== 'bowfish') this.gearHands.apply(dt, this.avatar, this.handsNow, { rod: this.rodRig.root, rifle: this.rifleRig.root, crank: this.rodFx.crankPhase, wheel: v && wheel ? { root: v.root, spec: wheel, steer: v.steer } : null })
+  }
+
+  private get closeUp(): boolean {
+    return this.creatorTab === 'face' || this.creatorTab === 'hair'
   }
 
   /** Shows the character creator with a front view of the hunter; resolves once it is saved. */
@@ -2353,7 +2408,7 @@ export class Game {
     return new Promise((resolve) => {
       this.creating = true
       const wear = (look: Look, appearance: Appearance) => {
-        this.avatar.setOutfit([look.jacket, look.vest, this.creatorTab === 'face' ? 'cap-none' : look.cap, look.pants, look.pack])
+        this.avatar.setOutfit([look.jacket, look.vest, this.closeUp ? 'cap-none' : look.cap, look.pants, look.pack])
         this.avatar.setAppearance(appearance, this.headPaint)
       }
       let shown: { look: Look; appearance: Appearance } | null = null
@@ -2373,7 +2428,7 @@ export class Game {
           this.ctx.camera.rotation.set(0.18, this.facing, 0)
           resolve()
         },
-      })
+      }, this.hunter.people !== undefined)
     })
   }
 
@@ -2387,7 +2442,7 @@ export class Game {
     if (this.creating) {
       const ahead = new Vector3(Math.sin(this.facing), 0, Math.cos(this.facing))
       const side = new Vector3(Math.cos(this.facing), 0, -Math.sin(this.facing))
-      const close = this.creatorTab === 'face'
+      const close = this.closeUp
       const head = this.avatar.joint('head')?.getAbsolutePosition().y ?? this.foot.y + 1.6
       const eye = close
         ? new Vector3(this.foot.x, head + 0.1, this.foot.z).addInPlace(ahead.scale(0.95)).addInPlace(side.scale(-0.2))

@@ -39,8 +39,15 @@ export interface Finish {
 
 const MATT: Finish = { metal: 0, rough: 1, shine: 0, skin: 0 }
 const FINISHES: readonly [RegExp, Finish][] = [
-  [/^rr-(utv|quad|boat|bowboat|gloss)$/, { metal: 0, rough: 0.34, shine: 0.3, skin: 0 }],
+  [/^rr-(utv|quad|boat|bowboat|gloss|camp-gear)$/, { metal: 0, rough: 0.34, shine: 0.3, skin: 0 }],
+  [/^rr-surf-(coat|flake)$/, { metal: 0, rough: 0.2, shine: 0.34, skin: 0 }],
+  [/^rr-surf-(plastic|vinyl)$/, { metal: 0, rough: 0.62, shine: 0.16, skin: 0 }],
+  [/^rr-surf-metal$/, { metal: 0.6, rough: 0.36, shine: 0.8, skin: 0 }],
+  [/^rr-surf-mirror$/, { metal: 0.75, rough: 0, shine: 0.95, skin: 0 }],
+  [/^rr-surf-(glass|tint|lens|lamp|headlamp|screen)$/, { metal: 0, rough: 0.04, shine: 0.9, skin: 0 }],
   [/^rr-boat-metal$|sight-metal|seam-finish/, { metal: 0.45, rough: 0.5, shine: 0.32, skin: 0 }],
+  [/^rr-eye-/, { metal: 0, rough: 0.12, shine: 0.3, skin: 0 }],
+  [/^rr-glasses-/, { metal: 0, rough: 0.25, shine: 0.25, skin: 0 }],
   [/^rr-fish-/, { metal: 0, rough: 0.3, shine: 0.36, skin: 0 }],
   [/^rr-(hunter-(head|base)|head|wildman)/, { metal: 0, rough: 1, shine: 0, skin: 0.5 }],
 ]
@@ -112,6 +119,9 @@ const GLSL_MAIN = `
 #ifdef LAKESHADE
 {
   vec3 lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3(0.0)), vec3(2.2));
+#ifdef LAKEDUST
+  lakeAlbedo += 0.02 * (1.0 - clamp(lakeAlbedo * 6.0, vec3(0.0), vec3(1.0)));
+#endif
 #ifdef SCANGROUND
   vec3 lakeOcclusion = vec3(baseAmbientColor.r);
 #else
@@ -123,10 +133,16 @@ const GLSL_MAIN = `
 #endif
   vec3 lakeLit = lakeAlbedo * (1.0 - lakeFinish.x) * (diffuseBase * mix(vec3(1.0), lakeOcclusion, 0.4) + lakeFill * lakeOcclusion);
 #ifdef LAKESHINE
-  float lakeGrazing = pow(1.0 - clamp(dot(normalW, viewDirectionW), 0.0, 1.0), 5.0);
+  float lakeGrazing = pow(1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0), 5.0);
   vec3 lakeMirror = textureLod(lakeCube, reflect(-viewDirectionW, normalW), lakeFinish.y * lakeAxis.z).rgb;
   vec3 lakeF0 = mix(vec3(0.06), lakeAlbedo, lakeFinish.x);
+#ifdef LAKEGLASS
+  float lakeSheen = (0.05 + 0.95 * lakeGrazing) * lakeFinish.z;
+  lakeLit = (lakeLit * color.a + lakeMirror * lakeSheen) / (color.a + lakeSheen);
+  color.a = min(1.0, color.a + lakeSheen);
+#else
   lakeLit += lakeMirror * (lakeF0 + (1.0 - lakeF0) * lakeGrazing) * lakeFinish.z;
+#endif
 #endif
   lakeLit += finalSpecular + pow(max(emissiveColor * baseColor.rgb, vec3(0.0)), vec3(2.2));
   color.rgb = pow(max(lakeLit, vec3(0.0)), vec3(1.0 / 2.2));
@@ -136,7 +152,10 @@ const GLSL_MAIN = `
 const WGSL_MAIN = `
 #ifdef LAKESHADE
 {
-  let lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3f(0.0)), vec3f(2.2));
+  var lakeAlbedo = pow(max(baseColor.rgb * diffuseColor, vec3f(0.0)), vec3f(2.2));
+#ifdef LAKEDUST
+  lakeAlbedo += 0.02 * (1.0 - clamp(lakeAlbedo * 6.0, vec3f(0.0), vec3f(1.0)));
+#endif
 #ifdef SCANGROUND
   let lakeOcclusion = vec3f(baseAmbientColor.r);
 #else
@@ -148,10 +167,18 @@ const WGSL_MAIN = `
 #endif
   var lakeLit = lakeAlbedo * (1.0 - uniforms.lakeFinish.x) * (diffuseBase * mix(vec3f(1.0), lakeOcclusion, 0.4) + lakeFill * lakeOcclusion);
 #ifdef LAKESHINE
-  let lakeGrazing = pow(1.0 - clamp(dot(normalW, viewDirectionW), 0.0, 1.0), 5.0);
+  let lakeGrazing = pow(1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0), 5.0);
   let lakeMirror = textureSampleLevel(lakeCube, lakeCubeSampler, reflect(-viewDirectionW, normalW), uniforms.lakeFinish.y * uniforms.lakeAxis.z).rgb;
   let lakeF0 = mix(vec3f(0.06), lakeAlbedo, uniforms.lakeFinish.x);
+  var lakeClear = color.a;
+#ifdef LAKEGLASS
+  let lakeSheen = (0.05 + 0.95 * lakeGrazing) * uniforms.lakeFinish.z;
+  lakeLit = (lakeLit * lakeClear + lakeMirror * lakeSheen) / (lakeClear + lakeSheen);
+  lakeClear = min(1.0, lakeClear + lakeSheen);
+#else
   lakeLit += lakeMirror * (lakeF0 + (1.0 - lakeF0) * lakeGrazing) * uniforms.lakeFinish.z;
+#endif
+  color.a = lakeClear;
 #endif
   lakeLit += finalSpecular + pow(max(emissiveColor * baseColor.rgb, vec3f(0.0)), vec3f(2.2));
   color = vec4f(pow(max(lakeLit, vec3f(0.0)), vec3f(1.0 / 2.2)), color.a);
@@ -163,7 +190,7 @@ class LakePlugin extends MaterialPluginBase {
   private readonly surface: Vector4
 
   constructor(material: Material, private readonly light: LakeLight, private readonly cube: () => BaseTexture | null, private readonly finish: Finish) {
-    super(material, 'LakeShading', 300, { LAKESHADE: false, LAKESHINE: false, LAKESKIN: false })
+    super(material, 'LakeShading', 300, { LAKESHADE: false, LAKESHINE: false, LAKESKIN: false, LAKEDUST: false, LAKEGLASS: false })
     this.surface = new Vector4(finish.metal, finish.rough, finish.shine, finish.skin)
     this._enable(true)
   }
@@ -176,7 +203,10 @@ class LakePlugin extends MaterialPluginBase {
   override prepareDefines(defines: Record<string, unknown>) {
     defines.LAKESHADE = this.lit
     defines.LAKESHINE = this.lit && this.shines
+    defines.LAKEGLASS = this.lit && this._material.name === 'rr-surf-glass' || this.lit && this._material.name === 'rr-surf-tint'
     defines.LAKESKIN = this.lit && this.finish.skin > 0
+    // Nothing outdoors is darker than about two percent, however black its paint; only pupils are.
+    defines.LAKEDUST = this.lit && !this._material.name.startsWith('rr-eye-')
   }
 
   override getSamplers(samplers: string[]) { samplers.push('lakeCube') }

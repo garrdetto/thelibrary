@@ -64,7 +64,7 @@ void main() {
   vec4 p = worldViewProjection * vec4(position, 1.0);
   gl_Position = p.xyww;
 #ifdef REVERSE_DEPTH
-  gl_Position.z = p.w * 0.00001;
+  gl_Position.z = -p.w * 0.99999;
 #else
   gl_Position.z = p.w * 0.99999;
 #endif
@@ -220,7 +220,18 @@ void main() {
   vec3 deep = vec3(0.012, 0.045, 0.055);
   vec3 body = mix(shallow, deep, smoothstep(0.2, 7.0, depth)) * mix(1.0, 0.16, night);
 #endif
+#ifdef RR_LAKE
+  // The sun breaks up on finer chop than the waves that bend the reflections: sparks up close, a broken streak farther out.
+  float near = 1.0 - smoothstep(5.0, 60.0, dist);
+  vec2 chopAt = vWorld.xz * 9.0 + vec2(time * 1.7, -time * 1.1);
+  vec2 sparkAt = vWorld.xz * 23.0 + vec2(-time * 2.3, time * 1.9);
+  vec2 chop = (vec2(vnoise(chopAt), vnoise(chopAt + 31.7)) - 0.5) * 0.3 + (vec2(vnoise(sparkAt), vnoise(sparkAt + 17.3)) - 0.5) * 0.24 * near;
+  vec3 glitter = reflect(-V, normalize(vec3(-g.x + chop.x, 1.0, -g.y + chop.y)));
+  float sunGlint = max(dot(glitter, sunDir), 0.0);
+  float spec = (pow(sunGlint, 2200.0) * mix(1.6, 5.0, near) + pow(max(dot(R, sunDir), 0.0), 60.0) * 0.05) * smoothstep(-0.02, 0.06, sunDir.y);
+#else
   float spec = (pow(max(dot(R, sunDir), 0.0), 520.0) * 9.0 + pow(max(dot(R, sunDir), 0.0), 40.0) * 0.18) * smoothstep(-0.02, 0.06, sunDir.y);
+#endif
   float mspec = (pow(max(dot(R, moonDir), 0.0), 380.0) * 4.0 + pow(max(dot(R, moonDir), 0.0), 28.0) * 0.07) * night * smoothstep(-0.02, 0.06, moonDir.y);
   vec3 col = mix(body, refl, fres) + vec3(1.0, 0.86, 0.66) * spec + vec3(0.72, 0.8, 0.95) * mspec;
 #ifdef RR_LAKE
@@ -244,7 +255,7 @@ void main() {
     vec2 hit = contact + vec2(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
     float taper = smoothstep(0.6, 3.0, hit.y);
     float rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
-    float red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres);
+    float red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres) * (1.0 - step(0.5, mirrorOn));
     col = mix(col, vec3(0.235, 0.038, 0.031) * (1.0 - night * 0.9), red);
     float gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
     col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
@@ -264,6 +275,9 @@ void main() {
   float lampDist = length(vWorld.xz - lampPos.xz);
   float lit = (1.0 - smoothstep(${FLOOD.bright.toFixed(2)}, ${FLOOD.reach.toFixed(2)}, lampDist)) * lampOn;
   vec3 murk = vec3(0.3, 0.29, 0.17) * lampColor * (0.75 + 0.25 * vnoise(vWorld.xz * 0.7 + time * 0.05));
+#ifdef RR_LAKE
+  murk *= mix(0.1, 0.55, lit * lit * lit);
+#endif
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   float f = 1.0 - exp(-pow(fogDensity * dist, 2.0));
@@ -507,9 +521,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let deep = vec3f(0.012, 0.045, 0.055);
   let body = mix(shallow, deep, smoothstep(0.2, 7.0, depth)) * mix(1.0, 0.16, uniforms.night);
 #endif
+#ifdef RR_LAKE
+  // The sun breaks up on finer chop than the waves that bend the reflections: sparks up close, a broken streak farther out.
+  let near = 1.0 - smoothstep(5.0, 60.0, dist);
+  let chopAt = at.xz * 9.0 + vec2f(uniforms.time * 1.7, -uniforms.time * 1.1);
+  let sparkAt = at.xz * 23.0 + vec2f(-uniforms.time * 2.3, uniforms.time * 1.9);
+  let chop = (vec2f(vnoise(chopAt), vnoise(chopAt + 31.7)) - 0.5) * 0.3 + (vec2f(vnoise(sparkAt), vnoise(sparkAt + 17.3)) - 0.5) * 0.24 * near;
+  let glitter = reflect(-V, normalize(vec3f(-g.x + chop.x, 1.0, -g.y + chop.y)));
+  let sunGlint = max(dot(glitter, uniforms.sunDir), 0.0);
+  let spec = (pow(sunGlint, 2200.0) * mix(1.6, 5.0, near) + pow(max(dot(R, uniforms.sunDir), 0.0), 60.0) * 0.05) * smoothstep(-0.02, 0.06, uniforms.sunDir.y);
+#else
   let sunGlint = max(dot(R, uniforms.sunDir), 0.0);
-  let moonGlint = max(dot(R, uniforms.moonDir), 0.0);
   let spec = (pow(sunGlint, 520.0) * 9.0 + pow(sunGlint, 40.0) * 0.18) * smoothstep(-0.02, 0.06, uniforms.sunDir.y);
+#endif
+  let moonGlint = max(dot(R, uniforms.moonDir), 0.0);
   let mspec = (pow(moonGlint, 380.0) * 4.0 + pow(moonGlint, 28.0) * 0.07) * uniforms.night * smoothstep(-0.02, 0.06, uniforms.moonDir.y);
   var col = mix(body, refl, fres) + vec3f(1.0, 0.86, 0.66) * spec + vec3f(0.72, 0.8, 0.95) * mspec;
 #ifdef RR_LAKE
@@ -533,7 +558,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let hit = contact + vec2f(dot(R.xz, beam), dot(R.xz, bow)) * (0.34 / max(0.12, R.y));
     let taper = smoothstep(0.6, 3.0, hit.y);
     let rim = max(abs(hit.x) - 1.05 + taper * 0.91, abs(hit.y) - 2.73);
-    let red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres);
+    let red = (1.0 - smoothstep(-0.16, 0.21, rim)) * (0.28 + 0.45 * fres) * (1.0 - step(0.5, uniforms.mirrorOn));
     col = mix(col, vec3f(0.235, 0.038, 0.031) * (1.0 - uniforms.night * 0.9), red);
     let gap = max(abs(contact.x) - 0.9 + smoothstep(0.5, 2.75, contact.y) * 0.83, abs(contact.y) - 2.6);
     col *= 0.46 + 0.54 * smoothstep(-0.04, 0.47, gap);
@@ -552,7 +577,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let lampOn = step(0.001, uniforms.lampColor.r + uniforms.lampColor.g + uniforms.lampColor.b) * step(-0.5, uniforms.lampDir.y);
   let lampDist = length(at.xz - uniforms.lampPos.xz);
   let lit = (1.0 - smoothstep(${FLOOD.bright.toFixed(2)}, ${FLOOD.reach.toFixed(2)}, lampDist)) * lampOn;
-  let murk = vec3f(0.3, 0.29, 0.17) * uniforms.lampColor * (0.75 + 0.25 * vnoise(at.xz * 0.7 + uniforms.time * 0.05));
+  var murk = vec3f(0.3, 0.29, 0.17) * uniforms.lampColor * (0.75 + 0.25 * vnoise(at.xz * 0.7 + uniforms.time * 0.05));
+#ifdef RR_LAKE
+  murk = murk * mix(0.1, 0.55, lit * lit * lit);
+#endif
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   let f = 1.0 - exp(-pow(uniforms.fogDensity * dist, 2.0));

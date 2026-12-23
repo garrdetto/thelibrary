@@ -1,5 +1,6 @@
 /** Writes Rack & Reel's rigid model file (`.rrm`, read by `core/ModelLibrary.ts`) and collects geometry for it. */
 import { writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 
 export class Part {
   constructor(name, { uv = true, material = '', pivot = [0, 0, 0], parent } = {}) {
@@ -53,6 +54,6 @@ export function writeRrm(file, parts) {
   const top = Buffer.alloc(8)
   top.write('RRM1', 0, 'latin1')
   top.writeUInt32LE(header.length, 4)
-  writeFileSync(file, Buffer.concat([top, Buffer.from(header), ...chunks]))
+  writeFileSync(file, gzipSync(Buffer.concat([top, Buffer.from(header), ...chunks]), { level: 9 }))
   return offset + 8 + header.length
 }

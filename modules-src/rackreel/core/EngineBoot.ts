@@ -74,7 +74,7 @@ export async function createEngine(canvas: HTMLCanvasElement): Promise<EngineBoo
   if (preference !== null) {
     let engine: WebGPUEngine
     try {
-      engine = new WebGPUEngine(canvas, { antialias: false, adaptToDeviceRatio: false, stencil: false, setMaximumLimits: true, enableAllFeatures: false, doNotHandleContextLost: true, ...(preference ? { powerPreference: preference } : {}) })
+      engine = new WebGPUEngine(canvas, { antialias: false, adaptToDeviceRatio: false, stencil: false, setMaximumLimits: true, enableAllFeatures: false, deviceDescriptor: { requiredFeatures: ['float32-filterable'] }, doNotHandleContextLost: true, ...(preference ? { powerPreference: preference } : {}) })
       await engine.initAsync()
     } catch (error) {
       console.warn(error)

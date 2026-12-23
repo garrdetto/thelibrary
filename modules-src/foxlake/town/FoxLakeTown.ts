@@ -52,6 +52,7 @@ import { Wading } from './Wading'
 import { RegionCuller } from '../core/RegionCuller'
 import { DETAIL, DETAIL_NAMES, loadDetail, saveDetail } from '../core/Detail'
 import { FullSize } from '../core/FullSize'
+import { ATV_TUNING } from '../../rackreel/systems/VehicleController'
 import { Supersample } from '../core/Supersample'
 import { useEvenHaze } from '../surfaces/Haze'
 import { matchSunlight } from '../surfaces/Sunlight'
@@ -81,6 +82,8 @@ const NET_HZ = 15
 const NEAR_ON_FOOT = 0.08
 const NEAR_DRIVING = 0.4
 const NEAR_WEBGL = 0.2
+/** The lawns are drawn 5 cm under the height things stand at, so the UTV and quad ride this much lower here or they hover over the grass. */
+const LAWN_RIDE_HEIGHT = -0.025
 /** Rack & Reel's cabin lights, in the sealed lake country. */
 const SEALED_LIGHTS = ['cabin-lamp', 'cabin-stove']
 /** Truck Simulator's driving and rig keys, which belong to the truck while you sit in its cab. */
@@ -303,7 +306,6 @@ export class FoxLakeTown implements GameExtension {
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)
     host.setScanDetail(d.scans)
-    this.dropLakeMirror()
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
@@ -315,18 +317,11 @@ export class FoxLakeTown implements GameExtension {
     this.culler.update(0, host.ctx.camera.globalPosition, true)
   }
 
-  /** Rack & Reel's own lake is never in sight here, and its mirror draws the whole town a second time every frame. */
-  private dropLakeMirror(): void {
-    const targets = this.host.ctx.scene.customRenderTargets
-    const at = targets.findIndex((t) => t.name === 'lake-mirror')
-    if (at >= 0) targets.splice(at, 1)
-  }
-
   // ------------------------------------------------------------ ready
 
   async ready(host: GameHost): Promise<void> {
     const scene = host.ctx.scene
-    this.dropLakeMirror()
+    ATV_TUNING.rideHeight = LAWN_RIDE_HEIGHT
     const sky = scene.getMeshByName('sky') as Mesh | null
     if (sky) this.gfx.bakeSky(sky)
     this.cars = new Cars(scene, this.physics, this.models, host.vehicles)
@@ -396,6 +391,7 @@ export class FoxLakeTown implements GameExtension {
     this.applyDetail()
     const country = scene.meshes.filter((m) => {
       if (m.infiniteDistance || !m.isEnabled() || !LAKE_COUNTRY_MESHES.test(m.name)) return false
+      m.computeWorldMatrix(true)
       const c = m.getBoundingInfo().boundingBox.centerWorld
       return Math.hypot(c.x, c.z) < LAKE_COUNTRY_REACH
     })
@@ -590,7 +586,7 @@ export class FoxLakeTown implements GameExtension {
 
   update(dt: number): void {
     if (!this.cars) return
-    if (this.fullSize.due(dt, this.building)) this.host.ctx.resolution.setCap(DETAIL[this.level].lines)
+    if (this.fullSize.due(dt, this.building)) this.host.ctx.resolution.restart()
     const run = () => {
       this.acc += dt
       let steps = 0

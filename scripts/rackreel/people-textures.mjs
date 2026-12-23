@@ -93,7 +93,7 @@ async function strands(name) {
   mean /= n || 1
   const out = Buffer.alloc(size * size * 4)
   for (let i = 0; i < px.length; i += 4) {
-    const v = px[i + 3] > 8 ? Math.min(255, 128 * (lum(i) / Math.max(mean, 6)) ** 0.8) : 118
+    const v = px[i + 3] > 8 && mean > 12 ? Math.min(255, 128 * (lum(i) / Math.max(mean, 6)) ** (/^hair/.test(name) ? 0.5 : 0.8)) : 118
     out[i] = out[i + 1] = out[i + 2] = v
     out[i + 3] = px[i + 3]
   }
