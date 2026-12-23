@@ -41,6 +41,10 @@ fn vs_shadow_model(@location(0) position: vec3f, @location(2) uv: vec2f, @builti
 /** Leaves and fringe cast shadows through their see-through texels only where they are opaque. */
 @fragment
 fn fs_shadow_model(in: ShadowModelOut) {
-  let alpha = textureSample(cutoutAlbedo, cutoutSampler, in.uv).a;
+  let size = vec2f(textureDimensions(cutoutAlbedo));
+  let dx = dpdx(in.uv) * size;
+  let dy = dpdy(in.uv) * size;
+  let lod = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), 0.0);
+  let alpha = textureSample(cutoutAlbedo, cutoutSampler, in.uv).a * (1.0 + lod * 0.3);
   if (in.cutout != 0u && alpha < 0.5) { discard; }
 }

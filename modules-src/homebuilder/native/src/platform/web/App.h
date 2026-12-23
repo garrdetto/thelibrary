@@ -33,6 +33,10 @@ public:
   /** Rooms as four floats each (level, area, label x, label z); returns the count. */
   uint32_t rooms();
   float ceiling(uint32_t level, float x, float z);
+  /** The graded ground's height at (x, z). */
+  float ground(float x, float z);
+  /** Which of rooms() the point lies in, or -1. */
+  int32_t roomAt(uint32_t level, float x, float z);
   const float* roomData() const { return roomData_.data(); }
   /** Roofs that would cover `level` (arch::autoRoofs) as object records; returns the count. Nothing is added to the document. */
   uint32_t autoRoof(uint32_t level, uint32_t style);
@@ -67,6 +71,17 @@ public:
   uint8_t* inputBlock() { return input_; }
   uint8_t* queryBlock() { return query_; }
 
+  /** Starts walking the property as `person` (or changes who walks); false while an edit is open. */
+  uint32_t startWalk(uint32_t person);
+  void stopWalk();
+  void walkInput(float moveX, float moveY, float lookX, float lookY, float zoom, uint32_t flags);
+  /** Puts the walker down at a spot, heading `yaw`. */
+  void placeWalker(float x, float y, float z, float yaw);
+  /** Writes the walk's state (WalkState) to the query block; 0 when nobody walks. */
+  uint32_t walkState();
+  int32_t wantedPerson() const { return rendererReady_ ? scene_.wantedPerson() : -1; }
+  uint32_t uploadPerson(uint32_t index, const uint8_t* bytes, uint32_t size) { return scene_.givePerson(index, bytes, size) ? 1 : 0; }
+
 private:
   void applyCommands();
   void applyInput();
@@ -94,6 +109,8 @@ private:
   uint32_t pendingWidth_ = 0;
   uint32_t pendingHeight_ = 0;
   uint32_t frameIndex_ = 0;
+  walk::Controls walkControls_;
+  double lastFrameMs_ = 0.0;
   uint64_t sentRevision_ = ~0ull;
   doc::ObjectId sentSelected_ = ~0u;
   std::string documentText_;

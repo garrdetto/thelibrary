@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 11
+export const PROTOCOL_VERSION = 14
 
 export const CommandType = {
   SetQuality: 1,
@@ -60,7 +60,16 @@ export interface LawnSettings {
 
 export const PickKind = { None: 0, Ground: 1, Object: 2, Floor: 3 } as const
 
-export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7, Path: 8 } as const
+export const ObjectKind = { Block: 1, Wall: 2, Door: 3, Window: 4, Roof: 5, Item: 6, Deck: 7, Path: 8, Pool: 9, Fence: 10, Room: 11, Stairs: 12, Bed: 13, Structure: 14, Rug: 15 } as const
+
+/** A pool's shape, its style (native doc::PoolShape), and its features, its flags (native kPoolSteps…). */
+export const PoolShape = { Rectangle: 0, Rounded: 1, Oval: 2, Kidney: 3 } as const
+export const PoolFlag = { Steps: 1 << 0, Lights: 1 << 1, Ladder: 1 << 2 } as const
+/** Mirror doc::kMinPoolLength… and pool::kWaterDrop (metres). */
+export const POOL_LIMITS = {
+  length: [2, 30], kidneyLength: 4, width: [1.5, 15], kidneyWidth: 2.5, depth: [0.6, 3.5], slopeShare: 0.25,
+  coping: [0.15, 0.8], corner: 0.1, elevation: [-3, 6], steps: 0.6, waterDrop: 0.15,
+} as const
 
 /** A path's edging, its style (native doc::PathEdging). */
 export const PathEdging = { None: 0, Border: 1, Curb: 2 } as const
@@ -78,13 +87,22 @@ export const RoofFlag = { RidgeCaps: 1 << 0, Gutters: 1 << 1, Dormer: 1 << 2, Do
 export const DoorStyle = {
   Flush: 0, Panel: 1, HalfGlass: 2, FullGlass: 3, French: 4, Sliding: 5, Dutch: 6, Barn: 7,
   Craftsman: 8, Shaker: 9, Sidelights: 10, Bifold: 11, ModernSlot: 12, Louvered: 13,
-  GarageRaised: 14, GarageCarriage: 15, GarageFlush: 16, GarageGlass: 17, GarageRibbed: 18, GarageWindows: 19, GarageBoard: 20, GaragePlank: 21,
+  Arched: 14, ArchedPanel: 15, Farmhouse: 16, DoublePanel: 17, Pivot: 18, TransomEntry: 19, SidelightsTransom: 20,
+  Pocket: 21, BarnGlass: 22, SteelGlass: 23, SliderWide: 24, FoldingWall: 25, Screen: 26, Planks: 27, Porthole: 28,
+  GarageRaised: 29, GarageCarriage: 30, GarageFlush: 31, GarageGlass: 32, GarageRibbed: 33,
+  GarageWindows: 34, GarageBoard: 35, GaragePlank: 36, GarageLong: 37, GarageSlat: 38, GarageCrossbuck: 39,
 } as const
-export const FIRST_GARAGE_STYLE = 14
+export const FIRST_GARAGE_STYLE = 29
 export const WindowStyle = {
   Standard: 0, Picture: 1, DoubleHung: 2, Colonial: 3, Casement: 4, Sliding: 5, Prairie: 6, Transom: 7, Awning: 8,
   SingleHung: 9, Hopper: 10, FrenchCasement: 11, Craftsman: 12, EndVent: 13, GlassBlock: 14,
+  Arched: 15, Gothic: 16, Round: 17, Octagon: 18, Diamond: 19, Jalousie: 20, Bay: 21, Bow: 22, Greenhouse: 23, SteelGrid: 24,
 } as const
+
+/** Option flags of doors and windows (native kOpeningShutters…), rooms (kRoomFloor…) and fences (kFenceGate). */
+export const OpeningFlag = { Shutters: 1 << 0, Box: 1 << 1, Cap: 1 << 2, Mirror: 1 << 3 } as const
+export const RoomFlag = { Floor: 1 << 0, Ceiling: 1 << 1, Walls: 1 << 2, Vaulted: 1 << 3 } as const
+export const FenceFlag = { Gate: 1 << 0 } as const
 
 export const WallView = { Full: 0, Cutaway: 1, Low: 2, Hidden: 3 } as const
 
@@ -98,6 +116,10 @@ export const PickFlags = { GroundOnly: 1, ExcludeObject: 2 } as const
  * overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits, gutters, window trim) and flags
  * (RoofFlag). Items use model (catalog index), size, level and either
  * position and yaw (free: x and z on the lot, y above the level's floor) or host with position[0] (offset along the wall),
+ * position[1] (height above the floor) and position[2] (±1, the wall's side). Pools use position (centre; y is the coping's top),
+ * yaw, style (PoolShape), size[0] (length, shallow end at −x), size[2] (width), a[0] (corner radius, rounded only), a[1]
+ * (steps width), thickness (shallow depth), pitch (deep depth), overhang (coping width), flags (PoolFlag), finish (interior),
+ * finish2 (coping) and finish3 (waterline tile).
  * position[1] (height above the floor) and position[2] (±1, the wall's side). A traced deck (free) has `outline`, its corners in
  * its own frame (u along the yaw's x axis, w along z, around position), counter-clockwise; flags bit i marks edge i (corner i to
  * i + 1) as against the house; style bit 0 is railings on every other edge, and model is the stairs' edge + 1.

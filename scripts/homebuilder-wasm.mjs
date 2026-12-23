@@ -147,7 +147,7 @@ function build(debug) {
   const buildDir = join(root, '.homebuilder-build', preset)
   for (const name of outputs) copyFileSync(join(buildDir, name), join(outDir, name))
   const bytes = statSync(join(outDir, 'homebuilder.wasm')).size
-  if (bytes > MAX_WASM_BYTES) fail(`homebuilder.wasm is ${bytes} bytes, over the ${MAX_WASM_BYTES}-byte limit.`)
+  if (!debug && bytes > MAX_WASM_BYTES) fail(`homebuilder.wasm is ${bytes} bytes, over the ${MAX_WASM_BYTES}-byte limit.`)
   const stamp = {
     emscripten: EMSCRIPTEN_VERSION,
     source: sourceHash(),

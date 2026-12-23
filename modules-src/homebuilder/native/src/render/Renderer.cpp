@@ -30,6 +30,9 @@ constexpr float kCasterMargin = 40.0f;
 constexpr float kGrassTile = 2.0f;
 constexpr uint32_t kGrassVertices = 9;
 constexpr float kAnalyticAmbient = 1.35f;
+constexpr float kExposure = 0.95f;
+/** The mean light a room is brought up to when eyes adapt to it. */
+constexpr float kRoomLight = 1.1f;
 
 wgpu::VertexAttribute attribute(wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
   wgpu::VertexAttribute out{};
@@ -109,6 +112,7 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   modelLoaded_.assign(doc::modelCount(), 0);
 
   if (!ibl_.create(gpu)) return false;
+  indoor_.create(gpu);
   if (!textures_.create(gpu)) return false;
   linearClamp_ = gpu::createSampler(gpu, "linear clamp", wgpu::FilterMode::Linear, wgpu::AddressMode::ClampToEdge);
   shadowSampler_ = gpu::createSampler(gpu, "shadow", wgpu::FilterMode::Linear, wgpu::AddressMode::ClampToEdge, wgpu::CompareFunction::LessEqual);
@@ -126,6 +130,7 @@ bool Renderer::create(const Device& device, const Scene& scene) {
   createShadowMap(gpu);
   packMaterials(gpu, scene);
   return pbrPipeline_ && ghostPipeline_ && ghostModelPipeline_ && prepassPipeline_ && prepassModelPipeline_ && pbrModelPipeline_ && shadowModelPipeline_ && skyPipeline_ &&
+    waterTransmitPipeline_ && waterSurfacePipeline_ && glassPipeline_ &&
     shadowPipeline_ && maskPipeline_ && gtaoPipeline_ && taaPipeline_ &&
     tonemapPipeline_ && grassPipeline_;
 }
@@ -156,6 +161,11 @@ void Renderer::createPipelines(const Device& device) {
     {Kind::Texture, fragment, e2D},
     {Kind::Sampler, fragment},
     {Kind::Texture, fragment, e2D},
+    {Kind::UintTexture, fragment, wgpu::TextureViewDimension::e2DArray},
+    {Kind::UnfilterableTexture, fragment, wgpu::TextureViewDimension::e3D},
+    {Kind::UnfilterableTexture, fragment, wgpu::TextureViewDimension::e3D},
+    {Kind::UnfilterableTexture, fragment, wgpu::TextureViewDimension::e3D},
+    {Kind::UintTexture, fragment, wgpu::TextureViewDimension::e3D},
   });
   shadowLayout_ = gpu::createBindGroupLayout(gpu, "shadow", {
     {Kind::UniformDynamic, vertex, e2D, none, 64},
@@ -252,6 +262,43 @@ void Renderer::createPipelines(const Device& device) {
   ghostModelPipeline_ = meshPipeline("pbr ghost model", "fs_model", kHdrFormat,
     gpu::createPipelineLayout(gpu, "pbr ghost model", {sceneLayout_, lightingLayout_, textures_.layout()}), false, wgpu::CompareFunction::Less,
     wgpu::CullMode::None, true);
+
+  {
+    const wgpu::PipelineLayout layout = gpu::createPipelineLayout(gpu, "water", {sceneLayout_, lightingLayout_, textures_.layout()});
+    auto waterPipeline = [&](const char* label, const char* entry, wgpu::BlendFactor src, wgpu::BlendFactor dst, wgpu::CullMode cull = wgpu::CullMode::None) {
+      wgpu::BlendState blend{};
+      blend.color = {wgpu::BlendOperation::Add, src, dst};
+      blend.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One};
+      wgpu::ColorTargetState color{};
+      color.format = kHdrFormat;
+      color.blend = &blend;
+      wgpu::FragmentState fragmentState{};
+      fragmentState.module = pbr;
+      fragmentState.entryPoint = entry;
+      fragmentState.targetCount = 1;
+      fragmentState.targets = &color;
+      wgpu::DepthStencilState depth{};
+      depth.format = kDepthFormat;
+      depth.depthWriteEnabled = wgpu::OptionalBool::False;
+      depth.depthCompare = wgpu::CompareFunction::LessEqual;
+      wgpu::RenderPipelineDescriptor descriptor{};
+      descriptor.label = label;
+      descriptor.layout = layout;
+      descriptor.vertex.module = pbr;
+      descriptor.vertex.entryPoint = "vs_main";
+      descriptor.vertex.bufferCount = 1;
+      descriptor.vertex.buffers = &vertexLayout;
+      descriptor.fragment = &fragmentState;
+      descriptor.depthStencil = &depth;
+      descriptor.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+      descriptor.primitive.cullMode = cull;
+      descriptor.primitive.frontFace = wgpu::FrontFace::CCW;
+      return gpu.CreateRenderPipeline(&descriptor);
+    };
+    waterTransmitPipeline_ = waterPipeline("water transmit", "fs_water_transmit", wgpu::BlendFactor::Zero, wgpu::BlendFactor::Src);
+    waterSurfacePipeline_ = waterPipeline("water surface", "fs_water_surface", wgpu::BlendFactor::One, wgpu::BlendFactor::One);
+    glassPipeline_ = waterPipeline("glass", "fs_glass", wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha, wgpu::CullMode::Back);
+  }
 
   {
     const wgpu::ShaderModule module = gpu::createShader(gpu, "grass",
@@ -465,6 +512,10 @@ bool Renderer::uploadModel(const Device& device, uint32_t model, const uint8_t* 
 }
 
 const GpuMesh* Renderer::meshFor(uint32_t id) const {
+  if (id >= kPersonMeshBase) {
+    const uint32_t part = id - kPersonMeshBase;
+    return part < personMeshes_.size() && personMeshes_[part].indexCount > 0 ? &personMeshes_[part] : nullptr;
+  }
   if (id >= kModelMeshBase) {
     const uint32_t part = id - kModelMeshBase;
     return part < modelMeshes_.size() && modelMeshes_[part].indexCount > 0 ? &modelMeshes_[part] : nullptr;
@@ -515,6 +566,25 @@ SkyParams Renderer::skyParams(float sunAzimuth) const {
   params.logHi = glm::vec4(skyDefinition_.logHi, 0.0f);
   params.ground = glm::vec4(skyDefinition_.groundRadiance, (90.0f - skyDefinition_.lowElevationDegrees) / 180.0f);
   return params;
+}
+
+light::Daylight Renderer::daylight(const Scene& scene) const {
+  light::Daylight out;
+  out.sunDirection = scene.sun().direction();
+  if (skyActive_) {
+    out.sunIrradiance = skyDefinition_.sunIrradiance;
+    // Clear skies are blue; a sky that gives nearly all the light is overcast, and grey.
+    const float sun = glm::dot(skyDefinition_.sunIrradiance, glm::vec3(0.3333f)) * std::max(out.sunDirection.y, 0.0f);
+    const float blue = std::clamp(sun / std::max(sun + skyDefinition_.skyIrradiance, 1e-4f), 0.0f, 1.0f);
+    out.skyIrradiance = skyDefinition_.skyIrradiance * glm::mix(glm::vec3(1.0f), glm::vec3(0.86f, 0.99f, 1.24f), blue);
+    out.groundRadiance = skyDefinition_.groundRadiance;
+  } else {
+    const float day = glm::smoothstep(-0.12f, 0.25f, out.sunDirection.y);
+    out.sunIrradiance = scene.sun().radianceColor() * scene.sun().intensity;
+    out.skyIrradiance = glm::mix(glm::vec3(0.04f, 0.05f, 0.08f), glm::vec3(1.5f, 1.9f, 2.5f), day) * kAnalyticAmbient;
+    out.groundRadiance = glm::mix(glm::vec3(0.02f), glm::vec3(0.2f, 0.22f, 0.13f), day);
+  }
+  return out;
 }
 
 glm::vec3 Renderer::sunDirection(const Scene& scene) const { return scene.sun().direction(); }
@@ -570,8 +640,30 @@ void Renderer::syncGround(const wgpu::Device& device, const Scene& scene) {
   }
 }
 
+void Renderer::syncPerson(const wgpu::Device& device, const Scene& scene) {
+  if (scene.personVersion() == personVersion_) return;
+  personVersion_ = scene.personVersion();
+  for (size_t p = 0; p < personMeshes_.size(); ++p) {
+    const MeshData& data = scene.personMesh(p);
+    GpuMesh& slot = personMeshes_[p];
+    const uint64_t bytes = data.vertices.size() * sizeof(Vertex);
+    if (slot.vertices && slot.vertices.GetSize() == bytes && slot.indexCount == data.indices.size()) {
+      if (bytes > 0) device.GetQueue().WriteBuffer(slot.vertices, 0, data.vertices.data(), bytes);
+      continue;
+    }
+    if (slot.vertices) slot.vertices.Destroy();
+    if (slot.indices) slot.indices.Destroy();
+    slot = GpuMesh{};
+    if (data.empty()) continue;
+    slot.vertices = gpu::createBuffer(device, "person", bytes, wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, data.vertices.data());
+    slot.indices = gpu::createBuffer(device, "person", data.indices.size() * sizeof(uint32_t), wgpu::BufferUsage::Index, data.indices.data());
+    slot.indexCount = static_cast<uint32_t>(data.indices.size());
+  }
+}
+
 void Renderer::syncDynamicMeshes(const wgpu::Device& device, const Scene& scene) {
   syncGround(device, scene);
+  syncPerson(device, scene);
   const size_t base = static_cast<size_t>(BuiltinMesh::Count);
   const std::vector<uint64_t>& versions = scene.dynamicVersions();
   for (size_t i = base + versions.size(); i < meshes_.size(); ++i) {
@@ -597,6 +689,8 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     int set;
     bool casts;
     bool model;
+    bool water;
+    bool glass;
     InstanceData data;
   };
   std::vector<Item> items;
@@ -611,9 +705,14 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
     const int set = textures_.loaded(wanted) ? wanted : -1;
     const bool model = renderer.mesh >= kModelMeshBase;
     const bool cutout = model && material < sceneMaterials.size() && sceneMaterials[material].cutout && set >= 0;
-    items.push_back({renderer.mesh, set, renderer.castsShadow, model, {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
+    const bool water = (renderer.flags & RenderWater) != 0;
+    const bool glass = !model && !water && !(renderer.flags & RenderGhost) && material < sceneMaterials.size() && sceneMaterials[material].surface == SurfaceClass::Clear;
+    items.push_back({renderer.mesh, set, renderer.castsShadow && !water && !glass, model, water, glass,
+      {transform.matrix(), glm::uvec4(material, renderer.flags, cutout ? 1u : 0u, 0)}});
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    if (a.water != b.water) return !a.water;
+    if (a.glass != b.glass) return !a.glass;
     const bool ghostA = (a.data.material.y & RenderGhost) != 0;
     const bool ghostB = (b.data.material.y & RenderGhost) != 0;
     if (ghostA != ghostB) return !ghostA;
@@ -625,15 +724,29 @@ void Renderer::buildInstances(const wgpu::Device& device, const Scene& scene) {
   std::vector<InstanceData> casters;
   drawRanges_.clear();
   shadowRanges_.clear();
+  waterRanges_.clear();
   ghostRanges_.clear();
+  glassRanges_.clear();
   for (const Item& item : items) {
-    const bool ghost = (item.data.material.y & RenderGhost) != 0;
-    std::vector<DrawRange>& ranges = ghost ? ghostRanges_ : drawRanges_;
-    if (ranges.empty() || ranges.back().mesh != item.mesh || ranges.back().set != item.set || ranges.back().model != item.model) {
-      ranges.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
+    if (item.water) {
+      waterRanges_.push_back({item.mesh, -1, static_cast<uint32_t>(all.size()), 1, false});
+      all.push_back(item.data);
+      continue;
     }
-    ranges.back().count++;
-    all.push_back(item.data);
+    if (item.glass) {
+      glassRanges_.push_back({item.mesh, -1, static_cast<uint32_t>(all.size()), 1, false});
+      all.push_back(item.data);
+      continue;
+    }
+    const bool ghost = (item.data.material.y & RenderGhost) != 0;
+    if (!(item.data.material.y & RenderShadowOnly)) {
+      std::vector<DrawRange>& ranges = ghost ? ghostRanges_ : drawRanges_;
+      if (ranges.empty() || ranges.back().mesh != item.mesh || ranges.back().set != item.set || ranges.back().model != item.model) {
+        ranges.push_back({item.mesh, item.set, static_cast<uint32_t>(all.size()), 0, item.model});
+      }
+      ranges.back().count++;
+      all.push_back(item.data);
+    }
     if (item.casts && !ghost) {
       // Model parts keep their texture set in the shadow pass, for the cut-out test.
       const int shadowSet = item.model ? item.set : -1;
@@ -799,6 +912,10 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   syncDynamicMeshes(gpu, scene);
   buildInstances(gpu, scene);
 
+  // A still waits for the light to be finished; the live view takes a little of it each frame.
+  const bool live = &targets == &main_;
+  if (indoor_.update(gpu, scene, daylight(scene), live ? (indoor_.ready() ? 4.0 : 9.0) : 0.0)) groupsDirty_ = true;
+
   const int lawnSet = textures_.find("lawn");
   const bool grass = textures_.loaded(lawnSet);
 
@@ -828,6 +945,8 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
       gpu::bindView(shadowArrayView_), gpu::bindSampler(shadowSampler_), gpu::bindView(ibl_.irradianceView()),
       gpu::bindView(ibl_.prefilterView()), gpu::bindView(ibl_.brdfLutView()), gpu::bindSampler(linearClamp_),
       gpu::bindView(panoramaView()), gpu::bindSampler(ibl_.panoramaSampler()), gpu::bindView(targets.aoView),
+      gpu::bindView(indoor_.roomView()), gpu::bindView(indoor_.probeView(0)), gpu::bindView(indoor_.probeView(1)), gpu::bindView(indoor_.probeView(2)),
+      gpu::bindView(indoor_.probeRoomView()),
     });
     targets.gtaoGroup = gpu::createBindGroup(gpu, "gtao", gtaoLayout_, {
       gpu::bindBuffer(frameBuffer_), gpu::bindView(targets.depthView), gpu::bindView(targets.normalView),
@@ -865,7 +984,26 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   frame.invViewProj = glm::inverse(viewProj);
   frame.view = view;
   frame.prevViewProj = targets.historyValid ? targets.prevViewProj : cleanViewProj;
-  frame.cameraPos = glm::vec4(camera.position(), 0.6f * std::exp2(exposureEv_));
+  float gain = 1.0f;
+  {
+    // Rooms are far darker than the open air. Eyes in a room open up to it; seen from outside with the walls cut away, the rooms are drawn brighter instead.
+    const light::ProbeGrid& grid = indoor_.grid();
+    const auto opening = [](float light) { return std::clamp(std::pow(kRoomLight / std::max(light, 1e-4f), 0.85f), 1.0f, 10.0f); };
+    float wanted = 1.0f;
+    if (indoor_.ready()) {
+      const glm::vec3 eye = camera.position();
+      const bool inside = scene.wallView() == WallView::Full || camera.walking ? grid.roomAt(eye) != 0 : false;
+      if (inside) wanted = opening(glm::dot(grid.sample(eye).mean(), glm::vec3(0.2126f, 0.7152f, 0.0722f)));
+      else gain = camera.walking || scene.wallView() == WallView::Full ? std::sqrt(opening(grid.average())) : opening(grid.average());
+    }
+    const float elapsed = std::clamp(timeSeconds_ - adaptedAt_, 0.0f, 0.1f);
+    adaptedAt_ = timeSeconds_;
+    if (!live || !targets.historyValid) adapted_ = wanted;
+    else adapted_ = glm::mix(adapted_, wanted, 1.0f - std::exp(-elapsed / 0.45f));
+    gain = std::max(gain / adapted_, 1.0f);
+  }
+  frame.indoor = indoor_.uniforms(gain);
+  frame.cameraPos = glm::vec4(camera.position(), kExposure * adapted_ * std::exp2(exposureEv_));
   if (skyActive_) {
     const glm::vec3 irradiance = skyDefinition_.sunIrradiance;
     const float intensity = std::max({irradiance.r, irradiance.g, irradiance.b, 1e-6f});
@@ -893,12 +1031,14 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   frame.overlay = scene.groundOverlay();
   frame.sky = sky;
   {
-    // The lamps of the decks in view nearest the camera, lit by a dusk sensor: off while the sun is well up.
-    const std::vector<arch::Lamp>& lamps = scene.arch().lamps;
+    // The lamps of the objects in view nearest the camera, lit by a dusk sensor: off while the sun is well up.
+    std::vector<arch::Lamp> lamps = scene.arch().lamps;
+    lamps.insert(lamps.end(), scene.itemLamps().begin(), scene.itemLamps().end());
     std::vector<uint32_t> order;
     order.reserve(lamps.size());
     for (uint32_t i = 0; i < lamps.size(); ++i) {
-      if (scene.shownDecks().count(lamps[i].owner)) order.push_back(i);
+      const bool item = i >= scene.arch().lamps.size();
+      if (item ? !scene.hiddenItems().count(lamps[i].owner) : scene.shownOwners().count(lamps[i].owner) > 0) order.push_back(i);
     }
     const glm::vec3 eye = camera.position();
     const auto distance = [&](uint32_t i) { return glm::distance(lamps[i].position, eye); };
@@ -909,9 +1049,11 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     const float on = 1.0f - glm::smoothstep(0.06f, 0.26f, sunDirection.y);
     for (size_t i = 0; i < order.size(); ++i) {
       const arch::Lamp& lamp = lamps[order[i]];
-      frame.lamps[i] = {glm::vec4(lamp.position, lamp.range), glm::vec4(lamp.colour * lamp.intensity, 0.0f)};
+      // Lamps in rooms are always on and light only their own room.
+      const uint32_t room = indoor_.ready() ? indoor_.grid().roomAt(lamp.position) : 0;
+      frame.lamps[i] = {glm::vec4(lamp.position, lamp.range), glm::vec4(lamp.colour * lamp.intensity * (room != 0 ? 1.0f : on), static_cast<float>(room))};
     }
-    frame.lampState = glm::vec4(on > 0.0f ? static_cast<float>(order.size()) : 0.0f, on, 0.0f, 0.0f);
+    frame.lampState = glm::vec4(static_cast<float>(order.size()), on, 0.0f, 0.0f);
   }
   gpu.GetQueue().WriteBuffer(frameBuffer_, 0, &frame, sizeof(frame));
 
@@ -1055,6 +1197,30 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
     pass.SetBindGroup(0, skyGroup_);
     pass.Draw(3);
     stats.draws++;
+    if (!waterRanges_.empty()) {
+      for (const wgpu::RenderPipeline* pipeline : {&waterTransmitPipeline_, &waterSurfacePipeline_}) {
+        pass.SetPipeline(*pipeline);
+        pass.SetBindGroup(0, sceneGroup_);
+        pass.SetBindGroup(1, targets.lightingGroup);
+        pass.SetBindGroup(2, textures_.group(-1));
+        for (const DrawRange& range : waterRanges_) {
+          const GpuMesh* mesh = meshFor(range.mesh);
+          if (!mesh) continue;
+          pass.SetVertexBuffer(0, mesh->vertices);
+          pass.SetIndexBuffer(mesh->indices, wgpu::IndexFormat::Uint32);
+          pass.DrawIndexed(mesh->indexCount, range.count, 0, 0, range.first);
+          stats.draws++;
+          if (pipeline == &waterSurfacePipeline_) stats.triangles += mesh->indexCount / 3 * range.count;
+        }
+      }
+    }
+    if (!glassRanges_.empty()) {
+      pass.SetPipeline(glassPipeline_);
+      pass.SetBindGroup(0, sceneGroup_);
+      pass.SetBindGroup(1, targets.lightingGroup);
+      pass.SetBindGroup(2, textures_.group(-1));
+      drawMeshes(pass, glassRanges_, {glassPipeline_, glassPipeline_, -1, -1, false, true});
+    }
     if (!ghostRanges_.empty()) {
       pass.SetPipeline(ghostPipeline_);
       pass.SetBindGroup(0, sceneGroup_);

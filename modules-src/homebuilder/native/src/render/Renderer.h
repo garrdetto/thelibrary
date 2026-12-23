@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <webgpu/webgpu_cpp.h>
 
+#include "render/IndoorLight.h"
 #include "render/Mesh.h"
 #include "render/SkyIbl.h"
 #include "render/TextureSets.h"
@@ -28,6 +29,8 @@ struct SkyDefinition {
   glm::vec3 sunDirection{0.0f, 1.0f, 0.0f};
   glm::vec3 sunIrradiance{0.0f};
   glm::vec3 groundRadiance{0.05f};
+  /** Light on open level ground from the sky without its sun. */
+  float skyIrradiance = 1.0f;
   glm::vec3 logLo{0.0f};
   glm::vec3 logHi{1.0f};
   float lowElevationDegrees = -10.0f;
@@ -97,6 +100,7 @@ private:
     glm::vec4 mow;
     glm::vec4 overlay;
     SkyParams sky;
+    IndoorLight::Uniforms indoor;
     glm::vec4 lampState;
     LampUniform lamps[kMaxLamps];
   };
@@ -170,8 +174,16 @@ private:
   std::vector<GpuMesh> meshes_;
   std::vector<GpuMesh> modelMeshes_;
   std::vector<uint8_t> modelLoaded_;
+  std::array<GpuMesh, 3> personMeshes_;
+  uint64_t personVersion_ = 0;
+  void syncPerson(const wgpu::Device& device, const Scene& scene);
   std::vector<uint64_t> dynamicVersions_;
   SkyIbl ibl_;
+  IndoorLight indoor_;
+  /** How far eyes have opened to the dark of a room (1 outdoors), and when they last moved. */
+  float adapted_ = 1.0f;
+  float adaptedAt_ = 0.0f;
+  light::Daylight daylight(const Scene& scene) const;
   TextureSets textures_;
 
   wgpu::BindGroupLayout sceneLayout_;
@@ -196,6 +208,10 @@ private:
   wgpu::RenderPipeline prepassModelPipeline_;
   wgpu::RenderPipeline pbrModelPipeline_;
   wgpu::RenderPipeline shadowModelPipeline_;
+  // Water in two blended draws: what lies under it is dimmed by the light it lets through, then its reflection and glow are added.
+  wgpu::RenderPipeline waterTransmitPipeline_;
+  wgpu::RenderPipeline waterSurfacePipeline_;
+  wgpu::RenderPipeline glassPipeline_;
   wgpu::BindGroupLayout emptyLayout_;
   wgpu::BindGroup emptyGroup_;
 
@@ -252,7 +268,11 @@ private:
 
   std::vector<DrawRange> drawRanges_;
   std::vector<DrawRange> shadowRanges_;
+  // Pool water: drawn after the opaque scene, out of the depth, shadow and grass passes.
+  std::vector<DrawRange> waterRanges_;
   std::vector<DrawRange> ghostRanges_;
+  /** Clear panes: see-through, so out of the depth and shadow passes too. */
+  std::vector<DrawRange> glassRanges_;
   uint32_t grassTileCount_ = 0;
 
   wgpu::TextureFormat surfaceFormat_ = wgpu::TextureFormat::Undefined;

@@ -1,16 +1,19 @@
 import type { Engine } from '../wasm/Engine'
-import { DoorStyle, ObjectKind, PickKind, RoofFlag, copyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, PickKind, PoolShape, RoofFlag, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
-import { defaultDeckSettings, yawAlong } from './deck'
+import { deckHitsHouse, defaultDeckSettings, fitDeck, yawAlong } from './deck'
 import type { DeckSettings } from './deck'
 import { rectangleCorners, snapDeckPoint, traceDeck } from './deckTrace'
 import type { DeckSnap, TraceResult } from './deckTrace'
 import { defaultPath, defaultPathSettings, smoothBends, snapPathPoint } from './path'
 import type { PathSettings, PathSnap } from './path'
+import { fenceRecord, fenceSettings, snapFencePoint } from './placed'
+import type { FenceSettings } from './placed'
+import { copingHeight, describePool, poolBetween, poolCorners } from './pool'
 import { JOIN_TOLERANCE, defaultOpening, defaultWall, distance, dormerOn, fitOpeningOffset, nearestWall, projectOnWall, round, snapPoint, turnFrom, wallEndingAt } from './plan'
 import type { Plan, Point, Snap } from './plan'
 
-export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'dormer' | 'deck' | 'path'
+export type ToolName = 'select' | 'wall' | 'room' | 'door' | 'garage' | 'window' | 'dormer' | 'deck' | 'path' | 'pool' | 'fence' | 'paint'
 
 
 /** What the pointer will snap to, shown as a small icon at the snap point: a wall's end or corner, onto a wall, or the first corner (closing). */
@@ -42,15 +45,19 @@ export type ToolHost = {
   inRoom: (level: number, point: Point) => boolean
   /** Inside the open edit, merges each of these walls with any wall it overlaps on the same line; returns how many merged away. */
   mergeWalls: (ids: number[]) => number
+  /** Puts the chosen finish on what was clicked; with `all`, on everything like it. */
+  paint: (hit: PickHit | null, all: boolean) => void
 }
 
 /** The door, garage door or window a tool places next: the last style and size chosen in the panel for that tool. */
-export type OpeningTemplate = { style: number; size: [number, number]; sill: number; finish: number }
+export type OpeningTemplate = { style: number; size: [number, number]; sill: number; finish: number; flags: number; accent: number }
 
 /** How far a free deck's first corner may be from a wall for the deck to line up with that wall. */
 const DECK_ALIGN_REACH = 2
 
 const MIN_WALL = 0.1
+/** Mirrors doc::kMinFenceLength. */
+const MIN_FENCE = 0.3
 
 const deckSnapNames: Record<DeckSnap['kind'], string> = {
   free: 'no snap',
@@ -80,7 +87,10 @@ const toolHints: Record<ToolName, string> = {
   window: 'Window: point at a wall to see the window there, click to put it in. Choose its style in the panel; the next window is made the same.',
   dormer: 'Dormer: click a roof slope where the dormer\'s front wall should stand. It gets a window; size and pitch are in the panel.',
   deck: 'Deck: click corner by corner to trace its outline, like walls; corners snap to the outside of the walls (watch for the snap icon), and the deck fills what you trace outside the house. Click the first corner, Enter or double-click to finish. Drag for a quick rectangle. Escape stops.',
+  pool: 'Pool: drag across open ground from the shallow end to the far corner of the water, or click both corners. Pools stay clear of the house; shape, depths and features are in the panel. Escape stops.',
   path: 'Path: click to start, click again at each turn. Enter or double-click finishes, Escape stops, C switches curves on or off, Alt turns off snapping.',
+  fence: 'Fence: click to start, click again at each corner. Enter or double-click finishes, Escape stops, Alt turns off snapping. Gates are in the panel.',
+  paint: 'Finish: click what should have it. Shift-click does everything like it on this floor. Escape stops.',
 }
 
 const pathSnapNames: Record<PathSnap['kind'], string> = { free: 'no snap', grid: 'grid', end: 'path end', edge: 'edge of a path', angle: 'angle' }
@@ -103,6 +113,9 @@ export class DrawTools {
   private deckDrag: { corner: Point; yaw: number } | null = null
   /** New decks are made of this (the last deck chosen or a preset). */
   deckSettings: DeckSettings = defaultDeckSettings()
+  private poolStart: { corner: Point; yaw: number } | null = null
+  /** New pools take this shape (the last one chosen in the panel). */
+  poolShape: number = PoolShape.Rectangle
   private preview: ObjectRecord[] = []
   /** The path being drawn: its corners so far and the segments already placed (as committed). */
   private pathPoints: Point[] = []
@@ -110,6 +123,9 @@ export class DrawTools {
   /** New paths are made of this (the last path chosen or a preset), and run as smooth curves when `curved`. */
   pathSettings: PathSettings = defaultPathSettings()
   curved = false
+  /** New fences are made like this (the last fence chosen, or a card). */
+  fence: FenceSettings = fenceSettings(0)
+  private fencePoints: Point[] = []
   /** What each opening tool places next, set from the last door, garage door or window chosen. */
   openings: Partial<Record<'door' | 'garage' | 'window', OpeningTemplate>> = {}
   /** True while the preview is only a see-through opening under the pointer, not a piece being drawn. */
@@ -133,12 +149,12 @@ export class DrawTools {
 
   /** True from the first click of a wall or room until it is finished or stopped, previewing or not. */
   get drawing() {
-    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckPoints.length > 0 || this.deckDrag !== null || this.pathPoints.length > 0
+    return this.busy || this.segmentStart !== null || this.corner !== null || this.deckPoints.length > 0 || this.deckDrag !== null || this.poolStart !== null || this.pathPoints.length > 0 || this.fencePoints.length > 0
   }
 
   /** Tools that draw by pressing and dragging. */
   get draggable() {
-    return this.tool === 'wall' || this.tool === 'room' || this.tool === 'deck'
+    return this.tool === 'wall' || this.tool === 'room' || this.tool === 'deck' || this.tool === 'pool'
   }
 
   /** A press-and-drag began at this point: it starts the piece there unless a click already did. */
@@ -147,6 +163,7 @@ export class DrawTools {
     if (this.tool === 'wall' && !this.segmentStart) this.clickWall(ground, free)
     else if (this.tool === 'room' && !this.corner) this.clickRoom(ground, free)
     else if (this.tool === 'deck' && !this.deckPoints.length && !this.deckDrag) this.startDeckDrag(ground, free)
+    else if (this.tool === 'pool' && !this.poolStart) this.clickPool(ground, free)
   }
 
   /** The drag was released here: places the piece, and a dragged wall ends its chain (the next drag snaps to its end). */
@@ -170,8 +187,9 @@ export class DrawTools {
 
   /** Drops the preview and any half-drawn chain. Returns whether there was one. */
   cancel(): boolean {
-    const had = (this.busy && !this.ghost) || this.segmentStart !== null || this.corner !== null || this.deckPoints.length > 0 || this.deckDrag !== null || this.pathPoints.length > 0
+    const had = (this.busy && !this.ghost) || this.segmentStart !== null || this.corner !== null || this.deckPoints.length > 0 || this.deckDrag !== null || this.poolStart !== null || this.pathPoints.length > 0 || this.fencePoints.length > 0
     this.dropPreview()
+    this.fencePoints = []
     this.pathPoints = []
     this.pathPlaced = []
     this.chainStart = null
@@ -180,6 +198,7 @@ export class DrawTools {
     this.corner = null
     this.deckPoints = []
     this.deckDrag = null
+    this.poolStart = null
     this.dragging = false
     this.host.measure(null)
     if (had) this.host.status(toolHints[this.tool])
@@ -200,6 +219,12 @@ export class DrawTools {
       this.host.announce(count ? `Path finished, ${count} ${count === 1 ? 'segment' : 'segments'}.` : 'Path stopped.')
       return true
     }
+    if (this.tool === 'fence' && this.fencePoints.length) {
+      const count = this.fencePoints.length - 1
+      this.cancel()
+      this.host.announce(count ? `Fence finished, ${count} ${count === 1 ? 'run' : 'runs'}.` : 'Fence stopped.')
+      return true
+    }
     if (this.tool !== 'wall' || this.segmentStart === null) return false
     this.cancel()
     this.host.announce('Walls finished.')
@@ -218,16 +243,21 @@ export class DrawTools {
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.hoverOpening(ground, hit)
     else if (this.tool === 'dormer') this.hoverDormer(hit)
     else if (this.tool === 'deck') this.hoverDeck(ground, free)
+    else if (this.tool === 'pool') this.hoverPool(ground, free)
     else if (this.tool === 'path') this.hoverPath(ground, free)
+    else if (this.tool === 'fence') this.hoverFence(ground, free)
   }
 
-  click(ground: Point | null, free: boolean, hit: PickHit | null) {
+  click(ground: Point | null, free: boolean, hit: PickHit | null, all = false) {
     if (this.tool === 'wall') this.clickWall(ground, free)
     else if (this.tool === 'room') this.clickRoom(ground, free)
     else if (this.tool === 'door' || this.tool === 'garage' || this.tool === 'window') this.clickOpening(ground, hit)
     else if (this.tool === 'dormer') this.clickDormer(hit)
     else if (this.tool === 'deck') this.clickDeck(ground, free)
+    else if (this.tool === 'pool') this.clickPool(ground, free)
     else if (this.tool === 'path') this.clickPath(ground, free)
+    else if (this.tool === 'fence') this.clickFence(ground, free)
+    else if (this.tool === 'paint') this.host.paint(hit, all)
   }
 
   private dropPreview() {
@@ -415,6 +445,8 @@ export class DrawTools {
       record.size = [template.size[0], template.size[1], 0]
       record.position[1] = template.sill
       record.finish = template.finish
+      record.flags = template.flags
+      record.finish2 = template.accent
     }
     if (kind === ObjectKind.Door) record.size[1] = Math.min(record.size[1], Math.max(0.5, wall.size[1] - 0.3))
     else record.position[1] = Math.max(0, Math.min(record.position[1], wall.size[1] - record.size[1] - 0.1))
@@ -606,6 +638,95 @@ export class DrawTools {
     this.host.select(placed[0].id)
     this.host.announce(`Deck added, ${this.describeTrace(result)}.`)
     return true
+  }
+
+  /** The pool from its first corner to the cursor, trimmed to stay out of the house, with its coping just above the ground. */
+  private poolFor(start: { corner: Point; yaw: number }, ground: Point, free: boolean): { record: ObjectRecord; trimmed: boolean } {
+    const plan = this.host.plan()
+    const rooms = new Map<string, boolean>()
+    const inRoom = (point: Point) => {
+      const key = `${point[0].toFixed(2)},${point[1].toFixed(2)}`
+      let inside = rooms.get(key)
+      if (inside === undefined) rooms.set(key, (inside = this.host.inRoom(0, point)))
+      return inside
+    }
+    const end = snapPoint(plan, 0, ground, { free, exclude: this.excluded() }).point
+    const a = start.corner
+    const { record, trimmed } = fitDeck((fu, fw) => poolBetween(a, [a[0] + (end[0] - a[0]) * fu, a[1] + (end[1] - a[1]) * fw], this.poolShape, start.yaw),
+      (candidate) => !deckHitsHouse(poolCorners(candidate, candidate.overhang), plan, 0, 0, inRoom))
+    const engine = this.host.engine
+    return { record: { ...record, position: [record.position[0], copingHeight(record, (point) => engine.ground(point[0], point[1])), record.position[2]] }, trimmed }
+  }
+
+  private hoverPool(ground: Point | null, free: boolean) {
+    const start = this.poolStart
+    if (!start || !ground) return
+    const { record, trimmed } = this.poolFor(start, ground, free)
+    if (!this.showPreview([record])) return
+    this.host.measure({ text: `${describePool(record)}${trimmed ? ' · kept clear of the house' : ''}`, at: [record.position[0], record.position[2]] })
+    this.host.status(`Pool, ${describePool(record)}${trimmed ? ', trimmed to stay out of the house' : ''}. ${this.dragging ? 'Release' : 'Click'} to place, Escape to stop.`)
+  }
+
+  private clickPool(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const start = this.poolStart
+    if (!start) {
+      const plan = this.host.plan()
+      const snap = snapPoint(plan, 0, ground, { free, exclude: this.excluded() })
+      // Beside a wall that is not square to the lot, the pool lines up with it.
+      const near = nearestWall(plan, 0, snap.point, DECK_ALIGN_REACH * 2)
+      const yaw = near && !free ? yawAlong(near.wall) : 0
+      this.poolStart = { corner: snap.point, yaw: Math.abs(yaw % 90) < 0.5 || Math.abs((yaw % 90) - 90) < 0.5 ? 0 : yaw }
+      this.host.status(this.dragging ? 'Drag to the far corner of the water and release.' : 'Click the far corner of the water.')
+      return
+    }
+    this.hoverPool(ground, free)
+    const placed = this.commitPreview()
+    if (!placed.length) return
+    this.poolStart = null
+    this.host.measure(null)
+    this.host.status(toolHints.pool)
+    this.host.select(placed[0].id)
+    this.host.announce(`Pool added, ${describePool(placed[0])}.`)
+  }
+
+  private hoverFence(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const start = this.fencePoints[this.fencePoints.length - 1]
+    const snap = snapFencePoint(this.host.plan(), ground, { from: start, free, exclude: this.excluded() })
+    if (!start) {
+      const mark = wallSnapMark(snap)
+      this.host.measure(snap.guides?.length || mark ? { text: '', at: snap.point, guides: snap.guides, snap: mark } : null)
+      this.host.status(toolHints.fence)
+      return
+    }
+    const length = distance(start, snap.point)
+    if (length < MIN_FENCE || !this.showPreview([fenceRecord(this.fence, [...start], snap.point)])) return
+    this.host.measure({ text: `${length.toFixed(2)} m`, at: [(start[0] + snap.point[0]) / 2, (start[1] + snap.point[1]) / 2], from: start, guides: snap.guides, snap: wallSnapMark(snap) })
+    this.host.status(`Fence ${length.toFixed(2)} m. Click to place, Enter to finish, Escape to stop.`)
+  }
+
+  private clickFence(ground: Point | null, free: boolean) {
+    if (!ground) return
+    const points = this.fencePoints
+    const start = points[points.length - 1]
+    const snap = snapFencePoint(this.host.plan(), ground, { from: start, free, exclude: this.excluded() })
+    if (!start) {
+      this.fencePoints = [snap.point]
+      this.host.status('Click where the fence turns or ends. Enter or double-click finishes, Escape stops.')
+      return
+    }
+    const length = distance(start, snap.point)
+    if (length < MIN_FENCE) return
+    this.hoverFence(ground, free)
+    if (!this.commitPreview().length) return
+    this.fencePoints = [...points, snap.point]
+    if (distance(snap.point, points[0]) <= JOIN_TOLERANCE) {
+      this.cancel()
+      this.host.announce(`Fence added, ${length.toFixed(2)} m. The fence closes a loop.`)
+      return
+    }
+    this.host.announce(`Fence added, ${length.toFixed(2)} m.`)
   }
 
   private pathSnap(ground: Point, free: boolean) {

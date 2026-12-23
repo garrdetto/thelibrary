@@ -17,6 +17,7 @@ import {
   writeRecovery,
 } from './save/ProjectStore'
 import type { AccountState } from './save/ProjectStore'
+import { WalkMode } from './walk/WalkMode'
 import { Engine, canvasPixels } from './wasm/Engine'
 import type { Quality, RoomLabel } from './wasm/Engine'
 import { ErrorCode, FeatureBits } from './wasm/Protocol'
@@ -26,7 +27,7 @@ import type { ProjectDocument } from '../shared/project'
 
 type CaptureStatus = { state: 'idle' | 'rendering' | 'encoding' | 'done' | 'failed'; width: number; height: number; bytes: number; verified: boolean; ms: number; message: string }
 
-type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; assets?: AssetLoader; serialize?: () => string; startCapture?: () => void }
+type HomeBuilderHooks = { engine?: Engine; editor?: BuildEditor; walk?: WalkMode; assets?: AssetLoader; serialize?: () => string; startCapture?: () => void }
 
 type HomeBuilderStatus = {
   state: 'loading' | 'ready' | 'failed' | 'lost'
@@ -181,11 +182,20 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const editor = new BuildEditor(engine, canvas, {
     announce,
     leaveView: () => {
-      byId<HTMLButtonElement>('btn-add').focus()
+      byId('library').querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus()
       announce('Left the 3D view.')
     },
   })
   hooks.editor = editor
+  const walk = new WalkMode(engine, {
+    announce,
+    prepare: () => {
+      editor.settle()
+      editor.select(0)
+    },
+    changed: () => {},
+  })
+  hooks.walk = walk
 
   let savedRevision = 0
   let recoveryTimer = 0
@@ -530,6 +540,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
     engine.requestCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT)
   }
   captureButton.addEventListener('click', startCapture)
+  byId<HTMLButtonElement>('walk-capture').addEventListener('click', startCapture)
   hooks.startCapture = startCapture
 
   const finishCapture = async (event: Extract<EngineEvent, { type: 'capture' }>) => {
@@ -620,6 +631,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
       }
     } else if (event.type === 'lost') {
       status.state = 'lost'
+      walk.stop()
       editor.settle()
       lostCard.hidden = false
       byId<HTMLButtonElement>('btn-restart').focus()
@@ -635,9 +647,10 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   function tick(now: number) {
     if (status.state === 'failed' || status.state === 'lost') return
     status.lastPick = editor.lastPick
-    engine.input(cameraInput.take())
+    if (walk.active) walk.update(now)
+    else engine.input(cameraInput.take())
     engine.frame(now)
-    editor.updateOverlay()
+    if (!walk.active) editor.updateOverlay()
     status.level = editor.level
     status.view = editor.view
     status.tool = editor.placer.active ? 'place' : editor.tools.tool

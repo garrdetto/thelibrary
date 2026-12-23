@@ -160,7 +160,7 @@ PickHit pick(const Document& document, const Ray& ray, uint32_t flags, ObjectId 
 bool intersectGround(const Lot& lot, const Ray& ray, float& distance, glm::vec3& normal, const DigMap* dig) {
   normal = glm::vec3(0.0f, 1.0f, 0.0f);
   // The shader's own test: ground at or above the floor inside a ground-floor room is not drawn.
-  const auto discarded = [dig](const glm::vec3& p) { return dig && groundDiscarded(dugOut(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop); };
+  const auto discarded = [dig](const glm::vec3& p) { return dig && groundDiscarded(digAt(*dig, glm::vec2(p.x, p.z)), p.y - kGroundDrop); };
   if (lot.terrain.flat()) {
     if (std::abs(ray.direction.y) <= 1e-6f) return false;
     distance = -ray.origin.y / ray.direction.y;

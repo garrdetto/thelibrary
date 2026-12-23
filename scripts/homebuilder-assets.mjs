@@ -19,6 +19,7 @@ import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { buildModel, catalogSource, modelFiles } from './homebuilder/models.mjs'
+import { buildPerson, peopleSource } from './homebuilder/people.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sourcesPath = join(root, 'scripts/homebuilder/asset-sources.json')
@@ -28,8 +29,11 @@ const outDir = join(root, 'public/modules/homebuilder/assets')
 const clientManifestPath = join(root, 'modules-src/homebuilder/shared/assets.json')
 const serverManifestPath = join(root, 'src/server/homebuilder-assets-manifest.json')
 const catalogPath = join(root, 'modules-src/homebuilder/native/src/doc/Catalog.inc')
+const peoplePath = join(root, 'modules-src/homebuilder/native/src/walk/People.inc')
 export const KEY_PREFIX = 'homebuilder-assets/'
 const PIPELINE_VERSION = 1
+const USER_AGENT = 'asset-builder/1.0'
+const PARALLEL_BUILDS = 4
 const SKY_WIDTHS = [4096, 8192]
 const SKY_LOW_ELEVATION = -10
 const SUN_CORE_DEGREES = 2.2
@@ -51,7 +55,7 @@ function readLock() {
 }
 
 async function fetchJson(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'thelibrary-homebuilder-assets' } })
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } })
   if (!res.ok) fail(`${url}: ${res.status}`)
   return res.json()
 }
@@ -62,7 +66,7 @@ async function download(url, name, lock, md5) {
   if (!existsSync(path)) {
     mkdirSync(dirname(path), { recursive: true })
     for (let attempt = 1; ; attempt += 1) {
-      const res = await fetch(url, { headers: { 'User-Agent': 'thelibrary-homebuilder-assets' } })
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } })
       if (res.ok) {
         const bytes = Buffer.from(await res.arrayBuffer())
         if (md5 && createHash('md5').update(bytes).digest('hex') !== md5) fail(`${url}: md5 mismatch`)
@@ -87,7 +91,7 @@ async function fetchPolyHavenSet(set, lock) {
   const files = await fetchJson(`https://api.polyhaven.com/files/${set.id}`)
   const maps = {}
   for (const [role, name] of Object.entries(POLYHAVEN_MAPS)) {
-    const entry = files[name]?.['4k']?.png
+    const entry = set.download === '2k-jpg' ? files[name]?.['2k']?.jpg : files[name]?.['4k']?.png
     if (!entry) continue
     maps[role] = await download(entry.url, `polyhaven/${set.id}/${entry.url.split('/').pop()}`, lock, entry.md5)
   }
@@ -95,9 +99,10 @@ async function fetchPolyHavenSet(set, lock) {
 }
 
 async function fetchAmbientCgSet(set, lock) {
-  const url = `https://ambientcg.com/get?file=${set.id}_4K-PNG.zip`
-  const zip = await download(url, `ambientcg/${set.id}_4K-PNG.zip`, lock)
-  const folder = join(cacheDir, 'src/ambientcg', set.id)
+  const [variant, extension] = set.download === '2k-jpg' ? ['2K-JPG', 'jpg'] : ['4K-PNG', 'png']
+  const url = `https://ambientcg.com/get?file=${set.id}_${variant}.zip`
+  const zip = await download(url, `ambientcg/${set.id}_${variant}.zip`, lock)
+  const folder = join(cacheDir, 'src/ambientcg', set.download === '2k-jpg' ? `${set.id}-2k` : set.id)
   if (!existsSync(folder)) {
     mkdirSync(folder, { recursive: true })
     const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'bsdtar'
@@ -107,7 +112,7 @@ async function fetchAmbientCgSet(set, lock) {
   const names = readdirSync(folder)
   const maps = {}
   for (const [role, suffix] of Object.entries(AMBIENTCG_MAPS)) {
-    const name = names.find((file) => file.endsWith(`_${suffix}.png`))
+    const name = names.find((file) => file.endsWith(`_${suffix}.${extension}`))
     if (name) maps[role] = join(folder, name)
   }
   return maps
@@ -168,7 +173,7 @@ async function buildSet(set, lock) {
   const maps = set.source === 'polyhaven' ? await fetchPolyHavenSet(set, lock) : await fetchAmbientCgSet(set, lock)
   if (!maps.colour || !maps.normal) fail(`${set.id} has no colour or normal map`)
   const entry = { key: set.key, label: set.label, metres: set.metres, tint: set.tint, height: set.height, average: [0, 0, 0], tiers: {} }
-  for (const size of sources.tiers) {
+  for (const size of set.tiers ?? sources.tiers) {
     const albedoPath = join(outDir, 'sets', set.key, String(size), 'albedo.avif')
     const detailPath = join(outDir, 'sets', set.key, String(size), 'detail.avif')
     const colour = await rgbChannels(maps.colour, size)
@@ -385,34 +390,72 @@ function scanFiles() {
   return files
 }
 
+/** What `build` made for a source before, when neither the source nor its files have changed; else a fresh build, remembered. */
+async function remembered(source, build) {
+  const path = join(cacheDir, 'entries', `${source.key}.json`)
+  const id = sha256(JSON.stringify([PIPELINE_VERSION, source]))
+  try {
+    const saved = JSON.parse(readFileSync(path, 'utf8'))
+    if (saved.id === id && saved.files.every((file) => existsSync(join(outDir, file)))) return saved.entry
+  } catch {}
+  const entry = await build()
+  const files = entry.mesh ? modelFiles([entry]) : Object.values(entry.tiers).flatMap((tier) => [tier.albedo, tier.detail])
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify({ id, files, entry }))
+  return entry
+}
+
+/** Runs `work` over the items a few at a time, keeping the results in the items' order. */
+async function inParallel(items, work, afterEach) {
+  const results = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: PARALLEL_BUILDS }, async () => {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      results[index] = await work(items[index])
+      afterEach()
+    }
+  }))
+  return results
+}
+
+/** Windows refuses a write while another program (an indexer, git) has the file open for a moment. */
+function writeWithRetry(path, text) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return writeFileSync(path, text)
+    } catch (error) {
+      if (attempt >= 20) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+}
+
 async function build() {
   const lock = readLock()
   mkdirSync(cacheDir, { recursive: true })
   const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7).split(',')
   const previous = existsSync(clientManifestPath) ? JSON.parse(readFileSync(clientManifestPath, 'utf8')) : null
-  const sets = []
-  for (const set of sources.sets) {
-    const kept = previous?.pipeline === PIPELINE_VERSION && only && !only.includes(set.key) ? previous.sets.find((s) => s.key === set.key) : null
-    sets.push(kept ?? await buildSet(set, lock))
-    writeFileSync(lockPath, `${JSON.stringify(lock, null, 1)}\n`)
-  }
+  const saveLock = () => writeWithRetry(lockPath, `${JSON.stringify(Object.fromEntries(Object.entries(lock).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`)
+  const wanted = (key) => !(previous?.pipeline === PIPELINE_VERSION && only && !only.includes(key))
+  const sets = await inParallel(sources.sets, async (set) => (wanted(set.key) ? null : previous.sets.find((s) => s.key === set.key)) ?? remembered(set, () => buildSet(set, lock)), saveLock)
   const skies = []
   for (const sky of sources.skies) {
-    const kept = previous?.pipeline === PIPELINE_VERSION && only && !only.includes(sky.key) ? previous.skies.find((s) => s.key === sky.key) : null
-    skies.push(kept ?? await buildSky(sky, lock))
-    writeFileSync(lockPath, `${JSON.stringify(lock, null, 1)}\n`)
+    skies.push((wanted(sky.key) ? null : previous.skies.find((s) => s.key === sky.key)) ?? await buildSky(sky, lock))
+    saveLock()
   }
   const helpers = { fail, fetchJson, writeAvif, download: (url, name, md5) => download(url, name, lock, md5) }
-  const models = []
-  for (const model of sources.models) {
-    const kept = previous?.pipeline === PIPELINE_VERSION && only && !only.includes(model.key) ? previous.models?.find((m) => m.key === model.key) : null
-    models.push(kept ?? await buildModel(model, sources.modelTiers, outDir, helpers))
-    writeFileSync(lockPath, `${JSON.stringify(lock, null, 1)}\n`)
-  }
+  const models = await inParallel(sources.models, async (model) =>
+    (wanted(model.key) ? null : previous.models?.find((m) => m.key === model.key)) ?? remembered(model, () => buildModel(model, model.tiers ?? sources.modelTiers, outDir, helpers)), saveLock)
   writeFileSync(catalogPath, catalogSource(models))
+  const people = await inParallel(sources.people, async (person) =>
+    (wanted(person.key) ? null : previous.people?.find((p) => p.key === person.key)) ?? remembered(person, () => buildPerson(person, sources.modelTiers, cacheDir, outDir, helpers)), saveLock)
+  mkdirSync(dirname(peoplePath), { recursive: true })
+  writeFileSync(peoplePath, peopleSource(people))
   const files = scanFiles()
   const versions = Object.fromEntries(Object.entries(files).map(([path, file]) => [path, file.sha.slice(0, 16)]))
-  writeFileSync(clientManifestPath, `${JSON.stringify({ pipeline: PIPELINE_VERSION, tiers: sources.tiers, modelTiers: sources.modelTiers, sets, skies, models, versions }, null, 1)}\n`)
+  writeFileSync(clientManifestPath, `${JSON.stringify({ pipeline: PIPELINE_VERSION, tiers: sources.tiers, modelTiers: sources.modelTiers, sets, skies, models, people, versions }, null, 1)}\n`)
   writeFileSync(serverManifestPath, `${JSON.stringify({ prefix: KEY_PREFIX, files }, null, 1)}\n`)
   const total = Object.values(files).reduce((sum, file) => sum + file.size, 0)
   console.log(`wrote ${Object.keys(files).length} files (${(total / 1048576).toFixed(1)} MB) and both manifests`)
@@ -437,6 +480,10 @@ function check() {
     const source = sources.models.find((entry) => entry.key === model.key)
     if (source && (source.mount !== model.mount || source.id !== model.source)) problems.push(`model ${model.key} differs from its source entry`)
   }
+  if (keys(client.people ?? []) !== keys(sources.people)) problems.push('people differ from scripts/homebuilder/asset-sources.json')
+  let people = ''
+  try { people = readFileSync(peoplePath, 'utf8') } catch {}
+  if (people.replace(/\r\n/g, '\n') !== peopleSource(client.people ?? [])) problems.push('native/src/walk/People.inc does not match the client manifest')
   let catalog = ''
   try { catalog = readFileSync(catalogPath, 'utf8') } catch {}
   if (catalog.replace(/\r\n/g, '\n') !== catalogSource(client.models ?? [])) problems.push('native/src/doc/Catalog.inc does not match the client manifest')
@@ -444,6 +491,7 @@ function check() {
     ...client.sets.flatMap((set) => Object.values(set.tiers).flatMap((tier) => [tier.albedo, tier.detail])),
     ...client.skies.flatMap((sky) => Object.values(sky.tiers).map((tier) => tier.file)),
     ...modelFiles(client.models ?? []),
+    ...modelFiles(client.people ?? []),
   ]
   for (const path of referenced) if (!server.files[path]) problems.push(`${path} is not in the server manifest`)
   for (const [path, file] of Object.entries(server.files)) {

@@ -54,6 +54,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_view_proj() { return app().viewProj(); }
 
 EMSCRIPTEN_KEEPALIVE uint32_t hb_rooms() { return app().rooms(); }
 EMSCRIPTEN_KEEPALIVE float hb_ceiling(uint32_t level, float x, float z) { return app().ceiling(level, x, z); }
+EMSCRIPTEN_KEEPALIVE float hb_ground(float x, float z) { return app().ground(x, z); }
+
+EMSCRIPTEN_KEEPALIVE int32_t hb_room_at(uint32_t level, float x, float z) { return app().roomAt(level, x, z); }
 
 EMSCRIPTEN_KEEPALIVE const float* hb_room_data() { return app().roomData(); }
 
@@ -102,7 +105,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_model_wanted(uint32_t word) { return app().want
 /** Takes a model's mesh file from a buffer the page allocated with hb_alloc (the page frees it). */
 EMSCRIPTEN_KEEPALIVE uint32_t hb_model_upload(uint32_t model, const uint8_t* bytes, uint32_t size) { return app().uploadModel(model, bytes, size); }
 
-/** values: sun direction (3), sun irradiance (3), ground radiance (3), log low (3), log high (3), lowest elevation in degrees. */
+/** values: sun direction (3), sun irradiance (3), ground radiance (3), log low (3), log high (3), lowest elevation in degrees, the sky's own light on level ground. */
 EMSCRIPTEN_KEEPALIVE void hb_sky_define(const float* values) {
   if (!values) return;
   hb::SkyDefinition sky;
@@ -112,6 +115,7 @@ EMSCRIPTEN_KEEPALIVE void hb_sky_define(const float* values) {
   sky.logLo = glm::vec3(values[9], values[10], values[11]);
   sky.logHi = glm::vec3(values[12], values[13], values[14]);
   sky.lowElevationDegrees = values[15];
+  sky.skyIrradiance = values[16];
   app().defineSky(sky);
 }
 
@@ -122,6 +126,22 @@ EMSCRIPTEN_KEEPALIVE void hb_sky_clear() { app().clearSky(); }
 EMSCRIPTEN_KEEPALIVE void hb_set_camera(float yaw, float pitch, float distance, float x, float y, float z) {
   app().setCamera(yaw, pitch, distance, x, y, z);
 }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_walk_start(uint32_t person) { return app().startWalk(person); }
+
+EMSCRIPTEN_KEEPALIVE void hb_walk_stop() { app().stopWalk(); }
+
+EMSCRIPTEN_KEEPALIVE void hb_walk_input(float moveX, float moveY, float lookX, float lookY, float zoom, uint32_t flags) {
+  app().walkInput(moveX, moveY, lookX, lookY, zoom, flags);
+}
+
+EMSCRIPTEN_KEEPALIVE void hb_walk_place(float x, float y, float z, float yaw) { app().placeWalker(x, y, z, yaw); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_walk_state() { return app().walkState(); }
+
+EMSCRIPTEN_KEEPALIVE int32_t hb_person_wanted() { return app().wantedPerson(); }
+
+EMSCRIPTEN_KEEPALIVE uint32_t hb_person_upload(uint32_t person, const uint8_t* bytes, uint32_t size) { return app().uploadPerson(person, bytes, size); }
 
 EMSCRIPTEN_KEEPALIVE void* hb_alloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
 

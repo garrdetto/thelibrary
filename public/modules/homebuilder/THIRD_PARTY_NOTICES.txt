@@ -313,63 +313,214 @@ used by default, but certain options use it (e.g., the optional closure compiler
 flag will run closure compiler from third_party/).
 
 ================================================================================
-Photographic textures and skies (served from /modules/homebuilder/assets/)
+Photographic textures, skies and models (served from /modules/homebuilder/assets/)
 ================================================================================
 
 The surface textures and sky panoramas are photographs released under CC0 1.0 Universal (public domain dedication),
 https://creativecommons.org/publicdomain/zero/1.0/. No attribution is required; the sources are listed as thanks.
 
-  plaster    Poly Haven texture "plastered_wall_04"  https://polyhaven.com/a/plastered_wall_04
-  brick      Poly Haven texture "red_brick_03"  https://polyhaven.com/a/red_brick_03
-  oak        Poly Haven texture "oak_veneer_01"  https://polyhaven.com/a/oak_veneer_01
-  concrete   Poly Haven texture "concrete_floor_01"  https://polyhaven.com/a/concrete_floor_01
-  siding     Poly Haven texture "exterior_wall_cladding_03"  https://polyhaven.com/a/exterior_wall_cladding_03
-  steel      ambientCG material "Metal032"  https://ambientcg.com/view?id=Metal032
-  tile       Poly Haven texture "long_white_tiles"  https://polyhaven.com/a/long_white_tiles
-  shingles   Poly Haven texture "grey_roof_01"  https://polyhaven.com/a/grey_roof_01
-  maple      Poly Haven texture "laminate_floor_02"  https://polyhaven.com/a/laminate_floor_02
-  stucco     ambientCG material "Plaster001"  https://ambientcg.com/view?id=Plaster001
-  lawn       ambientCG material "Grass004"  https://ambientcg.com/view?id=Grass004
-  sky partly-cloudy  Poly Haven HDRI "pretoria_gardens"  https://polyhaven.com/a/pretoria_gardens
-  sky clear-noon     Poly Haven HDRI "noon_grass"  https://polyhaven.com/a/noon_grass
-  sky afternoon      Poly Haven HDRI "evening_meadow"  https://polyhaven.com/a/evening_meadow
-  sky overcast       Poly Haven HDRI "suburban_soccer_park"  https://polyhaven.com/a/suburban_soccer_park
+  plaster                Poly Haven texture "plastered_wall_04"  https://polyhaven.com/a/plastered_wall_04
+  brick                  Poly Haven texture "red_brick_03"  https://polyhaven.com/a/red_brick_03
+  oak                    Poly Haven texture "oak_veneer_01"  https://polyhaven.com/a/oak_veneer_01
+  concrete               Poly Haven texture "concrete_floor_01"  https://polyhaven.com/a/concrete_floor_01
+  siding                 Poly Haven texture "exterior_wall_cladding_03"  https://polyhaven.com/a/exterior_wall_cladding_03
+  steel                  ambientCG material "Metal032"  https://ambientcg.com/view?id=Metal032
+  tile                   Poly Haven texture "long_white_tiles"  https://polyhaven.com/a/long_white_tiles
+  shingles               Poly Haven texture "grey_roof_01"  https://polyhaven.com/a/grey_roof_01
+  maple                  Poly Haven texture "laminate_floor_02"  https://polyhaven.com/a/laminate_floor_02
+  stucco                 ambientCG material "Plaster001"  https://ambientcg.com/view?id=Plaster001
+  lawn                   ambientCG material "Grass004"  https://ambientcg.com/view?id=Grass004
+  decking                Poly Haven texture "teak_veneer"  https://polyhaven.com/a/teak_veneer
+  asphalt                Poly Haven texture "clean_asphalt"  https://polyhaven.com/a/clean_asphalt
+  brick-pavers           Poly Haven texture "red_brick_pavers"  https://polyhaven.com/a/red_brick_pavers
+  concrete-pavers        Poly Haven texture "interlocking_concrete_pavers"  https://polyhaven.com/a/interlocking_concrete_pavers
+  gravel                 Poly Haven texture "gravel_floor_02"  https://polyhaven.com/a/gravel_floor_02
+  flagstone              Poly Haven texture "grey_stone_path"  https://polyhaven.com/a/grey_stone_path
+  oak-wide               Poly Haven texture "laminate_floor_03"  https://polyhaven.com/a/laminate_floor_03
+  walnut-boards          Poly Haven texture "wood_floor"  https://polyhaven.com/a/wood_floor
+  hickory                Poly Haven texture "wooden_floor_02"  https://polyhaven.com/a/wooden_floor_02
+  herringbone-oak        Poly Haven texture "herringbone_parquet"  https://polyhaven.com/a/herringbone_parquet
+  parquet                Poly Haven texture "diagonal_parquet"  https://polyhaven.com/a/diagonal_parquet
+  mahogany               Poly Haven texture "plank_flooring_04"  https://polyhaven.com/a/plank_flooring_04
+  dark-boards            Poly Haven texture "weathered_planks"  https://polyhaven.com/a/weathered_planks
+  grey-boards            Poly Haven texture "wood_planks_grey"  https://polyhaven.com/a/wood_planks_grey
+  cedar-boards           Poly Haven texture "wooden_planks"  https://polyhaven.com/a/wooden_planks
+  square-tile            ambientCG material "Tiles107"  https://ambientcg.com/view?id=Tiles107
+  checker-marble         ambientCG material "Tiles074"  https://ambientcg.com/view?id=Tiles074
+  travertine             ambientCG material "Tiles139"  https://ambientcg.com/view?id=Tiles139
+  black-slate            ambientCG material "Tiles052"  https://ambientcg.com/view?id=Tiles052
+  victorian-tile         ambientCG material "Tiles131"  https://ambientcg.com/view?id=Tiles131
+  blue-pattern-tile      ambientCG material "Tiles101"  https://ambientcg.com/view?id=Tiles101
+  slate-tile             Poly Haven texture "granite_tile"  https://polyhaven.com/a/granite_tile
+  terracotta             Poly Haven texture "terracotta_floor_tiles"  https://polyhaven.com/a/terracotta_floor_tiles
+  marble-white           ambientCG material "Marble012"  https://ambientcg.com/view?id=Marble012
+  marble-black           ambientCG material "Marble016"  https://ambientcg.com/view?id=Marble016
+  terrazzo               ambientCG material "Terrazzo013"  https://ambientcg.com/view?id=Terrazzo013
+  carpet-plush           ambientCG material "Carpet012"  https://ambientcg.com/view?id=Carpet012
+  carpet-loop            ambientCG material "Carpet016"  https://ambientcg.com/view?id=Carpet016
+  carpet-weave           ambientCG material "Carpet014"  https://ambientcg.com/view?id=Carpet014
+  carpet-grid            ambientCG material "Carpet003"  https://ambientcg.com/view?id=Carpet003
+  carpet-checker         ambientCG material "Carpet006"  https://ambientcg.com/view?id=Carpet006
+  carpet-dots            ambientCG material "Carpet004"  https://ambientcg.com/view?id=Carpet004
+  brick-herringbone      Poly Haven texture "herringbone_brick_03"  https://polyhaven.com/a/herringbone_brick_03
+  hex-pavers             Poly Haven texture "hexagonal_concrete_paving"  https://polyhaven.com/a/hexagonal_concrete_paving
+  patio-tile             Poly Haven texture "patio_tiles"  https://polyhaven.com/a/patio_tiles
+  bluestone              Poly Haven texture "slate_driveway"  https://polyhaven.com/a/slate_driveway
+  cobbles                Poly Haven texture "cobblestone_square"  https://polyhaven.com/a/cobblestone_square
+  stacked-stone          Poly Haven texture "stacked_stone_wall"  https://polyhaven.com/a/stacked_stone_wall
+  pea-gravel             Poly Haven texture "clean_pebbles"  https://polyhaven.com/a/clean_pebbles
+  river-stones           Poly Haven texture "ganges_river_pebbles"  https://polyhaven.com/a/ganges_river_pebbles
+  mulch                  Poly Haven texture "yellow_flower_mulch"  https://polyhaven.com/a/yellow_flower_mulch
+  garden-soil            Poly Haven texture "farm_soil"  https://polyhaven.com/a/farm_soil
+  play-sand              Poly Haven texture "sand_02"  https://polyhaven.com/a/sand_02
+  sky partly-cloudy      Poly Haven HDRI "pretoria_gardens"  https://polyhaven.com/a/pretoria_gardens
+  sky clear-noon         Poly Haven HDRI "noon_grass"  https://polyhaven.com/a/noon_grass
+  sky afternoon          Poly Haven HDRI "evening_meadow"  https://polyhaven.com/a/evening_meadow
+  sky overcast           Poly Haven HDRI "suburban_soccer_park"  https://polyhaven.com/a/suburban_soccer_park
 
-Furniture and decor models are from Poly Haven, released under CC0 1.0 Universal (public domain dedication),
+Furniture, decor and garden models are from Poly Haven, released under CC0 1.0 Universal (public domain dedication),
 https://creativecommons.org/publicdomain/zero/1.0/. No attribution is required; the models and their authors are listed as thanks.
 
-  sofa-carved         Poly Haven model "sofa_03" by Fran Calvente  https://polyhaven.com/a/sofa_03
-  settee-velvet       Poly Haven model "sofa_02" by Kirill Sannikov  https://polyhaven.com/a/sofa_02
-  loveseat-white      Poly Haven model "Sofa_01" by Kirill Sannikov  https://polyhaven.com/a/Sofa_01
-  armchair-modern     Poly Haven model "modern_arm_chair_01" by Vibrant Nordic  https://polyhaven.com/a/modern_arm_chair_01
-  lounge-chair        Poly Haven model "mid_century_lounge_chair" by Kuutti Siitonen  https://polyhaven.com/a/mid_century_lounge_chair
-  armchair-classic    Poly Haven model "ArmChair_01" by Kirill Sannikov  https://polyhaven.com/a/ArmChair_01
-  ottoman             Poly Haven model "Ottoman_01" by Caspian Fortune  https://polyhaven.com/a/Ottoman_01
-  coffee-table        Poly Haven model "modern_coffee_table_01" by Amin  https://polyhaven.com/a/modern_coffee_table_01
-  coffee-table-round  Poly Haven model "coffee_table_round_01" by Ulan Cabanilla  https://polyhaven.com/a/coffee_table_round_01
-  side-table          Poly Haven model "side_table_01" by James Ray Cock  https://polyhaven.com/a/side_table_01
-  side-table-tall     Poly Haven model "side_table_tall_01" by James Ray Cock  https://polyhaven.com/a/side_table_tall_01
-  media-console       Poly Haven model "modern_wooden_cabinet" by Patrik Pangerl  https://polyhaven.com/a/modern_wooden_cabinet
-  dining-table        Poly Haven model "dining_table" by Aron Łyczek  https://polyhaven.com/a/dining_table
-  bistro-table        Poly Haven model "round_wooden_table_02" by Ulan Cabanilla  https://polyhaven.com/a/round_wooden_table_02
-  dining-chair        Poly Haven model "dining_chair_02" by James Ray Cock  https://polyhaven.com/a/dining_chair_02
-  bar-stool           Poly Haven model "bar_chair_round_01" by Dairon Sanchez  https://polyhaven.com/a/bar_chair_round_01
-  bed-double          Poly Haven model "GothicBed_01" by Kirill Sannikov  https://polyhaven.com/a/GothicBed_01
-  nightstand          Poly Haven model "ClassicNightstand_01" by Kirill Sannikov  https://polyhaven.com/a/ClassicNightstand_01
-  drawer-cabinet      Poly Haven model "drawer_cabinet" by Ulan Cabanilla  https://polyhaven.com/a/drawer_cabinet
-  display-shelves     Poly Haven model "wooden_display_shelves_01" by James Ray Cock  https://polyhaven.com/a/wooden_display_shelves_01
-  steel-shelves       Poly Haven model "steel_frame_shelves_03" by Ulan Cabanilla  https://polyhaven.com/a/steel_frame_shelves_03
-  desk                Poly Haven model "metal_office_desk" by Ulan Cabanilla  https://polyhaven.com/a/metal_office_desk
-  desk-lamp           Poly Haven model "desk_lamp_arm_01" by Yann Kervran, Kuutti Siitonen  https://polyhaven.com/a/desk_lamp_arm_01
-  pendant-globe       Poly Haven model "modern_ceiling_lamp_01" by James Ray Cock  https://polyhaven.com/a/modern_ceiling_lamp_01
-  pendant-industrial  Poly Haven model "hanging_industrial_lamp" by Kuutti Siitonen  https://polyhaven.com/a/hanging_industrial_lamp
-  chandelier          Poly Haven model "Chandelier_02" by Kirill Sannikov  https://polyhaven.com/a/Chandelier_02
-  wall-sconce         Poly Haven model "industrial_wall_sconce" by Ulan Cabanilla  https://polyhaven.com/a/industrial_wall_sconce
-  plant-large         Poly Haven model "potted_plant_01" by Rico Cilliers  https://polyhaven.com/a/potted_plant_01
-  plant-medium        Poly Haven model "potted_plant_02" by Rico Cilliers  https://polyhaven.com/a/potted_plant_02
-  plant-small         Poly Haven model "potted_plant_04" by James Ray Cock  https://polyhaven.com/a/potted_plant_04
-  vase                Poly Haven model "ceramic_vase_01" by James Ray Cock  https://polyhaven.com/a/ceramic_vase_01
-  picture-landscape   Poly Haven model "hanging_picture_frame_02" by James Ray Cock  https://polyhaven.com/a/hanging_picture_frame_02
-  picture-portrait    Poly Haven model "hanging_picture_frame_01" by James Ray Cock  https://polyhaven.com/a/hanging_picture_frame_01
-  mirror              Poly Haven model "ornate_mirror_01" by James Ray Cock  https://polyhaven.com/a/ornate_mirror_01
-  wall-clock          Poly Haven model "wall_clock" by PierreB3D  https://polyhaven.com/a/wall_clock
+  sofa-carved            Poly Haven model "sofa_03" by Fran Calvente  https://polyhaven.com/a/sofa_03
+  settee-velvet          Poly Haven model "sofa_02" by Kirill Sannikov  https://polyhaven.com/a/sofa_02
+  loveseat-white         Poly Haven model "Sofa_01" by Kirill Sannikov  https://polyhaven.com/a/Sofa_01
+  armchair-modern        Poly Haven model "modern_arm_chair_01" by Vibrant Nordic  https://polyhaven.com/a/modern_arm_chair_01
+  lounge-chair           Poly Haven model "mid_century_lounge_chair" by Kuutti Siitonen  https://polyhaven.com/a/mid_century_lounge_chair
+  armchair-classic       Poly Haven model "ArmChair_01" by Kirill Sannikov  https://polyhaven.com/a/ArmChair_01
+  ottoman                Poly Haven model "Ottoman_01" by Caspian Fortune  https://polyhaven.com/a/Ottoman_01
+  coffee-table           Poly Haven model "modern_coffee_table_01" by Amin  https://polyhaven.com/a/modern_coffee_table_01
+  coffee-table-round     Poly Haven model "coffee_table_round_01" by Ulan Cabanilla  https://polyhaven.com/a/coffee_table_round_01
+  side-table             Poly Haven model "side_table_01" by James Ray Cock  https://polyhaven.com/a/side_table_01
+  side-table-tall        Poly Haven model "side_table_tall_01" by James Ray Cock  https://polyhaven.com/a/side_table_tall_01
+  media-console          Poly Haven model "modern_wooden_cabinet" by Patrik Pangerl  https://polyhaven.com/a/modern_wooden_cabinet
+  dining-table           Poly Haven model "dining_table" by Aron Łyczek  https://polyhaven.com/a/dining_table
+  bistro-table           Poly Haven model "round_wooden_table_02" by Ulan Cabanilla  https://polyhaven.com/a/round_wooden_table_02
+  dining-chair           Poly Haven model "dining_chair_02" by James Ray Cock  https://polyhaven.com/a/dining_chair_02
+  bar-stool              Poly Haven model "bar_chair_round_01" by Dairon Sanchez  https://polyhaven.com/a/bar_chair_round_01
+  bed-double             Poly Haven model "GothicBed_01" by Kirill Sannikov  https://polyhaven.com/a/GothicBed_01
+  nightstand             Poly Haven model "ClassicNightstand_01" by Kirill Sannikov  https://polyhaven.com/a/ClassicNightstand_01
+  drawer-cabinet         Poly Haven model "drawer_cabinet" by Ulan Cabanilla  https://polyhaven.com/a/drawer_cabinet
+  display-shelves        Poly Haven model "wooden_display_shelves_01" by James Ray Cock  https://polyhaven.com/a/wooden_display_shelves_01
+  steel-shelves          Poly Haven model "steel_frame_shelves_03" by Ulan Cabanilla  https://polyhaven.com/a/steel_frame_shelves_03
+  desk                   Poly Haven model "metal_office_desk" by Ulan Cabanilla  https://polyhaven.com/a/metal_office_desk
+  desk-lamp              Poly Haven model "desk_lamp_arm_01" by Yann Kervran, Kuutti Siitonen  https://polyhaven.com/a/desk_lamp_arm_01
+  pendant-globe          Poly Haven model "modern_ceiling_lamp_01" by James Ray Cock  https://polyhaven.com/a/modern_ceiling_lamp_01
+  pendant-industrial     Poly Haven model "hanging_industrial_lamp" by Kuutti Siitonen  https://polyhaven.com/a/hanging_industrial_lamp
+  chandelier             Poly Haven model "Chandelier_02" by Kirill Sannikov  https://polyhaven.com/a/Chandelier_02
+  wall-sconce            Poly Haven model "industrial_wall_sconce" by Ulan Cabanilla  https://polyhaven.com/a/industrial_wall_sconce
+  plant-large            Poly Haven model "potted_plant_01" by Rico Cilliers  https://polyhaven.com/a/potted_plant_01
+  plant-medium           Poly Haven model "potted_plant_02" by Rico Cilliers  https://polyhaven.com/a/potted_plant_02
+  plant-small            Poly Haven model "potted_plant_04" by James Ray Cock  https://polyhaven.com/a/potted_plant_04
+  vase                   Poly Haven model "ceramic_vase_01" by James Ray Cock  https://polyhaven.com/a/ceramic_vase_01
+  picture-landscape      Poly Haven model "hanging_picture_frame_02" by James Ray Cock  https://polyhaven.com/a/hanging_picture_frame_02
+  picture-portrait       Poly Haven model "hanging_picture_frame_01" by James Ray Cock  https://polyhaven.com/a/hanging_picture_frame_01
+  mirror                 Poly Haven model "ornate_mirror_01" by James Ray Cock  https://polyhaven.com/a/ornate_mirror_01
+  wall-clock             Poly Haven model "wall_clock" by PierreB3D  https://polyhaven.com/a/wall_clock
+  tree-oak               Poly Haven model "island_tree_01" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/island_tree_01
+  tree-ornamental        Poly Haven model "tree_small_02" by Rico Cilliers  https://polyhaven.com/a/tree_small_02
+  tree-shade             Poly Haven model "jacaranda_tree" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/jacaranda_tree
+  tree-fir               Poly Haven model "fir_sapling_medium" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/fir_sapling_medium
+  tree-fir-small         Poly Haven model "fir_sapling_medium" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/fir_sapling_medium
+  tree-spreading         Poly Haven model "island_tree_02" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/island_tree_02
+  shrub-tall             Poly Haven model "searsia_lucida" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/searsia_lucida
+  shrub-round            Poly Haven model "searsia_burchellii" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/searsia_burchellii
+  shrub-bright           Poly Haven model "didelta_spinosa" by Jenelle van Heerden  https://polyhaven.com/a/didelta_spinosa
+  shrub-evergreen        Poly Haven model "othonna_cerarioides" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/othonna_cerarioides
+  shrub-evergreen-small  Poly Haven model "othonna_cerarioides" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/othonna_cerarioides
+  fern                   Poly Haven model "fern_02" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/fern_02
+  ornamental-grass       Poly Haven model "wild_rooibos_bush" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/wild_rooibos_bush
+  foliage-broad          Poly Haven model "anthurium_botany_01" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/anthurium_botany_01
+  flowers-gazania        Poly Haven model "flower_gazania" by James Ray Cock, Jenelle van Heerden  https://polyhaven.com/a/flower_gazania
+  flowers-ursinia        Poly Haven model "flower_ursinia" by Jenelle van Heerden, Rico Cilliers  https://polyhaven.com/a/flower_ursinia
+  flowers-periwinkle     Poly Haven model "periwinkle_plant" by Amal Kumar  https://polyhaven.com/a/periwinkle_plant
+  flowers-buttercup      Poly Haven model "celandine_01" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/celandine_01
+  flowers-dandelion      Poly Haven model "dandelion_01" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/dandelion_01
+  boulder-large          Poly Haven model "namaqualand_boulder_03" by Jenelle van Heerden, Dario Barresi  https://polyhaven.com/a/namaqualand_boulder_03
+  boulder-round          Poly Haven model "namaqualand_boulder_04" by Jenelle van Heerden  https://polyhaven.com/a/namaqualand_boulder_04
+  boulder-flat           Poly Haven model "namaqualand_boulder_05" by Jenelle van Heerden, Dario Barresi  https://polyhaven.com/a/namaqualand_boulder_05
+  boulder-group          Poly Haven model "namaqualand_boulder_02" by Greg Zaal, Rico Cilliers  https://polyhaven.com/a/namaqualand_boulder_02
+  rock-mossy             Poly Haven model "rock_moss_set_01" by Kless Gyzen  https://polyhaven.com/a/rock_moss_set_01
+  rock-mossy-small       Poly Haven model "rock_moss_set_02" by Kless Gyzen  https://polyhaven.com/a/rock_moss_set_02
+  tree-stump             Poly Haven model "tree_stump_01" by Rob Tuytel  https://polyhaven.com/a/tree_stump_01
+  planter-box            Poly Haven model "planter_box_01" by James Ray Cock  https://polyhaven.com/a/planter_box_01
+  planter-trough         Poly Haven model "planter_box_02" by James Ray Cock  https://polyhaven.com/a/planter_box_02
+  planter-raised         Poly Haven model "planter_box_03" by James Ray Cock  https://polyhaven.com/a/planter_box_03
+  pot-clay               Poly Haven model "planter_pot_clay" by Amal Kumar  https://polyhaven.com/a/planter_pot_clay
+  gnome                  Poly Haven model "garden_gnome" by Bhargav Kubal  https://polyhaven.com/a/garden_gnome
+  statue-cat             Poly Haven model "concrete_cat_statue" by Rico Cilliers, Riley Queen  https://polyhaven.com/a/concrete_cat_statue
+  statue-horse           Poly Haven model "horse_statue_01" by Rico Cilliers  https://polyhaven.com/a/horse_statue_01
+  statue-figure          Poly Haven model "gothic_statue" by Benny Weimer  https://polyhaven.com/a/gothic_statue
+  hose                   Poly Haven model "garden_hose_wall_mounted_01" by Kuutti Siitonen  https://polyhaven.com/a/garden_hose_wall_mounted_01
+  sprinkler              Poly Haven model "garden_sprinkler_01" by Amal Kumar  https://polyhaven.com/a/garden_sprinkler_01
+  trash-can              Poly Haven model "metal_trash_can" by GurJas Studios  https://polyhaven.com/a/metal_trash_can
+  air-conditioner        Poly Haven model "exterior_aircon_unit" by Monsta3D  https://polyhaven.com/a/exterior_aircon_unit
+  patio-set              Poly Haven model "outdoor_table_chair_set_01" by James Ray Cock  https://polyhaven.com/a/outdoor_table_chair_set_01
+  picnic-table           Poly Haven model "wooden_picnic_table" by Ulan Cabanilla  https://polyhaven.com/a/wooden_picnic_table
+  garden-bench           Poly Haven model "painted_wooden_bench" by Kirill Sannikov  https://polyhaven.com/a/painted_wooden_bench
+  garden-sofa            Poly Haven model "painted_wooden_sofa" by Kirill Sannikov  https://polyhaven.com/a/painted_wooden_sofa
+  rocking-chair          Poly Haven model "Rockingchair_01" by Jorge Camacho  https://polyhaven.com/a/Rockingchair_01
+  patio-chair            Poly Haven model "plastic_monobloc_chair_01" by Kuutti Siitonen  https://polyhaven.com/a/plastic_monobloc_chair_01
+  fire-pit               Poly Haven model "stone_fire_pit" by Sebastian Platen  https://polyhaven.com/a/stone_fire_pit
+  street-lamp            Poly Haven model "street_lamp_01" by Josh Dean  https://polyhaven.com/a/street_lamp_01
+  wall-lantern           Poly Haven model "street_lamp_02" by Josh Dean  https://polyhaven.com/a/street_lamp_02
+  lantern                Poly Haven model "Lantern_01" by Rajil Jose Macatangay  https://polyhaven.com/a/Lantern_01
+  lantern-wood           Poly Haven model "wooden_lantern_01" by James Ray Cock  https://polyhaven.com/a/wooden_lantern_01
+  pendant-lantern        Poly Haven model "lantern_chandelier_01" by Kirill Sannikov  https://polyhaven.com/a/lantern_chandelier_01
+  wall-lamp-caged        Poly Haven model "industrial_wall_lamp" by Kuutti Siitonen  https://polyhaven.com/a/industrial_wall_lamp
+  chandelier-shades      Poly Haven model "Chandelier_01" by Kirill Sannikov  https://polyhaven.com/a/Chandelier_01
+  chandelier-crystal     Poly Haven model "Chandelier_03" by Kirill Sannikov  https://polyhaven.com/a/Chandelier_03
+  ceiling-fan            Poly Haven model "ceiling_fan" by Ulan Cabanilla  https://polyhaven.com/a/ceiling_fan
+  oil-lamp               Poly Haven model "vintage_oil_lamp" by Monsta3D  https://polyhaven.com/a/vintage_oil_lamp
+  coffee-table-ornate    Poly Haven model "CoffeeTable_01" by Fernando Quinn  https://polyhaven.com/a/CoffeeTable_01
+  coffee-table-square    Poly Haven model "modern_coffee_table_02" by Amin  https://polyhaven.com/a/modern_coffee_table_02
+  armchair-green         Poly Haven model "GreenChair_01" by Kirill Sannikov  https://polyhaven.com/a/GreenChair_01
+  day-bed                Poly Haven model "vintage_day_bed" by Aron Łyczek  https://polyhaven.com/a/vintage_day_bed
+  television             Poly Haven model "Television_01" by Gabriel Radić  https://polyhaven.com/a/Television_01
+  pedestal-table         Poly Haven model "round_wooden_table_01" by Ulan Cabanilla  https://polyhaven.com/a/round_wooden_table_01
+  ladder-chair           Poly Haven model "painted_wooden_chair_02" by Kirill Sannikov  https://polyhaven.com/a/painted_wooden_chair_02
+  china-cabinet          Poly Haven model "vintage_cabinet_01" by Rico Cilliers  https://polyhaven.com/a/vintage_cabinet_01
+  painted-nightstand     Poly Haven model "painted_wooden_nightstand" by Kirill Sannikov  https://polyhaven.com/a/painted_wooden_nightstand
+  armoire                Poly Haven model "GothicCabinet_01" by Kirill Sannikov  https://polyhaven.com/a/GothicCabinet_01
+  bookcase               Poly Haven model "wooden_bookshelf_worn" by Ulan Cabanilla  https://polyhaven.com/a/wooden_bookshelf_worn
+  corner-shelves         Poly Haven model "painted_wooden_shelves" by Kirill Sannikov  https://polyhaven.com/a/painted_wooden_shelves
+  stove                  Poly Haven model "electric_stove" by Kuutti Siitonen  https://polyhaven.com/a/electric_stove
+  microwave              Poly Haven model "vintage_microwave" by Adam Nekola  https://polyhaven.com/a/vintage_microwave
+  heater-stove           Poly Haven model "scandinavian_masonry_heater" by Kuutti Siitonen  https://polyhaven.com/a/scandinavian_masonry_heater
+  console-table          Poly Haven model "ClassicConsole_01" by Kirill Sannikov  https://polyhaven.com/a/ClassicConsole_01
+  grandfather-clock      Poly Haven model "vintage_grandfather_clock_01" by Yann Kervran, James Ray Cock  https://polyhaven.com/a/vintage_grandfather_clock_01
+  throw-pillows          Poly Haven model "throw_pillows_01" by Serhii Khromov  https://polyhaven.com/a/throw_pillows_01
+  bust                   Poly Haven model "marble_bust_01" by Rico Cilliers  https://polyhaven.com/a/marble_bust_01
+  picture-ornate         Poly Haven model "fancy_picture_frame_02" by Rob Tuytel, Rico Cilliers  https://polyhaven.com/a/fancy_picture_frame_02
+  picture-standing       Poly Haven model "standing_picture_frame_01" by James Ray Cock  https://polyhaven.com/a/standing_picture_frame_01
+  chess-set              Poly Haven model "chess_set" by Riley Queen  https://polyhaven.com/a/chess_set
+  brass-vase             Poly Haven model "brass_vase_01" by Rico Cilliers  https://polyhaven.com/a/brass_vase_01
+  basket                 Poly Haven model "wicker_basket_01" by Kuutti Siitonen  https://polyhaven.com/a/wicker_basket_01
+
+================================================================================
+Microsoft Rocketbox Avatar Library (the people of View as human, and their movements)
+https://github.com/microsoft/Microsoft-Rocketbox
+================================================================================
+
+Converted, retargeted and recompressed for this module: Female_Adult_01, Female_Adult_05, Female_Adult_11, Female_Adult_14, Male_Adult_02, Male_Adult_08, Male_Adult_12, Male_Adult_14.
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

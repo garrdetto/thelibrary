@@ -50,23 +50,45 @@
       #history-list button:hover,#history-list button:focus-visible{background:var(--accent-soft)}
       #history-list small{color:var(--ink-faint);font-size:10.5px;white-space:nowrap}
 
-      /* Tool palette */
-      #palette{left:10px;top:66px;width:176px;padding:6px 8px 8px;max-height:calc(100% - 140px);overflow:auto}
-      #palette .panel-body{display:flex;flex-direction:column;gap:8px}
-      #palette h3{margin:4px 2px 2px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
-      #palette .tools{display:grid;grid-template-columns:1fr;gap:2px}
-      #palette .tools button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
-      #palette .tools button:hover:not(:disabled){background:rgba(255,255,255,.08)}
-      #palette .tools button[aria-pressed=true],#palette .tools button[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent-line)}
-      #palette .actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-      #palette.collapsed{width:auto}
-      #style-popout{position:absolute;z-index:6;width:230px;max-height:min(440px,calc(100% - 90px));overflow:auto;padding:8px}
-      #style-popout[hidden]{display:none}
-      #style-popout h3{margin:2px 4px 6px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
-      #style-popout .popout-list{display:grid;gap:2px}
-      #style-popout button{text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
-      #style-popout button:hover{background:rgba(255,255,255,.08)}
-      #style-popout button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      /* Library: tabs, sections and picture cards */
+      #library{left:10px;top:66px;bottom:58px;width:372px;padding:0;display:flex;flex-direction:column;overflow:hidden}
+      #library .panel-head{padding:4px 8px 4px 12px;border-bottom:1px solid var(--line);flex:none}
+      #library .panel-head h2{flex:1;color:var(--accent)}
+      #library .panel-body{display:grid;grid-template-columns:64px minmax(0,1fr);min-height:0;flex:1}
+      #library.collapsed{bottom:auto;width:auto}
+      #library.collapsed .panel-head{border-bottom:0}
+      #tool-select{padding:3px 8px;display:flex;gap:6px;align-items:center}
+      #tool-select[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      #tabs{display:flex;flex-direction:column;gap:2px;padding:6px 4px;border-right:1px solid var(--line);overflow:auto}
+      #tabs button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 6px;font-size:10.5px;border-color:transparent;background:transparent;color:var(--ink-dim)}
+      #tabs button:hover{background:rgba(255,255,255,.07);color:var(--ink)}
+      #tabs button[aria-selected=true]{background:var(--accent-soft);color:var(--ink);box-shadow:inset 2px 0 0 var(--accent)}
+      #tabs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+      #tabs button[aria-selected=true] svg{stroke:var(--accent)}
+      #pane-library,#pane-view{display:flex;flex-direction:column;gap:8px;min-height:0;padding:8px 10px 0}
+      #pane-library[hidden],#pane-view[hidden]{display:none}
+      #library-search{width:100%;box-sizing:border-box}
+      #sections{display:flex;flex-wrap:wrap;gap:4px;flex:none}
+      #sections button{display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:12px;border-radius:999px;background:rgba(255,255,255,.04)}
+      #sections button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      #sections button.live{box-shadow:0 0 0 1px var(--accent)}
+      #section-hint,#library-count{margin:0;font-size:11.5px;line-height:1.4;color:var(--ink-dim)}
+      #section-hint:empty,#library-count:empty{display:none}
+      #cards{overflow:auto;min-height:0;flex:1;padding:2px 2px 10px;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+      #cards h3{margin:10px 0 6px;font-size:11.5px;font-weight:600;color:var(--ink-dim)}
+      #cards h3:first-child{margin-top:0}
+      .card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+      .choice{position:relative;min-width:0}
+      .choice>button:first-child{width:100%;height:100%;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:left;background:rgba(255,255,255,.035)}
+      .choice>button[aria-pressed=true]:first-child{border-color:var(--accent);background:var(--accent-soft)}
+      .choice .picture{display:block;width:100%;aspect-ratio:4/3;background-color:#1d2530;background-repeat:no-repeat}
+      .choice .name{padding:5px 6px 6px;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+      .choice .star{position:absolute;right:3px;top:3px;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:rgba(12,17,24,.55);color:#fff;font-size:13px;line-height:1;opacity:0}
+      .choice:hover .star,.choice .star:focus-visible,.choice .star[aria-pressed=true]{opacity:1}
+      .choice .star[aria-pressed=true]{color:#ffd166}
+      #pane-view{overflow:auto;padding-bottom:12px;gap:10px}
+      #pane-view h3{margin:4px 0 0;font-size:12px;font-weight:600;color:var(--ink)}
+      #pane-view .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 
       /* Inspector */
       #right-rail{position:absolute;right:10px;top:66px;bottom:10px;width:272px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;pointer-events:none}
@@ -92,11 +114,10 @@
       #inspector .actions #btn-apply-floor{flex-basis:100%}
       #btn-apply-floor[hidden]{display:none}
 
-      /* Lot and catalog share the space beside the palette */
-      #lot,#catalog{left:196px;top:66px;width:270px;padding:6px 12px 12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 140px)}
-      #lot{overflow:auto}
-      #lot[hidden],#catalog[hidden]{display:none}
-      #lot .panel-head h2,#catalog .panel-head h2{color:var(--accent)}
+      /* Ground and lawn, beside the library */
+      #lot{left:392px;top:66px;width:270px;padding:6px 12px 12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 140px);overflow:auto}
+      #lot[hidden]{display:none}
+      #lot .panel-head h2{color:var(--accent)}
       #lot h3{margin:6px 0 0;font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
       #lot .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
       #lot .modes button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
@@ -104,18 +125,10 @@
       #lot .field output{font-variant-numeric:tabular-nums;color:var(--ink)}
       #lot .check{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-dim)}
       #lot-hint{margin:0;font-size:11px;line-height:1.45;color:var(--ink-dim)}
-      #catalog .row{display:grid;grid-template-columns:1fr auto;gap:6px}
-      #catalog input,#catalog select{width:100%;box-sizing:border-box}
-      #catalog-count{margin:0;font-size:11px;color:var(--ink-dim)}
-      #catalog-list{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
-      #catalog-list button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px}
-      #catalog-list .meta{font-size:11px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
-      #catalog-list .empty{font-size:12px;color:var(--ink-dim);padding:4px 2px}
 
       /* View, status and help */
       #view-controls{padding:6px 10px 10px;flex:none;margin-top:auto}
       #view-controls .panel-body{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;margin-top:4px}
-      #view-controls .wide{grid-column:1/-1}
       #status-panel{z-index:2;left:10px;bottom:10px;width:min(420px,calc(100vw - 320px));padding:6px 10px 8px}
       #engine-status{margin:0;font-size:11.5px;color:var(--ink-dim);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       #status-panel .panel-head{gap:10px}
@@ -124,8 +137,22 @@
       #hint dt{color:var(--ink)}
       #hint dd{margin:0}
       .credits{margin:6px 0 0;font-size:10.5px}.credits a{color:inherit;opacity:.7}.credits a:hover,.credits a:focus-visible{opacity:1}
-      #tool-status{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:min(620px,calc(100vw - 640px));margin:0;padding:7px 14px;border-radius:999px;background:rgba(14,19,27,.88);border:1px solid var(--accent-line);font-size:12px;color:var(--ink);text-align:center;box-shadow:var(--shadow);pointer-events:none}
+      #tool-status{position:absolute;left:440px;right:290px;bottom:14px;width:fit-content;max-width:620px;margin:0 auto;padding:7px 14px;border-radius:999px;background:rgba(14,19,27,.88);border:1px solid var(--accent-line);font-size:12px;color:var(--ink);text-align:center;box-shadow:var(--shadow);pointer-events:none}
       #tool-status[hidden]{display:none}
+
+      /* Walking round as a person */
+      #btn-walk{display:flex;gap:6px;align-items:center;background:var(--accent-soft);border-color:var(--accent-line)}
+      #btn-walk svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+      #pane-view .note{margin:0;font-size:11.5px;line-height:1.45;color:var(--ink-dim)}
+      #walk-pad{position:absolute;inset:0;touch-action:none;cursor:grab;outline-offset:-3px}
+      #walk-pad:active{cursor:grabbing}
+      #walk-pad[hidden],#walk-bar[hidden],#walk-stick[hidden]{display:none}
+      #walk-stick{position:absolute;width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:rgba(12,17,24,.25);pointer-events:none}
+      #walk-stick::after{content:"";position:absolute;left:32px;top:32px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.7);transform:translate(var(--x,0),var(--y,0))}
+      #walk-bar{left:50%;bottom:14px;transform:translateX(-50%);padding:8px 10px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;align-items:center;max-width:calc(100vw - 24px);width:max-content;box-sizing:border-box}
+      #walk-hint{margin:0 6px 0 4px;font-size:12px;color:var(--ink-dim)}
+      #walk-bar button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+      body.walking :is(#toolbar,#library,#right-rail,#lot,#status-panel,#tool-status,#room-labels,#guides,#measure){display:none}
 
       /* Overlays */
       #room-labels,#guides{position:absolute;inset:0;pointer-events:none;overflow:hidden}
@@ -158,16 +185,24 @@
       .card h2{margin:0 0 8px;font-size:18px}
       .card p{margin:0 0 12px;color:var(--ink-dim);line-height:1.5}
 
-      @media (max-width:1100px){#toolbar .label-long{display:none}#tool-status{max-width:calc(100vw - 40px);bottom:auto;top:110px}}
+      @media (max-width:1100px){#toolbar .label-long{display:none}#tool-status{left:20px;right:20px;bottom:auto;top:110px}}
+      @media (max-width:1100px){#library{width:316px}.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#lot{left:336px}}
+      @media (hover:none){.choice .star{opacity:.8}}
       @media (max-width:760px){
-        #palette{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:none;overflow:visible}
-        #palette .panel-body{flex-direction:row;overflow-x:auto;gap:10px}
-        #palette .tools{grid-auto-flow:column;grid-template-columns:none}
-        #palette h3,#palette kbd{display:none}
-        #right-rail{left:10px;width:auto;bottom:70px;flex-direction:column-reverse;justify-content:flex-start}
-        #inspector{max-height:42vh}
-        #catalog,#lot{top:auto;bottom:70px;left:10px;right:10px;width:auto;max-height:42vh}
-        #style-popout{left:10px!important;right:10px;top:auto!important;bottom:70px;width:auto;max-height:42vh}
+        #library,#library.collapsed{top:auto;bottom:10px;left:10px;right:10px;width:auto}
+        #library{height:44vh}
+        #library.collapsed{height:auto}
+        #library .panel-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+        #tabs{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:4px}
+        #tabs button{flex:1;min-width:56px}
+        #tabs button[aria-selected=true]{box-shadow:inset 0 -2px 0 var(--accent)}
+        #sections{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+        #sections button{white-space:nowrap;flex:none}
+        #sections kbd,#tool-select kbd{display:none}
+        .card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+        #right-rail{left:10px;width:auto;top:110px;bottom:calc(44vh + 20px);justify-content:flex-start}
+        #view-controls{display:none}
+        #lot{top:auto;bottom:calc(44vh + 20px);left:10px;right:10px;width:auto;max-height:38vh}
         #status-panel{display:none}
       }
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -175,7 +210,7 @@
   </head>
   <body class="loading">
     <div id="stage">
-      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, press and drag (or click corner by corner) to draw walls, rooms and decks, and click a wall to place doors, garage doors and windows. Escape stops drawing, then leaves the view."></canvas>
+      <canvas id="view" tabindex="0" aria-label="Home Builder 3D view. Click an object to select it, drag it to move it. With a drawing tool, press and drag (or click corner by corner) to draw walls, rooms, decks and pools, and click a wall to place doors, garage doors and windows. Escape stops drawing, then leaves the view."></canvas>
       <div id="room-labels" aria-hidden="true"></div>
       <svg id="guides" aria-hidden="true"></svg>
       <span id="measure" aria-hidden="true" hidden></span>
@@ -206,56 +241,70 @@
         </div>
         <span class="spacer" aria-hidden="true"></span>
         <span id="save-status" role="status" aria-live="polite">Not saved yet</span>
+        <button type="button" id="btn-walk" data-walk-start title="Walk round the property as a person"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.200" r="2"/><path d="M12.500 8.500 9 11l-1 4M12.500 8.500l1 5-3.500 3-1 5M13.500 13.500l3 3 1 5M12.800 9.500l2.200 2.500 3 .8"/></svg>View as human</button>
         <button type="button" id="btn-capture" title="Render a 3840 × 2160 PNG of the current view">4K image</button>
       </section>
 
-      <section id="palette" class="panel" aria-label="Build tools" data-panel="palette">
-        <header class="panel-head"><h2>Tools</h2><button type="button" class="icon collapse" aria-label="Minimise the tools" title="Minimise">–</button></header>
+      <section id="library" class="panel" aria-label="Build library" data-panel="library">
+        <header class="panel-head">
+          <h2>Library</h2>
+          <button type="button" id="tool-select" title="Select and move (V)" aria-pressed="true">Select <kbd>V</kbd></button>
+          <button type="button" class="icon collapse" aria-label="Minimise the library" title="Minimise">–</button>
+        </header>
         <div class="panel-body">
-          <div>
-            <h3 id="palette-structure">Structure</h3>
-            <div class="tools" id="tools" role="group" aria-labelledby="palette-structure">
-              <button type="button" id="tool-select" data-name="Select" title="Select and move (V)" aria-pressed="true"><span>Select</span><kbd>V</kbd></button>
-              <button type="button" id="tool-wall" data-name="Wall" title="Draw walls: press and drag, or click corner by corner (W)" aria-pressed="false"><span>Wall</span><kbd>W</kbd></button>
-              <button type="button" id="tool-room" data-name="Room" title="Drag out four walls from corner to corner (M)" aria-pressed="false"><span>Room</span><kbd>M</kbd></button>
-              <button type="button" id="tool-door" aria-haspopup="true" aria-expanded="false" data-name="Door" title="Put a door in a wall (D)" aria-pressed="false"><span>Door</span><kbd>D</kbd></button>
-              <button type="button" id="tool-garage" aria-haspopup="true" aria-expanded="false" data-name="Garage door" title="Put a garage door in a wall (G)" aria-pressed="false"><span>Garage door</span><kbd>G</kbd></button>
-              <button type="button" id="tool-window" aria-haspopup="true" aria-expanded="false" data-name="Window" title="Put a window in a wall (N)" aria-pressed="false"><span>Window</span><kbd>N</kbd></button>
-              <button type="button" id="btn-roof" title="Roof this floor: choose a style, and its outline is split into roofs that join in valleys (replaces the floor's roofs, keeps dormers)" aria-haspopup="true" aria-expanded="false"><span>Roof</span><kbd>+</kbd></button>
-              <button type="button" id="tool-dormer" data-name="Dormer" title="Click a roof slope to add a dormer with a window (O)" aria-pressed="false"><span>Dormer</span><kbd>O</kbd></button>
-            </div>
+          <div id="tabs" role="tablist" aria-label="Library" aria-orientation="vertical">
+            <button type="button" role="tab" id="tab-build" data-tab="build" aria-controls="pane-library" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7M6 10v10h12V10M10 20v-6h4v6"/></svg>Build</button>
+            <button type="button" role="tab" id="tab-openings" data-tab="openings" aria-controls="pane-library" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h12v17M4 21h16M15 12.5v1"/></svg>Openings</button>
+            <button type="button" role="tab" id="tab-surfaces" data-tab="surfaces" aria-controls="pane-library" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Surfaces</button>
+            <button type="button" role="tab" id="tab-outdoors" data-tab="outdoors" aria-controls="pane-library" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-7M12 14c-4 0-6-2.4-6-5.3C6 5.600 8.500 3 12 3s6 2.600 6 5.700C18 11.600 16 14 12 14zM5 21h14"/></svg>Outdoors</button>
+            <button type="button" role="tab" id="tab-furnish" data-tab="furnish" aria-controls="pane-library" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4M3 12a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM5 17v2M19 17v2"/></svg>Furnish</button>
+            <button type="button" role="tab" id="tab-view" data-tab="view" aria-controls="pane-view" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/></svg>View</button>
           </div>
-          <div>
-            <h3 id="palette-outdoor">Outdoors</h3>
-            <div class="tools" role="group" aria-labelledby="palette-outdoor">
-              <button type="button" id="tool-deck" aria-haspopup="true" aria-expanded="false" data-name="Deck" title="Trace a deck corner by corner, flush against the house, or drag a rectangle; choose its style (K)" aria-pressed="false"><span>Deck</span><kbd>K</kbd></button>
-              <button type="button" id="tool-path" aria-haspopup="true" aria-expanded="false" data-name="Path" title="Lay a driveway, walk or patio, straight or curved (P)" aria-pressed="false"><span>Path &amp; drive</span><kbd>P</kbd></button>
-              <button type="button" id="btn-lot" title="Grade the lot and mow the lawn (L)" aria-controls="lot" aria-expanded="false"><span>Lot &amp; lawn</span><kbd>L</kbd></button>
-            </div>
+          <div id="pane-library" role="tabpanel">
+            <input type="text" id="library-search" aria-label="Search everything" placeholder="Search everything (/)" autocomplete="off" />
+            <div id="sections" role="group" aria-label="Sections"></div>
+            <p id="section-hint"></p>
+            <p id="library-count" aria-live="polite"></p>
+            <div id="cards"></div>
           </div>
-          <div>
-            <h3 id="palette-interior">Interior</h3>
-            <div class="tools" role="group" aria-labelledby="palette-interior">
-              <button type="button" id="btn-catalog" title="Furniture and decor (F)" aria-controls="catalog" aria-expanded="false"><span>Furniture</span><kbd>F</kbd></button>
-              <button type="button" id="btn-add" title="Add a block at the centre of the view (B)"><span>Block</span><kbd>B</kbd></button>
-            </div>
-          </div>
-          <div>
-            <h3 id="palette-selection">Selection</h3>
-            <div class="actions" role="group" aria-labelledby="palette-selection">
-              <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
-              <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
+          <div id="pane-view" role="tabpanel" aria-labelledby="tab-view" hidden>
+            <h3>Walk around</h3>
+            <p class="note">A person walks where you steer them, climbs stairs, and opens and shuts doors on the way through.</p>
+            <button type="button" class="primary" data-walk-start>View as human</button>
+            <h3>Light</h3>
+            <label class="field"><span>Sky</span><select id="sky"></select></label>
+            <label class="field"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38" /></label>
+            <label class="field"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50" /></label>
+            <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0" /></label>
+            <h3>Picture</h3>
+            <div class="pair">
+              <label class="field"><span>Graphics</span>
+                <select id="quality">
+                  <option value="low">Low</option>
+                  <option value="high">High</option>
+                  <option value="ultra">Ultra (4K)</option>
+                </select>
+              </label>
+              <label class="field"><span>Materials lab</span>
+                <select id="lab"><option value="off">Hidden</option><option value="on">Shown</option></select>
+              </label>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="style-popout" class="panel" role="dialog" hidden>
-        <h3 class="popout-title"></h3>
-        <div class="popout-list" role="group"></div>
-      </section>
-
       <p id="tool-status" role="status" hidden></p>
+
+      <div id="walk-pad" tabindex="0" role="application" aria-label="Walking view. W, A, S and D or the arrow keys walk, Shift jogs, V changes the view, Escape goes back to building." hidden><span id="walk-stick" aria-hidden="true" hidden></span></div>
+      <section id="walk-bar" class="panel" aria-label="View as human" hidden>
+        <p id="walk-hint" role="status">Getting them ready…</p>
+        <label class="visually-hidden" for="walk-person">Who walks</label>
+        <select id="walk-person" title="Who walks"></select>
+        <button type="button" id="walk-eyes" aria-pressed="false" title="Look through their eyes (V)">Through their eyes</button>
+        <button type="button" id="walk-jog" aria-pressed="false" title="Jog (hold Shift)">Jog</button>
+        <button type="button" id="walk-capture" title="Render a 3840 × 2160 PNG of what you see">4K image</button>
+        <button type="button" id="walk-leave" class="primary" title="Back to building (Escape)">Back to building</button>
+      </section>
 
       <div id="right-rail">
       <section id="inspector" class="panel" aria-label="Selected object" data-panel="inspector" hidden>
@@ -265,12 +314,14 @@
           <div class="actions">
             <button type="button" id="btn-apply-floor" title="Give every wall on this floor this outside finish and brick" hidden>Apply outside look to whole floor</button>
             <button type="button" id="btn-rotate" title="Rotate 15° (R)">Rotate 15°</button>
+            <button type="button" id="btn-duplicate" title="Duplicate the selection (Ctrl+D)" disabled>Duplicate</button>
+            <button type="button" id="btn-delete" title="Delete the selection (Delete)" disabled>Delete</button>
             <button type="button" id="btn-deselect" title="Clear the selection (Escape)">Done</button>
           </div>
         </div>
       </section>
-      <section id="view-controls" class="panel" aria-label="View" data-panel="view">
-        <header class="panel-head"><h2>View</h2><button type="button" class="icon collapse" aria-label="Minimise the view settings" title="Minimise">–</button></header>
+      <section id="view-controls" class="panel" aria-label="Floor and walls" data-panel="view">
+        <header class="panel-head"><h2>Floor and walls</h2><button type="button" class="icon collapse" aria-label="Minimise floor and walls" title="Minimise">–</button></header>
         <div class="panel-body">
           <label class="field"><span>Floor <kbd>PgUp</kbd> <kbd>PgDn</kbd></span><select id="level"></select></label>
           <label class="field"><span>Walls</span>
@@ -281,26 +332,12 @@
               <option value="Hidden">Hidden</option>
             </select>
           </label>
-          <label class="field"><span>Sky</span><select id="sky"></select></label>
-          <label class="field"><span>Graphics</span>
-            <select id="quality">
-              <option value="low">Low</option>
-              <option value="high">High</option>
-              <option value="ultra">Ultra (4K)</option>
-            </select>
-          </label>
-          <label class="field wide"><span>Sun height</span><input type="range" id="sun-height" min="-4" max="85" step="0.5" value="38" /></label>
-          <label class="field wide"><span>Sun direction</span><input type="range" id="sun-turn" min="0" max="360" step="1" value="50" /></label>
-          <label class="field"><span>Exposure</span><input type="range" id="exposure" min="-3" max="3" step="0.1" value="0" /></label>
-          <label class="field"><span>Materials lab</span>
-            <select id="lab"><option value="off">Hidden</option><option value="on">Shown</option></select>
-          </label>
         </div>
       </section>
       </div>
 
-      <section id="lot" class="panel" aria-label="Lot and lawn" hidden>
-        <header class="panel-head"><h2>Lot &amp; lawn</h2><button type="button" id="lot-close" class="icon" title="Close (Escape)" aria-label="Close the lot and lawn panel">✕</button></header>
+      <section id="lot" class="panel" aria-label="Ground and lawn" hidden>
+        <header class="panel-head"><h2>Ground and lawn</h2><button type="button" id="lot-close" class="icon" title="Close (Escape)" aria-label="Close the ground and lawn panel">✕</button></header>
         <h3 id="lot-grading">Grading</h3>
         <div class="modes" role="group" aria-labelledby="lot-grading">
           <button type="button" data-grade="0" aria-pressed="false" title="Build the ground up">Raise</button>
@@ -327,16 +364,6 @@
         <label class="field"><span>Mowing direction <output id="lawn-angle-out"></output></span><input type="range" id="lawn-angle" min="-90" max="90" step="5" value="0" /></label>
       </section>
 
-      <section id="catalog" class="panel" aria-label="Furniture and decor" hidden>
-        <header class="panel-head"><h2>Furniture &amp; decor</h2><button type="button" id="catalog-close" class="icon" title="Close (Escape)" aria-label="Close the furniture panel">✕</button></header>
-        <div class="row">
-          <label class="field"><span>Search</span><input type="text" id="catalog-search" placeholder="sofa, lamp, plant…" autocomplete="off" /></label>
-          <label class="field"><span>Room</span><select id="catalog-category"></select></label>
-        </div>
-        <p id="catalog-count" aria-live="polite"></p>
-        <ul id="catalog-list"></ul>
-      </section>
-
       <section id="recovery" class="panel" role="alert" hidden>
         <span id="recovery-text">Unsaved work from an earlier visit was found.</span>
         <button type="button" id="btn-recover" class="primary">Recover</button>
@@ -351,7 +378,10 @@
             <dt>Select</dt><dd>Click; drag to move. Drag a wall's end to move the corner. Alt turns off snapping.</dd>
             <dt>Walls</dt><dd>Press and drag for one wall, or click corner by corner. Corners line up with other corners and match other walls' lengths; the label shows length and the angle from the last wall.</dd>
             <dt>Decks</dt><dd>Drag out from a wall's face, or across open ground. Decks stop at the house and line up with angled walls.</dd>
+            <dt>Finishes</dt><dd>In Surfaces, choose a floor, wall, roof or paving finish, then click where it goes. Shift-click does everything like it on this floor.</dd>
+            <dt>Placing</dt><dd>R turns what you are placing; Shift-click places another. The star on a card keeps it in your favourites.</dd>
             <dt>Camera</dt><dd>Right-drag to rotate the view (or drag empty ground, or Ctrl-drag while drawing), middle- or Shift-drag to pan, scroll to zoom.</dd>
+            <dt>View as human</dt><dd>WASD or the arrows walk, Shift jogs, drag or click to look round, V looks through their eyes, Escape goes back to building.</dd>
             <dt>Undo</dt><dd>Ctrl+Z, or the ▾ beside Undo to step back up to 10 steps at once.</dd>
             <dt>Escape</dt><dd>Cancels a move or drawing, then clears the selection, then leaves the view.</dd>
           </dl>

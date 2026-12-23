@@ -1,39 +1,17 @@
-import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, RoofFlag, RoofStyle, copyRecord } from '../wasm/Protocol'
+import { DeckSide, DeckStyle, DoorStyle, FIRST_GARAGE_STYLE, ObjectKind, POOL_LIMITS, PoolFlag, PoolShape, RoofFlag, RoofStyle, copyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
-import { finishGroups, finishIndexOf, finishes } from './finishes'
-import type { FinishGroup, FinishKey } from './finishes'
+import { axis, finish, finishOptions, flagBit, groupOptions, section, yaw, yesNo } from './fields'
+import type { ChoiceField, Field, NumberField, ValueField } from './fields'
+import { finishIndexOf, finishes } from './finishes'
+import type { FinishKey } from './finishes'
+import { openingExtras, placedFields, placedFieldKey } from './placedFields'
+import { fenceStyles, isPlaced, placedStyle } from './placed'
 import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
 import { deckPresetOf, deckPresetSettings, deckPresets, deckSettingsOf } from './deck'
 import { doorWidth, round, wallLength } from './plan'
+import { deepestFor, fitPool, poolMinimum, poolShapeNames } from './pool'
 
-type NumberField = {
-  type: 'number'
-  label: string
-  step: number
-  min?: number
-  max?: number
-  get: (record: ObjectRecord) => number
-  set: (record: ObjectRecord, value: number) => void
-}
-
-type ChoiceField = {
-  type: 'choice'
-  label: string
-  options: readonly { value: number; label: string }[]
-  get: (record: ObjectRecord) => number
-  set: (record: ObjectRecord, value: number) => void
-}
-
-/** A heading that opens a collapsible group of the fields after it. */
-type SectionField = { type: 'section'; label: string; closed?: boolean }
-
-type Field = NumberField | ChoiceField | SectionField
-type ValueField = NumberField | ChoiceField
-
-const section = (label: string, closed = false): SectionField => ({ type: 'section', label, closed })
-
-const finishOptions = finishes.map((finish, index) => ({ value: index, label: finish.label }))
 export const roofStyleOptions = [
   { value: RoofStyle.Gable, label: 'Gable' },
   { value: RoofStyle.Hip, label: 'Hip' },
@@ -55,46 +33,26 @@ const kindNames: Record<number, string> = {
   [ObjectKind.Item]: 'Item',
   [ObjectKind.Deck]: 'Deck',
   [ObjectKind.Path]: 'Path',
+  [ObjectKind.Pool]: 'Pool',
+  [ObjectKind.Fence]: 'Fence',
+  [ObjectKind.Room]: 'Room surfaces',
+  [ObjectKind.Stairs]: 'Stairs',
+  [ObjectKind.Bed]: 'Garden bed',
+  [ObjectKind.Structure]: 'Garden structure',
+  [ObjectKind.Rug]: 'Rug',
 }
 
 export const kindName = (kind: number) => kindNames[kind] ?? 'Object'
 
-/** What to call a record in messages and the panel title: the catalog name for items, the kind for the rest. */
-export const recordName = (record: ObjectRecord) => (record.kind === ObjectKind.Item ? catalogModel(record.model).label : kindName(record.kind))
-
-const groupOptions = (group: FinishGroup) => finishGroups[group].map((key) => ({ value: finishIndexOf(key), label: finishes[finishIndexOf(key)].label }))
-
-const finish = (label: string, which: 'finish' | 'finish2' | 'finish3', group?: FinishGroup): ChoiceField => ({
-  type: 'choice',
-  label,
-  options: group ? groupOptions(group) : finishOptions,
-  get: (record) => record[which],
-  set: (record, value) => {
-    record[which] = value
-  },
-})
-
-const axis = (label: string, part: 'position' | 'size', index: number, step: number, min?: number, max?: number): NumberField => ({
-  type: 'number',
-  label,
-  step,
-  min,
-  max,
-  get: (record) => record[part][index],
-  set: (record, value) => {
-    record[part][index] = value
-  },
-})
-
-const yaw: NumberField = {
-  type: 'number',
-  label: 'Rotation (°)',
-  step: 5,
-  get: (record) => record.yaw,
-  set: (record, value) => {
-    record.yaw = value
-  },
-}
+/** What to call a record in messages and the panel title: the catalog name for items, the style for placed things, else the kind. */
+export const recordName = (record: ObjectRecord) =>
+  record.kind === ObjectKind.Item
+    ? catalogModel(record.model).label
+    : isPlaced(record)
+      ? placedStyle(record).label
+      : record.kind === ObjectKind.Fence
+        ? `${fenceStyles[record.style]?.label ?? 'New'} fence`
+        : kindName(record.kind)
 
 /** Changing a wall's length keeps its start and direction and moves its end. */
 const wallLengthField: NumberField = {
@@ -163,6 +121,21 @@ const doorStyleLabels: Record<number, string> = {
   [DoorStyle.Bifold]: 'Bi-fold closet doors',
   [DoorStyle.ModernSlot]: 'Modern, glass slot',
   [DoorStyle.Louvered]: 'Louvered',
+  [DoorStyle.Arched]: 'Arched plank',
+  [DoorStyle.ArchedPanel]: 'Arched panel',
+  [DoorStyle.Farmhouse]: 'Farmhouse (glass over a cross)',
+  [DoorStyle.DoublePanel]: 'Double entry doors',
+  [DoorStyle.Pivot]: 'Wide pivot door',
+  [DoorStyle.TransomEntry]: 'Entry with a transom',
+  [DoorStyle.SidelightsTransom]: 'Grand entry, sidelights and transom',
+  [DoorStyle.Pocket]: 'Pocket door',
+  [DoorStyle.BarnGlass]: 'Sliding barn door with glass',
+  [DoorStyle.SteelGlass]: 'Steel and glass pair',
+  [DoorStyle.SliderWide]: 'Wide glass slider',
+  [DoorStyle.FoldingWall]: 'Folding glass wall',
+  [DoorStyle.Screen]: 'Screen door',
+  [DoorStyle.Planks]: 'Cottage planks',
+  [DoorStyle.Porthole]: 'Porthole',
   [DoorStyle.GarageRaised]: 'Garage, raised panel',
   [DoorStyle.GarageCarriage]: 'Garage, carriage house',
   [DoorStyle.GarageFlush]: 'Garage, flush panel',
@@ -171,6 +144,9 @@ const doorStyleLabels: Record<number, string> = {
   [DoorStyle.GarageWindows]: 'Garage, raised panel with windows',
   [DoorStyle.GarageBoard]: 'Garage, board and batten',
   [DoorStyle.GaragePlank]: 'Garage, modern horizontal plank',
+  [DoorStyle.GarageLong]: 'Garage, long panel',
+  [DoorStyle.GarageSlat]: 'Garage, wood slats',
+  [DoorStyle.GarageCrossbuck]: 'Garage, crossbuck',
 }
 
 export const doorStyleOptions = Object.entries(doorStyleLabels).map(([value, label]) => ({ value: Number(value), label }))
@@ -191,6 +167,16 @@ export const windowStyleOptions = [
   { value: 12, label: 'Craftsman (lites over one)' },
   { value: 13, label: 'End-vent slider' },
   { value: 14, label: 'Glass block' },
+  { value: 15, label: 'Arched top' },
+  { value: 16, label: 'Gothic arch' },
+  { value: 17, label: 'Round' },
+  { value: 18, label: 'Octagon' },
+  { value: 19, label: 'Diamond panes' },
+  { value: 20, label: 'Jalousie (glass louvres)' },
+  { value: 21, label: 'Bay' },
+  { value: 22, label: 'Bow' },
+  { value: 23, label: 'Greenhouse' },
+  { value: 24, label: 'Steel grid' },
 ] as const
 
 const isGarage = (record: ObjectRecord) => record.kind === ObjectKind.Door && record.style >= FIRST_GARAGE_STYLE
@@ -223,11 +209,7 @@ const itemSize = [axis('Width (m)', 'size', 0, 0.05, 0.05, 10), axis('Depth (m)'
 
 const ITEM_ON_WALL = 'item-wall'
 const DECK_ON_WALL = 'deck-wall'
-
-const yesNo = [
-  { value: 1, label: 'Yes' },
-  { value: 0, label: 'No' },
-] as const
+const POOL_ROUNDED = 'pool-rounded'
 
 const styleBit = (label: string, bit: number): ChoiceField => ({
   type: 'choice',
@@ -236,16 +218,6 @@ const styleBit = (label: string, bit: number): ChoiceField => ({
   get: (record) => (record.style & bit ? 1 : 0),
   set: (record, value) => {
     record.style = value ? record.style | bit : record.style & ~bit
-  },
-})
-
-const roofFlag = (label: string, bit: number): ChoiceField => ({
-  type: 'choice',
-  label,
-  options: yesNo,
-  get: (record) => (record.flags & bit ? 1 : 0),
-  set: (record, value) => {
-    record.flags = value ? record.flags | bit : record.flags & ~bit
   },
 })
 
@@ -437,8 +409,88 @@ const pathFields: Field[] = [
   finish('Edging finish', 'finish2'),
 ]
 
+const poolNumber = (label: string, step: number, min: number, max: number, get: (record: ObjectRecord) => number, set: (record: ObjectRecord, value: number) => void): NumberField => ({
+  type: 'number',
+  label,
+  step,
+  min,
+  max,
+  get,
+  set: (record, value) => {
+    set(record, value)
+    Object.assign(record, fitPool(record))
+  },
+})
+
+const poolFields: Field[] = [
+  section('Shape and place'),
+  {
+    type: 'choice',
+    label: 'Shape',
+    options: [PoolShape.Rectangle, PoolShape.Rounded, PoolShape.Oval, PoolShape.Kidney].map((value) => ({
+      value,
+      label: poolShapeNames[value].charAt(0).toUpperCase() + poolShapeNames[value].slice(1),
+    })),
+    get: (record) => record.style,
+    set: (record, value) => {
+      record.style = value
+      const min = poolMinimum(value)
+      record.size = [Math.max(record.size[0], min.length), 0, Math.max(record.size[2], min.width)]
+      Object.assign(record, fitPool(record))
+    },
+  },
+  axis('X (m)', 'position', 0, 0.05),
+  axis('Z (m)', 'position', 2, 0.05),
+  yaw,
+  poolNumber('Length (m)', 0.1, POOL_LIMITS.length[0], POOL_LIMITS.length[1], (record) => record.size[0], (record, value) => {
+    record.size[0] = value
+  }),
+  poolNumber('Width (m)', 0.1, POOL_LIMITS.width[0], POOL_LIMITS.width[1], (record) => record.size[2], (record, value) => {
+    record.size[2] = value
+  }),
+  axis('Coping top (m)', 'position', 1, 0.01, POOL_LIMITS.elevation[0], POOL_LIMITS.elevation[1]),
+  section('Depth'),
+  poolNumber('Shallow end (m)', 0.05, POOL_LIMITS.depth[0], POOL_LIMITS.depth[1], (record) => record.thickness, (record, value) => {
+    record.thickness = value
+  }),
+  {
+    type: 'number',
+    label: 'Deep end (m)',
+    step: 0.05,
+    min: POOL_LIMITS.depth[0],
+    max: POOL_LIMITS.depth[1],
+    get: (record) => record.pitch,
+    set: (record, value) => {
+      record.pitch = Math.min(value, deepestFor(record.thickness, record.size[0]))
+      Object.assign(record, fitPool(record))
+    },
+  },
+  section('Features'),
+  flagBit('Entry steps', PoolFlag.Steps),
+  poolNumber('Steps width (m)', 0.1, POOL_LIMITS.steps, POOL_LIMITS.width[1], (record) => record.a[1], (record, value) => {
+    record.a = [record.a[0], value]
+  }),
+  flagBit('Underwater lights', PoolFlag.Lights),
+  flagBit('Ladder at the deep end', PoolFlag.Ladder),
+  section('Finishes'),
+  finish('Interior', 'finish', 'poolInterior'),
+  finish('Waterline tile', 'finish3', 'poolTile'),
+  poolNumber('Coping width (m)', 0.05, POOL_LIMITS.coping[0], POOL_LIMITS.coping[1], (record) => record.overhang, (record, value) => {
+    record.overhang = value
+  }),
+  finish('Coping', 'finish2', 'coping'),
+]
+
 const fieldsByKind: Record<string, Field[]> = {
   [ObjectKind.Path]: pathFields,
+  [ObjectKind.Pool]: poolFields,
+  [POOL_ROUNDED]: [
+    ...poolFields.slice(0, 7),
+    poolNumber('Corner radius (m)', 0.1, POOL_LIMITS.corner, POOL_LIMITS.width[1] / 2, (record) => record.a[0], (record, value) => {
+      record.a = [value, record.a[1]]
+    }),
+    ...poolFields.slice(7),
+  ],
   [ObjectKind.Item]: [axis('X (m)', 'position', 0, 0.05), axis('Z (m)', 'position', 2, 0.05), axis('Above floor (m)', 'position', 1, 0.05, 0, 20), yaw, ...itemSize],
   [ITEM_ON_WALL]: [
     axis('From wall start (m)', 'position', 0, 0.05, 0),
@@ -549,6 +601,7 @@ const fieldsByKind: Record<string, Field[]> = {
     axis('Width (m)', 'size', 0, 0.05, 0.2, 6),
     axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
     axis('From wall start (m)', 'position', 0, 0.05, 0),
+    ...openingExtras(true),
   ],
   [GARAGE]: [
     section('Style'),
@@ -576,6 +629,7 @@ const fieldsByKind: Record<string, Field[]> = {
     axis('Height (m)', 'size', 1, 0.05, 0.2, 4),
     axis('Sill (m)', 'position', 1, 0.05, 0, 4),
     axis('From wall start (m)', 'position', 0, 0.05, 0),
+    ...openingExtras(false),
   ],
   [ObjectKind.Roof]: [
     section('Style'),
@@ -622,8 +676,8 @@ const fieldsByKind: Record<string, Field[]> = {
     finish('Gable ends and dormer walls', 'finish2', 'exterior'),
     finish('Trim and gutters', 'finish3', 'trim'),
     section('Details'),
-    roofFlag('Ridge and hip caps', RoofFlag.RidgeCaps),
-    roofFlag('Gutters', RoofFlag.Gutters),
+    flagBit('Ridge and hip caps', RoofFlag.RidgeCaps),
+    flagBit('Gutters', RoofFlag.Gutters),
     {
       type: 'choice',
       label: 'Dormer (walls down to the roof below)',
@@ -633,13 +687,14 @@ const fieldsByKind: Record<string, Field[]> = {
         record.flags = value ? record.flags | RoofFlag.Dormer | RoofFlag.DormerWindow : record.flags & ~(RoofFlag.Dormer | RoofFlag.DormerWindow)
       },
     },
-    roofFlag('Dormer window', RoofFlag.DormerWindow),
+    flagBit('Dormer window', RoofFlag.DormerWindow),
   ],
 }
 
 /** The selection panel: one field per property of the selected kind, applied to the engine on change. */
 const fieldKey = (record: ObjectRecord) =>
-  record.kind === ObjectKind.Deck && record.outline?.length
+  placedFieldKey(record) ??
+  (record.kind === ObjectKind.Deck && record.outline?.length
     ? `${TRACED_DECK}${record.outline.length}`
     : record.kind === ObjectKind.Item && record.host
     ? ITEM_ON_WALL
@@ -647,7 +702,9 @@ const fieldKey = (record: ObjectRecord) =>
       ? DECK_ON_WALL
       : isGarage(record)
         ? GARAGE
-        : String(record.kind)
+        : record.kind === ObjectKind.Pool && record.style === PoolShape.Rounded
+          ? POOL_ROUNDED
+          : String(record.kind))
 
 /** The panel title: garage doors are named as such. */
 const titleOf = (record: ObjectRecord) => (isGarage(record) ? 'Garage door' : recordName(record))
@@ -687,7 +744,7 @@ export class Inspector {
     this.key = key
     this.controls = []
     this.container.replaceChildren()
-    const fields = fieldsByKind[key] ?? (key.startsWith(TRACED_DECK) ? tracedDeckFields(Number(key.slice(TRACED_DECK.length))) : [])
+    const fields = placedFields(key) ?? fieldsByKind[key] ?? (key.startsWith(TRACED_DECK) ? tracedDeckFields(Number(key.slice(TRACED_DECK.length))) : [])
     let row: HTMLDivElement | null = null
     let parent: HTMLElement = this.container
     for (const field of fields) {

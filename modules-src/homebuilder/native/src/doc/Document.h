@@ -13,7 +13,7 @@ namespace hb::doc {
 
 using ObjectId = uint32_t;
 
-constexpr uint32_t kSchemaVersion = 9;
+constexpr uint32_t kSchemaVersion = 11;
 constexpr ObjectId kNoObject = 0;
 // Largest id a document may hold (shared/project.ts allows ids up to this and nextId up to one more).
 constexpr ObjectId kMaxObjectId = 4294967294u;
@@ -64,8 +64,38 @@ constexpr float kMaxStairWidth = 4.0f;
 // reaches, so a deck whose wall is deleted keeps its place.
 constexpr float kDeckReach = 0.5f * kMaxThickness + 0.5f * kMaxDeckDepth;
 
-enum class ObjectKind : uint32_t { Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7, Path = 8 };
-constexpr uint32_t kLastKind = 8;
+enum class ObjectKind : uint32_t {
+  Block = 1, Wall = 2, Door = 3, Window = 4, Roof = 5, Item = 6, Deck = 7, Path = 8, Pool = 9,
+  Fence = 10, Room = 11, Stairs = 12, Bed = 13, Structure = 14, Rug = 15
+};
+constexpr uint32_t kLastKind = 15;
+constexpr float kMinFenceLength = 0.3f;
+
+/** A pool's outline (style). */
+enum class PoolShape : uint32_t { Rectangle = 0, Rounded = 1, Oval = 2, Kidney = 3 };
+constexpr uint32_t kPoolShapeCount = 4;
+/** Pool flags: entry steps across the shallow end, underwater lights, and a ladder near the deep end. */
+constexpr uint32_t kPoolSteps = 1u << 0;
+constexpr uint32_t kPoolLights = 1u << 1;
+constexpr uint32_t kPoolLadder = 1u << 2;
+constexpr uint32_t kPoolFlagMask = kPoolSteps | kPoolLights | kPoolLadder;
+constexpr float kMinPoolLength = 2.0f;
+constexpr float kMaxPoolLength = 30.0f;
+constexpr float kMinPoolWidth = 1.5f;
+constexpr float kMaxPoolWidth = 15.0f;
+// A kidney needs room for its waist: smaller ones would pinch their coping.
+constexpr float kMinKidneyLength = 4.0f;
+constexpr float kMinKidneyWidth = 2.5f;
+constexpr float kMinPoolDepth = 0.6f;
+constexpr float kMaxPoolDepth = 3.5f;
+// The floor falls from the shallow end to the deep end over a quarter of the length, no steeper than 1 in 1.
+constexpr float kPoolSlopeShare = 0.25f;
+constexpr float kMinCoping = 0.15f;
+constexpr float kMaxCoping = 0.8f;
+constexpr float kMinPoolCorner = 0.1f;
+constexpr float kMinPoolElevation = -3.0f;
+constexpr float kMaxPoolElevation = 6.0f;
+constexpr float kMinPoolSteps = 0.6f;
 
 /** A path's edging (style): none, a flush border inside the paving's edge, or a raised curb outside it. */
 enum class PathEdging : uint32_t { None = 0, Border = 1, Curb = 2 };
@@ -88,17 +118,20 @@ constexpr uint32_t kNoStairs = 0;
 enum class DoorStyle : uint32_t {
   Flush = 0, Panel = 1, HalfGlass = 2, FullGlass = 3, French = 4, Sliding = 5, Dutch = 6, Barn = 7,
   Craftsman = 8, Shaker = 9, Sidelights = 10, Bifold = 11, ModernSlot = 12, Louvered = 13,
-  GarageRaised = 14, GarageCarriage = 15, GarageFlush = 16, GarageGlass = 17, GarageRibbed = 18,
-  GarageWindows = 19, GarageBoard = 20, GaragePlank = 21
+  Arched = 14, ArchedPanel = 15, Farmhouse = 16, DoublePanel = 17, Pivot = 18, TransomEntry = 19, SidelightsTransom = 20,
+  Pocket = 21, BarnGlass = 22, SteelGlass = 23, SliderWide = 24, FoldingWall = 25, Screen = 26, Planks = 27, Porthole = 28,
+  GarageRaised = 29, GarageCarriage = 30, GarageFlush = 31, GarageGlass = 32, GarageRibbed = 33,
+  GarageWindows = 34, GarageBoard = 35, GaragePlank = 36, GarageLong = 37, GarageSlat = 38, GarageCrossbuck = 39
 };
-constexpr uint32_t kDoorStyleCount = 22;
-constexpr uint32_t kFirstGarageStyle = 14;
+constexpr uint32_t kDoorStyleCount = 40;
+constexpr uint32_t kFirstGarageStyle = 29;
 /** Window styles (a window's style). */
 enum class WindowStyle : uint32_t {
   Standard = 0, Picture = 1, DoubleHung = 2, Colonial = 3, Casement = 4, Sliding = 5, Prairie = 6, Transom = 7, Awning = 8,
-  SingleHung = 9, Hopper = 10, FrenchCasement = 11, Craftsman = 12, EndVent = 13, GlassBlock = 14
+  SingleHung = 9, Hopper = 10, FrenchCasement = 11, Craftsman = 12, EndVent = 13, GlassBlock = 14,
+  Arched = 15, Gothic = 16, Round = 17, Octagon = 18, Diamond = 19, Jalousie = 20, Bay = 21, Bow = 22, Greenhouse = 23, SteelGrid = 24
 };
-constexpr uint32_t kWindowStyleCount = 15;
+constexpr uint32_t kWindowStyleCount = 25;
 /** How high a wall's outside wainscot (brick or stone below the siding) may reach. */
 constexpr float kMaxWainscot = kMaxWallHeight;
 enum class RoofStyle : uint32_t { Gable = 0, Hip = 1, Shed = 2, Flat = 3, Gambrel = 4, Mansard = 5, Saltbox = 6, DutchGable = 7, Butterfly = 8 };
@@ -119,7 +152,8 @@ constexpr uint32_t kRoofFlagMask = kRoofRidgeCaps | kRoofGutters | kRoofDormer |
  * - Wall: centreline a → b on `level`, size.y height, thickness, finish (exterior faces), finish2 (interior faces), and an
  *   optional wainscot on the exterior faces: overhang its height above the wall's base (0 for none), style its finish.
  * - Door, Window: host wall, position.x offset of the opening's centre from the wall's start, position.y sill,
- *   size.x width, size.y height, finish (door leaf, or window frame), style (DoorStyle or WindowStyle).
+ *   size.x width, size.y height, finish (door leaf, or window frame), style (DoorStyle or WindowStyle), flags (kOpeningShutters…,
+ *   doc/Placed.h) and finish2 (shutters and flower box).
  * - Roof: position (footprint centre at eave height), yawDegrees, size.x length along the ridge, size.z span,
  *   style, pitch (degrees), overhang, level, finish (roofing), finish2 (gable ends and dormer walls), finish3 (fascia, soffits,
  *   gutters and window trim), flags (kRoofRidgeCaps…). Roofs that overlap merge into one roof (doc/Roof.h).
@@ -139,6 +173,18 @@ constexpr uint32_t kRoofFlagMask = kRoofRidgeCaps | kRoofGutters | kRoofDormer |
  * - Path (driveways, walks, patios): centreline a → b on the lot (always on the ground), thickness its width, pitch its bend (the
  *   signed distance the middle of a circular arc bulges to the left of a → b; 0 is straight), finish (paving), style the edging
  *   (PathEdging), finish2 (the edging's finish). It follows the graded ground; paths whose ends meet join round. See doc/Path.h.
+ * - Pool (in-ground swimming pool, on the lot): position x and z its centre, position.y the coping's top above the datum (the water
+ *   stands pool::kWaterDrop below it), yawDegrees, size.x length (shallow end at −x, deep end at +x in its own frame), size.z
+ *   width, style the shape (PoolShape), thickness the water's depth at the shallow end, pitch at the deep end, overhang the coping's
+ *   width, a.x the corner radius (rounded pools), a.y the steps' width (with kPoolSteps), flags (kPoolSteps…), finish (plaster or
+ *   tile inside), finish2 (coping), finish3 (waterline tile). The ground is dug out inside it at any height. See doc/Pool.h.
+ * - Fence: a → b on the graded ground, size.y height, style (FenceKind), finish, finish2 (posts or caps), and with flags kFenceGate a
+ *   gate size.x wide whose middle is position.x along it. Fences whose ends meet share a post. See doc/Fence.h.
+ * - Room (the surfaces of one room): position x and z a point in the room on `level`, flags which of its floor (finish), ceiling
+ *   (finish2) and walls (finish3) it sets (kRoomFloor…). The last one whose point lies in a room dresses that room.
+ * - Stairs (one storey up from `level`), Bed (planting bed), Structure (garden structure) and Rug: position x and z the middle of
+ *   the footprint, yawDegrees, size, style (doc/Placed.h), finish, finish2 and finish3, and flags the options its kind has. Stairs:
+ *   size.x a flight's width, size.z the overall length up the first flight. A bed's model is what grows in it.
  */
 struct Object {
   ObjectId id = kNoObject;
@@ -179,6 +225,7 @@ std::string_view kindKey(ObjectKind kind);
 std::string_view roofStyleKey(uint32_t style);
 std::string_view deckSideKey(DeckSide side);
 std::string_view pathEdgingKey(uint32_t edging);
+std::string_view poolShapeKey(uint32_t shape);
 std::string_view doorStyleKey(uint32_t style);
 std::string_view windowStyleKey(uint32_t style);
 std::optional<DeckSide> deckSideFromKey(std::string_view key);
