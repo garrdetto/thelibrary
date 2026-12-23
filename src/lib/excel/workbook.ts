@@ -1,9 +1,10 @@
 import { unzipSync } from 'fflate'
 import { shiftFormula } from './formula'
 import { toDisplay } from './functions'
-import { cellName, parseCell, parseSqref, type Area } from './refs'
+import { cellName, parseArea, parseCell, parseSqref, type Area } from './refs'
 import { child, childrenOf, deepText, documentElement, localName, type XmlNode } from './xml'
 import { readVbaProject, type VbaProject } from './vba'
+import type { TableInfo } from './tables'
 import { colorOf, fillColor, formatNumber, readBaseFont, readCellXfs, readTheme, type BaseFont, type CellXf } from './styles'
 
 export type Parts = Map<string, string | Uint8Array>
@@ -61,6 +62,9 @@ export type Sheet = {
   validations: Validation[]
   x14Rules: number
   tables: string[]
+  tableInfo: TableInfo[]
+  tabColor: string | null
+  filter: SheetFilter | null
   merged: Area[]
   colWidths: Map<number, number>
   layout: SheetLayout
@@ -76,7 +80,11 @@ export type SheetLayout = {
   defaultColWidth: number | null
   baseColWidth: number
   showGridLines: boolean
+  frozenRows: number
+  frozenCols: number
 }
+
+export type SheetFilter = { area: Area; columns: { col: number; values: string[] | null; blank: boolean; raw: string }[] }
 
 export type DefinedName = { name: string; scope: string | null; localSheetId: number | null; refersTo: string; hidden: boolean }
 export type Dxf = { fill: string | null; font: string | null; bold: boolean; italic: boolean; underline: boolean; strike: boolean; border: boolean }
@@ -290,7 +298,10 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
   const format = child(root, 'sheetFormatPr')?.attrs ?? {}
   const defaultRowHeight = Number(format.defaultRowHeight), defaultColWidth = Number(format.defaultColWidth), baseColWidth = Number(format.baseColWidth)
   const view = child(child(root, 'sheetViews'), 'sheetView')
+  const pane = child(view, 'pane')
+  const frozen = pane?.attrs.state === 'frozen' || pane?.attrs.state === 'frozenSplit'
   const layout: SheetLayout = {
+    frozenRows: frozen ? Math.trunc(Number(pane?.attrs.ySplit ?? 0)) || 0 : 0, frozenCols: frozen ? Math.trunc(Number(pane?.attrs.xSplit ?? 0)) || 0 : 0,
     rowHeights, hiddenRows, rowStyles, columns,
     defaultRowHeight: format.defaultRowHeight !== undefined && defaultRowHeight > 0 ? defaultRowHeight : null,
     defaultColWidth: format.defaultColWidth !== undefined && defaultColWidth > 0 ? defaultColWidth : null,
@@ -299,7 +310,20 @@ export function readSheet(xml: string, meta: { name: string; sheetId: string; rI
   }
   return {
     ...meta, codeName: child(root, 'sheetPr')?.attrs.codeName ?? null, cells, formulaCells, maxRow, maxCol, cf, validations, x14Rules,
-    tables: [], merged, colWidths, layout,
+    tables: [], tableInfo: [], tabColor: null, filter: readFilter(child(root, 'autoFilter'), xml), merged, colWidths, layout,
+  }
+}
+
+function readFilter(node: XmlNode | undefined, xml: string): SheetFilter | null {
+  const area = node ? parseArea(node.attrs.ref ?? '') : null
+  if (!node || !area) return null
+  return {
+    area,
+    columns: childrenOf(node, 'filterColumn').filter(column => column.children.length).map(column => {
+      const filters = child(column, 'filters')
+      const simple = filters && column.children.length === 1 && !child(filters, 'dateGroupItem')
+      return { col: area.c1 + Number(column.attrs.colId ?? 0), values: simple ? childrenOf(filters, 'filter').map(item => item.attrs.val ?? '') : null, blank: filters?.attrs.blank === '1', raw: xml.slice(column.start, column.end) }
+    }),
   }
 }
 
@@ -338,10 +362,15 @@ export function readWorkbook(parts: Parts, fileName: string, previous?: Workbook
     const before = stringsSame ? previous?.sheets.find(item => item.path === rel.path) : undefined
     const reuse = before && previous?.parts.get(rel.path) === xml
     const sheet = reuse ? { ...before, ...meta, cf: before.name === name ? before.cf : before.cf.map(rule => ({ ...rule, sheet: name, id: `${name}#${rule.block}.${rule.index}` })) } : readSheet(xml, meta, sharedStrings)
-    sheet.tables = readRels(parts, rel.path).filter(item => item.type === 'table').map(item => {
-      const table = partText(parts, item.path)
-      return table ? documentElement(table).attrs.displayName ?? documentElement(table).attrs.name ?? '' : ''
-    }).filter(Boolean)
+    sheet.tableInfo = readRels(parts, rel.path).filter(item => item.type === 'table').flatMap((item): TableInfo[] => {
+      const text = partText(parts, item.path)
+      const table = text ? documentElement(text) : undefined
+      const area = table ? parseArea(table.attrs.ref ?? '') : null
+      if (!table || !area) return []
+      return [{ name: table.attrs.displayName ?? table.attrs.name ?? '', path: item.path, area, headerRows: Number(table.attrs.headerRowCount ?? 1), totalsRows: Number(table.attrs.totalsRowCount ?? 0), columns: childrenOf(child(table, 'tableColumns'), 'tableColumn').map(column => (column.attrs.name ?? '').replace(/_x000a_/gi, '\n')) }]
+    })
+    sheet.tables = sheet.tableInfo.map(table => table.name).filter(Boolean)
+    if (!reuse || !sameStyles) sheet.tabColor = colorOf(child(child(documentElement(xml.slice(0, 4_000).replace(/<sheetData[\s\S]*$/, '')), 'sheetPr'), 'tabColor'), theme)
     sheets.push(sheet)
   })
   const names: DefinedName[] = childrenOf(child(root, 'definedNames'), 'definedName').map(node => {

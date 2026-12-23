@@ -204,7 +204,7 @@ export class ThreeBridge {
       this.buildGeometry(entry, mesh, mats.length)
       if (o.frustumCulled && !isInstanced(o)) entry.reach = reachOf(entry.geometry)
     }
-    if (!o.frustumCulled || isInstanced(o)) mesh.alwaysSelectAsActiveMesh = true
+    if (!o.frustumCulled || (isInstanced(o) && !o.userData.cull)) mesh.alwaysSelectAsActiveMesh = true
     entry.materials = mats.map((m) => this.material(m, o))
     if (entry.materials.length > 1) {
       const multi = new MultiMaterial(`${mesh.name}-multi`, this.scene)
@@ -341,7 +341,7 @@ export class ThreeBridge {
       entry.instanceVersion = matrices.version
       entry.count = o.count
       mesh.thinInstanceCount = o.count
-      mesh.thinInstanceRefreshBoundingInfo(false)
+      mesh.thinInstanceRefreshBoundingInfo(!!o.userData.cull)
       if (first) this.hooks.instanced?.(mesh, o, entry.materials)
     }
     const colors = o.instanceColor

@@ -253,12 +253,13 @@ export function patternKey(formula: string, row: number, col: number) {
   }).join('')
 }
 
-export type FormulaRef = { book: string | null; sheets: string[]; area: Area | null; name: string | null; broken: boolean }
+export type FormulaRef = { book: string | null; sheets: string[]; area: Area | null; name: string | null; broken: boolean; struct?: string }
 
 export function refsOf(formula: string): FormulaRef[] {
   const refs: FormulaRef[] = []
-  for (const token of tokenize(formula)) {
-    if (token.type === 'name') { if (!/^(TRUE|FALSE)$/i.test(token.text)) refs.push({ book: null, sheets: [], area: null, name: token.text, broken: false }); continue }
+  const tokens = tokenize(formula)
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === 'name') { if (!/^(TRUE|FALSE)$/i.test(token.text)) refs.push({ book: null, sheets: [], area: null, name: token.text, broken: false, ...(tokens[index + 1]?.type === 'struct' ? { struct: tokens[index + 1].text } : {}) }); continue }
     if (token.type === 'error' && token.text.toUpperCase() === '#REF!') { refs.push({ book: null, sheets: [], area: null, name: null, broken: true }); continue }
     if (token.type !== 'ref') continue
     if (isBrokenRef(token)) { refs.push({ book: token.book, sheets: token.sheets, area: null, name: null, broken: true }); continue }

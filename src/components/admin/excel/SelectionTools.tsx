@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowRightToLine, ClipboardCopy, Eraser, FileDown, Search, Sigma, X } from 'lucide-react'
 import { engineFor, isError, type Scalar } from '@/lib/excel/calc'
-import { fillFormula, setFormulas, type FormulaChange } from '@/lib/excel/edits'
+import { setFormulas } from '@/lib/excel/edits'
 import { MAX_COL, MAX_ROW, areaName, cellName, parseArea, type Area } from '@/lib/excel/refs'
 import { displayValue, findSheet, formatValue, getCell, type Sheet, type Workbook } from '@/lib/excel/workbook'
+import { areaJson } from '@/lib/excel/reshape'
 import { selectionArea } from './CellPanel'
 import type { Workbench } from './useWorkbench'
 
@@ -115,33 +116,6 @@ export async function copySelection(bench: Workbench, mode: 'values' | 'formulas
   }
 }
 
-function fillChanges(sheet: Sheet, area: Area, direction: 'down' | 'right'): FormulaChange[] {
-  const changes: FormulaChange[] = []
-  if (direction === 'down') {
-    for (let col = area.c1; col <= area.c2; col++) {
-      const top = getCell(sheet, area.r1, col)
-      if (top?.formula && area.r2 > area.r1) changes.push(...fillFormula(`=${top.formula}`, { row: area.r1, col }, { r1: area.r1 + 1, c1: col, r2: area.r2, c2: col }))
-    }
-  } else {
-    for (let row = area.r1; row <= area.r2; row++) {
-      const left = getCell(sheet, row, area.c1)
-      if (left?.formula && area.c2 > area.c1) changes.push(...fillFormula(`=${left.formula}`, { row, col: area.c1 }, { r1: row, c1: area.c1 + 1, r2: row, c2: area.c2 }))
-    }
-  }
-  return changes
-}
-
-export function fillSelection(bench: Workbench, direction: 'down' | 'right') {
-  const { workbook, selection } = bench
-  const sheet = workbook && selection ? findSheet(workbook, selection.sheet) : null
-  if (!workbook || !sheet || !selection) return
-  const area = usedPart(sheet, selectionArea(selection))
-  if ((area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) > 100_000) { bench.setMessage({ tone: 'error', text: 'Select up to 100,000 cells to fill at once.' }); return }
-  const changes = fillChanges(sheet, area, direction)
-  if (!changes.length) { bench.setMessage({ tone: 'error', text: direction === 'down' ? 'Fill down copies the formulas in the selection’s top row. Select a range whose top row has formulas.' : 'Fill right copies the formulas in the selection’s left column. Select a range whose left column has formulas.' }); return }
-  bench.apply(`Filled ${direction} ${sheet.name}!${areaName(area)}`, current => setFormulas(current, sheet.name, changes))
-}
-
 export function valuesOnly(bench: Workbench) {
   const { workbook, selection } = bench
   const sheet = workbook && selection ? findSheet(workbook, selection.sheet) : null
@@ -151,6 +125,19 @@ export function valuesOnly(bench: Workbench) {
   if (!changes.length) { bench.setMessage({ tone: 'error', text: 'There are no formulas in the selection.' }); return }
   if (!window.confirm(`Replace ${changes.length.toLocaleString()} formula${changes.length === 1 ? '' : 's'} in ${areaName(area)} with their last calculated values? You can undo this before saving.`)) return
   bench.apply(`Turned ${changes.length.toLocaleString()} formulas in ${sheet.name}!${areaName(area)} into values`, current => setFormulas(current, sheet.name, changes))
+}
+
+function downloadJson(bench: Workbench) {
+  const { workbook, selection } = bench
+  const sheet = workbook && selection ? findSheet(workbook, selection.sheet) : null
+  if (!workbook || !sheet || !selection) return
+  const area = selectionArea(selection)
+  const url = URL.createObjectURL(new Blob([areaJson(workbook, sheet, area)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${workbook.fileName.replace(/\.[^.]+$/, '')} ${sheet.name}.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 function downloadCsv(bench: Workbench) {
@@ -170,7 +157,7 @@ function downloadCsv(bench: Workbench) {
 
 const number = (value: number | null) => value === null ? '—' : Math.abs(value) >= 1e15 || (value !== 0 && Math.abs(value) < 1e-6) ? value.toExponential(4) : value.toLocaleString(undefined, { maximumFractionDigits: 6 })
 
-export function SelectionBar({ bench }: { bench: Workbench }) {
+export function SelectionBar({ bench, onFill, onCopy }: { bench: Workbench; onFill: (direction: 'down' | 'right') => void; onCopy: (mode: 'values' | 'formulas') => void }) {
   const { workbook, selection } = bench
   const sheet = workbook && selection ? findSheet(workbook, selection.sheet) : null
   const [more, setMore] = useState(false)
@@ -190,15 +177,16 @@ export function SelectionBar({ bench }: { bench: Workbench }) {
       {multi && <button type="button" className="xw-link" onClick={() => setMore(value => !value)} aria-expanded={more}><Sigma size={13}/> {more ? 'Fewer' : 'More'} stats</button>}
     </span>
     <span className="xw-row">
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => fillSelection(bench, 'down')} disabled={area.r1 === area.r2} title="Copy the top row's formulas down the selection, adjusting relative references (Ctrl+D)"><ArrowDownToLine size={15}/> Fill down</button>
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => fillSelection(bench, 'right')} disabled={area.c1 === area.c2} title="Copy the left column's formulas across the selection (Ctrl+R)"><ArrowRightToLine size={15}/> Fill right</button>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => onFill('down')} title="Copy the top row down the selection; formulas adjust (Ctrl+D)"><ArrowDownToLine size={15}/> Fill down</button>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => onFill('right')} title="Copy the left column across the selection (Ctrl+R)"><ArrowRightToLine size={15}/> Fill right</button>
       <details className="xw-menu">
         <summary className="adm-btn adm-btn-ghost xw-btn-sm"><ClipboardCopy size={15}/> Copy / export</summary>
         <div className="xw-menu-list" role="menu">
-          <button type="button" role="menuitem" onClick={event => { close(event); void copySelection(bench, 'values') }}>Copy values (Ctrl+C)</button>
-          <button type="button" role="menuitem" onClick={event => { close(event); void copySelection(bench, 'formulas') }}>Copy with formulas</button>
+          <button type="button" role="menuitem" onClick={event => { close(event); onCopy('values') }}>Copy values (Ctrl+C)</button>
+          <button type="button" role="menuitem" onClick={event => { close(event); onCopy('formulas') }}>Copy with formulas</button>
           <button type="button" role="menuitem" onClick={event => { close(event); void copySelection(bench, 'markdown') }}>Copy as a Markdown table</button>
           <button type="button" role="menuitem" onClick={event => { close(event); downloadCsv(bench) }}><FileDown size={14}/> Download as .csv</button>
+          <button type="button" role="menuitem" onClick={event => { close(event); downloadJson(bench) }}><FileDown size={14}/> Download as .json (first row as names)</button>
           <button type="button" role="menuitem" onClick={event => { close(event); valuesOnly(bench) }}><Eraser size={14}/> Turn formulas into values</button>
           <p className="xw-muted">Shown values, as formatted in the grid.</p>
         </div>
