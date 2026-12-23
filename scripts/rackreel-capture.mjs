@@ -1,0 +1,145 @@
+/**
+ * Rack & Reel look check: loads the page on the real GPU, stands the camera at fixed spots (the lake, the woods, the
+ * cabin, each animal, fish, the rides and the hunter up close) and saves a picture and the frame time of each.
+ *
+ *   node scripts/rackreel-capture.mjs <outDir> [spot,spot] [quality] [extra query]
+ *
+ * Run `node scripts/rackreel-dev.mjs` first (or set RACKREEL_URL to a built page).
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright'
+
+const outDir = resolve(process.argv[2] ?? 'captures')
+const only = (process.argv[3] ?? '').split(',').filter(Boolean)
+const quality = process.argv[4] || 'ultra'
+const extra = process.argv[5] ? `&${process.argv[5]}` : ''
+const url = process.env.RACKREEL_URL ?? 'http://127.0.0.1:3310/rackreel/index.html'
+mkdirSync(outDir, { recursive: true })
+
+/** Each spot runs in the page with `t` (helpers) and returns `[eye, target]`. */
+const SPOTS = {
+  lake: (t) => { const d = t.dock(); return [t.off(d.start, -3, 2.3, 1.2, d.yaw), t.off(d.end, 30, 0.5, 6, d.yaw)] },
+  shore: (t) => { const d = t.dock(); return [t.off(d.start, 1, 1.5, -7, d.yaw), t.off(d.start, 9, 0, -13, d.yaw)] },
+  dock: (t) => { const d = t.dock(); return [t.off(d.start, 2, 1.9, 0.2, d.yaw), t.off(d.end, 3, 0.6, 0.5, d.yaw)] },
+  cabin: (t) => { const c = t.game.cabin; return [t.off(c.root, 13, 2.6, 6, c.heading), t.off(c.root, 0, 2.0, 0, c.heading)] },
+  woods: (t) => { const p = t.woods(); return [t.up(p, 1.7), t.up(t.off(p, 12, 0, 0, 1), 2.4)] },
+  ground: (t) => { const p = t.woods(); return [t.up(p, 1.3), t.up(t.off(p, 2.4, 0, 0, 1), 0)] },
+  trunk: (t) => { const c = t.nearTree(); return [t.up({ x: c.x + c.r + 1.5, z: c.z + 0.6 }, 1.6), t.up(c, 1.5)] },
+  aerial: (t) => { const d = t.dock(); return [t.off(d.start, -40, 26, 14, d.yaw), t.off(d.end, 60, 0, 0, d.yaw)] },
+  buck: (t) => t.animal('whitetail', false, 3.6),
+  buckhead: (t) => t.animal('whitetail', false, 1.7, true),
+  doe: (t) => t.animal('whitetail', true, 3.4),
+  bear: (t) => t.animal('blackbear', false, 3.8),
+  hunter: (t) => t.person(2.9, 1.05),
+  face: (t) => t.person(0.75, 1.62),
+  back: (t) => t.person(-2.6, 1.2),
+  utv: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.2, 1.7, 2.6, v.heading), t.off(v.root.position, 0, 0.7, 0, v.heading)] },
+  quad: (t) => { const v = t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV') ?? t.game.utvVehicle; return [t.off(v.root.position, 2.4, 1.4, 1.9, v.heading), t.off(v.root.position, 0, 0.6, 0, v.heading)] },
+  boat: (t) => { const v = t.game.boat; return [t.off(v.root.position, 4.2, 2.1, 3.6, v.heading), t.off(v.root.position, 0, 0.5, 0, v.heading)] },
+  fish: (t) => t.fish(['fish-muskie', 'fish-walleye', 'fish-smallmouth', 'fish-perch']),
+}
+const names = Object.keys(SPOTS).filter((n) => !only.length || only.includes(n))
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'] })
+const page = await browser.newPage({ viewport: { width: Number(process.env.WIDTH ?? 1600), height: Number(process.env.HEIGHT ?? 900) } })
+await page.addInitScript((q) => localStorage.setItem('tl-rackreel-graphics', JSON.stringify({ quality: q, shadows: q !== 'low' })), quality)
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 1500)) })
+const began = Date.now()
+await page.goto(`${url}?quality=${quality}&res=native${extra}`, { waitUntil: 'load' })
+await page.waitForFunction(() => document.getElementById('start') && !document.getElementById('start').hidden, null, { timeout: 30000, polling: 200 }).catch((e) => errors.push(String(e)))
+if (errors.length && !(await page.evaluate(() => window.__rackreel?.lighting && !document.getElementById('start').hidden))) {
+  console.log('did not start:\n' + [...new Set(errors)].slice(0, 6).join('\n'))
+  await browser.close()
+  process.exit(1)
+}
+const loadMs = Date.now() - began
+await page.addStyleTag({ content: 'body > *:not(#scene):not(canvas){visibility:hidden!important}' })
+await page.evaluate(() => {
+  const game = window.__rackreel
+  const h = game.host()
+  const V = h.player.constructor
+  const ground = (x, z) => game.terrain.heightAt(x, z)
+  const t = {
+    game, V, ground,
+    up: (p, y) => new V(p.x, ground(p.x, p.z) + y, p.z),
+    off: (p, f, y, s, yaw) => { const x = p.x + Math.sin(yaw) * f + Math.cos(yaw) * s, z = p.z + Math.cos(yaw) * f - Math.sin(yaw) * s; return new V(x, Math.max(ground(x, z), p.y ?? 0, 0) + y, z) },
+    dock: () => { const m = h.ctx.scene.getMeshByName('dock'); const end = game.dockEnd; const start = new V(2 * m.position.x - end.x, 0, 2 * m.position.z - end.z); return { start, end, yaw: Math.atan2(end.x - start.x, end.z - start.z) } },
+    trees: () => game.foliage.colliders.filter((c) => c.r < 0.6 && Math.hypot(c.x - game.cabin.root.x, c.z - game.cabin.root.z) < 140),
+    nearTree: () => t.trees().sort((a, b) => Math.hypot(a.x - game.cabin.root.x, a.z - game.cabin.root.z) - Math.hypot(b.x - game.cabin.root.x, b.z - game.cabin.root.z))[6],
+    woods: () => { const c = t.trees()[Math.floor(t.trees().length / 2)]; return { x: c.x + 2.2, z: c.z + 1.4 } },
+    stage: () => { const c = game.cabin; return t.off(c.root, 15, 0, -9, c.heading) },
+    clear: () => { for (const a of [...game.wildlife.animals]) game.wildlife.remove(a) },
+    animal: (species, doe, dist, head) => {
+      t.clear()
+      const at = t.stage(); at.y = ground(at.x, at.z)
+      const spec = game.loot.createSpecimen(species)
+      if (species === 'whitetail' && !doe) Object.assign(spec, { value: 165, weightLb: 210 })
+      const id = { whitetail: 'deer', blackbear: 'bear' }[species]
+      const template = [...new Set(Object.values(game.constructor.prototype.__species ?? {}))][0] ?? t.species[species]
+      const a = game.wildlife.spawn(template, at, doe, spec)
+      a.heading = a.desired = game.cabin.heading + 0.4
+      a.state = 'alert'; a.stateTime = 1e6
+      t.held = a
+      const y = head ? 1.62 * a.scale : 0.95 * a.scale
+      const eye = t.off(at, head ? dist * 0.9 + 0.7 : dist * 0.55, 0, head ? dist * 0.6 : dist * 0.95, a.heading)
+      const target = head ? t.off(at, 0.85 * a.scale, 0, 0, a.heading) : at.clone()
+      return [new V(eye.x, at.y + y + 0.25, eye.z), new V(target.x, at.y + y, target.z)]
+    },
+    person: (dist, y) => {
+      const at = t.stage(); at.y = ground(at.x, at.z)
+      const yaw = game.cabin.heading + 0.5
+      h.teleport(at, yaw)
+      const eye = t.off(at, dist, 0, dist * 0.25, yaw)
+      return [new V(eye.x, at.y + y + 0.1, eye.z), new V(at.x, at.y + y, at.z)]
+    },
+    fish: (list) => {
+      const at = t.stage()
+      t.fishRigs = list.map((name, i) => {
+        const rig = t.instantiate(game.models.get(name), null, h.ctx.scene, (m) => h.ctx.registerDynamic(m))
+        rig.root.position.set(at.x, ground(at.x, at.z) + 1.75 - i * 0.36, at.z)
+        rig.root.rotation.y = game.cabin.heading + Math.PI / 2
+        return rig
+      })
+      const eye = t.off(at, 1.9, 0, 0.25, game.cabin.heading)
+      return [new V(eye.x, ground(at.x, at.z) + 1.3, eye.z), new V(at.x, ground(at.x, at.z) + 1.2, at.z)]
+    },
+  }
+  window.__t = t
+})
+if (!process.env.RACKREEL_URL) {
+  await page.evaluate(async () => {
+    const [loot, lib] = await Promise.all([import('/rackreel/systems/LootTableManager.ts'), import('/rackreel/core/ModelLibrary.ts')])
+    window.__t.species = loot.SPECIES_BY_ID
+    window.__t.instantiate = lib.instantiate
+  })
+}
+await page.evaluate(() => { const g = window.__rackreel; g.playing = true; g.wildlife.maintain = () => {} })
+const results = {}
+for (const name of names) {
+  try {
+    results[name] = await page.evaluate(async ({ source }) => {
+      const t = window.__t
+      const [eye, target] = (0, eval)(`(${source})`)(t)
+      const h = t.game.host()
+      h.setCameraShot({ eye, target })
+      h.ctx.camera.position.copyFrom(eye)
+      const frame = () => new Promise((r) => requestAnimationFrame(r))
+      for (let i = 0; i < 45; i++) { h.ctx.camera.position.copyFrom(eye); await frame() }
+      const times = []
+      let last = performance.now()
+      for (let i = 0; i < 24; i++) { await frame(); const now = performance.now(); times.push(now - last); last = now }
+      times.sort((a, b) => a - b)
+      return { ms: Math.round(times[12] * 10) / 10, gpu: h.ctx.engine.isWebGPU ? 'webgpu' : 'webgl2', active: h.ctx.scene.getActiveMeshes().length, textures: h.ctx.scene.textures.length }
+    }, { source: SPOTS[name].toString() })
+    await page.screenshot({ path: join(outDir, `${name}.jpg`), type: 'jpeg', quality: 88 })
+  } catch (e) {
+    results[name] = { error: String(e).slice(0, 300) }
+  }
+}
+await browser.close()
+const report = { loadMs, quality, results, errors: [...new Set(errors)].slice(0, 12) }
+writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1))
+console.log(JSON.stringify(report))

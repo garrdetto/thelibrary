@@ -12,11 +12,18 @@ import { FloatBatch, composeInstance, crownColor, hash, writeTint } from './Foli
 import type { GrassHole, Rgb, TreeKind } from './FoliagePlacement'
 import type { FoliageLook, FoliageMaterial, FoliageShading } from './FoliageShader'
 import { GrassField } from './GrassField'
+import { LAKE_LEVELS, LAKE_TREES, leafTint, speciesOf } from './LakeFlora'
+import type { LakeFlora } from './LakeFlora'
+import type { LakeTier } from './LakeTier'
+import { Woods } from './Woods'
+import type { Planting } from './Woods'
+import type { Stone } from './Lakefront'
 import { linkGeometry } from './SharedGeometry'
 import { HALF, HIGHWAY, Terrain, fbm, forestDensity, highwayCoord, lakeCoord, marshWeight, trailOffset } from './Terrain'
 
 export const STAND_SIZE = 128
-export const STANDS = Math.round((HALF * 2) / STAND_SIZE)
+const STANDS = Math.round((HALF * 2) / STAND_SIZE)
+const LAKE_SCATTER: Record<Scatter, readonly string[]> = { cattail: ['cattail'], fern: ['bracken'], rock: ['rock-a', 'rock-b', 'rock-c', 'rock-d'], log: ['log-a', 'stump-a'] }
 const SHADOW_STAND_RADIUS = 150
 const FLAGS = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
 const USE_OCCLUSION = FLAGS.get('occ') !== '0'
@@ -62,15 +69,22 @@ export class Foliage {
   private shadowStands = new Set<Stand>()
   private shadowsStale = true
   private primed = false
+  /** The standalone lake country's trees and scatter; host worlds plant in stands instead. */
+  readonly woods: Woods | null = null
+  private readonly lakeLook: boolean
+  private readonly lakeTrees: { matrices: FloatBatch; trunk: FloatBatch; crown: FloatBatch; model: string }[] = []
+  private readonly lakeProps: { matrices: FloatBatch; tints: FloatBatch; model: string; kind: Scatter }[] = []
   private readonly treeMatrices: Record<TreeKind, FloatBatch> = { pine: new FloatBatch(4096), hardwood: new FloatBatch(4096), birch: new FloatBatch(1024) }
   private readonly trunkTints: Record<TreeKind, FloatBatch> = { pine: new FloatBatch(1024), hardwood: new FloatBatch(1024), birch: new FloatBatch(256) }
   private readonly crownTints: Record<TreeKind, FloatBatch> = { pine: new FloatBatch(1024), hardwood: new FloatBatch(1024), birch: new FloatBatch(256) }
   private readonly scatterMatrices: Record<Scatter, FloatBatch> = { fern: new FloatBatch(4096), rock: new FloatBatch(256), log: new FloatBatch(256), cattail: new FloatBatch(4096) }
   private readonly scatterTints: Record<Scatter, FloatBatch> = { fern: new FloatBatch(1024), rock: new FloatBatch(16), log: new FloatBatch(16), cattail: new FloatBatch(1024) }
 
-  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading, private readonly lakeLook = false) {
+  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading, flora: LakeFlora | null = null) {
+    this.lakeLook = flora !== null
     for (let sj = 0; sj < STANDS; sj++) for (let si = 0; si < STANDS; si++) this.buildStand(si, sj)
-    this.grass = new GrassField(ctx, terrain, this.models.get('grass')!.parts.get('blades')!.mesh, shading, this.grassHoles, lakeLook)
+    if (flora) this.woods = this.plantWoods(flora)
+    this.grass = new GrassField(ctx, terrain, flora ? flora.mesh('turf', 'blades') : this.models.get('grass')!.parts.get('blades')!.mesh, shading, this.grassHoles, flora)
   }
 
   private clear(x: number, z: number, r: number): boolean {
@@ -127,22 +141,18 @@ export class Foliage {
         const kind: TreeKind = pick < 0.12 ? 'birch' : zone + (pick - 0.5) * 0.5 > -0.05 ? 'pine' : 'hardwood'
         const scale = 0.72 + hash(cx, cz, 5) * 0.55
         const yaw = hash(cx, cz, 6) * Math.PI * 2
-        const matrices = this.treeMatrices[kind]
+        const model = this.lakeLook ? LAKE_TREES[kind][Math.floor(hash(cx, cz, 70) * LAKE_TREES[kind].length)] : ''
+        const grown = this.lakeLook ? this.treeBatch(model) : null
+        const matrices = grown?.matrices ?? this.treeMatrices[kind]
         const at = matrices.reserve(16)
         composeInstance(matrices.data, at, x, h - 0.15, z, yaw, scale, scale * (0.9 + hash(cx, cz, 9) * 0.25), scale, (hash(cx, cz, 7) - 0.5) * 0.06, (hash(cx, cz, 8) - 0.5) * 0.06)
         const phase = hash(cx, cz, 50)
-        const trunk = this.trunkTints[kind]
+        const trunk = grown?.trunk ?? this.trunkTints[kind]
         const trunkAt = trunk.reserve(4)
         writeTint(trunk.data, trunkAt, WHITE, cx, cz, 31, 0.14, phase)
-        const crown = this.crownTints[kind]
+        const crown = grown?.crown ?? this.crownTints[kind]
         const crownAt = crown.reserve(4)
-        writeTint(crown.data, crownAt, crownColor(kind, cx, cz), cx, cz, 41, kind === 'pine' ? 0.16 : 0.12, phase)
-        if (this.lakeLook) {
-          const warmth = hash(cx, cz, 65) - 0.5
-          crown.data[crownAt] *= 1 + warmth * 0.32
-          crown.data[crownAt + 1] *= 1 - warmth * 0.16
-          crown.data[crownAt + 2] *= 1 - warmth * 0.26
-        }
+        writeTint(crown.data, crownAt, this.lakeLook ? leafTint(speciesOf(model), cx, cz) : crownColor(kind, cx, cz), cx, cz, 41, kind === 'pine' ? 0.16 : 0.12, phase)
         const r = (kind === 'birch' ? 0.25 : kind === 'pine' ? 0.34 : 0.42) * scale + 0.25
         this.colliders.push({ x, z, r, min: new Vector3(x - r, h - 1, z - r), max: new Vector3(x + r, h + 12, z + r) })
       }
@@ -176,6 +186,7 @@ export class Foliage {
         }
       }
     }
+    if (this.lakeLook) return
     const node = new TransformNode(`stand_${si}_${sj}`, this.ctx.scene)
     const stand: Stand = { node, center: new Vector3(x0 + STAND_SIZE / 2, 0, z0 + STAND_SIZE / 2), half: STAND_SIZE / 2, casters: [], meshes: [] }
     for (const kind of TREE_KINDS) {
@@ -195,6 +206,59 @@ export class Foliage {
       if (!swaying) stand.casters.push(mesh)
     }
     this.stands.push(stand)
+  }
+
+  private treeBatch(model: string) {
+    let batch = this.lakeTrees.find((b) => b.model === model)
+    if (!batch) this.lakeTrees.push((batch = { model, matrices: new FloatBatch(1024), trunk: new FloatBatch(256), crown: new FloatBatch(256) }))
+    return batch
+  }
+
+  private plantWoods(flora: LakeFlora): Woods {
+    const plantings: Planting[] = this.lakeTrees.map((batch) => {
+      const species = speciesOf(batch.model)
+      const sway = TREE_SWAY[species === 'fir' ? 'pine' : species === 'birch' ? 'birch' : 'hardwood']
+      const levels = (part: string) => LAKE_LEVELS.map((level) => flora.mesh(batch.model + level, part))
+      const bark = flora.plant(`${species}-bark`, `${species}-bark`, { ...sway, solid: true })
+      const leaves = flora.plant(`${species}-leaves`, `${species}-leaves`, { ...sway, flutter: species === 'fir' ? 0.015 : 0.05, twoSided: true, volume: true, translucency: species === 'fir' ? 0.16 : 0.5 })
+      return {
+        name: batch.model, matrices: batch.matrices.toArray(), steps: [115, 310, 1400], shadow: 1,
+        parts: [{ name: 'trunk', meshes: levels('trunk'), material: bark, tints: batch.trunk.toArray() }, { name: 'crown', meshes: levels('crown'), material: leaves, tints: batch.crown.toArray() }],
+      }
+    })
+    for (const batch of this.lakeProps) {
+      const sways = batch.kind === 'fern' || batch.kind === 'cattail'
+      const [model, part] = SCATTER_PARTS[batch.kind]
+      const mesh = batch.kind === 'cattail' ? this.models.get(model)!.parts.get(part)!.mesh : flora.mesh(batch.model, batch.kind === 'fern' ? 'fronds' : part)
+      const material = batch.kind === 'fern'
+        ? flora.plant('bracken', 'frond', { threshold: 0.04, range: 0.7, sway: 0.08, speed: 1.6, ripple: 0.3, flutter: 0.008, twoSided: true, volume: true, translucency: 0.45 })
+        : this.scatterMaterial(batch.kind, mesh)
+      plantings.push({ name: batch.model, matrices: batch.matrices.toArray(), steps: [SCATTER_CUTOFF[batch.kind]], shadow: sways ? -1 : 0, parts: [{ name: batch.kind, meshes: [mesh], material, tints: sways ? batch.tints.toArray() : null }] })
+    }
+    const woods = new Woods(this.ctx.scene, plantings, 240)
+    this.shading.lightProbe ??= woods.casters[0]
+    return woods
+  }
+
+  /** Scanned cobbles along the shore (`Lakefront.ts`). */
+  layStones(flora: LakeFlora, stones: readonly Stone[]): void {
+    LAKE_SCATTER.rock.forEach((model, k) => {
+      const own = stones.filter((_, i) => i % LAKE_SCATTER.rock.length === k)
+      const mesh = flora.mesh(model, 'rock')
+      const size = mesh.getBoundingInfo().boundingBox.extendSize
+      const matrices = new Float32Array(own.length * 16)
+      own.forEach((stone, i) => {
+        const scale = stone.size / (2 * Math.max(size.x, size.z))
+        composeInstance(matrices, i * 16, stone.x, stone.y, stone.z, stone.yaw, scale, scale * 0.8, scale)
+      })
+      this.woods!.plant({ name: `cobble-${k}`, matrices, steps: [95], shadow: -1, parts: [{ name: 'rock', meshes: [mesh], material: mesh.material!, tints: null }] })
+    })
+  }
+
+  /** The lake country's detail for a Graphics preset: how far each tree model and the shadows reach. */
+  setTier(tier: LakeTier): void {
+    this.woods?.setSteps((name) => /^(fir|maple|oak|birch)-/.test(name), tier.trees)
+    this.woods?.setReach(tier.shadowReach)
   }
 
   /**
@@ -280,6 +344,17 @@ export class Foliage {
   }
 
   private scatter(kind: Scatter, cx: number, cz: number, x: number, y: number, z: number, yaw: number, scale: number, sy = scale): void {
+    if (this.lakeLook) {
+      const choices = LAKE_SCATTER[kind]
+      const model = choices[Math.floor(hash(cx, cz, 72) * choices.length)]
+      let batch = this.lakeProps.find((b) => b.model === model)
+      if (!batch) this.lakeProps.push((batch = { model, kind, matrices: new FloatBatch(1024), tints: new FloatBatch(256) }))
+      const at = batch.matrices.reserve(16)
+      composeInstance(batch.matrices.data, at, x, y, z, yaw, scale, sy, scale)
+      const tintAt = batch.tints.reserve(4)
+      writeTint(batch.tints.data, tintAt, WHITE, cx, cz, kind === 'cattail' ? 71 : 61, 0.2, hash(cx, cz, 60))
+      return
+    }
     const matrices = this.scatterMatrices[kind]
     const at = matrices.reserve(16)
     composeInstance(matrices.data, at, x, y, z, yaw, scale, sy, scale)
@@ -365,6 +440,7 @@ export class Foliage {
         for (const mesh of stands[i].casters) fixed.push(mesh)
       }
       if (hosted) for (const mesh of hosted) fixed.push(mesh)
+      if (this.woods) fixed.push(...this.woods.casters)
       layers.setFixed(fixed)
     }
     layers.setMoving(moving)
@@ -381,6 +457,7 @@ export class Foliage {
       stand.node.dispose()
     }
     this.stands.length = 0
+    this.woods?.dispose()
     this.shadowStands.clear()
   }
 }
