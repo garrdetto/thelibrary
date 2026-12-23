@@ -3,6 +3,7 @@ stood on the ground, and written as `.rrm` with a baked ground shade. The scans'
 
   blender -b --factory-startup -P scripts/rackreel/props.py -- <scans dir> <models dir>
 """
+import gzip
 import json
 import math
 import os
@@ -41,7 +42,7 @@ def write(path, part, positions, normals, colors, uvs, indices):
     header = json.dumps({'parts': [{'name': part, 'pivot': [0, 0, 0], 'vertices': n, 'indices': len(indices), 'wide': wide, 'offset': 0, 'bytes': len(data), 'uv': True, 'material': 'scan'}]})
     header += ' ' * (-len(header) % 4)
     with open(path, 'wb') as f:
-        f.write(b'RRM1' + struct.pack('<I', len(header)) + header.encode() + data)
+        f.write(gzip.compress(b'RRM1' + struct.pack('<I', len(header)) + header.encode() + data, 9, mtime=0))
 
 
 for name, (scan, suffix, budget, size, sink) in PROPS.items():

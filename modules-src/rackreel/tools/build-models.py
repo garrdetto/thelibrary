@@ -1,5 +1,6 @@
 import bpy
 import bmesh
+import gzip
 import json
 import math
 import os
@@ -317,11 +318,7 @@ def write_model(model):
         hj += b' '
     path = os.path.join(OUT, model.name + '.rrm')
     with open(path, 'wb') as f:
-        f.write(b'RRM1')
-        f.write(struct.pack('<I', len(hj)))
-        f.write(hj)
-        for b in blobs:
-            f.write(b)
+        f.write(gzip.compress(b'RRM1' + struct.pack('<I', len(hj)) + hj + b''.join(blobs), 9, mtime=0))
     tris = sum(p['indices'] for p in header['parts']) // 3
     print('wrote %s  parts=%d  tris=%d  bytes=%d' % (model.name, len(header['parts']), tris, os.path.getsize(path)))
     if PREVIEW:

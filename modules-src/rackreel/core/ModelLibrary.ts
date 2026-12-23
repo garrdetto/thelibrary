@@ -55,14 +55,24 @@ interface PartHeader {
 
 const BASE = new URL('./rackreel/models/', location.href.replace(/[^/]*$/, '')).href
 
+/** Raise it whenever a model file changes together with the code that reads it: browsers keep these files for a day. */
+const MODELS_VERSION = 2
+
 export function modelFileUrl(file: string): string {
-  return `${BASE}${file}`
+  return `${BASE}${file}?v=${MODELS_VERSION}`
+}
+
+/** Model files are gzipped on disk; a server or an older cached copy may hand them over already unpacked. */
+export async function unpacked(file: ArrayBuffer): Promise<ArrayBuffer> {
+  const start = new Uint8Array(file, 0, 2)
+  if (start[0] !== 0x1f || start[1] !== 0x8b) return file
+  return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
 
 export async function loadModel(scene: Scene, name: ModelName, material: (model: ModelName, part: string, tag: string) => Material): Promise<ModelTemplate> {
-  const response = await fetch(`${BASE}${name}.rrm`)
+  const response = await fetch(modelFileUrl(`${name}.rrm`))
   if (!response.ok) throw new Error(`Missing model ${name}`)
-  const buffer = await response.arrayBuffer()
+  const buffer = await unpacked(await response.arrayBuffer())
   const view = new DataView(buffer)
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3))
   if (magic !== 'RRM1') throw new Error(`Bad model ${name}`)

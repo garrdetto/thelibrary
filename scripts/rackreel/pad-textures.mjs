@@ -4,6 +4,7 @@
  *   node scripts/rackreel/pad-textures.mjs deer bear fish-perch
  */
 import { readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import sharp from 'sharp'
 
 const dir = 'public/modules/rackreel/models'
@@ -11,7 +12,7 @@ const align = (n) => Math.ceil(n / 4) * 4
 
 /** [uvs, indices] of every part in `model` that wears `tex:<name>`. */
 export function islands(model, name) {
-  const file = readFileSync(model)
+  const raw = readFileSync(model), file = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw
   const skinned = model.endsWith('.rrs')
   const length = file.readUInt32LE(4)
   const { parts } = JSON.parse(file.subarray(8, 8 + length).toString('utf8'))
