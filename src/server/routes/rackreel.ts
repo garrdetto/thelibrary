@@ -6,6 +6,8 @@ import { ensureRackreelTables, loadCategoryBoard, loadRackreelProfile, loadRecor
 import { adjustSharedWallet } from '../shared-wallet.js'
 import { canResetRecords } from '../records.js'
 import { CATEGORY_BY_ID } from '../../../modules-src/rackreel/shared/Records'
+import { APPEARANCE_VERSION, LAKE_APPEARANCE_VERSION } from '../../../modules-src/rackreel/shared/Appearance'
+import { PERSON_PICKS, PERSON_SLIDERS } from '../../../modules-src/rackreel/shared/PersonLook'
 import { ITEM_BY_ID, applyEvent, applyPlaytime, createCharacter, equip, eventCooldown, makeover, purchase, resetCharacter } from '../../../modules-src/rackreel/shared/Economy'
 import type { GameEvent, Profile, Slot } from '../../../modules-src/rackreel/shared/Economy'
 import { RECORD_BOOK_SEED, SPECIES_BY_ID, classify } from '../../../modules-src/rackreel/systems/LootTableManager'
@@ -16,8 +18,9 @@ const speciesIds = Object.keys(SPECIES_BY_ID) as [SpeciesId, ...SpeciesId[]]
 
 const seedSchema = z.number().int().min(0).max(2147483647).default(0)
 const slider = z.number().finite().min(-1).max(1)
+const personSchema = z.object({ ...Object.fromEntries(PERSON_PICKS.map((key) => [key, z.string().max(20)])), ...Object.fromEntries(PERSON_SLIDERS.map((key) => [key, slider])) })
 const appearanceSchema = z.object({
-  face: z.string().max(20), hair: z.string().max(20), beard: z.string().max(20),
+  face: z.string().max(20), hair: z.string().max(20), beard: z.string().max(20), style: z.string().max(20).optional(), person: personSchema.optional(),
   jaw: slider, chin: slider, nose: slider, brow: slider, cheeks: slider, height: slider, build: slider, shoulders: slider,
 })
 
@@ -111,6 +114,7 @@ export async function rackreel(request: Request, env: Env) {
   const game = new URL(request.url).searchParams.get('game')
   const foxLake = game === 'foxlake'
   const key = profileKey(user.id, foxLake, game === 'tello')
+  const looks = game === null ? LAKE_APPEARANCE_VERSION : APPEARANCE_VERSION
   const input = actions.parse(await readJson(request, 2000))
   const now = Date.now()
   if (input.action === 'reset-records') {
@@ -164,10 +168,10 @@ export async function rackreel(request: Request, env: Env) {
     paid = applyPlaytime(profile, (now - updatedAt) / 60000)
   } else if (input.action === 'create-character') {
     if (profile.verified) throw new HttpError(400, 'Your character is already made. Change clothes at the cabin armoire.')
-    const error = createCharacter(profile, input.look, input.appearance)
+    const error = createCharacter(profile, input.look, input.appearance, looks)
     if (error) throw new HttpError(400, error)
   } else if (input.action === 'makeover') {
-    const error = makeover(profile, input.appearance, input.look)
+    const error = makeover(profile, input.appearance, input.look, looks)
     if (error) throw new HttpError(400, error)
   } else if (input.action === 'buy') {
     if (!ITEM_BY_ID[input.item]) throw new HttpError(400, 'That item is not in the catalog.')

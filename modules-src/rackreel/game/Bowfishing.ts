@@ -1,18 +1,22 @@
 /** Night carp bowfishing with Wisco Wild Man: his camp at the launch, the trip on his jon boat (he drives on autopilot, you shoot from the front deck), the bow, arrow and line, the carp drawn where refraction puts them, the fight, the tub and his cheering. */
+import { STEERING, steeringAngle } from '../systems/Steering'
+import { bendFish } from '../world/FishBend'
+import { bucketShape, coolerShape, globeShape, lanternShape } from '../world/PropShapes'
+import type { PropShape } from '../world/PropShapes'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { AvatarRig } from '../core/SkinnedModel'
+import type { HeadPaint } from './HeadPaint'
 import { PointLight } from '@babylonjs/core/Lights/pointLight'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { UniversalCamera } from '@babylonjs/core/Cameras/universalCamera'
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
-import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder'
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh'
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { EngineContext } from '../core/EngineSetup'
-import { instantiate, partMesh } from '../core/ModelLibrary'
+import { instantiate, partMesh, shadeOf } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
 import type { Audio } from '../systems/Audio'
 import { WILD_LINES, clipIdFor } from '../systems/Voice'
@@ -62,6 +66,9 @@ export interface BowfishingHost {
   announce(text: string): void
   /** The trip ended at the launch; the player stands at `at`. */
   tripEnded(at: Vector3, facing: number): void
+  /** Dresses the driver as one of the lake country's people, where the page has them. */
+  people?: (register: (mesh: AbstractMesh) => void) => AvatarRig
+  headPaint?: HeadPaint
   /** Tours run at any hour (Fox Lake shares one clock with everyone, so nobody can skip to dark). */
   anyHour?: boolean
 }
@@ -124,6 +131,9 @@ export interface BowInput {
   right: number
 }
 
+/** How bright the floodlights' lenses look when lit. */
+const LED_GLOW = 1.6
+
 export class Bowfishing {
   readonly launch: Launch
   aboard = false
@@ -168,6 +178,9 @@ export class Bowfishing {
   private handReady = false
   /** The shooter's feet on the deck, in boat space. */
   private readonly deckPos = new Vector3()
+  /** How far the wheel is turned, and its column. */
+  private helm = 0
+  private readonly column = new Vector3(...STEERING.bowboat.axis)
   private facing = 0
   /** How fast the shooter is walking on the deck (m/s), for the walk cycle and the party. */
   walkSpeed = 0
@@ -213,6 +226,7 @@ export class Bowfishing {
   private misses = 0
   private tubLines = 0
   private readonly voice: WildVoice
+  private readonly sight: AbstractMesh[]
   private followLift = 0
   private followDocked = true
 
@@ -231,12 +245,11 @@ export class Bowfishing {
     this.boatRoot = this.boatRig.root
     this.boatRoot.rotationQuaternion = Quaternion.Identity()
     this.prop = this.boatRig.joints.get('prop')
-    for (const m of this.boatRig.meshes) ctx.shadows.addShadowCaster(m)
-    this.wild = new WildMan(instantiate(models.get('wildman')!, null, scene, reg), scene)
+    for (const m of shadeOf(this.boatRig)) ctx.shadows.addShadowCaster(m)
+    this.wild = new WildMan(host.people?.((m) => ctx.registerDynamic(m)) ?? instantiate(models.get('wildman')!, null, scene, reg), scene, host.headPaint)
     this.wild.standLift = BOWBOAT.floor + 0.98 - BOWBOAT.driver.y
     this.wild.seatLift = BOWBOAT.seatTop + 0.98 - BOWBOAT.driver.y
     this.wild.onStomp = () => this.stomp()
-    for (const m of this.wild.meshes) ctx.shadows.addShadowCaster(m)
     scene.requireLightSorting = true
     this.flood = new PointLight('bow-flood', BOWBOAT.flood.clone(), scene)
     this.flood.parent = this.boatRoot
@@ -277,10 +290,16 @@ export class Bowfishing {
       rig.root.setEnabled(false)
       this.carpRigs.push(rig)
     }
-    this.flood.excludedMeshes = [...new Set([...this.boatRig.meshes, ...this.wild.meshes, ...host.player.meshes, ...this.bowRig.meshes].map((m) => ('sourceMesh' in m ? m.sourceMesh : m)))]
-    for (const m of mountBowSight(scene, this.bowRig.root)) this.flood.excludedMeshes.push(m)
+    this.sight = mountBowSight(scene, this.bowRig.root)
+    this.dressed()
     this.buildCamp()
     this.placeAtCamp()
+  }
+
+  /** People get new meshes when their look or clothes change: the floodlight behind them skips those too, and the driver's cast shadows. */
+  dressed(): void {
+    for (const m of this.wild.meshes) if (m.metadata?.castsShadow !== false) this.ctx.shadows.addShadowCaster(m)
+    this.flood.excludedMeshes = [...new Set([...this.boatRig.meshes, ...this.wild.meshes, ...this.host.player.meshes, ...this.bowRig.meshes].map((m) => ('sourceMesh' in m ? m.sourceMesh as AbstractMesh : m))), ...this.sight]
   }
 
   private buildCamp(): void {
@@ -288,29 +307,26 @@ export class Bowfishing {
     const { camp, shore } = this.launch
     const ground = this.host.terrain.heightAt(camp.x, camp.z)
     const face = Math.atan2(shore.x - camp.x, shore.z - camp.z)
-    const make = (mesh: Mesh, color: Color3, emissive = Color3.Black()) => {
-      const mat = new StandardMaterial(`${mesh.name}-mat`, scene)
-      mat.diffuseColor = color
-      mat.emissiveColor = emissive
-      mat.specularColor = new Color3(0.08, 0.08, 0.08)
-      mesh.material = mat
-      mesh.isPickable = false
-      mesh.receiveShadows = true
+    const gear = new StandardMaterial('rr-camp-gear', scene)
+    gear.specularColor = new Color3(0.03, 0.03, 0.03)
+    const glow = new StandardMaterial('wild-lantern-glow', scene)
+    glow.diffuseColor = new Color3(0.9, 0.75, 0.5)
+    glow.emissiveColor = new Color3(1, 0.72, 0.36)
+    glow.specularColor = Color3.Black()
+    const right = { x: Math.cos(face), z: -Math.sin(face) }
+    const place = (shape: PropShape, name: string, side: number, turn: number, material: StandardMaterial) => {
+      const mesh = shape.mesh(name, scene)
+      const x = camp.x + right.x * side, z = camp.z + right.z * side
+      mesh.position.set(x, side ? this.host.terrain.heightAt(x, z) - 0.006 : ground, z)
+      mesh.rotation.y = face + turn
+      mesh.material = material
       this.ctx.shadows.addShadowCaster(mesh)
       this.camp.push(mesh)
-      return mesh
     }
-    const right = { x: Math.cos(face), z: -Math.sin(face) }
-    const cooler = make(CreateBox('wild-cooler', { width: 0.62, height: 0.42, depth: 0.4 }, scene), new Color3(0.86, 0.86, 0.82))
-    cooler.position.set(camp.x, ground + 0.21, camp.z)
-    cooler.rotation.y = face
-    const lid = make(CreateBox('wild-cooler-lid', { width: 0.64, height: 0.06, depth: 0.42 }, scene), new Color3(0.14, 0.34, 0.6))
-    lid.position.set(camp.x, ground + 0.44, camp.z)
-    lid.rotation.y = face
-    const bucket = make(CreateCylinder('wild-bucket', { height: 0.37, diameterTop: 0.3, diameterBottom: 0.26, tessellation: 18 }, scene), new Color3(0.86, 0.42, 0.1))
-    bucket.position.set(camp.x + right.x * 0.65, this.host.terrain.heightAt(camp.x + right.x * 0.65, camp.z + right.z * 0.65) + 0.185, camp.z + right.z * 0.65)
-    const lantern = make(CreateCylinder('wild-lantern', { height: 0.22, diameter: 0.12, tessellation: 12 }, scene), new Color3(0.25, 0.2, 0.12), new Color3(1.0, 0.72, 0.32))
-    lantern.position.set(camp.x - right.x * 0.6, this.host.terrain.heightAt(camp.x - right.x * 0.6, camp.z - right.z * 0.6) + 0.11, camp.z - right.z * 0.6)
+    place(coolerShape(), 'wild-cooler', 0, 0, gear)
+    place(bucketShape(), 'wild-bucket', 0.65, 0.5, gear)
+    place(lanternShape(), 'wild-lantern', -0.6, 0.3, gear)
+    place(globeShape(), 'wild-lantern-globe', -0.6, 0.3, glow)
   }
 
   private placeAtCamp(): void {
@@ -662,11 +678,11 @@ export class Bowfishing {
         this.moveBoat(dt)
         const rgb = this.lights === 'off' ? [0, 0, 0] : LIGHT_COLORS[this.lights as Exclude<LightMode, 'off'>]
         const k = this.pilot.onPlane ? 0 : 1
-        this.host.ledMaterial.emissiveColor.set(rgb[0] * 0.7 * k + 0.02, rgb[1] * 0.7 * k + 0.02, rgb[2] * 0.7 * k + 0.02)
+        this.host.ledMaterial.emissiveColor.set(rgb[0] * LED_GLOW * k + 0.02, rgb[1] * LED_GLOW * k + 0.02, rgb[2] * LED_GLOW * k + 0.02)
         this.host.lighting.setLamp(this.worldPoint(BOWBOAT.flood), new Vector3(0, 1, 0), new Color3(rgb[0] * k, rgb[1] * k, rgb[2] * k), k > 0 && this.lights !== 'off')
         this.fx.update(dt, cam)
       } else this.idleBoat(dt)
-      this.wild.update(dt)
+      this.wild.update(dt, { root: this.boatRoot, steer: this.helm })
       this.chatter(dt)
       return
     }
@@ -713,7 +729,7 @@ export class Bowfishing {
     this.updateTub(dt)
     this.placeCarp()
     this.drawArrowAndLine(cam)
-    this.wild.update(dt)
+    this.wild.update(dt, { root: this.boatRoot, steer: this.helm })
     this.fx.update(dt, cam)
     this.host.audio.engine(true, Math.abs(p.speed) / 14, true)
     this.host.hud.setTub(this.tubCount, this.tubPounds)
@@ -787,6 +803,11 @@ export class Bowfishing {
     this.boatRoot.position.set(p.x, this.bob + p.lift, p.z)
     Quaternion.FromEulerAnglesToRef(-this.pitch + pitchBob, p.heading, this.roll + rollBob, this.boatRoot.rotationQuaternion!)
     if (this.prop) this.prop.rotation.z += p.speed * dt * 9
+    this.helm += (Math.max(-0.6, Math.min(0.6, turn * 0.9)) - this.helm) * Math.min(1, dt * 4)
+    const wheel = this.boatRig.joints.get('steering')
+    if (wheel) wheel.rotationQuaternion = Quaternion.RotationAxisToRef(this.column, steeringAngle(STEERING.bowboat, this.helm), wheel.rotationQuaternion ?? new Quaternion())
+    const motor = this.boatRig.joints.get('motor')
+    if (motor) motor.rotation.y = -this.helm * 0.5
     const world = this.boatRoot.computeWorldMatrix(true)
     if (p.speed > 0.6 && p.lift < 0.3) {
       this.wakeTimer -= dt
@@ -815,7 +836,7 @@ export class Bowfishing {
     this.deckLight.diffuse.copyFrom(color)
     this.flood.intensity = on ? FLOOD.intensity * k : 0
     this.deckLight.intensity = on ? FLOOD.deckIntensity * k : 0
-    this.host.ledMaterial.emissiveColor.copyFrom(color.scale(on ? 0.7 * k + 0.02 : 0.02))
+    this.host.ledMaterial.emissiveColor.copyFrom(color.scale(on ? LED_GLOW * k + 0.02 : 0.02))
     const pos = this.worldPoint(BOWBOAT.flood)
     this.host.lighting.setLamp(pos, new Vector3(0, 1, 0), color.scale(k), on && k > 0.05)
   }
@@ -1163,8 +1184,7 @@ export class Bowfishing {
       root.rotation.set(-0.9 + k * 0.9, l.carp.heading + k * 2.5, k * 3)
     }
     root.position.copyFrom(pos)
-    const tail = l.rig.joints.get('tail')
-    if (tail) tail.rotation.y = Math.sin(l.t * 24) * 0.45
+    bendFish(l.rig, Math.sin(l.t * 21) * 0.24, 0.07, l.t * 24)
     if (l.t >= 1.25) {
       this.landing = null
       this.finishLanding(l.carp, l.rig)
@@ -1214,13 +1234,15 @@ export class Bowfishing {
       this.tub[Math.floor(Math.random() * this.tub.length)].flop = 0.6
     }
     for (const f of this.tub) {
-      const tail = f.rig.joints.get('tail')
       if (f.flop > 0) {
         f.flop -= dt
         const k = Math.max(0, f.flop / 0.6)
         f.rig.root.rotation.x = Math.sin(f.flop * 28) * 0.35 * k
-        if (tail) tail.rotation.y = Math.sin(f.flop * 30) * 0.6 * k
-      } else if (tail) tail.rotation.y = Math.sin(this.clock * 1.3 + f.rig.root.position.x * 9) * 0.06
+        bendFish(f.rig, Math.sin(f.flop * 28 + 0.8) * 0.3 * k, 0.05 * k, f.flop * 30)
+      } else {
+        const still = this.clock * 1.3 + f.rig.root.position.x * 9
+        bendFish(f.rig, 0.06 * Math.sin(f.rig.root.position.x * 40) + Math.sin(still) * 0.012, 0.01, still)
+      }
     }
   }
 
@@ -1263,8 +1285,7 @@ export class Bowfishing {
       rig.root.position.set(c.x, -a, c.z)
       rig.root.rotation.set(-c.pitch, c.heading, 0)
       rig.root.scaling.set(scale, scale * Math.max(0.35, d > 0 ? a / d : 1), scale)
-      const tail = rig.joints.get('tail')
-      if (tail) tail.rotation.y = Math.sin(c.tail) * (c.mode === 'flee' || c.hooked ? 0.45 : 0.25)
+      bendFish(rig, 0, c.mode === 'flee' || c.hooked ? 0.12 : 0.065, c.tail)
     }
     if (seen.size !== carp.length) seen.forEach(this.retireCarp)
   }

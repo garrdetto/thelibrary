@@ -1,3 +1,4 @@
+import { STEERING, steeringAngle, type SteeredKind, type SteeringSpec } from './Steering'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -33,6 +34,9 @@ export interface DriveInput {
   /** Shift: a host world's helicopter descends (Life Sim). */
   down?: boolean
 }
+
+/** Metres a wheel moves up or down on its springs to follow the ground under it. */
+const WHEEL_TRAVEL = 0.055
 
 export const ATV_TUNING = {
   maxForward: 17,
@@ -100,12 +104,21 @@ const REST_SPEED = 0.25
 /** ...and its springs are moving slower than this (m/s). */
 const REST_BOUNCE = 0.01
 
+/** The wheel or bar a vehicle is steered with, if its model has one. */
+export function steeringOf(v: Vehicle): SteeringSpec | null {
+  const kind = v.rig.root.name.replace(/-rig$/, '')
+  return v.rig.joints.has('steering') && kind in STEERING ? STEERING[kind as SteeredKind] : null
+}
+
 export class VehicleController {
   mode: VehicleMode = 'NONE'
   active: Vehicle | null = null
   readonly vehicles: Vehicle[] = []
   /** Parked UTVs and quads that have settled: they skip the wheel ray-casts until someone climbs on or they are moved. */
   private readonly parked = new Set<Vehicle>()
+  private readonly lift = [0, 0, 0, 0]
+  private readonly restHeight = new WeakMap<TransformNode, number>()
+  private readonly column = new Vector3()
   private readonly wheelLocal = [
     { name: 'wheelFL', x: 0.62, z: 1.0 },
     { name: 'wheelFR', x: -0.62, z: 1.0 },
@@ -146,7 +159,7 @@ export class VehicleController {
     root.rotationQuaternion = new Quaternion()
     const vehicle: Vehicle = {
       kind, rig, root, position: position.clone(), heading, speed: 0, steer: 0, pitch: 0, roll: 0, vy: 0, slopeAngle: 0, wheelSpin: 0,
-      seat: kind === 'ATV' ? new Vector3(-0.35, 0.96, -0.28) : new Vector3(0.6, 1.16, -1.14),
+      seat: kind === 'ATV' ? new Vector3(-0.35, 0.96, -0.28) : new Vector3(0.6, 0.92, -1.14),
       exitSide: kind === 'ATV' ? new Vector3(-1.6, 0, 0) : new Vector3(2.1, 0, 0),
       clock: Math.random() * 10,
       occupied: false,
@@ -339,16 +352,21 @@ export class VehicleController {
     }
     v.position.set(nx, Math.max(v.position.y + v.vy * dt, targetY - 0.05), nz)
     if (v.position.y <= targetY - 0.049 && v.vy < 0) v.vy = 0
+    contacts.forEach((c, i) => { this.lift[i] = Math.max(-WHEEL_TRAVEL, Math.min(WHEEL_TRAVEL, c.y - (front + back) / 2 - (this.wheelLocal[i].z / T.wheelBase) * (front - back) - (this.wheelLocal[i].x / T.track) * (left - right))) })
     const k = Math.min(1, dt * 9)
     v.pitch += (targetPitch - v.pitch) * k
     v.roll += (targetRoll - v.roll) * k
     v.wheelSpin += (v.speed / T.wheelRadius) * dt
-    for (const w of this.wheelLocal) {
+    this.wheelLocal.forEach((w, i) => {
       const joint = v.rig.joints.get(w.name)
-      if (!joint) continue
+      if (!joint) return
+      let rest = this.restHeight.get(joint)
+      if (rest === undefined) this.restHeight.set(joint, (rest = joint.position.y))
+      joint.position.y += (rest + this.lift[i] - joint.position.y) * Math.min(1, dt * 18)
       joint.rotation.x = v.wheelSpin
       joint.rotation.y = w.z > 0 ? v.steer : 0
-    }
+    })
+    this.turnWheel(v)
   }
 
   private updateBoat(v: Vehicle, dt: number, input: DriveInput): void {
@@ -389,6 +407,16 @@ export class VehicleController {
     v.roll += (targetRoll - v.roll) * Math.min(1, dt * 3)
     const motor = v.rig.joints.get('motor')
     if (motor) motor.rotation.y = -v.steer * 0.45
+    const prop = v.rig.joints.get('prop')
+    if (prop) prop.rotation.z += (v.speed * 3 + input.throttle * 14) * dt
+    this.turnWheel(v)
+  }
+
+  private turnWheel(v: Vehicle): void {
+    const joint = v.rig.joints.get('steering')
+    const spec = steeringOf(v)
+    if (!joint || !spec) return
+    joint.rotationQuaternion = Quaternion.RotationAxisToRef(this.column.set(spec.axis[0], spec.axis[1], spec.axis[2]), steeringAngle(spec, v.steer), joint.rotationQuaternion ?? new Quaternion())
   }
 
   private applyTransform(v: Vehicle): void {

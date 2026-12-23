@@ -4,7 +4,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { disposeSkinned } from '../core/SkinnedModel'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { buildHair, hairMaterial, placeHair, scalpSource } from './Hair'
-import { bodyScale, sameAppearance } from '../shared/Appearance'
+import { bodyScale, personOf, sameAppearance } from '../shared/Appearance'
 import type { Appearance } from '../shared/Appearance'
 import { isNeutral, shapeFace } from '../systems/FaceShape'
 import type { HeadPaint } from './HeadPaint'
@@ -51,6 +51,11 @@ export const ELBOW_POLES = {
  */
 export const SIDE_ON = { aim: { hips: 0.3, torso: 0.52 }, draw: { hips: 0.45, torso: 0.8 } } as const
 
+/** How far the right and left hands close on what they hold. */
+const GRIP: Record<AvatarHands, readonly [right: number, left: number]> = {
+  rod: [0.95, 0.22], fish: [0.95, 0.85], cast: [0.95, 0.9], reel: [0.95, 0.85], rifle: [0.85, 0.62], aim: [0.85, 0.62], wheel: [0.9, 0.9], free: [0.2, 0.2], bow: [0.7, 0.9], draw: [0.85, 0.9],
+}
+
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const IDENTITY = Quaternion.Identity()
 const ARM_JOINTS = ['upperArmL', 'foreArmL', 'upperArmR', 'foreArmR'] as const
@@ -67,6 +72,10 @@ export class Avatar {
   private crouchBlend = 0
   private castSnap = 0
   private readonly hipBase: number
+  /** Shoulders over hips compared with the old hunter's. */
+  private rise = 0
+  /** Called when the body or its shoes change, so gear in the hands can be placed again. */
+  onFit: (() => void) | null = null
   private readonly reachWeight = { L: 0, R: 0 }
   private solvedThisFrame = false
   private readonly ikQuat = new Map<TransformNode, Quaternion>()
@@ -77,7 +86,7 @@ export class Avatar {
   private readonly chain: TransformNode[] = []
   private wearKey = ''
   private readonly skin: SkinRig | null
-  private readonly arms: Record<'L' | 'R', ArmChain>
+  private arms: Record<'L' | 'R', ArmChain>
   private readonly gaits: GaitSet | null = null
   private readonly mix = createGaitMix()
   private readonly clipPose = createPose(0)
@@ -88,6 +97,7 @@ export class Avatar {
   private readonly clipQuat = new Quaternion()
   private readonly hipRest = new Vector3()
   private gaitPhase = 0
+  private readonly grip = { L: 0.2, R: 0.2 }
   private idleClock = 0
   private backBlend = 0
   private look: Appearance | null = null
@@ -105,6 +115,8 @@ export class Avatar {
   /** The ground's height under a point, so a foot on a slope rises with it (never lower than the root's own level). */
   groundAt: ((x: number, z: number) => number) | null = null
   private hairTurn = 0
+  /** Changes a skinned body's pose (through `turns`) after it is worked out and before it is applied. */
+  overlay: ((dt: number) => void) | null = null
 
   constructor(readonly rig: AvatarRig) {
     this.root = rig.root
@@ -138,6 +150,17 @@ export class Avatar {
         this.composed.push(new Quaternion())
         this.jointIndex.set(node, i)
       })
+      const person = this.skin.person
+      if (person) {
+        person.onFit = (fit) => {
+          this.arms = fit.arms
+          this.tall = fit.hip / HIP_HEIGHT
+          this.rise = fit.rise
+          const { toe, ankle } = fit.soles
+          this.soles = [[this.j.toeL, toe], [this.j.toeR, toe], [this.j.footL, ankle], [this.j.footR, ankle]]
+          this.onFit?.()
+        }
+      }
     }
   }
 
@@ -149,6 +172,12 @@ export class Avatar {
   /** The forearm that holds the bow (the hunter's left). */
   get leftHand(): TransformNode {
     return this.j.foreArmR
+  }
+
+  /** This frame's hand-written turns of a joint, for `overlay`. */
+  turns(name: string): Vector3 | undefined {
+    const node = this.j[name]
+    return node && this.fk.get(node)
   }
 
   joint(name: string): TransformNode | undefined {
@@ -165,7 +194,7 @@ export class Avatar {
 
   /** How far the hips have dropped or bobbed from standing height this frame. */
   get hipDrop(): number {
-    return this.j.hips.position.y - this.hipBase
+    return this.j.hips.position.y - this.hipBase + this.rise
   }
 
   setOutfit(wear: string[]): void {
@@ -190,6 +219,7 @@ export class Avatar {
   }
 
   setVisible(visible: boolean): void {
+    if (this.skin?.person) this.skin.person.visible = visible
     for (const m of this.meshes) m.isVisible = visible
   }
 
@@ -202,7 +232,11 @@ export class Avatar {
     const skin = this.skin
     if (!skin || (this.look && sameAppearance(this.look, a))) return
     const before = this.look
-    this.look = { ...a }
+    this.look = { ...a, ...(a.person && { person: { ...a.person } }) }
+    if (skin.person) {
+      skin.person.setLook(personOf(a))
+      return
+    }
     const size = bodyScale(a)
     this.tall = size.height
     this.j.hips.scaling.set(size.height * size.build, size.height, size.height * size.build)
@@ -486,6 +520,11 @@ export class Avatar {
       default:
         if (skin && pose.stance === 'stand') {
           for (const name of ARM_JOINTS) set(j[name], 0)
+        } else if (skin?.person && pose.stance === 'sit') {
+          set(j['upperArm' + R], -0.42, 0, 0.12)
+          set(j['foreArm' + R], -0.85, -0.12)
+          set(j['upperArm' + Lh], -0.42, 0, -0.12)
+          set(j['foreArm' + Lh], -0.85, 0.12)
         } else {
           set(j['upperArm' + R], armSwing(R), 0, 0.06)
           set(j['foreArm' + R], -0.2 - Math.max(0, -armSwing(R)) * 0.6)
@@ -497,7 +536,10 @@ export class Avatar {
   }
 
   private applyPose(dt: number, pose: AvatarPose): void {
-    if (this.skin) this.applySkinned(dt, pose, this.skin)
+    if (this.skin) {
+      this.overlay?.(dt)
+      this.applySkinned(dt, pose, this.skin)
+    }
     else this.applyFk()
   }
 
@@ -509,7 +551,7 @@ export class Avatar {
   private applySkinned(dt: number, pose: AvatarPose, skin: SkinRig): void {
     const standing = pose.stance === 'stand'
     this.backBlend += ((pose.backing ? 1 : 0) - this.backBlend) * Math.min(1, dt * 6)
-    const mix = gaitMix(standing ? pose.speed : 0, this.crouchBlend, this.backBlend, this.gaits!, this.mix)
+    const mix = gaitMix(standing ? pose.speed / (skin.person ? this.tall : 1) : 0, this.crouchBlend, this.backBlend, this.gaits!, this.mix)
     this.gaitPhase = stepPhase(this.gaitPhase, mix, dt)
     this.idleClock += dt
     const clips = skin.clips
@@ -554,6 +596,11 @@ export class Avatar {
     const hw = this.clipWeight[0]
     if (posed) hips.position.set(lerp(this.hipRest.x, blend.hips[0], hw), lerp(this.hipRest.y, blend.hips[1] * this.tall, hw), lerp(this.hipRest.z, blend.hips[2], hw))
     else hips.position.copyFrom(this.hipRest)
+    if (skin.person) {
+      this.grip.L = GRIP[pose.stance === 'climb' ? 'wheel' : pose.hands][0]
+      this.grip.R = GRIP[pose.stance === 'climb' ? 'wheel' : pose.hands][1]
+      skin.person.animate(dt, this.grip)
+    }
     this.plantFeet(dt, standing)
   }
 
@@ -575,7 +622,7 @@ export class Avatar {
     this.refresh(this.j.toeL)
     this.refresh(this.j.toeR)
     const base = this.root.getAbsolutePosition().y
-    const scale = this.tall
+    const scale = this.skin?.person ? 1 : this.tall
     let low = Infinity
     const hipRest = this.hipRest.y
     for (const [joint, rest] of soles) {

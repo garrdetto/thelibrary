@@ -209,7 +209,7 @@ def build_cabin(name='cabin', W=CABIN_W, D=CABIN_D, garage=False, front_windows=
                 st = rounded_box((w / 4 - 0.02, (0.7 if z < eave - 0.6 else 0.5) / 3 - 0.02, 0.2), at=(sx + (0.02 if k % 2 else -0.02), sy, z + 0.1), bevel=0.03, segs=1)
                 displace_local(st, (sx, sy, z + 0.1), 0.012, 9, seed=k * 3 + j + jj * 7)
                 add(st, stone)
-    add(cone(0.12, 0.12, 0.4, 16, at=(ch[0], ch[1], ridge + 1.0)), iron)
+    add(cone(0.12, 0.12, 0.7, 16, at=(ch[0], ch[1], ridge + 0.62)), iron)
 
     door = rounded_box((1.0, 0.06, DOOR[2]), bevel=0.01)
     xform(door, Matrix.Translation((DOOR[0] + 0.03, D / 2 - 0.5, F + DOOR[2] / 2)) @ Matrix.Rotation(math.radians(95), 4, 'Z') @ Matrix.Translation((0.5, 0, 0)))

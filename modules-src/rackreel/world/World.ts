@@ -16,7 +16,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
 import { FOG_COLOR, FOG_DENSITY } from '../core/EngineSetup'
 import './Shaders'
+import { SPLAT_KIND } from './ScannedGround'
 import { woodMaterial } from './Surfaces'
+import { grain } from './LakeDetail'
+import { pieces } from './TimberGrain'
 import { CELL, GRID, HALF, LAKE_CENTER, Terrain, WOODS_FLOOR, WORLD_SIZE, fbm, forestDensity, lakeCoord, lakeRadius, marshWeight, smoothstep, trailOffset } from './Terrain'
 
 import type { LakeSiteConfig } from './LakeSite'
@@ -70,6 +73,7 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
   const positions = new Float32Array(n * n * 3)
   const colors = new Float32Array(n * n * 4)
   const uvs = new Float32Array(n * n * 2)
+  const splat = lakeLook ? new Float32Array(n * n * 4) : null
   const indices = new Uint32Array(GRID * GRID * 6)
   const sand = [0.62, 0.55, 0.42]
   const mud = [0.29, 0.25, 0.17]
@@ -106,7 +110,6 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
       c = mixColor(c, sand, smoothstep(1.4, 0.4, h) * (1 - marshWeight(angle) * 0.8))
       c = mixColor(c, mud, smoothstep(0.6, -0.2, h) * marshWeight(angle))
       c = mixColor(c, lakebed, smoothstep(-0.2, -2.5, h))
-      const lin = c
       let shade = 0.85 + varN * 0.3
       if (lakeLook) {
         // Bake concave ground shadows and a damp, irregular strand into vertex colors.
@@ -118,10 +121,16 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
         const wet = (1 - smoothstep(0, 0.45 + 0.4 * varN, h)) * smoothstep(-1, 0, h)
         shade *= 1 - forest * 0.15 + (varN - 0.5) * 0.19
         shade *= (1 - 0.18 * smoothstep(0.05, 0.8, rise)) * (1 - 0.28 * wet)
+        splat![k * 4] = forest
+        splat![k * 4 + 1] = s > 1.2 ? Math.min(8, trailOffset(x, z)) : 8
+        splat![k * 4 + 2] = marshWeight(angle) * smoothstep(2.0, 1.2, s)
+        splat![k * 4 + 3] = Math.min(1, Math.max(0, fbm(x * 0.012, z * 0.012, 3, 41) + 0.45))
+        c = [1, 1, 1]
+        shade = Math.min(1.08, shade)
       }
-      colors[k * 4] = lin[0] * shade
-      colors[k * 4 + 1] = lin[1] * shade
-      colors[k * 4 + 2] = lin[2] * shade
+      colors[k * 4] = c[0] * shade
+      colors[k * 4 + 1] = c[1] * shade
+      colors[k * 4 + 2] = c[2] * shade
       colors[k * 4 + 3] = 1
     }
   }
@@ -150,6 +159,7 @@ export function buildGround(ctx: EngineContext, terrain: Terrain, lakeLook = fal
   data.uvs = uvs
   const ground = new Mesh('terrain', scene)
   data.applyToMesh(ground, false)
+  if (splat) ground.setVerticesData(SPLAT_KIND, splat, false, 4)
   const mat = new StandardMaterial('terrain-mat', scene)
   mat.diffuseTexture = detailTexture(scene, lakeLook)
   mat.specularColor = lakeLook ? Color3.Black() : new Color3(0.02, 0.02, 0.02)
@@ -168,7 +178,8 @@ export function buildSky(ctx: EngineContext, lakeLook = false): { mesh: Mesh; ma
   const mesh = CreateSphere('sky', { diameter: 2000, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene)
   const material = new ShaderMaterial('sky-mat', scene, 'rrSky', {
     attributes: ['position'],
-    uniforms: ['worldViewProjection', 'sunDir', 'moonDir', 'night', 'glow', 'time'],
+    uniforms: ['worldViewProjection', 'sunDir', 'moonDir', 'night', 'glow', 'time', ...(lakeLook ? ['hazeColor'] : [])],
+    samplers: lakeLook ? ['skyMap'] : [],
     shaderLanguage: ctx.engine.isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
     defines: [...(ctx.engine.useReverseDepthBuffer ? ['#define REVERSE_DEPTH'] : []), ...(lakeLook ? ['#define RR_LAKE'] : [])],
   })
@@ -207,9 +218,9 @@ export function buildWater(ctx: EngineContext, terrain: Terrain, lakeLook = fals
   mesh.position.set(LAKE_CENTER.x + 40, 0, LAKE_CENTER.z + 60)
   const material = new ShaderMaterial('water-mat', scene, 'rrWater', {
     attributes: ['position'],
-    uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor', ...(lakeLook ? ['pierFrame', 'pierHalf', 'hullCenter', 'hullYaw', 'hullVisible'] : [])],
+    uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor', ...(lakeLook ? ['pierFrame', 'pierHalf', 'hullCenter', 'hullYaw', 'hullVisible', 'hazeColor', 'mirrorOn'] : [])],
     defines: lakeLook ? ['#define RR_LAKE'] : [],
-    samplers: ['depthMap'],
+    samplers: ['depthMap', ...(lakeLook ? ['skyMap', 'mirrorMap'] : [])],
     needAlphaBlending: true,
     shaderLanguage: ctx.engine.isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
   })
@@ -269,7 +280,7 @@ export function siteLandmarks(site: LakeSiteConfig, terrain: Terrain): Landmarks
   return { dock: { start, end, heading: site.dock.heading }, spawn: at(site.spawn), spawnHeading: site.spawnHeading, boat: new Vector3(site.boat.x, 0, site.boat.z), boatHeading: site.boatHeading, utv: at(site.utv), utvHeading: site.utvHeading }
 }
 
-export function buildDock(ctx: EngineContext, landmarks: Landmarks): Mesh {
+export function buildDock(ctx: EngineContext, landmarks: Landmarks, timber: StandardMaterial | null = null): Mesh {
   const { scene } = ctx
   const { start, end } = landmarks.dock
   const length = Vector3.Distance(new Vector3(start.x, 0, start.z), new Vector3(end.x, 0, end.z))
@@ -301,9 +312,28 @@ export function buildDock(ctx: EngineContext, landmarks: Landmarks): Mesh {
     }
   }
   const deck = Mesh.MergeMeshes(planks, true, true)!
-  deck.material = woodMaterial(scene, 'dock-deck', false, [0.62, 0.52, 0.41], 11)
   const legs = Mesh.MergeMeshes(posts, true, true)!
-  legs.material = woodMaterial(scene, 'dock-post', true, [0.4, 0.33, 0.26], 23)
+  if (timber) {
+    // Each board and post weathered its own shade.
+    for (const [mesh, tone] of [[deck, [0.86, 0.74, 0.6]], [legs, [0.6, 0.5, 0.4]]] as const) {
+      const p = mesh.getVerticesData('position')!
+      const { of } = pieces(p, mesh.getIndices()!)
+      const colors = new Float32Array(p.length / 3 * 4)
+      for (let i = 0; i < of.length; i++) {
+        const age = 0.8 + 0.34 * ((of[i] * 0.618) % 1), grey = ((of[i] * 0.414) % 1) * 0.5
+        const wet = mesh === legs ? Math.min(1, 0.45 + Math.max(0, p[i * 3 + 1]) * 1.6) : 1
+        const mean = (tone[0] + tone[1] + tone[2]) / 3
+        for (let k = 0; k < 3; k++) colors[i * 4 + k] = (tone[k] + (mean - tone[k]) * grey) * age * wet
+        colors[i * 4 + 3] = 1
+      }
+      mesh.setVerticesData('color', colors)
+      grain(mesh)
+      mesh.material = timber
+    }
+  } else {
+    deck.material = woodMaterial(scene, 'dock-deck', false, [0.62, 0.52, 0.41], 11)
+    legs.material = woodMaterial(scene, 'dock-post', true, [0.4, 0.33, 0.26], 23)
+  }
   const dock = Mesh.MergeMeshes([deck, legs], true, true, undefined, true, true)!
   dock.name = 'dock'
   const mid = start.add(end).scale(0.5)

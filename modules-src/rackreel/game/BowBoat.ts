@@ -20,7 +20,7 @@ export const BOWBOAT = {
   bowLip: new Vector3(0.5, 1.38, 5.35),
   /** A soft dome light high over the middle of the boat that lights the deck and the crew (the floods only light the water). */
   dome: new Vector3(0, 3.4, -0.5),
-  prop: new Vector3(0, 0.37, -4.6),
+  prop: new Vector3(0, -0.12, -4.66),
   stern: -4.81,
 }
 

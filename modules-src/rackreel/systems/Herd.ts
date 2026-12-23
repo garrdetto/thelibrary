@@ -31,9 +31,8 @@ export const COURT_RANGE = 45
 export const COURT_CHANCE = 0.3
 /** How long a mount lasts, in seconds (from, to). */
 export const MOUNT_SECONDS: readonly [number, number] = [3.5, 7]
-/** The buck rears this far nose-up while mounted, pivoting on his hips. */
-export const MOUNT_PITCH = -0.55
-export const HIP = { y: 1.0, z: -0.45 }
+/** How far forward of a standing deer's middle its hips are, before scale. */
+export const HIP_FORWARD = -0.45
 
 export type IdleChoice = 'walk' | 'look' | 'graze' | 'court'
 
@@ -47,14 +46,7 @@ export function nextIdle(roll: number, courtRoll: number, canCourt: boolean): Id
 
 /** How far behind the doe's own position the buck stands to mount her, so his hips are just behind her tail. */
 export function mountOffset(buckScale: number, doeScale: number): number {
-  return 0.8 * doeScale + 0.25 + HIP.z * buckScale
-}
-
-/** How far the buck's root moves (up, forward, model frame, before scale) when he rears to `pitch`, so his hips stay where they were. */
-export function hipLift(pitch: number): { y: number; z: number } {
-  const c = Math.cos(pitch)
-  const s = Math.sin(pitch)
-  return { y: HIP.y - (HIP.y * c - HIP.z * s), z: HIP.z - (HIP.y * s + HIP.z * c) }
+  return 0.8 * doeScale + 0.25 + HIP_FORWARD * buckScale
 }
 
 export interface Senses {

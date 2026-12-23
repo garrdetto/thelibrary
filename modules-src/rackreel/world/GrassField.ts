@@ -16,6 +16,7 @@ import type { EngineContext } from '../core/EngineSetup'
 import { GRASS, GRASS_CHUNK_CAPACITY, GrassBuilder, grassChunkDistance, grassChunkKey, orderBlades } from './FoliagePlacement'
 import type { GrassChunkData, GrassHole } from './FoliagePlacement'
 import type { FoliageMaterial, FoliageShading } from './FoliageShader'
+import type { LakeFlora } from './LakeFlora'
 import { linkGeometry } from './SharedGeometry'
 import type { Terrain } from './Terrain'
 
@@ -62,16 +63,17 @@ export class GrassField {
   /** How far the fuller blade tiers reach, as a share of `GRASS.near` and `GRASS.mid` (a host's best detail level draws whole clumps farther). */
   private fullness = 1
 
-  constructor(private readonly ctx: EngineContext, terrain: Terrain, private readonly template: Mesh, private readonly shading: FoliageShading, holes: readonly GrassHole[], lakeLook = false) {
-    this.builder = new GrassBuilder(terrain, holes, lakeLook)
+  constructor(private readonly ctx: EngineContext, terrain: Terrain, private readonly template: Mesh, private readonly shading: FoliageShading, holes: readonly GrassHole[], flora: LakeFlora | null = null) {
+    this.builder = new GrassBuilder(terrain, holes, flora !== null)
     const ordered = orderBlades(template.getVerticesData(VertexBuffer.PositionKind)!, template.getIndices()!)
     this.indices = ordered.indices
     this.bladeCount = ordered.ends.length
     this.tierBlades = TIER_BLADES.map((share) => Math.max(1, Math.round(this.bladeCount * share)))
     this.tierIndexCount = this.tierBlades.map((blades) => ordered.ends[blades - 1])
-    this.materials = TIER_WIDEN.map((widen, tier) => shading.material(`grass-${tier}`, {
-      threshold: 0.03, range: 0.5, sway: 0.2, speed: 1.9, ripple: 0.33, flutter: 0.012, twoSided: true, upward: lakeLook ? 0.69 : 0.4, translucency: lakeLook ? 0.32 : 0.2, ambient: 0.3, fades: true, widen, wear: true,
-    }))
+    this.materials = TIER_WIDEN.map((widen, tier) => {
+      const look = { threshold: 0.03, range: 0.5, sway: 0.2, speed: 1.9, ripple: 0.33, flutter: 0.012, twoSided: true, upward: 0.4, translucency: 0.2, ambient: 0.3, fades: true, widen, wear: true }
+      return shading.material(`grass-${tier}`, flora ? { ...look, upward: 0.35, volume: true, translucency: 0.35 } : look)
+    })
     shading.fade.set(0, 0, GRASS.fadeStart, 1 / (GRASS.fadeEnd - GRASS.fadeStart))
     this.restored = ctx.engine.onContextRestoredObservable.add(() => this.reset())
   }

@@ -1,4 +1,5 @@
 import type { Appearance } from '../shared/Appearance'
+import { APPEARANCE_VERSION, LAKE_APPEARANCE_VERSION } from '../shared/Appearance'
 import { applyEvent, createCharacter, applyPlaytime, defaultProfile, equip, eventCooldown, gearEffects, makeover, normalizeProfile, owedMakeover, purchase } from '../shared/Economy'
 import { categoryValues, placeOn } from '../shared/Records'
 import type { RecordBoard } from '../shared/Records'
@@ -31,11 +32,14 @@ export class Progress {
   /** The shared top three for every high-score category (guests keep theirs in this tab only). */
   board: RecordBoard = {}
   private playClock = 0
+  /** The look version this page's characters are made at. */
+  looks = LAKE_APPEARANCE_VERSION
   /** `/api/rackreel` for this game's profile: standalone Rack & Reel, or a game with its own profile (Fox Lake). */
   private api = new URL(API_PATH, location.href).href
 
   /** Keeps this player's profile apart from standalone Rack & Reel's (a fresh start in that game). */
   useProfile(game: string): void {
+    this.looks = APPEARANCE_VERSION
     const u = new URL(API_PATH, location.href)
     u.searchParams.set('game', game)
     this.api = u.href
@@ -79,7 +83,7 @@ export class Progress {
       this.adopt(data.profile)
       return null
     }
-    const error = createCharacter(this.profile, look, appearance)
+    const error = createCharacter(this.profile, look, appearance, this.looks)
     this.onChange?.()
     return error
   }
@@ -90,12 +94,12 @@ export class Progress {
       const data = await this.post({ action: 'makeover', appearance, look }).catch(() => ({ error: 'The cabin could not be reached. Try again.' }) as PostReply)
       if (data.error) {
         await this.load()
-        return owedMakeover(this.profile) ? data.error : null
+        return owedMakeover(this.profile, this.looks) ? data.error : null
       }
       this.adopt(data.profile)
       return null
     }
-    const error = makeover(this.profile, appearance, look)
+    const error = makeover(this.profile, appearance, look, this.looks)
     this.onChange?.()
     return error
   }
