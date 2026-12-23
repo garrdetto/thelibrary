@@ -237,7 +237,7 @@ export function createPerson(studio: PeopleStudio, register?: (mesh: AbstractMes
       }
     })
     outfit.garments.forEach((outer, o) => {
-      if (outer.layer >= 4) for (let i = 0; i < o; i++) if (outfit.garments[i].layer === 3 && names[i] !== 'jacket-inner') tuck(fits[i].positions, fits[o])
+      if (outer.layer >= 4) for (let i = 0; i < o; i++) if (outfit.garments[i].layer === 3 && names[i] !== 'jacket-inner') tuck(fits[i], fits[o], outer.layer === 6 ? 0.009 : 0.004)
     })
     outfit.garments.forEach((g, i) => {
       const piece = pieces.get(names[i])!

@@ -13,7 +13,7 @@ import { Scores } from '../../../engine/net/Scores'
 import { EYE_HEIGHT, SHADOW_EXTENT, createEngineSetup } from '../core/EngineSetup'
 import type { EngineContext } from '../core/EngineSetup'
 import { perfModeFromSearch } from '../core/PerfTrend'
-import { MODEL_NAMES, disposeRig, instantiate, loadModel } from '../core/ModelLibrary'
+import { MODEL_NAMES, disposeRig, instantiate, loadModel, shadeOf } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
 import { animalTemplate, instantiateAnimal, wearCoats } from '../core/AnimalRig'
 import type { AnimalKind, AnimalTemplate } from '../core/AnimalRig'
@@ -833,20 +833,9 @@ export class Game {
         this.ledMaterial.diffuseColor = new Color3(0.2, 0.2, 0.2)
         this.ledMaterial.specularColor = new Color3(0.5, 0.5, 0.5)
         this.ledMaterial.emissiveColor = new Color3(0.02, 0.02, 0.02)
+        this.ledMaterial.backFaceCulling = false
       }
       return this.ledMaterial
-    }
-    if (model === 'bowboat') {
-      const existing = this.materials.get('boat-metal')
-      if (existing) return existing
-      const mat = new StandardMaterial('rr-boat-metal', this.ctx.scene)
-      mat.diffuseColor = Color3.White()
-      mat.specularColor = new Color3(0.09, 0.09, 0.09)
-      mat.specularPower = 22
-      mat.ambientColor = new Color3(0.3, 0.3, 0.3)
-      mat.backFaceCulling = false
-      this.materials.set('boat-metal', mat)
-      return mat
     }
     if (tag.startsWith('surf:')) {
       const kind = tag.slice(5)
@@ -979,7 +968,7 @@ export class Game {
     quad.seat.set(0, 1.12, -0.32)
     quad.power = 1.15
     this.quad = quad
-    this.casters.push(...quad.rig.meshes)
+    this.casters.push(...shadeOf(quad.rig))
   }
 
   /** The host world says which rides are bought: each is at the dock or the shore once it is, and out of sight (back at the cabin's square) when it is not. */
@@ -1029,7 +1018,7 @@ export class Game {
 
   private collectCasters(): void {
     this.casters = [...this.avatar.meshes.filter((m) => m.metadata?.castsShadow !== false), ...this.rodRig.meshes, ...this.rifleRig.meshes, ...this.standRigs.flatMap((r) => r.meshes)]
-    for (const veh of this.vehicles.vehicles) this.casters.push(...veh.rig.meshes)
+    for (const veh of this.vehicles.vehicles) this.casters.push(...shadeOf(veh.rig))
   }
 
   private bindInput(): void {

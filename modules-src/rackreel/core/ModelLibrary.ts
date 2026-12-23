@@ -116,13 +116,19 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     data.applyToMesh(mesh, false)
     mesh.material = material(name, part.name, part.material ?? '')
     mesh.isPickable = false
-    mesh.receiveShadows = true
+    mesh.receiveShadows = !isClear(part.material)
     mesh.setEnabled(false)
     mesh.doNotSyncBoundingInfo = false
     parts.set(part.name, { name: part.name, pivot, mesh, parent: part.parent })
   }
   return { name, parts }
 }
+
+/** Glass neither casts nor catches shade. */
+function isClear(tag: string | undefined): boolean { return tag === 'surf:glass' || tag === 'surf:tint' }
+
+/** The meshes of a model that cast shadows. */
+export function shadeOf(rig: ModelRig): InstancedMesh[] { return rig.meshes.filter((m) => !/^rr-surf-(glass|tint)$/.test(m.material?.name ?? '')) }
 
 export function instantiate(template: ModelTemplate, parent: TransformNode | null, scene: Scene, register?: (mesh: InstancedMesh) => void): ModelRig {
   const root = new TransformNode(`${template.name}-rig`, scene)

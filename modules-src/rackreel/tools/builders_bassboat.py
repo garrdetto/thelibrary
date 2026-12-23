@@ -187,7 +187,7 @@ def console(m, sx, helm):
         a = (v * 2 - 1) * 1.25
         r = lerp(1.0, 0.86, u)
         return (x + math.sin(a) * 0.315 * r, -0.42 + (math.cos(a) - 0.2) * 0.42 * r - 0.16 * u, 1.1 + 0.27 * u - 0.05 * (1 - abs(v * 2 - 1)) * (1 - u) * 0 - 0.1 * (abs(v * 2 - 1) ** 3) * u)
-    m.put('hull', 'tint', sheet(screen, 14, 34, 0.005, up=(0, 1, 0)), (0.05, 0.052, 0.055))
+    windscreen(m, 'hull', 'tint', screen, 14, 34, (0.05, 0.052, 0.055))
     m.put('hull', 'rubber', tube([screen(1, k / 34) for k in range(35)], [0.005] * 35, 8), RUBBER_C)
     m.put('hull', 'rubber', tube([screen(0, k / 34) for k in range(35)], [0.007] * 35, 8), RUBBER_C)
 

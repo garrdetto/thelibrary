@@ -159,6 +159,13 @@ def upright(at, lean):
     return Matrix.Translation(Vector(at)) @ Matrix(((-1, 0, 0, 0), (0, -s, c, 0), (0, c, s, 0), (0, 0, 0, 1)))
 
 
+def windscreen(m, joint, surf, fn, nu, nv, color):
+    """A curved pane as one layer (two would show their grid through each other), with a rounded rubber edge round it."""
+    m.put(joint, surf, sheet(fn, nu, nv, 0, up=(0, 1, 0)), color)
+    edge = [fn(i / nu, 0) for i in range(nu + 1)] + [fn(1, j / nv) for j in range(1, nv + 1)] + [fn(1 - i / nu, 1) for i in range(1, nu + 1)]
+    m.put(joint, 'rubber', tube(edge, [0.0035] * len(edge), 8), RIDE_BLACK)
+
+
 def rim_grip(m, joint, at, tilt, R, r=0.0125, spokes=(0, 2.35, 3.93), hub=0.036, spoke_c=(0.3, 0.3, 0.305)):
     """A steering wheel whose face looks back at the driver, `tilt` radians from flat."""
     face = Matrix.Translation(Vector(at)) @ Matrix.Rotation(tilt, 4, 'X')
@@ -436,7 +443,7 @@ def build_utv():
     def shield(u, v):
         s = v * 2 - 1
         return (s * lerp(0.585, 0.565, u), lerp(0.553, 0.4, u) + 0.018 * (1 - s * s), lerp(1.125, 1.5, u))
-    m.put(b, 'glass', sheet(shield, 8, 20, 0.005, up=(0, 1, 0)), (0.3, 0.36, 0.34))
+    windscreen(m, b, 'glass', shield, 8, 20, (0.3, 0.36, 0.34))
     m.put(b, 'rubber', tube([shield(1, k / 20) for k in range(21)], [0.007] * 21, 8), RUBBER_C)
     m.put(b, 'rubber', tube([shield(0, k / 20) for k in range(21)], [0.009] * 21, 8), RUBBER_C)
 

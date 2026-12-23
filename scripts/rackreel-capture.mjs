@@ -53,14 +53,33 @@ const SPOTS = {
   bearrun: (t) => t.animal('blackbear', false, 3.8, false, { pace: 8, state: 'flee' }),
   hunter: (t) => t.person(2.9, 1.05),
   face: (t) => t.person(0.75, 1.62),
+  shoulder: (t) => t.person(0.62, 1.42, 1.1),
   back: (t) => t.person(-2.6, 1.2),
   side: (t) => t.person(0.9, 1.15, 2.6),
   utv: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.2, 1.7, 2.6, v.heading), t.off(v.root.position, 0, 0.7, 0, v.heading)] },
   quad: (t) => { t.game.ensureQuad(true); const v = t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV') ?? t.game.utvVehicle; return [t.off(v.root.position, 2.4, 1.4, 1.9, v.heading), t.off(v.root.position, 0, 0.6, 0, v.heading)] },
   quadrear: (t) => { t.game.ensureQuad(true); const v = t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV'); return [t.off(v.root.position, -2.2, 1.5, 1.7, v.heading), t.off(v.root.position, 0, 0.6, 0, v.heading)] },
   quadride: (t) => { t.game.ensureQuad(true); return t.ride(t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV'), 2.0, 1.2, 1.5) },
-  bowboat: (t) => { const p = t.game.bowfish.boatRig.root.position, y = t.game.bowfish.boatRig.root.rotation.y; return [t.off(p, 4.4, 2.4, 3.8, y), t.off(p, 0, 0.6, 0, y)] },
-  bowdeck: (t) => { const p = t.game.bowfish.boatRig.root.position, y = t.game.bowfish.boatRig.root.rotation.y; return [t.off(p, -3.4, 2.8, 1.8, y), t.off(p, 1, 0.7, 0, y)] },
+  fight: async (t) => {
+    const g = t.game, d = t.dock(), at = d.end
+    g.pickTool('rod')
+    g.host().teleport(new t.V(at.x - Math.sin(d.yaw) * 0.6, at.y, at.z - Math.cos(d.yaw) * 0.6), d.yaw)
+    await t.frames(20)
+    g.ctx.camera.rotation.set(0.1, d.yaw, 0)
+    g.fishing.startCharge(); g.fishing.power = 0.25
+    g.fishing.release(g.fishing.bobber.position.clone().copyFromFloats(at.x, at.y + 3, at.z), new t.V(Math.sin(d.yaw), 0, Math.cos(d.yaw)))
+    await t.frames(90)
+    g.fishing.state = 'bite'
+    g.fishing.setHook()
+    await t.frames(30)
+    const p = g.avatar.root.getAbsolutePosition()
+    return [new t.V(p.x + Math.cos(d.yaw) * 2.9 + Math.sin(d.yaw) * 1.2, p.y + 1.9, p.z - Math.sin(d.yaw) * 2.9 + Math.cos(d.yaw) * 1.2), new t.V(p.x + Math.sin(d.yaw) * 1.1, p.y + 1.35, p.z + Math.cos(d.yaw) * 1.1)]
+  },
+  tour: async (t) => { await t.tour(); return () => t.aboard(1.2, 1.9, -1.9, -0.7, 1.1, -0.55) },
+  tourled: async (t) => { await t.tour(); return () => t.aboard(1.4, 1.25, 3.9, 1.0, 1.0, 2.2) },
+  tourbow: async (t) => { await t.tour(); t.game.aimHeld = true; await t.frames(40); return () => t.aboard(5.4, 2.0, 1.1, 4.45, 1.75, -0.45) },
+  bowboat: (t) => { const p = t.game.bowfish.launch.boat, y = t.game.bowfish.launch.boatHeading, at = new t.V(p.x, 0, p.z); return [t.off(at, 6.4, 2.6, -4.6, y), t.off(at, 0.6, 0.5, 0, y)] },
+  bowdeck: (t) => { const p = t.game.bowfish.launch.boat, y = t.game.bowfish.launch.boatHeading, at = new t.V(p.x, 0, p.z); return [t.off(at, -4.6, 2.9, 1.9, y), t.off(at, 1.2, 0.5, -0.2, y)] },
   utvfront: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.6, 1.25, -1.5, v.heading), t.off(v.root.position, 0, 0.75, 0, v.heading)] },
   utvrear: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, -3.4, 1.7, 2.2, v.heading), t.off(v.root.position, 0, 0.85, 0, v.heading)] },
   utvcab: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, -0.95, 1.75, -0.35, v.heading), t.off(v.root.position, 0.6, 1.05, -0.2, v.heading)] },
@@ -111,6 +130,16 @@ await page.evaluate(() => {
     up: (p, y) => new V(p.x, ground(p.x, p.z) + y, p.z),
     off: (p, f, y, s, yaw) => { const x = p.x + Math.sin(yaw) * f + Math.cos(yaw) * s, z = p.z + Math.cos(yaw) * f - Math.sin(yaw) * s; return new V(x, Math.max(ground(x, z), p.y ?? 0, 0) + y, z) },
     dock: () => { const m = h.ctx.scene.getMeshByName('dock'); const end = game.dockEnd; const start = new V(2 * m.position.x - end.x, 0, 2 * m.position.z - end.z); return { start, end, yaw: Math.atan2(end.x - start.x, end.z - start.z) } },
+    frames: async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)) },
+    tour: async () => {
+      if (game.mode === 'bowfish') return
+      if (game.bowfish.interactCamp()) { game.mode = 'bowfish'; game.ctx.camera.rotation.set(0.32, game.bowfish.launch.boatHeading, 0) }
+      await t.frames(200)
+    },
+    aboard: (f, y, s, tf, ty, ts) => {
+      const m = game.bowfish.boatNode.computeWorldMatrix(true)
+      return [V.TransformCoordinates(new V(s, y, f), m), V.TransformCoordinates(new V(ts, ty, tf), m)]
+    },
     trees: () => game.foliage.colliders.filter((c) => c.r < 0.6 && Math.hypot(c.x - game.cabin.root.x, c.z - game.cabin.root.z) < 140),
     nearTree: () => t.trees().sort((a, b) => Math.hypot(a.x - game.cabin.root.x, a.z - game.cabin.root.z) - Math.hypot(b.x - game.cabin.root.x, b.z - game.cabin.root.z))[6],
     woods: () => { const c = t.trees()[Math.floor(t.trees().length / 2)]; return { x: c.x + 2.2, z: c.z + 1.4 } },
@@ -188,15 +217,17 @@ for (const name of names) {
   try {
     results[name] = await page.evaluate(async ({ source }) => {
       const t = window.__t
-      const [eye, target] = (0, eval)(`(${source})`)(t)
+      const shot = await (0, eval)(`(${source})`)(t)
+      const look = typeof shot === 'function' ? shot : () => shot
+      let [eye, target] = look()
       const h = t.game.host()
       h.setCameraShot({ eye, target })
       h.ctx.camera.position.copyFrom(eye)
       const frame = () => new Promise((r) => requestAnimationFrame(r))
-      for (let i = 0; i < 45; i++) { h.ctx.camera.position.copyFrom(eye); await frame() }
+      for (let i = 0; i < 45; i++) { h.ctx.camera.position.copyFrom(eye); await frame(); [eye, target] = look(); h.setCameraShot({ eye, target }) }
       const times = []
       let last = performance.now()
-      for (let i = 0; i < 24; i++) { await frame(); const now = performance.now(); times.push(now - last); last = now }
+      for (let i = 0; i < 24; i++) { await frame(); [eye, target] = look(); h.setCameraShot({ eye, target }); const now = performance.now(); times.push(now - last); last = now }
       times.sort((a, b) => a - b)
       return { ms: Math.round(times[12] * 10) / 10, gpu: h.ctx.engine.isWebGPU ? 'webgpu' : 'webgl2', active: h.ctx.scene.getActiveMeshes().length, textures: h.ctx.scene.textures.length }
     }, { source: SPOTS[name].toString() })

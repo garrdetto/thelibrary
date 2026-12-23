@@ -162,21 +162,42 @@ export function fitPiece(piece: PieceData, body: Float32Array, puff = 0): Fitted
 
 export const isHidden = (hides: Uint8Array, vertex: number): boolean => (hides[vertex >> 3] & (1 << (vertex & 7))) !== 0
 
-/** The triangles of a piece still seen when `hides` is covered: those whose body vertices are not all under something else. */
-/** Pushes the cloth of an inner layer under the outer one wherever they lie together, so it can't show through. */
-export function tuck(inner: Float32Array, outer: Fitted, gap = 0.004): void {
+/** `part` of the way from the joints and weights at `i` to the ones at `from`, kept to four that add up to 255. */
+function follow(skin: Uint8Array, i: number, other: Uint8Array, from: number, part: number): void {
+  const mix = new Map<number, number>()
+  for (let k = 0; k < 4; k++) {
+    mix.set(skin[i + k], (mix.get(skin[i + k]) ?? 0) + skin[i + 4 + k] * (1 - part))
+    mix.set(other[from + k], (mix.get(other[from + k]) ?? 0) + other[from + 4 + k] * part)
+  }
+  const top = [...mix].sort((a, b) => b[1] - a[1]).slice(0, 4)
+  const total = top.reduce((sum, [, w]) => sum + w, 0) || 1
+  let left = 255
+  for (let k = 0; k < 4; k++) {
+    const w = k < top.length ? Math.min(left, Math.round((top[k][1] / total) * 255)) : 0
+    skin[i + k] = k < top.length ? top[k][0] : 0
+    skin[i + 4 + k] = w
+    left -= w
+  }
+  skin[i + 4] += left
+}
+
+/** How far past the outer layer's edge the inner one still goes along with it: all the way to the first, not at all from the second (metres). */
+const TUCK_EDGE = [0.012, 0.03] as const
+
+/** Pushes the cloth of an inner layer under the outer one wherever they lie together, and has it move with it, so it can't show through. */
+export function tuck(inner: Pick<Fitted, 'positions' | 'skin'>, outer: Fitted, gap = 0.004): void {
   const cell = 0.03
   const key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 64) * 65536 + (Math.floor(y / cell) + 8) * 256 + Math.floor(z / cell) + 64
   const near = new Map<number, number[]>()
-  const o = outer.positions, n = outer.normals
+  const p = inner.positions, o = outer.positions, n = outer.normals
   for (let i = 0; i < o.length; i += 3) {
     const k = key(o[i], o[i + 1], o[i + 2])
     const list = near.get(k)
     if (list) list.push(i)
     else near.set(k, [i])
   }
-  for (let i = 0; i < inner.length; i += 3) {
-    const x = inner[i], y = inner[i + 1], z = inner[i + 2]
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i], y = p[i + 1], z = p[i + 2]
     let best = -1, away = cell * cell
     for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of near.get(key(x + a * cell, y + b * cell, z + c * cell)) ?? []) {
       const d = (o[j] - x) ** 2 + (o[j + 1] - y) ** 2 + (o[j + 2] - z) ** 2
@@ -184,7 +205,10 @@ export function tuck(inner: Float32Array, outer: Fitted, gap = 0.004): void {
     }
     if (best < 0) continue
     const out = (x - o[best]) * n[best] + (y - o[best + 1]) * n[best + 1] + (z - o[best + 2]) * n[best + 2]
-    if (out > -gap) for (let k = 0; k < 3; k++) inner[i + k] -= n[best + k] * (out + gap)
+    const aside = Math.sqrt(Math.max(0, away - out * out))
+    const part = Math.min(1, Math.max(0, (TUCK_EDGE[1] - aside) / (TUCK_EDGE[1] - TUCK_EDGE[0])))
+    if (part > 0) follow(inner.skin, (i / 3) * 8, outer.skin, (best / 3) * 8, part)
+    if (out > -gap) for (let k = 0; k < 3; k++) p[i + k] -= n[best + k] * (out + gap)
   }
 }
 
@@ -207,6 +231,7 @@ export function withoutScraps(tris: number[], at: Uint16Array, least: number): n
   return tris.filter((_, i) => size.get(find(at[tris[i - (i % 3)]]))! >= least)
 }
 
+/** The triangles of a piece still seen when `hides` is covered: those whose body vertices are not all under something else. */
 export function uncovered(piece: PieceData, hides: Uint8Array | null): Uint16Array {
   if (!hides) return piece.tris
   const whole = piece.at.length

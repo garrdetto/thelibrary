@@ -1,4 +1,5 @@
 /** Night carp bowfishing with Wisco Wild Man: his camp at the launch, the trip on his jon boat (he drives on autopilot, you shoot from the front deck), the bow, arrow and line, the carp drawn where refraction puts them, the fight, the tub and his cheering. */
+import { STEERING, steeringAngle } from '../systems/Steering'
 import { bendFish } from '../world/FishBend'
 import { bucketShape, coolerShape, globeShape, lanternShape } from '../world/PropShapes'
 import type { PropShape } from '../world/PropShapes'
@@ -15,7 +16,7 @@ import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh'
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { EngineContext } from '../core/EngineSetup'
-import { instantiate, partMesh } from '../core/ModelLibrary'
+import { instantiate, partMesh, shadeOf } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
 import type { Audio } from '../systems/Audio'
 import { WILD_LINES, clipIdFor } from '../systems/Voice'
@@ -130,6 +131,9 @@ export interface BowInput {
   right: number
 }
 
+/** How bright the floodlights' lenses look when lit. */
+const LED_GLOW = 1.6
+
 export class Bowfishing {
   readonly launch: Launch
   aboard = false
@@ -174,6 +178,9 @@ export class Bowfishing {
   private handReady = false
   /** The shooter's feet on the deck, in boat space. */
   private readonly deckPos = new Vector3()
+  /** How far the wheel is turned, and its column. */
+  private helm = 0
+  private readonly column = new Vector3(...STEERING.bowboat.axis)
   private facing = 0
   /** How fast the shooter is walking on the deck (m/s), for the walk cycle and the party. */
   walkSpeed = 0
@@ -238,7 +245,7 @@ export class Bowfishing {
     this.boatRoot = this.boatRig.root
     this.boatRoot.rotationQuaternion = Quaternion.Identity()
     this.prop = this.boatRig.joints.get('prop')
-    for (const m of this.boatRig.meshes) ctx.shadows.addShadowCaster(m)
+    for (const m of shadeOf(this.boatRig)) ctx.shadows.addShadowCaster(m)
     this.wild = new WildMan(host.people?.((m) => ctx.registerDynamic(m)) ?? instantiate(models.get('wildman')!, null, scene, reg), scene, host.headPaint)
     this.wild.standLift = BOWBOAT.floor + 0.98 - BOWBOAT.driver.y
     this.wild.seatLift = BOWBOAT.seatTop + 0.98 - BOWBOAT.driver.y
@@ -671,11 +678,11 @@ export class Bowfishing {
         this.moveBoat(dt)
         const rgb = this.lights === 'off' ? [0, 0, 0] : LIGHT_COLORS[this.lights as Exclude<LightMode, 'off'>]
         const k = this.pilot.onPlane ? 0 : 1
-        this.host.ledMaterial.emissiveColor.set(rgb[0] * 0.7 * k + 0.02, rgb[1] * 0.7 * k + 0.02, rgb[2] * 0.7 * k + 0.02)
+        this.host.ledMaterial.emissiveColor.set(rgb[0] * LED_GLOW * k + 0.02, rgb[1] * LED_GLOW * k + 0.02, rgb[2] * LED_GLOW * k + 0.02)
         this.host.lighting.setLamp(this.worldPoint(BOWBOAT.flood), new Vector3(0, 1, 0), new Color3(rgb[0] * k, rgb[1] * k, rgb[2] * k), k > 0 && this.lights !== 'off')
         this.fx.update(dt, cam)
       } else this.idleBoat(dt)
-      this.wild.update(dt)
+      this.wild.update(dt, { root: this.boatRoot, steer: this.helm })
       this.chatter(dt)
       return
     }
@@ -722,7 +729,7 @@ export class Bowfishing {
     this.updateTub(dt)
     this.placeCarp()
     this.drawArrowAndLine(cam)
-    this.wild.update(dt)
+    this.wild.update(dt, { root: this.boatRoot, steer: this.helm })
     this.fx.update(dt, cam)
     this.host.audio.engine(true, Math.abs(p.speed) / 14, true)
     this.host.hud.setTub(this.tubCount, this.tubPounds)
@@ -796,6 +803,11 @@ export class Bowfishing {
     this.boatRoot.position.set(p.x, this.bob + p.lift, p.z)
     Quaternion.FromEulerAnglesToRef(-this.pitch + pitchBob, p.heading, this.roll + rollBob, this.boatRoot.rotationQuaternion!)
     if (this.prop) this.prop.rotation.z += p.speed * dt * 9
+    this.helm += (Math.max(-0.6, Math.min(0.6, turn * 0.9)) - this.helm) * Math.min(1, dt * 4)
+    const wheel = this.boatRig.joints.get('steering')
+    if (wheel) wheel.rotationQuaternion = Quaternion.RotationAxisToRef(this.column, steeringAngle(STEERING.bowboat, this.helm), wheel.rotationQuaternion ?? new Quaternion())
+    const motor = this.boatRig.joints.get('motor')
+    if (motor) motor.rotation.y = -this.helm * 0.5
     const world = this.boatRoot.computeWorldMatrix(true)
     if (p.speed > 0.6 && p.lift < 0.3) {
       this.wakeTimer -= dt
@@ -824,7 +836,7 @@ export class Bowfishing {
     this.deckLight.diffuse.copyFrom(color)
     this.flood.intensity = on ? FLOOD.intensity * k : 0
     this.deckLight.intensity = on ? FLOOD.deckIntensity * k : 0
-    this.host.ledMaterial.emissiveColor.copyFrom(color.scale(on ? 0.7 * k + 0.02 : 0.02))
+    this.host.ledMaterial.emissiveColor.copyFrom(color.scale(on ? LED_GLOW * k + 0.02 : 0.02))
     const pos = this.worldPoint(BOWBOAT.flood)
     this.host.lighting.setLamp(pos, new Vector3(0, 1, 0), color.scale(k), on && k > 0.05)
   }

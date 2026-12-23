@@ -252,6 +252,15 @@ function covered(points, tris, sex, reach, rim) {
   return hit
 }
 
+/** Averages a value over neighbouring points `passes` times, so a cut along it runs in a clean line. */
+function even(m, side, passes) {
+  const around = new Map()
+  for (let t = 0; t < m.tris.length; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) { const i = m.at[m.tris[t + a]]; (around.get(i) ?? around.set(i, new Set()).get(i)).add(m.at[m.tris[t + b]]) }
+  let value = new Map(m.at.map((v, id) => [v, side[id]]))
+  for (let n = 0; n < passes; n++) value = new Map([...value].map(([v, own]) => { const all = [...(around.get(v) ?? [])]; return [v, all.length ? own * 0.4 + 0.6 * all.reduce((s, i) => s + value.get(i), 0) / all.length : own] }))
+  return m.at.map((v) => value.get(v))
+}
+
 /** Cuts triangles where `side` changes sign, keeping the positive part; new vertices lie part way along an edge of the piece. */
 function trim(m, side) {
   const cuts = [], seen = new Map(), tris = []
@@ -287,7 +296,7 @@ function piece(name, spec) {
       return { p: points[m.at[id]], joint: (re) => [...mix].reduce((s, [j, v]) => s + (re.test(j) ? v : 0), 0) }
     }
     const joints = Object.fromEntries(JOINTS.map(([n, , at]) => [n, [0, 1, 2].map((k) => at.reduce((s, i) => s + shaped[sex][i * 3 + k], 0) / at.length)]))
-    m = trim(m, m.at.map((_, id) => spec.cut(where(id), joints)))
+    m = trim(m, even(m, m.at.map((_, id) => spec.cut(where(id), joints)), spec.even ?? 0))
   }
   // Only what is still drawn.
   const used = [...new Set(m.tris)]

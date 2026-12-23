@@ -871,6 +871,7 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_kit
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_gear.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_rides.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_bassboat.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_nightboat.py'), encoding='utf8').read(), globals())
 
 
 def build_pine_lo():

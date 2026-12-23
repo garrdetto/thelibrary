@@ -12,6 +12,7 @@ import { DEFAULT_PERSON } from '../shared/PersonLook'
 import type { PersonLook } from '../shared/PersonLook'
 import { CHEERS, cheerPose, cheerWeight } from '../systems/Cheers'
 import type { CheerId } from '../systems/Cheers'
+import { STEERING, handAt } from '../systems/Steering'
 import { Avatar } from './Avatar'
 import type { HeadPaint } from './HeadPaint'
 
@@ -49,6 +50,8 @@ export class WildMan {
   private lastHopVel = 0
   private yaw = 0
   private lift = 0
+  private readonly onRight = new Vector3()
+  private readonly onLeft = new Vector3()
 
   constructor(rig: AvatarRig, scene: Scene, paint?: HeadPaint) {
     this.avatar = new Avatar(rig)
@@ -114,7 +117,8 @@ export class WildMan {
     }
   }
 
-  update(dt: number): void {
+  /** `wheel` is the boat's helm, when he is at it. */
+  update(dt: number, wheel: { root: TransformNode; steer: number } | null = null): void {
     this.clock += dt
     this.restoreBase()
     const atWheel = this.place === 'boat'
@@ -124,6 +128,11 @@ export class WildMan {
       this.lift = this.act(dt)
     }
     this.joints.get('hips')!.position.y += this.lift
+    if (atWheel && wheel && !this.cheer) {
+      const m = wheel.root.computeWorldMatrix(true)
+      const r = handAt(STEERING.bowboat, 'right', wheel.steer), l = handAt(STEERING.bowboat, 'left', wheel.steer)
+      this.avatar.solveHands(dt, Vector3.TransformCoordinatesFromFloatsToRef(r[0], r[1], r[2], m, this.onRight), Vector3.TransformCoordinatesFromFloatsToRef(l[0], l[1], l[2], m, this.onLeft))
+    } else this.avatar.solveHands(dt, null, null)
   }
 
   /** Turns his head, sips and cheers on top of the seated pose; returns how far his hips lift off the seat. */

@@ -26,6 +26,7 @@ function wheel(at: Point, tilt: number, radius: number, turn: number): SteeringS
 export const STEERING = {
   utv: wheel([-0.35, 1.13, 0.17], 0.98, 0.172, 2.1),
   boat: wheel([0.6, 1.12, -0.7], 0.95, 0.17, 1.7),
+  bowboat: wheel([-0.55, 1.13, -0.6], 0.95, 0.17, 1.7),
   quad: { at: [0, 1.15, 0.27], axis: [0, -Math.cos(0.45), Math.sin(0.45)], turn: 0.85, right: [0.36, 0.09, -0.2], left: [-0.36, 0.09, -0.2] },
 } as const satisfies Record<string, SteeringSpec>
 
