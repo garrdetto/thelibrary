@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { CALM_SECONDS, FullSize } from '../core/FullSize'
 import { nextLines, LEAST_LINES, SLOW_SAMPLES } from '../core/Supersample'
 import { sizeOf, sourceOf, type PhotoKey } from '../surfaces/PhotoSurfaces'
 import { DEFAULT_DETAIL, DETAIL, loadDetail } from '../core/Detail'
@@ -51,4 +52,16 @@ test('4K shrinks only after a run of slow samples, and climbs back once frames a
   assert.ok(nextLines(2160, 2160, 15, SLOW_SAMPLES) < 2160)
   assert.ok(nextLines(1500, 2160, 45, 0) > 1500)
   assert.equal(nextLines(1500, 2160, 34, 0), 1500)
+})
+
+test('the picture goes back to full size once, a moment after the town is up, and again after a new detail level', () => {
+  const full = new FullSize()
+  for (let t = 0; t < 40; t += 0.5) assert.equal(full.due(0.5, true), false)
+  assert.equal(full.due(CALM_SECONDS / 2, false), false)
+  assert.equal(full.due(0.1, true), false)
+  assert.equal(full.due(CALM_SECONDS / 2, false), false)
+  assert.equal(full.due(CALM_SECONDS / 2, false), true)
+  assert.equal(full.due(60, false), false)
+  full.rearm()
+  assert.equal(full.due(CALM_SECONDS, false), true)
 })

@@ -51,6 +51,7 @@ import { TownHud } from './TownHud'
 import { Wading } from './Wading'
 import { RegionCuller } from '../core/RegionCuller'
 import { DETAIL, DETAIL_NAMES, loadDetail, saveDetail } from '../core/Detail'
+import { FullSize } from '../core/FullSize'
 import { Supersample } from '../core/Supersample'
 import { useEvenHaze } from '../surfaces/Haze'
 import { matchSunlight } from '../surfaces/Sunlight'
@@ -172,6 +173,7 @@ export class FoxLakeTown implements GameExtension {
   private readonly culler = new RegionCuller(CULL_REACH)
   private level: DetailLevel = loadDetail()
   private supersample: Supersample | null = null
+  private readonly fullSize = new FullSize()
   private glow = -1
   /** The Esc menu's picture detail list (Standard is everyone's default; see `core/Detail.ts`). */
   readonly detail: DetailSwitch = {
@@ -200,6 +202,10 @@ export class FoxLakeTown implements GameExtension {
   private waitingFocus: { x: number; z: number } | null = null
   private townStarted = false
   private townReady = false
+  /** Frames are slow because the town or its surfaces are still going up, not because of the graphics card. */
+  private get building(): boolean {
+    return !this.townReady || this.surfaces?.settled === false
+  }
   /** `?at=` until it has been done: the map point, and where the player was first put (scene) once they have been. */
   private jump: { x: number; z: number; put: { x: number; z: number } | null } | null
 
@@ -286,7 +292,8 @@ export class FoxLakeTown implements GameExtension {
     if (!host) return
     const d = DETAIL[this.level]
     host.ctx.resolution.setCap(d.lines)
-    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned, () => this.townReady && this.surfaces?.settled !== false)
+    this.fullSize.rearm()
+    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned, () => !this.building)
     this.supersample.set(d.supersample ? d.lines : 0)
     this.surfaces?.setTier(d.surfaces, d.anisotropy)
     this.culler.setReach(d.cullReach)
@@ -583,6 +590,7 @@ export class FoxLakeTown implements GameExtension {
 
   update(dt: number): void {
     if (!this.cars) return
+    if (this.fullSize.due(dt, this.building)) this.host.ctx.resolution.setCap(DETAIL[this.level].lines)
     const run = () => {
       this.acc += dt
       let steps = 0
