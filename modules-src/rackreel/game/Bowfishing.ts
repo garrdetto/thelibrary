@@ -1,4 +1,7 @@
 /** Night carp bowfishing with Wisco Wild Man: his camp at the launch, the trip on his jon boat (he drives on autopilot, you shoot from the front deck), the bow, arrow and line, the carp drawn where refraction puts them, the fight, the tub and his cheering. */
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { AvatarRig } from '../core/SkinnedModel'
+import type { HeadPaint } from './HeadPaint'
 import { PointLight } from '@babylonjs/core/Lights/pointLight'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
@@ -62,6 +65,9 @@ export interface BowfishingHost {
   announce(text: string): void
   /** The trip ended at the launch; the player stands at `at`. */
   tripEnded(at: Vector3, facing: number): void
+  /** Dresses the driver as one of the lake country's people, where the page has them. */
+  people?: (register: (mesh: AbstractMesh) => void) => AvatarRig
+  headPaint?: HeadPaint
   /** Tours run at any hour (Fox Lake shares one clock with everyone, so nobody can skip to dark). */
   anyHour?: boolean
 }
@@ -213,6 +219,7 @@ export class Bowfishing {
   private misses = 0
   private tubLines = 0
   private readonly voice: WildVoice
+  private readonly sight: AbstractMesh[]
   private followLift = 0
   private followDocked = true
 
@@ -232,11 +239,10 @@ export class Bowfishing {
     this.boatRoot.rotationQuaternion = Quaternion.Identity()
     this.prop = this.boatRig.joints.get('prop')
     for (const m of this.boatRig.meshes) ctx.shadows.addShadowCaster(m)
-    this.wild = new WildMan(instantiate(models.get('wildman')!, null, scene, reg), scene)
+    this.wild = new WildMan(host.people?.((m) => ctx.registerDynamic(m)) ?? instantiate(models.get('wildman')!, null, scene, reg), scene, host.headPaint)
     this.wild.standLift = BOWBOAT.floor + 0.98 - BOWBOAT.driver.y
     this.wild.seatLift = BOWBOAT.seatTop + 0.98 - BOWBOAT.driver.y
     this.wild.onStomp = () => this.stomp()
-    for (const m of this.wild.meshes) ctx.shadows.addShadowCaster(m)
     scene.requireLightSorting = true
     this.flood = new PointLight('bow-flood', BOWBOAT.flood.clone(), scene)
     this.flood.parent = this.boatRoot
@@ -277,10 +283,16 @@ export class Bowfishing {
       rig.root.setEnabled(false)
       this.carpRigs.push(rig)
     }
-    this.flood.excludedMeshes = [...new Set([...this.boatRig.meshes, ...this.wild.meshes, ...host.player.meshes, ...this.bowRig.meshes].map((m) => ('sourceMesh' in m ? m.sourceMesh : m)))]
-    for (const m of mountBowSight(scene, this.bowRig.root)) this.flood.excludedMeshes.push(m)
+    this.sight = mountBowSight(scene, this.bowRig.root)
+    this.dressed()
     this.buildCamp()
     this.placeAtCamp()
+  }
+
+  /** People get new meshes when their look or clothes change: the floodlight behind them skips those too, and the driver's cast shadows. */
+  dressed(): void {
+    for (const m of this.wild.meshes) if (m.metadata?.castsShadow !== false) this.ctx.shadows.addShadowCaster(m)
+    this.flood.excludedMeshes = [...new Set([...this.boatRig.meshes, ...this.wild.meshes, ...this.host.player.meshes, ...this.bowRig.meshes].map((m) => ('sourceMesh' in m ? m.sourceMesh as AbstractMesh : m))), ...this.sight]
   }
 
   private buildCamp(): void {

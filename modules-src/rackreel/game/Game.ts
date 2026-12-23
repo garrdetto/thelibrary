@@ -550,7 +550,7 @@ export class Game {
       finishLakeModels(this.models, this.hunter)
       setLakeClothes(true)
       const studio = await PeopleStudio.open(scene, this.hunter, tier.anisotropy)
-      studio.onChange = () => { if (this.rodRig) this.collectCasters() }
+      studio.onChange = () => { if (this.bowfish) { this.bowfish.dressed(); this.collectCasters() } }
       this.hunter.people = (register) => createPerson(studio, register, (mesh) => this.ctx.unregisterDynamic(mesh))
     }
     let throat: Uint8Array | null = null
@@ -637,6 +637,7 @@ export class Game {
       ctx: this.ctx, terrain: this.terrain, models: this.models, hud: this.hud, audio: this.audio, loot: this.loot, lighting: this.lighting, clock: this.clock,
       player: this.avatar, ledMaterial: this.ledMaterial, dock: { start: landmarks.dock.start, end: landmarks.dock.end }, parkedBoat: landmarks.boat,
       anyHour: this.options.bowfishAnyHour,
+      people: this.hunter.people, headPaint: this.headPaint,
       tubCarp: (specimen) => this.tubCarp(specimen),
       announce: (text) => this.online.announce(text),
       tripEnded: (at, facing) => {

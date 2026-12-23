@@ -19,7 +19,7 @@ import type { ArmChain } from '../systems/ArmReach'
 import { hairMap } from './Face'
 import type { HairMap } from './Face'
 import type { PieceData } from './PeopleData'
-import { bakeBody, fitPiece, frameBody, isHidden, measureJoints, sharedNormals, uncovered } from './Shape'
+import { bakeBody, fitPiece, frameBody, isHidden, measureJoints, sharedNormals, tuck, uncovered, withoutScraps } from './Shape'
 import type { Frame } from './Shape'
 import type { MaterialSpec, PeopleStudio } from './Studio'
 import { PERSON_KIND } from './Surface'
@@ -192,8 +192,9 @@ export function createPerson(studio: PeopleStudio, register?: (mesh: AbstractMes
     const smooth = sharedNormals(points, body.at, body.tris)
     const parts: Part[] = []
     const hue = HUE_RGB[person.hue]
-    // Strand pictures are half bright on average.
-    const strand = hue.map((c) => c * 1.7) as [number, number, number]
+    // Strand pictures are half bright on average; fair hair already catches plenty of light.
+    const lift = 1.75 - 0.75 * Math.max(...hue)
+    const strand = hue.map((c) => c * lift) as [number, number, number]
 
     const covers = (over: number): Uint8Array | null => {
       let all: Uint8Array | null = null
@@ -220,14 +221,28 @@ export function createPerson(studio: PeopleStudio, register?: (mesh: AbstractMes
     const shade = { none: 0, stubble: 0.62, moustache: 0.16, goatee: 0.2, short: 0.55, full: 0.6, long: 0.6 }[person.whiskers] ?? 0
     const skinName = skinOf(person)
     parts.push({
-      key: `body-${names.join()}`, shadow: true, uv: body.uv, tris: Uint16Array.from(seen), ...own,
+      key: `body-${names.join()}`, shadow: true, uv: body.uv, tris: Uint16Array.from(withoutScraps(seen, body.at, 150)), ...own,
       material: { key: `skin-${skinName}-${person.hue}-${shade}-${cut === 'buzz'}`, name: `rr-head-${skinName}`, map: `skin-${skinName}`, look: { kind: 'skin', tint: hue, weaveRepeat: 2300, depth: 0.55, shadow: [shade, cut === 'buzz' ? 0.8 : 0.72] } },
     })
 
+    const fits = outfit.garments.map((g, i) => fitPiece(pieces.get(names[i])!, points, PUFF[g.layer]))
+    // A vest sits on the shoulders instead of standing out past them.
+    const shoulder = Math.abs(bind[jointAt('upperArmL')][0]) - 0.012
+    fits.forEach((fit, i) => {
+      if (outfit.garments[i].layer !== 6) return
+      const p = fit.positions, from = bind[jointAt('upperArmL')][1] - 0.16
+      for (let k = 0; k < p.length; k += 3) {
+        const past = Math.abs(p[k]) - shoulder
+        if (past > 0 && p[k + 1] > from) p[k] -= Math.sign(p[k]) * past * 0.65 * Math.min(1, (p[k + 1] - from) / 0.08)
+      }
+    })
+    outfit.garments.forEach((outer, o) => {
+      if (outer.layer >= 4) for (let i = 0; i < o; i++) if (outfit.garments[i].layer === 3 && names[i] !== 'jacket-inner') tuck(fits[i].positions, fits[o])
+    })
     outfit.garments.forEach((g, i) => {
       const piece = pieces.get(names[i])!
       const tris = uncovered(piece, covers(g.layer))
-      parts.push({ key: `${piece.name}-${g.layer}-${tris.length}`, material: clothSpec(g, piece), ...fitPiece(piece, points, PUFF[g.layer]), uv: piece.uv, tris, shadow: true })
+      parts.push({ key: `${piece.name}-${g.layer}-${tris.length}`, material: clothSpec(g, piece), ...fits[i], uv: piece.uv, tris, shadow: true })
     })
 
     const plain = (name: string, spec: MaterialSpec, shadow = false, keep?: (fitted: { positions: Float32Array }, tris: Uint16Array) => Uint16Array) => {
@@ -253,7 +268,7 @@ export function createPerson(studio: PeopleStudio, register?: (mesh: AbstractMes
     }
     if (person.whiskers === 'goatee') grown('goatee', growth.goatee, 0.008, 12, 0.5, 2100)
     if (person.whiskers === 'short') grown('short', growth.beard, 0.0055, 10, 0.4, 2300)
-    if (person.whiskers === 'full') grown('full', growth.beard, 0.018, 24, 0.95, 1900)
+    if (person.whiskers === 'full') grown('full', growth.beard, 0.016, 22, 0.95, 1900)
     if (person.whiskers === 'long') grown('long', growth.beard, 0.009, 12, 0.7, 2000)
     if (cut === 'buzz') grown('buzz', growth.scalp, 0.0045, 7, 0.2, 2300)
     else if (outfit.hat && SHORT.test(cut)) grown('sides', growth.scalp, 0.006, 9, 0.5, 2300)

@@ -100,8 +100,9 @@ const GLSL_MAIN = `
   float pTall = vPersonAt.w * (0.55 + 0.45 * pSeed);
   float pLayer = vPersonAt.z;
   float pReach = length(fract(pAt) - 0.5 - 0.22 * (vec2(pHash(pCell + 3.0), pHash(pCell + 5.0)) - 0.5));
-  if (pTall < 0.06 || pLayer > pTall || pReach > 0.62 * (1.0 - 0.75 * pLayer / pTall)) discard;
-  baseColor.rgb = personTint.rgb * (0.42 + 0.62 * pLayer) * (0.78 + 0.44 * pHash(pCell + 11.0));
+  if (pTall < 0.05 || pHash(pCell + 17.0) > smoothstep(0.0, 0.75, vPersonAt.w) || pLayer > pTall || pReach > 0.62 * (1.0 - 0.75 * pLayer / pTall)) discard;
+  baseColor.rgb = personTint.rgb * (0.62 + 0.75 * pLayer / max(pTall, 0.2)) * (0.8 + 0.4 * pHash(pCell + 11.0));
+  normalW = normalize(normalW + (pT * (pHash(pCell + 23.0) - 0.5) + pB * (pHash(pCell + 29.0) - 0.5)) * 0.9);
 #endif
   normalW = normalize(normalW + (pT * pBump.x + pB * pBump.y) * personTint.w);
 }
@@ -177,8 +178,9 @@ const WGSL_MAIN = `
   let pTall = fragmentInputs.vPersonAt.w * (0.55 + 0.45 * pSeed);
   let pLayer = fragmentInputs.vPersonAt.z;
   let pReach = length(fract(pAt) - 0.5 - 0.22 * (vec2f(pHash(pCell + 3.0), pHash(pCell + 5.0)) - 0.5));
-  if (pTall < 0.06 || pLayer > pTall || pReach > 0.62 * (1.0 - 0.75 * pLayer / pTall)) { discard; }
-  baseColor = vec4f(uniforms.personTint.rgb * (0.42 + 0.62 * pLayer) * (0.78 + 0.44 * pHash(pCell + 11.0)), baseColor.a);
+  if (pTall < 0.05 || pHash(pCell + 17.0) > smoothstep(0.0, 0.75, fragmentInputs.vPersonAt.w) || pLayer > pTall || pReach > 0.62 * (1.0 - 0.75 * pLayer / pTall)) { discard; }
+  baseColor = vec4f(uniforms.personTint.rgb * (0.62 + 0.75 * pLayer / max(pTall, 0.2)) * (0.8 + 0.4 * pHash(pCell + 11.0)), baseColor.a);
+  normalW = normalize(normalW + (pT * (pHash(pCell + 23.0) - 0.5) + pB * (pHash(pCell + 29.0) - 0.5)) * 0.9);
 #endif
   normalW = normalize(normalW + (pT * pBump.x + pB * pBump.y) * uniforms.personTint.w);
 }

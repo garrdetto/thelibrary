@@ -115,6 +115,8 @@ export class Avatar {
   /** The ground's height under a point, so a foot on a slope rises with it (never lower than the root's own level). */
   groundAt: ((x: number, z: number) => number) | null = null
   private hairTurn = 0
+  /** Changes a skinned body's pose (through `turns`) after it is worked out and before it is applied. */
+  overlay: ((dt: number) => void) | null = null
 
   constructor(readonly rig: AvatarRig) {
     this.root = rig.root
@@ -172,6 +174,12 @@ export class Avatar {
     return this.j.foreArmR
   }
 
+  /** This frame's hand-written turns of a joint, for `overlay`. */
+  turns(name: string): Vector3 | undefined {
+    const node = this.j[name]
+    return node && this.fk.get(node)
+  }
+
   joint(name: string): TransformNode | undefined {
     return this.j[name]
   }
@@ -224,7 +232,7 @@ export class Avatar {
     const skin = this.skin
     if (!skin || (this.look && sameAppearance(this.look, a))) return
     const before = this.look
-    this.look = { ...a }
+    this.look = { ...a, ...(a.person && { person: { ...a.person } }) }
     if (skin.person) {
       skin.person.setLook(personOf(a))
       return
@@ -512,6 +520,11 @@ export class Avatar {
       default:
         if (skin && pose.stance === 'stand') {
           for (const name of ARM_JOINTS) set(j[name], 0)
+        } else if (skin?.person && pose.stance === 'sit') {
+          set(j['upperArm' + R], -0.42, 0, 0.12)
+          set(j['foreArm' + R], -0.85, -0.12)
+          set(j['upperArm' + Lh], -0.42, 0, -0.12)
+          set(j['foreArm' + Lh], -0.85, 0.12)
         } else {
           set(j['upperArm' + R], armSwing(R), 0, 0.06)
           set(j['foreArm' + R], -0.2 - Math.max(0, -armSwing(R)) * 0.6)
@@ -523,7 +536,10 @@ export class Avatar {
   }
 
   private applyPose(dt: number, pose: AvatarPose): void {
-    if (this.skin) this.applySkinned(dt, pose, this.skin)
+    if (this.skin) {
+      this.overlay?.(dt)
+      this.applySkinned(dt, pose, this.skin)
+    }
     else this.applyFk()
   }
 

@@ -163,6 +163,50 @@ export function fitPiece(piece: PieceData, body: Float32Array, puff = 0): Fitted
 export const isHidden = (hides: Uint8Array, vertex: number): boolean => (hides[vertex >> 3] & (1 << (vertex & 7))) !== 0
 
 /** The triangles of a piece still seen when `hides` is covered: those whose body vertices are not all under something else. */
+/** Pushes the cloth of an inner layer under the outer one wherever they lie together, so it can't show through. */
+export function tuck(inner: Float32Array, outer: Fitted, gap = 0.004): void {
+  const cell = 0.03
+  const key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 64) * 65536 + (Math.floor(y / cell) + 8) * 256 + Math.floor(z / cell) + 64
+  const near = new Map<number, number[]>()
+  const o = outer.positions, n = outer.normals
+  for (let i = 0; i < o.length; i += 3) {
+    const k = key(o[i], o[i + 1], o[i + 2])
+    const list = near.get(k)
+    if (list) list.push(i)
+    else near.set(k, [i])
+  }
+  for (let i = 0; i < inner.length; i += 3) {
+    const x = inner[i], y = inner[i + 1], z = inner[i + 2]
+    let best = -1, away = cell * cell
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of near.get(key(x + a * cell, y + b * cell, z + c * cell)) ?? []) {
+      const d = (o[j] - x) ** 2 + (o[j + 1] - y) ** 2 + (o[j + 2] - z) ** 2
+      if (d < away) { away = d; best = j }
+    }
+    if (best < 0) continue
+    const out = (x - o[best]) * n[best] + (y - o[best + 1]) * n[best + 1] + (z - o[best + 2]) * n[best + 2]
+    if (out > -gap) for (let k = 0; k < 3; k++) inner[i + k] -= n[best + k] * (out + gap)
+  }
+}
+
+/** Drops scraps of skin smaller than `least` triangles, left between garments. */
+export function withoutScraps(tris: number[], at: Uint16Array, least: number): number[] {
+  const parent = new Map<number, number>()
+  const find = (v: number): number => {
+    let r = v
+    while (parent.get(r) !== undefined && parent.get(r) !== r) r = parent.get(r)!
+    while (parent.get(v) !== undefined && v !== r) { const up = parent.get(v)!; parent.set(v, r); v = up }
+    return r
+  }
+  for (let t = 0; t < tris.length; t += 3) {
+    const a = find(at[tris[t]])
+    parent.set(a, a)
+    for (const k of [1, 2]) parent.set(find(at[tris[t + k]]), a)
+  }
+  const size = new Map<number, number>()
+  for (let t = 0; t < tris.length; t += 3) { const r = find(at[tris[t]]); size.set(r, (size.get(r) ?? 0) + 1) }
+  return tris.filter((_, i) => size.get(find(at[tris[i - (i % 3)]]))! >= least)
+}
+
 export function uncovered(piece: PieceData, hides: Uint8Array | null): Uint16Array {
   if (!hides) return piece.tris
   const whole = piece.at.length

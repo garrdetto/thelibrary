@@ -36,6 +36,13 @@ const SPOTS = {
   back: (t) => t.person(-2.6, 1.2),
   utv: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.2, 1.7, 2.6, v.heading), t.off(v.root.position, 0, 0.7, 0, v.heading)] },
   quad: (t) => { const v = t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV') ?? t.game.utvVehicle; return [t.off(v.root.position, 2.4, 1.4, 1.9, v.heading), t.off(v.root.position, 0, 0.6, 0, v.heading)] },
+  rodhold: (t) => { t.game.pickTool('rod'); return t.person(2.2, 1.15) },
+  carry: (t) => { t.game.pickTool('rifle'); return t.person(2.2, 1.15) },
+  aim: (t) => { t.game.pickTool('rifle'); t.game.scopeLock = true; const s = t.person(2.0, 1.35, 1.1); t.game.ctx.camera.rotation.x = 0; return s },
+  aimgrip: (t) => { t.game.pickTool('rifle'); t.game.scopeLock = true; return t.person(1.0, 1.4, 1.2) },
+  wild: (t) => { const p = t.game.bowfish.wild.root.position, y = t.game.bowfish.wild.root.rotation.y; return [t.off(p, 2.3, 1.9, 0.7, y), t.off(p, 0, 1.25, 0, y)] },
+  drive: (t) => t.ride(t.game.utvVehicle, 2.0, 1.3, 1.5),
+  helm: (t) => t.ride(t.game.boat, 2.2, 1.4, 1.7),
   boat: (t) => { const v = t.game.boat; return [t.off(v.root.position, 4.2, 2.1, 3.6, v.heading), t.off(v.root.position, 0, 0.5, 0, v.heading)] },
   fish: (t) => t.fish(['fish-muskie', 'fish-walleye', 'fish-smallmouth', 'fish-perch']),
 }
@@ -88,11 +95,19 @@ await page.evaluate(() => {
       const target = head ? t.off(at, 0.85 * a.scale, 0, 0, a.heading) : at.clone()
       return [new V(eye.x, at.y + y + 0.25, eye.z), new V(target.x, at.y + y, target.z)]
     },
-    person: (dist, y) => {
+    ride: (v, f, y, s) => {
+      game.scopeLock = false
+      game.enterVehicle(v)
+      const p = v.root.position
+      const eye = new V(p.x + Math.sin(v.heading) * f + Math.cos(v.heading) * s, p.y + y + 0.35, p.z + Math.cos(v.heading) * f - Math.sin(v.heading) * s)
+      const seat = game.avatar.root.getAbsolutePosition()
+      return [eye, new V(seat.x, seat.y + 1.15, seat.z)]
+    },
+    person: (dist, y, round = 0.25) => {
       const at = t.stage(); at.y = ground(at.x, at.z)
       const yaw = game.cabin.heading + 0.5
       h.teleport(at, yaw)
-      const eye = t.off(at, dist, 0, dist * 0.25, yaw)
+      const eye = t.off(at, dist, 0, dist * round, yaw)
       return [new V(eye.x, at.y + y + 0.1, eye.z), new V(at.x, at.y + y, at.z)]
     },
     fish: (list) => {
