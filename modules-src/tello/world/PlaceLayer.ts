@@ -11,7 +11,7 @@ import type { Mats } from '../../foxlake/fp/core/Tex'
 import type { ModelKit } from './Kit'
 
 const SLOT: Record<string, RGB> = {
-  trim: hexRGB(0xf2f0ea),
+  trim: hexRGB(0xe2e0d9),
   wall: hexRGB(0xd9d6cf),
   paint: hexRGB(0xe9e7e1),
   metal: hexRGB(0x6a6e73),

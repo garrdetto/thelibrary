@@ -26,7 +26,14 @@ export function orielTurret(kit: FrontKit, M: Mat, end: number, g: number, H: nu
   const t = kit.get(M.paint)
   const glass = kit.get(M.lit, false)
   t.cylinder(cx, bottom - 0.3, cz, r + 0.06, r + 0.1, 0.3, 8, true, trim)
-  kit.get(M.shingles).cylinder(cx, bottom, cz, r, r, top - bottom, 8, true, skin)
+  const cladding = kit.get(M.shingles)
+  const side8 = 2 * r * Math.sin(Math.PI / 8)
+  for (let i = 0; i < 8; i++) {
+    const [a, b] = [(i / 8) * Math.PI * 2, ((i + 1) / 8) * Math.PI * 2]
+    const [x0, z0, x1, z1] = [cx + Math.cos(a) * r, cz + Math.sin(a) * r, cx + Math.cos(b) * r, cz + Math.sin(b) * r]
+    const mid = (a + b) / 2, u = i * side8, high = top - bottom
+    cladding.quad([[x1, bottom, z1], [x0, bottom, z0], [x0, top, z0], [x1, top, z1]], [Math.cos(mid), 0, Math.sin(mid)], [[u + side8, high], [u, high], [u, 0], [u + side8, 0]], skin)
+  }
   if (!kitPut(kit, M, 'oriel-cap', place(cx, top, cz, r, 1.1, r), trim)) {
     t.cylinder(cx, top, cz, r + 0.2, r + 0.2, 0.42, 8, true, trim)
   }
@@ -133,7 +140,7 @@ export function theatreUpper(kit: FrontKit, M: Mat, L: number, g: number, H: num
     const dw = L * 0.36, dx0 = (L - dw) / 2
     const t = kit.get(M.paint)
     const glass = kit.get(M.lit, false)
-    const white = hexRGB(0xf2f0ea)
+    const white = hexRGB(0xe2e0d9)
     const yb = g + 0.55, yt = g + 1.45
     const zf = out - (out - 0.1) * ((yb - low) / (top - low)) + 0.05
     t.box(dx0, yb, 0.1, dx0 + dw, yt, zf, { color: white })

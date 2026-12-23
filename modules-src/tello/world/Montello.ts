@@ -20,6 +20,7 @@ import type { RegionCuller } from '../../foxlake/core/RegionCuller'
 import type { TelloLand } from '../region'
 import { buildCurbs } from './Curbs'
 import { GroundStream, VergeStrips } from './Ground'
+import { Turf } from './Turf'
 import { Water, WATER_CHUNK } from './Water'
 import { Floor } from './Floor'
 import { bridgeSolids, buildBridges, buildRoads, type LawnQuad, releaseVertices } from './Roads'
@@ -132,16 +133,20 @@ export class Montello {
     await pace('buildGround')
     this.water = new Water(s.host.ctx, land)
     await pace('water')
-    const verges = new VergeStrips(land), floor = new Floor(land)
-    const lawn: LawnQuad = (c, ys) => {
-      verges.quad(c, ys)
-      floor.quad(c, ys)
-    }
+    const verges = new VergeStrips(land), floor = new Floor(land), turf = new Turf(land)
+    const lawn = turf.quad
     const roads = [...(await buildRoads(scene, land, () => pace(), lawn, floor)), ...(await buildStreetPaint(scene, land, () => pace(), floor))]
     await pace('buildRoads')
     buildCurbs(this.root, s.mats, land, lawn, floor)
     buildIsland(this.root, s.mats, land, lawn, floor)
     await pace('buildCurbs')
+    const strips: [Parameters<LawnQuad>[0], number[]][] = []
+    await turf.lay(floor, (c, ys) => strips.push([c, ys]), () => pace())
+    for (const [c, ys] of strips) {
+      verges.quad(c, ys)
+      floor.quad(c, ys)
+    }
+    await pace('turf')
     await floor.finish(this.sink, () => pace())
     await pace('floor')
     roads.push(...verges.meshes(scene, this.ground.material))

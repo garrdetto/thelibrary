@@ -23,13 +23,22 @@ export interface SurfaceSpec {
   ambient?: number
 }
 
+/**
+ * How far a surface is pulled toward the eye so it wins over what it lies on. The pull grows with distance and slant, so
+ * a big one shows roads through curbs and walls in front of them; a reversed depth buffer tells layers a millimetre
+ * apart and needs hardly any.
+ */
+export function layerPull(scene: Scene, offset: number): number {
+  return scene.getEngine().useReverseDepthBuffer ? offset * 0.04 : offset
+}
+
 export function surfaceMaterial(scene: Scene, name: string, spec: SurfaceSpec): StandardMaterial {
   const mat = new StandardMaterial(name, scene)
   mat.specularColor = Color3.Black()
   const ambient = spec.ambient ?? 0.35
   mat.ambientColor = new Color3(ambient, ambient, ambient)
   mat.backFaceCulling = false
-  if (spec.zOffset) mat.zOffset = spec.zOffset
+  if (spec.zOffset) mat.zOffset = layerPull(scene, spec.zOffset)
   const scans = photoSurfaces(scene)
   if (!scans) {
     const texture = spec.painted.texture()

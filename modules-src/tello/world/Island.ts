@@ -11,6 +11,7 @@ import { CURB_SECTION, CURB_TOP } from './Curbs'
 import type { Floor } from './Floor'
 import { triangulate } from './Poly'
 import type { LawnQuad } from './Roads'
+import { layerPull } from './Surfaces'
 import { sweep, type SweepStation } from './Sweep'
 
 type Point = [number, number]
@@ -47,7 +48,7 @@ export function buildIsland(root: TransformNode, mats: Mats, land: TelloLand, la
   if (around.length < 4) return
   const chunks = new ChunkedBuilders(128)
   const paint = mats.textured('tello-island-curb', 'curb', { color: 0xd8b23a, tile: 2.4 })
-  paint.zOffset = -8
+  paint.zOffset = layerPull(root.getScene(), -8)
   const at = (x: number, z: number, nx: number, nz: number): SweepStation => ({ x, y: land.heightAt(x, z) + ROAD, z: -z, lx: nx, lz: -nz })
   sweep(chunks.get(around[0].x, -around[0].z, paint, { cast: false }), around.map((s) => at(s.x, s.z, s.nx, s.nz)), CURB_SECTION, 1)
   const top = ROAD + CURB

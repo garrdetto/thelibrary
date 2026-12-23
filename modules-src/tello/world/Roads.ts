@@ -50,17 +50,36 @@ export function batchOf(map: Map<string, Batch>, key: string): Batch {
  * Babylon would keep are dropped (`clearCachedData`): the roads, street paint and decals held about 130 MB of plain
  * number arrays for the whole session before.
  */
-export function toMesh(scene: Scene, name: string, b: Batch, mat: StandardMaterial): Mesh {
-  const positions = Float32Array.from(b.positions)
+/**
+ * Smooth normals that all point up. Each triangle is turned to face up first: a ribbon that doubles back on itself has
+ * faces both ways round, and where those meet plain averaging leaves no normal at all, which shades pitch black.
+ */
+export function upwardNormals(positions: Float32Array, indices: number[]): Float32Array {
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, p = indices[i + 1] * 3, q = indices[i + 2] * 3
+    const ux = positions[p] - positions[a], uz = positions[p + 2] - positions[a + 2]
+    const vx = positions[q] - positions[a], vz = positions[q + 2] - positions[a + 2]
+    if (uz * vx - ux * vz < 0) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]]
+  }
   const normals = new Float32Array(positions.length)
-  VertexData.ComputeNormals(positions, b.indices, normals, { useRightHandedSystem: false })
+  VertexData.ComputeNormals(positions, indices, normals, { useRightHandedSystem: false })
   for (let i = 1; i < normals.length; i += 3) {
     if (normals[i] < 0) {
       normals[i - 1] = -normals[i - 1]
       normals[i] = -normals[i]
       normals[i + 1] = -normals[i + 1]
     }
+    if (!(Math.hypot(normals[i - 1], normals[i], normals[i + 1]) > 0.5)) {
+      normals[i - 1] = normals[i + 1] = 0
+      normals[i] = 1
+    }
   }
+  return normals
+}
+
+export function toMesh(scene: Scene, name: string, b: Batch, mat: StandardMaterial): Mesh {
+  const positions = Float32Array.from(b.positions)
+  const normals = upwardNormals(positions, b.indices)
   const data = new VertexData()
   data.positions = positions
   data.indices = positions.length / 3 > 65535 ? Uint32Array.from(b.indices) : Uint16Array.from(b.indices)
@@ -115,6 +134,19 @@ export type LawnQuad = (c: [number, number][], ys: number[]) => void
 /** The lawn comes up to a sidewalk's edge and falls back to the ground over this far. */
 const LAWN_SLOPE = 1.5
 
+/** A sidewalk's height over the ground at the foot of its ramp (a finger over a driveway's asphalt), and the ramp's length. */
+const WALK_LOW = 0.055
+const WALK_RAMP = 1.6
+
+/** Whether another sidewalk passes through or ends at a sidewalk's end. */
+function walkJoins(land: TelloLand, road: RoadData, x: number, z: number): boolean {
+  return land.doc.roads.some((r) => {
+    if (r === road || r.k !== 4) return false
+    for (let k = 0; k < r.p.length; k += 2) if (Math.abs(r.p[k] - x) < 1.2 && Math.abs(r.p[k + 1] - z) < 1.2) return true
+    return false
+  })
+}
+
 /** Montello's road surfaces; `lawn`, when given, gets the turf that meets the sidewalks' edges; `pace`, when given, is awaited between roads so a running game keeps drawing frames. */
 export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Promise<void>, lawn?: LawnQuad, floor?: Floor): Promise<Mesh[]> {
   const detail = detailTexture(scene)
@@ -153,6 +185,20 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
       if (road.k >= 2 && insideBuilding(land, st.x, st.z) > 0.3) return true
       return walk && (pavement.inside(st.x, st.z) > -0.15 || onLot(land, st.x, st.z))
     })
+    // A sidewalk ramps down where it ends or a street breaks it, unless another walk carries on from there.
+    const ends: number[] = []
+    if (road.k === 4) {
+      for (let i = 0; i < n; i++) {
+        if (drop[i] || (i > 0 && i < n - 1 && !drop[i - 1] && !drop[i + 1])) continue
+        if ((i === 0 || i === n - 1) && !drop[i === 0 ? 1 : n - 2] && walkJoins(land, road, stations[i].x, stations[i].z)) continue
+        ends.push(stations[i].along)
+      }
+    }
+    const liftAt = (along: number) => {
+      let t = 1
+      for (const e of ends) t = Math.min(t, Math.abs(along - e) / WALK_RAMP)
+      return t >= 1 ? lift : WALK_LOW + (lift - WALK_LOW) * t
+    }
     let maxHalf = 0
     for (let i = 0; i < n; i++) maxHalf = Math.max(maxHalf, halfAt(i))
     const cols = Math.max(2, Math.ceil((2 * maxHalf) / ACROSS_STEP))
@@ -160,7 +206,8 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
       const edge = (i: number, side: number): [number, number] => [stations[i].x + stations[i].sx * side * halfAt(i) * stations[i].miter, stations[i].z + stations[i].sz * side * halfAt(i) * stations[i].miter]
       for (let i = 0; i + 1 < n; i++) {
         if (drop[i] || drop[i + 1] || !land.seen(stations[i].x, stations[i].z, ROAD_SEEN)) continue
-        floor.quad([edge(i, -1), edge(i + 1, -1), edge(i + 1, 1), edge(i, 1)], [lift, lift, lift, lift])
+        const la = liftAt(stations[i].along), lb = liftAt(stations[i + 1].along)
+        floor.quad([edge(i, -1), edge(i + 1, -1), edge(i + 1, 1), edge(i, 1)], [la, lb, lb, la])
       }
     }
     for (let s0 = 0; s0 < n - 1; s0 += 16) {
@@ -185,7 +232,7 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
           const side = -1 + (2 * c) / cols
           const px = x + sx * side * half
           const pz = z + sz * side * half
-          batch.positions.push(land.toSceneX(px), Math.max(h(px, pz), floorAt(ca, cb, t, side)) + lift, land.toSceneZ(pz))
+          batch.positions.push(land.toSceneX(px), Math.max(h(px, pz), floorAt(ca, cb, t, side)) + liftAt(along), land.toSceneZ(pz))
           batch.uvs.push(px, pz)
           if (!walk && road.k > 2) continue
           batch.lane[(base + c) * 2] = walk ? along : side * half
@@ -232,12 +279,13 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
             for (let k = 0; k < steps; k++) {
               const [ax, az] = edge(k / steps, side)
               const [bx, bz] = edge((k + 1) / steps, side)
-              skirt(curb, land, ax, az, h(ax, az) + lift, h(ax, az) - 0.05, bx, bz, h(bx, bz) + lift, h(bx, bz) - 0.05)
+              const la = liftAt(a.along + ((b.along - a.along) * k) / steps), lb = liftAt(a.along + ((b.along - a.along) * (k + 1)) / steps)
+              skirt(curb, land, ax, az, h(ax, az) + la, h(ax, az) - 0.05, bx, bz, h(bx, bz) + lb, h(bx, bz) - 0.05)
               if (!lawn || road.k !== 4) continue
               const nx = a.sx * side * LAWN_SLOPE, nz = a.sz * side * LAWN_SLOPE
               const ox = bx + nx, oz = bz + nz
               if (pavement.inside(ox, oz) > -0.3 || pavement.inside(ax + nx, az + nz) > -0.3 || insideBuilding(land, ox, oz) > 0) continue
-              lawn([[ax, az], [bx, bz], [ox, oz], [ax + nx, az + nz]], [lift - 0.015, lift - 0.015, -0.07, -0.07])
+              lawn([[ax, az], [bx, bz], [ox, oz], [ax + nx, az + nz]], [la - 0.015, lb - 0.015, -0.07, -0.07])
             }
           }
         }
@@ -255,7 +303,7 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
         if (!land.seen(st.x, st.z, ROAD_SEEN)) continue
         if (pavement.inside(st.x, st.z) > -r - 0.1 || insideBuilding(land, st.x, st.z) > -r) continue
         const b = batchOf(batches, `${road.k}|${Math.floor(st.x / CELL)},${Math.floor(st.z / CELL)}`)
-        roundCap(b, land, h, st.x, st.z, r, lift - 0.0005)
+        roundCap(b, land, h, st.x, st.z, r, liftAt(st.along) - 0.0005)
       }
     }
   }
@@ -273,7 +321,7 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
     const p = lot.p
     for (let k = 0; k < tri.length; k += 3) {
       const i0 = tri[k] * 2, i1 = tri[k + 1] * 2, i2 = tri[k + 2] * 2
-      fineTriangle(b, land, h, 0.04, lot.f, p[i0], p[i0 + 1], p[i1], p[i1 + 1], p[i2], p[i2 + 1])
+      fineTriangle(b, land, h, 0.04, -Infinity, p[i0], p[i0 + 1], p[i1], p[i1 + 1], p[i2], p[i2 + 1])
     }
   }
   const out: Mesh[] = []

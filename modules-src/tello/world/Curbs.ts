@@ -19,6 +19,7 @@ import { junctionFills, type CornerArc } from './JunctionShapes'
 import { pavementOf } from './Clearance'
 import { resample } from './Poly'
 import type { LawnQuad } from './Roads'
+import { layerPull } from './Surfaces'
 import { sectionOf, sweep, type SweepStation } from './Sweep'
 
 /** The asphalt's top over the ground it lies on (the highest road class). */
@@ -222,7 +223,7 @@ export function buildCurbs(root: TransformNode, mats: Mats, land: TelloLand, law
   const { plan } = curbsOf(land)
   const chunks = new ChunkedBuilders(128)
   const concrete = mats.textured('tello-curb', 'curb', { color: 0xa9a59c, tile: 2.4 })
-  concrete.zOffset = -8
+  concrete.zOffset = layerPull(root.getScene(), -8)
   const at = (x: number, z: number, nx: number, nz: number, k = 1): SweepStation => ({ x, y: land.heightAt(x, z) + ROAD, z: -z, lx: nx, lz: -nz, k })
   const returns = new Set<string>()
   const near = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`

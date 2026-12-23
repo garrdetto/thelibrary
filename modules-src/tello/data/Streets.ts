@@ -20,6 +20,8 @@ import { pointInRing, resample } from '../world/Poly'
 import { fixRoadLines, repaveMoved } from './RoadFixes'
 import { addForecourts } from './Forecourts'
 import { gradeRoads } from './GradeRoads'
+import { easeBridges, seatDecks } from './BridgeApproaches'
+import { gradeLots } from './GradeLots'
 import { levelStreets } from './LevelStreets'
 import { fixRiverWalls } from './RiverWall'
 
@@ -418,9 +420,12 @@ export function fixStreets(doc: MapDoc, grids: MapGrids): void {
   paveProfiles(doc, grids, townProfiles(doc))
   paveFills(doc, grids)
   clearTrunks(doc, grids)
+  gradeLots(doc, grids)
+  seatDecks(doc, grids)
   const surveyed = grids.ground.slice()
   gradeRoads(doc, grids, townProfiles(doc))
   levelStreets(doc, grids)
+  easeBridges(doc, grids, townProfiles(doc))
   fixRiverWalls(doc, grids, surveyed)
 }
 

@@ -122,6 +122,9 @@ export interface TownOptions {
   shadows?: boolean
 }
 
+/** How strongly bright things glow (the picture's bloom) by day and by night. */
+const GLOW = { day: 0.03, night: 0.18 }
+
 /** What the places in town (the outfitter's counter) call to open Rack & Reel's gear, wardrobe and catalog. */
 export interface GearHooks {
   /** True while the player stands at a gear rack: 1 and 2 then take or swap the rod and the rifle. */
@@ -168,6 +171,7 @@ export class FoxLakeTown implements GameExtension {
   private readonly culler = new RegionCuller(CULL_REACH)
   private level: DetailLevel = loadDetail()
   private supersample: Supersample | null = null
+  private glow = -1
   /** The Esc menu's picture detail list (Standard is everyone's default; see `core/Detail.ts`). */
   readonly detail: DetailSwitch = {
     high: () => this.level !== 'standard',
@@ -260,6 +264,14 @@ export class FoxLakeTown implements GameExtension {
   }
 
   // ------------------------------------------------------------ detail
+
+  /** Lamps and signs glow at night; by day sunlit white paint is as bright as they are, so the glow is turned well down. */
+  private softenGlow(night: number): void {
+    const weight = Math.round((GLOW.day + (GLOW.night - GLOW.day) * night) * 100) / 100
+    if (weight === this.glow) return
+    this.glow = weight
+    this.host.ctx.pipeline.bloomWeight = weight
+  }
 
   private chooseDetail(level: DetailLevel): void {
     this.level = level
@@ -590,6 +602,7 @@ export class FoxLakeTown implements GameExtension {
     this.cars.visuals(night)
     this.dev?.update(dt, night)
     this.mats.setNight(night)
+    this.softenGlow(night)
     this.gfx.update(night, this.host.clock.sky.glow, -this.host.ctx.sunDirection.x, -this.host.ctx.sunDirection.z)
     const focus = this.townFocus()
     this.houses.update(dt, focus)
