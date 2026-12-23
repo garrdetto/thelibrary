@@ -110,8 +110,8 @@ public:
   const MeshData& dynamicMesh(size_t index) const { return arch_.parts[index].mesh; }
   /** Items the current view leaves out (on a floor above, or on a wall that is cut down); picking skips them too. */
   const std::unordered_set<doc::ObjectId>& hiddenItems() const { return hiddenItems_; }
-  /** Decks the current view shows: only their lamps light the scene. */
-  const std::unordered_set<doc::ObjectId>& shownDecks() const { return shownDecks_; }
+  /** Objects with a part the current view shows: only their lamps light the scene. */
+  const std::unordered_set<doc::ObjectId>& shownOwners() const { return shownOwners_; }
   /** How many items use each catalog model, indexed like doc::model. */
   const std::vector<uint32_t>& modelUse() const { return modelUse_; }
   void setSelected(doc::ObjectId id);
@@ -145,6 +145,7 @@ private:
   void applyObject(entt::entity entity, const doc::Object& object);
   void rebuildArch(const doc::Document& document);
   void applyArchHighlight();
+  void placePlants();
   uint32_t flagsFor(doc::ObjectId id) const;
   void applyFlags();
 
@@ -196,7 +197,7 @@ private:
   uint32_t modelMaterialBase_ = 0;
   std::unordered_map<doc::ObjectId, ItemState> items_;
   std::unordered_set<doc::ObjectId> hiddenItems_;
-  std::unordered_set<doc::ObjectId> shownDecks_;
+  std::unordered_set<doc::ObjectId> shownOwners_;
   std::vector<uint32_t> modelUse_;
   bool labVisible_ = false;
 
@@ -205,6 +206,9 @@ private:
   std::vector<uint64_t> dynamicVersions_;
   uint64_t dynamicCounter_ = 0;
   std::vector<uint8_t> partVisible_;
+  /** The plants standing in beds: which are drawn, and one entity per part of each. */
+  std::vector<arch::Plant> plants_;
+  std::vector<std::pair<entt::entity, doc::ObjectId>> plantEntities_;
   std::unordered_set<doc::ObjectId> archIds_;
   WallView view_ = WallView::Cutaway;
   uint32_t level_ = 0;

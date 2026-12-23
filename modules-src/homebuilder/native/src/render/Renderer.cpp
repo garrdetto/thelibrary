@@ -940,12 +940,12 @@ RenderStats Renderer::renderTo(const Device& device, const Scene& scene, const w
   frame.overlay = scene.groundOverlay();
   frame.sky = sky;
   {
-    // The lamps of the decks in view nearest the camera, lit by a dusk sensor: off while the sun is well up.
+    // The lamps of the objects in view nearest the camera, lit by a dusk sensor: off while the sun is well up.
     const std::vector<arch::Lamp>& lamps = scene.arch().lamps;
     std::vector<uint32_t> order;
     order.reserve(lamps.size());
     for (uint32_t i = 0; i < lamps.size(); ++i) {
-      if (scene.shownDecks().count(lamps[i].owner)) order.push_back(i);
+      if (scene.shownOwners().count(lamps[i].owner)) order.push_back(i);
     }
     const glm::vec3 eye = camera.position();
     const auto distance = [&](uint32_t i) { return glm::distance(lamps[i].position, eye); };

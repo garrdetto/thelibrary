@@ -73,7 +73,6 @@ export class LotPanel {
 
   constructor(
     private readonly panel: HTMLElement,
-    private readonly toggle: HTMLButtonElement,
     private readonly hooks: LotHooks,
   ) {
     const input = (id: string) => panel.querySelector(`#${id}`) as HTMLInputElement
@@ -113,7 +112,6 @@ export class LotPanel {
       this.commitLawn()
       this.hooks.announce(`Lawn mown in ${this.lawnInputs.pattern.selectedOptions[0]?.textContent?.toLowerCase() ?? 'a new pattern'}.`)
     })
-    this.toggle.addEventListener('click', () => this.show(this.panel.hidden))
     ;(panel.querySelector('#lot-close') as HTMLButtonElement).addEventListener('click', () => this.show(false))
     panel.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return
@@ -154,7 +152,6 @@ export class LotPanel {
       this.setMode(null)
     }
     this.panel.hidden = !open
-    this.toggle.setAttribute('aria-expanded', String(open))
     if (open) {
       this.refresh()
       this.hooks.opened()

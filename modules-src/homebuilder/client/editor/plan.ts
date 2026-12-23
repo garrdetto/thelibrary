@@ -1,7 +1,8 @@
-import { DoorStyle, ObjectKind, RoofFlag, RoofStyle, emptyRecord } from '../wasm/Protocol'
+import { DoorStyle, ObjectKind, RoofFlag, RoofStyle, RoomFlag, WindowStyle, emptyRecord } from '../wasm/Protocol'
 import type { ObjectRecord } from '../wasm/Protocol'
 import { catalogIndex, catalogModel } from './catalog'
 import { finishes } from './finishes'
+import { placedFromJson } from './placed'
 import { DOOR_STYLES, WINDOW_STYLES } from '../../shared/project'
 
 export type Point = [number, number]
@@ -23,6 +24,9 @@ export type Plan = {
   decks: ObjectRecord[]
   paths: ObjectRecord[]
   pools: ObjectRecord[]
+  fences: ObjectRecord[]
+  /** Records that dress a room (floor, ceiling and walls), found by the point they hold. */
+  rooms: ObjectRecord[]
 }
 
 export type SnapKind = 'free' | 'grid' | 'end' | 'wall' | 'angle' | 'align' | 'length'
@@ -88,6 +92,8 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         position: [num(raw.offset), num(raw.sill), 0],
         size: [num(raw.width, 0.9), num(raw.height, 2.1), 0],
         finish: finishIndex(raw.finish, 'trim-white'),
+        flags: num(raw.options),
+        finish2: finishIndex(raw.accent, 'paint-black'),
         style: Math.max(0, (raw.kind === 'door' ? (DOOR_STYLES as readonly string[]) : (WINDOW_STYLES as readonly string[])).indexOf(raw.style as string)),
       }
     }
@@ -197,8 +203,22 @@ export function recordFromJson(raw: Record<string, unknown>): ObjectRecord | nul
         finish3: finishIndex(raw.tile, 'tile-blue'),
       }
     }
+    case 'room': {
+      const at = pair(raw.at)
+      return {
+        ...emptyRecord(ObjectKind.Room),
+        id,
+        level: num(raw.level),
+        position: [at[0], 0, at[1]],
+        size: [0, 0, 0],
+        flags: (raw.floor ? RoomFlag.Floor : 0) | (raw.ceiling ? RoomFlag.Ceiling : 0) | (raw.walls ? RoomFlag.Walls : 0) | (raw.vaulted ? RoomFlag.Vaulted : 0),
+        finish: finishIndex(raw.floor, 'floor-maple'),
+        finish2: finishIndex(raw.ceiling, 'drywall-white'),
+        finish3: finishIndex(raw.walls, 'drywall-white'),
+      }
+    }
     default:
-      return null
+      return placedFromJson(raw, finishIndex)
   }
 }
 
@@ -222,6 +242,8 @@ export function parsePlan(json: string): Plan | null {
     decks: records.filter((record) => record.kind === ObjectKind.Deck),
     paths: records.filter((record) => record.kind === ObjectKind.Path),
     pools: records.filter((record) => record.kind === ObjectKind.Pool),
+    fences: records.filter((record) => record.kind === ObjectKind.Fence),
+    rooms: records.filter((record) => record.kind === ObjectKind.Room),
   }
 }
 
@@ -448,18 +470,49 @@ export const defaultWall = (level: number, a: Point, b: Point): ObjectRecord => 
 
 /** The usual width of an entry door of this style: pairs, patio doors, sidelights and bi-folds are wider. */
 export function doorWidth(style: number): number {
-  if (style === DoorStyle.French || style === DoorStyle.Sliding) return 1.8
-  if (style === DoorStyle.Sidelights) return 1.7
-  if (style === DoorStyle.Bifold) return 1.5
-  return 0.9
+  return doorWidths[style] ?? 0.9
 }
+
+const doorWidths: Record<number, number> = {
+  [DoorStyle.French]: 1.8,
+  [DoorStyle.Sliding]: 1.8,
+  [DoorStyle.Sidelights]: 1.7,
+  [DoorStyle.Bifold]: 1.5,
+  [DoorStyle.DoublePanel]: 1.8,
+  [DoorStyle.Pivot]: 1.2,
+  [DoorStyle.SidelightsTransom]: 1.8,
+  [DoorStyle.SteelGlass]: 1.6,
+  [DoorStyle.SliderWide]: 3,
+  [DoorStyle.FoldingWall]: 3.6,
+}
+
+/** The usual height of a new door: styles with glass over them stand taller, garage doors as high as their opening. */
+export function doorHeight(style: number): number {
+  if (style === DoorStyle.TransomEntry || style === DoorStyle.SidelightsTransom || style === DoorStyle.Pivot) return 2.5
+  return style === DoorStyle.SteelGlass || style === DoorStyle.SliderWide || style === DoorStyle.FoldingWall ? 2.3 : 2.1
+}
+
+const windowSizes: Record<number, [number, number, number]> = {
+  [WindowStyle.Arched]: [1.1, 1.6, 0.7],
+  [WindowStyle.Gothic]: [0.8, 1.7, 0.7],
+  [WindowStyle.Round]: [0.8, 0.8, 1.3],
+  [WindowStyle.Octagon]: [0.7, 0.7, 1.4],
+  [WindowStyle.Diamond]: [0.9, 1.3, 0.8],
+  [WindowStyle.Bay]: [2.4, 1.5, 0.6],
+  [WindowStyle.Bow]: [2.8, 1.5, 0.6],
+  [WindowStyle.Greenhouse]: [1.4, 1.1, 1],
+  [WindowStyle.SteelGrid]: [1.8, 1.9, 0.4],
+}
+
+/** The usual width, height and sill of a new window of this style. */
+export const windowSize = (style: number): [number, number, number] => windowSizes[style] ?? [1.2, 1.2, 0.9]
 
 export const defaultOpening = (kind: number, host: number, offset: number, style = 0): ObjectRecord =>
   kind === ObjectKind.Door
     ? style >= DoorStyle.GarageRaised
-      ? { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [2.75, 2.15, 0], finish: finishIndex('trim-white', 'trim-white') }
-      : { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [doorWidth(style), 2.1, 0], finish: finishIndex('wood-oak', 'wood-oak') }
-    : { ...emptyRecord(ObjectKind.Window), host, style, position: [offset, 0.9, 0], size: [1.2, 1.2, 0], finish: finishIndex('trim-white', 'trim-white') }
+      ? { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [style === DoorStyle.GarageLong ? 4.9 : 2.75, 2.15, 0], finish: finishIndex('trim-white', 'trim-white') }
+      : { ...emptyRecord(ObjectKind.Door), host, style, position: [offset, 0, 0], size: [doorWidth(style), doorHeight(style), 0], finish: finishIndex('wood-oak', 'wood-oak') }
+    : { ...emptyRecord(ObjectKind.Window), host, style, position: [offset, windowSize(style)[2], 0], size: [windowSize(style)[0], windowSize(style)[1], 0], finish: finishIndex('trim-white', 'trim-white') }
 
 /** Walls further apart than this across their line, or turned more than about a degree, never merge. */
 const MERGE_ACROSS = 0.06

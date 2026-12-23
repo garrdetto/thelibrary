@@ -113,7 +113,8 @@ void Scene::syncLot(const doc::Document& document) {
   updateDig(document);
   // Deck posts and stairs reach down to the ground, and paths lie on it: regrading moves them.
   if (terrainChanged && std::any_of(document.objects.begin(), document.objects.end(), [](const doc::Object& object) {
-        return object.kind == doc::ObjectKind::Deck || object.kind == doc::ObjectKind::Path || object.kind == doc::ObjectKind::Pool;
+        return object.kind == doc::ObjectKind::Deck || object.kind == doc::ObjectKind::Path || object.kind == doc::ObjectKind::Pool ||
+          object.kind == doc::ObjectKind::Fence || object.kind == doc::ObjectKind::Bed || object.kind == doc::ObjectKind::Structure || object.kind == doc::ObjectKind::Rug;
       })) {
     rebuildArch(document);
   }
@@ -309,6 +310,7 @@ void Scene::rebuildArch(const doc::Document& document) {
     renderer.castsShadow = part.castsShadow;
   }
   partVisible_.assign(arch_.parts.size(), 0);
+  placePlants();
   applyArchHighlight();
   updateVisibility();
 }
@@ -321,6 +323,35 @@ void Scene::applyArchHighlight() {
     const uint32_t base = surface == static_cast<uint32_t>(pool::Surface::Water) ? RenderWater
       : surface == static_cast<uint32_t>(pool::Surface::Underwater) ? RenderUnderwater : 0u;
     renderer.flags = base | flagsFor(owner);
+  }
+  for (const auto& [entity, owner] : plantEntities_) registry_.get<MeshRenderer>(entity).flags = flagsFor(owner);
+}
+
+void Scene::placePlants() {
+  const auto same = [](const arch::Plant& p, const arch::Plant& q) {
+    return p.owner == q.owner && p.model == q.model && p.position == q.position && p.yaw == q.yaw && p.scale == q.scale;
+  };
+  if (std::equal(plants_.begin(), plants_.end(), arch_.plants.begin(), arch_.plants.end(), same)) return;
+  for (const arch::Plant& plant : plants_) {
+    if (plant.model < modelUse_.size() && modelUse_[plant.model] > 0) modelUse_[plant.model]--;
+  }
+  for (const auto& [entity, owner] : plantEntities_) registry_.destroy(entity);
+  plantEntities_.clear();
+  plants_ = arch_.plants;
+  for (const arch::Plant& plant : plants_) {
+    if (plant.model >= modelUse_.size()) continue;
+    modelUse_[plant.model]++;
+    const doc::ModelInfo& model = doc::model(plant.model);
+    Transform transform;
+    transform.position = plant.position;
+    transform.rotation = glm::angleAxis(glm::radians(plant.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+    transform.scale = glm::vec3(plant.scale);
+    for (uint32_t p = 0; p < model.partCount; ++p) {
+      const entt::entity entity = registry_.create();
+      registry_.emplace<Transform>(entity, transform);
+      registry_.emplace<MeshRenderer>(entity, kModelMeshBase + model.firstPart + p, modelMaterialBase_ + model.firstPart + p, true, true, 0u);
+      plantEntities_.emplace_back(entity, plant.owner);
+    }
   }
 }
 
@@ -353,7 +384,7 @@ void Scene::updateVisibility() {
     }
   }
   partVisible_.resize(arch_.parts.size());
-  shownDecks_.clear();
+  shownOwners_.clear();
   for (size_t i = 0; i < arch_.parts.size(); ++i) {
     const arch::Part& part = arch_.parts[i];
     bool show = false;
@@ -373,7 +404,7 @@ void Scene::updateVisibility() {
       show = part.variants & variant;
     }
     partVisible_[i] = show ? 1 : 0;
-    if (show && (part.role == arch::Role::Deck || part.role == arch::Role::Pool)) shownDecks_.insert(part.owner);
+    if (show) shownOwners_.insert(part.owner);
     if (i < archEntities_.size()) registry_.get<MeshRenderer>(archEntities_[i]).visible = show;
   }
 

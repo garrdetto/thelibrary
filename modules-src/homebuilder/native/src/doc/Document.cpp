@@ -12,6 +12,7 @@
 #include "doc/Catalog.h"
 #include "doc/Finishes.h"
 #include "doc/Path.h"
+#include "doc/Placed.h"
 #include "doc/Polygon.h"
 
 namespace hb::doc {
@@ -35,7 +36,7 @@ constexpr FinishInfo kFinishes[] = {
   {"glass-clear", "Glass, clear", {{0.02f, 0.02f, 0.025f}, 0.05f, 0.0f, SurfaceClass::Clear}},
   {"tile-white", "Tile, white", {{0.9f, 0.9f, 0.88f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"}},
   {"roof-charcoal", "Roofing, charcoal", {{0.16f, 0.16f, 0.17f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"}},
-  {"trim-white", "Trim, white paint", {{0.88f, 0.88f, 0.86f}, 0.35f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"trim-white", "Trim, white paint", {{0.88f, 0.88f, 0.86f}, 0.35f, 0.0f, SurfaceClass::Glossy}},
   {"floor-maple", "Floor, maple", {{0.66f, 0.5f, 0.34f}, 0.55f, 0.0f, SurfaceClass::Glossy, "maple"}},
   {"stucco-cream", "Stucco, cream", {{0.78f, 0.72f, 0.6f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
   {"shingle-brown", "Shingles, weathered brown", {{0.3f, 0.23f, 0.18f}, 0.95f, 0.0f, SurfaceClass::Matte, "shingles"}},
@@ -69,10 +70,10 @@ constexpr FinishInfo kFinishes[] = {
   {"siding-navy", "Lap siding, navy", {{0.16f, 0.21f, 0.31f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
   {"siding-charcoal", "Lap siding, charcoal", {{0.19f, 0.2f, 0.21f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
   {"siding-red", "Lap siding, barn red", {{0.45f, 0.14f, 0.11f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
-  {"paint-black", "Painted, black", {{0.04f, 0.04f, 0.045f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
-  {"paint-red", "Painted, deep red", {{0.4f, 0.07f, 0.06f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
-  {"paint-navy", "Painted, navy", {{0.1f, 0.15f, 0.27f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
-  {"paint-green", "Painted, forest green", {{0.12f, 0.26f, 0.17f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-black", "Painted, black", {{0.04f, 0.04f, 0.045f}, 0.4f, 0.0f, SurfaceClass::Glossy}},
+  {"paint-red", "Painted, deep red", {{0.4f, 0.07f, 0.06f}, 0.4f, 0.0f, SurfaceClass::Glossy}},
+  {"paint-navy", "Painted, navy", {{0.1f, 0.15f, 0.27f}, 0.4f, 0.0f, SurfaceClass::Glossy}},
+  {"paint-green", "Painted, forest green", {{0.12f, 0.26f, 0.17f}, 0.4f, 0.0f, SurfaceClass::Glossy}},
   {"paint-grey", "Painted, dove grey", {{0.56f, 0.57f, 0.57f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
   {"paint-almond", "Painted, almond", {{0.8f, 0.74f, 0.63f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
   {"wood-walnut", "Wood, walnut stain", {{0.27f, 0.17f, 0.1f}, 0.6f, 0.0f, SurfaceClass::Glossy, "decking"}},
@@ -92,6 +93,111 @@ constexpr FinishInfo kFinishes[] = {
   {"tile-aqua", "Tile, aqua", recoloured({{0.24f, 0.6f, 0.64f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"})},
   {"tile-navy", "Tile, navy", recoloured({{0.08f, 0.13f, 0.3f}, 0.3f, 0.0f, SurfaceClass::Glossy, "tile"})},
   {"travertine", "Travertine", recoloured({{0.8f, 0.74f, 0.62f}, 0.9f, 0.0f, SurfaceClass::Matte, "flagstone"})},
+  {"oak-wide", "Floor, wide oak boards", {{0.55f, 0.4f, 0.26f}, 0.55f, 0.0f, SurfaceClass::Glossy, "oak-wide"}},
+  {"walnut-boards", "Floor, walnut", {{0.32f, 0.21f, 0.14f}, 0.55f, 0.0f, SurfaceClass::Glossy, "walnut-boards"}},
+  {"hickory", "Floor, hickory", {{0.5f, 0.36f, 0.24f}, 0.55f, 0.0f, SurfaceClass::Glossy, "hickory"}},
+  {"herringbone-oak", "Floor, oak herringbone", {{0.5f, 0.36f, 0.23f}, 0.55f, 0.0f, SurfaceClass::Glossy, "herringbone-oak"}},
+  {"parquet", "Floor, diagonal parquet", {{0.45f, 0.3f, 0.18f}, 0.55f, 0.0f, SurfaceClass::Glossy, "parquet"}},
+  {"mahogany", "Floor, mahogany", {{0.36f, 0.18f, 0.11f}, 0.55f, 0.0f, SurfaceClass::Glossy, "mahogany"}},
+  {"dark-boards", "Floor, dark aged boards", {{0.2f, 0.14f, 0.1f}, 0.55f, 0.0f, SurfaceClass::Glossy, "dark-boards"}},
+  {"oak-grey", "Floor, grey-washed oak", recoloured({{0.5f, 0.47f, 0.43f}, 0.6f, 0.0f, SurfaceClass::Glossy, "oak-wide"})},
+  {"oak-white", "Floor, whitewashed oak", recoloured({{0.74f, 0.7f, 0.63f}, 0.6f, 0.0f, SurfaceClass::Glossy, "oak-wide"})},
+  {"oak-ebony", "Floor, ebony oak", recoloured({{0.09f, 0.075f, 0.065f}, 0.6f, 0.0f, SurfaceClass::Glossy, "oak-wide"})},
+  {"grey-boards", "Boards, weathered grey", {{0.42f, 0.4f, 0.37f}, 0.95f, 0.0f, SurfaceClass::Matte, "grey-boards"}},
+  {"cedar-boards", "Boards, natural cedar", {{0.5f, 0.33f, 0.21f}, 0.95f, 0.0f, SurfaceClass::Matte, "cedar-boards"}},
+  {"checker-marble", "Tile, checkerboard marble", {{0.45f, 0.44f, 0.42f}, 0.3f, 0.0f, SurfaceClass::Glossy, "checker-marble"}},
+  {"tile-travertine", "Tile, travertine", {{0.7f, 0.62f, 0.5f}, 0.3f, 0.0f, SurfaceClass::Glossy, "travertine"}},
+  {"victorian-tile", "Tile, Victorian pattern", {{0.4f, 0.35f, 0.3f}, 0.3f, 0.0f, SurfaceClass::Glossy, "victorian-tile"}},
+  {"blue-pattern-tile", "Tile, blue pattern", {{0.45f, 0.52f, 0.6f}, 0.3f, 0.0f, SurfaceClass::Glossy, "blue-pattern-tile"}},
+  {"marble-white", "Marble, white", {{0.8f, 0.79f, 0.77f}, 0.3f, 0.0f, SurfaceClass::Glossy, "marble-white"}},
+  {"marble-black", "Marble, black", {{0.07f, 0.07f, 0.075f}, 0.3f, 0.0f, SurfaceClass::Glossy, "marble-black"}},
+  {"terrazzo", "Terrazzo", {{0.68f, 0.66f, 0.62f}, 0.3f, 0.0f, SurfaceClass::Glossy, "terrazzo"}},
+  {"black-slate", "Tile, black slate", {{0.1f, 0.1f, 0.11f}, 0.9f, 0.0f, SurfaceClass::Matte, "black-slate"}},
+  {"slate-tile", "Tile, slate grey", {{0.33f, 0.35f, 0.37f}, 0.9f, 0.0f, SurfaceClass::Matte, "slate-tile"}},
+  {"terracotta", "Tile, terracotta", recoloured({{0.6f, 0.31f, 0.2f}, 0.9f, 0.0f, SurfaceClass::Matte, "terracotta"})},
+  {"square-white", "Tile, square white", {{0.88f, 0.88f, 0.86f}, 0.3f, 0.0f, SurfaceClass::Glossy, "square-tile"}},
+  {"square-black", "Tile, square black", {{0.06f, 0.06f, 0.065f}, 0.3f, 0.0f, SurfaceClass::Glossy, "square-tile"}},
+  {"square-sage", "Tile, square sage", {{0.45f, 0.54f, 0.45f}, 0.3f, 0.0f, SurfaceClass::Glossy, "square-tile"}},
+  {"square-blue", "Tile, square blue", {{0.24f, 0.38f, 0.55f}, 0.3f, 0.0f, SurfaceClass::Glossy, "square-tile"}},
+  {"square-blush", "Tile, square blush", {{0.76f, 0.56f, 0.5f}, 0.3f, 0.0f, SurfaceClass::Glossy, "square-tile"}},
+  {"carpet-cream", "Carpet, plush cream", {{0.78f, 0.72f, 0.62f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-oatmeal", "Carpet, plush oatmeal", {{0.6f, 0.53f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-grey", "Carpet, plush grey", {{0.42f, 0.42f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-charcoal", "Carpet, plush charcoal", {{0.13f, 0.13f, 0.14f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-navy", "Carpet, plush navy", {{0.08f, 0.12f, 0.24f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-blue", "Carpet, plush blue", {{0.25f, 0.36f, 0.5f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-sage", "Carpet, plush sage", {{0.36f, 0.43f, 0.33f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-forest", "Carpet, plush forest", {{0.08f, 0.2f, 0.13f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-burgundy", "Carpet, plush burgundy", {{0.3f, 0.05f, 0.07f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-rust", "Carpet, plush rust", {{0.5f, 0.2f, 0.1f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-mustard", "Carpet, plush mustard", {{0.62f, 0.42f, 0.12f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-blush", "Carpet, plush blush", {{0.7f, 0.47f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-teal", "Carpet, plush teal", {{0.08f, 0.33f, 0.35f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"carpet-chocolate", "Carpet, plush chocolate", {{0.2f, 0.12f, 0.08f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-plush"}},
+  {"loop-cream", "Carpet, loop cream", {{0.78f, 0.72f, 0.62f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"loop-oatmeal", "Carpet, loop oatmeal", {{0.6f, 0.53f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"loop-grey", "Carpet, loop grey", {{0.42f, 0.42f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"loop-charcoal", "Carpet, loop charcoal", {{0.13f, 0.13f, 0.14f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"loop-blue", "Carpet, loop blue", {{0.25f, 0.36f, 0.5f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"loop-sage", "Carpet, loop sage", {{0.36f, 0.43f, 0.33f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-loop"}},
+  {"weave-natural", "Carpet, woven natural", {{0.62f, 0.5f, 0.34f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-weave"}},
+  {"weave-grey", "Carpet, woven grey", {{0.42f, 0.42f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-weave"}},
+  {"weave-chocolate", "Carpet, woven chocolate", {{0.2f, 0.12f, 0.08f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-weave"}},
+  {"carpet-grid", "Carpet, grid", {{0.4f, 0.38f, 0.36f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-grid"}},
+  {"carpet-checker", "Carpet, checked", {{0.4f, 0.35f, 0.3f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-checker"}},
+  {"carpet-dots", "Carpet, small squares", {{0.35f, 0.35f, 0.38f}, 1.0f, 0.0f, SurfaceClass::Matte, "carpet-dots"}},
+  {"brick-herringbone", "Pavers, herringbone brick", {{0.45f, 0.25f, 0.19f}, 1.0f, 0.0f, SurfaceClass::Matte, "brick-herringbone"}},
+  {"hex-pavers", "Pavers, hexagon", {{0.5f, 0.49f, 0.47f}, 1.0f, 0.0f, SurfaceClass::Matte, "hex-pavers"}},
+  {"patio-tile", "Paving, sandstone tile", {{0.6f, 0.52f, 0.4f}, 1.0f, 0.0f, SurfaceClass::Matte, "patio-tile"}},
+  {"bluestone", "Paving, bluestone flags", {{0.33f, 0.36f, 0.39f}, 1.0f, 0.0f, SurfaceClass::Matte, "bluestone"}},
+  {"cobbles", "Cobblestones", {{0.36f, 0.34f, 0.32f}, 1.0f, 0.0f, SurfaceClass::Matte, "cobbles"}},
+  {"stacked-stone", "Stone, stacked ledge", recoloured({{0.42f, 0.39f, 0.35f}, 1.0f, 0.0f, SurfaceClass::Matte, "stacked-stone"})},
+  {"pea-gravel", "Pea gravel", {{0.58f, 0.52f, 0.43f}, 1.0f, 0.0f, SurfaceClass::Matte, "pea-gravel"}},
+  {"river-stones", "River stones", {{0.45f, 0.43f, 0.4f}, 1.0f, 0.0f, SurfaceClass::Matte, "river-stones"}},
+  {"mulch", "Bark mulch", {{0.22f, 0.14f, 0.09f}, 1.0f, 0.0f, SurfaceClass::Matte, "mulch"}},
+  {"garden-soil", "Garden soil", {{0.16f, 0.11f, 0.08f}, 1.0f, 0.0f, SurfaceClass::Matte, "garden-soil"}},
+  {"play-sand", "Sand", {{0.72f, 0.62f, 0.45f}, 1.0f, 0.0f, SurfaceClass::Matte, "play-sand"}},
+  {"mulch-red", "Bark mulch, red", recoloured({{0.36f, 0.12f, 0.07f}, 1.0f, 0.0f, SurfaceClass::Matte, "mulch"})},
+  {"mulch-black", "Bark mulch, black", recoloured({{0.05f, 0.045f, 0.04f}, 1.0f, 0.0f, SurfaceClass::Matte, "mulch"})},
+  {"porch-grey", "Porch paint, battleship grey", {{0.36f, 0.38f, 0.4f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"porch-green", "Porch paint, dark green", {{0.1f, 0.2f, 0.15f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"porch-white", "Porch paint, white", {{0.84f, 0.84f, 0.81f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"porch-blue", "Porch paint, haint blue", {{0.55f, 0.7f, 0.74f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"deck-charcoal", "Decking, composite charcoal", {{0.17f, 0.17f, 0.18f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"deck-redwood", "Decking, redwood", {{0.42f, 0.19f, 0.12f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"deck-sand", "Decking, composite sand", {{0.62f, 0.54f, 0.42f}, 0.85f, 0.0f, SurfaceClass::Matte, "decking"}},
+  {"porch-checker", "Porch, checkerboard", {{0.5f, 0.5f, 0.48f}, 0.85f, 0.0f, SurfaceClass::Matte, "checker-marble"}},
+  {"paint-white", "Painted, white", {{0.9f, 0.9f, 0.88f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-ivory", "Painted, ivory", {{0.86f, 0.82f, 0.72f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-greige", "Painted, greige", {{0.68f, 0.64f, 0.57f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-sky", "Painted, sky", {{0.6f, 0.72f, 0.8f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-denim", "Painted, denim", {{0.24f, 0.35f, 0.48f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-teal", "Painted, teal", {{0.12f, 0.36f, 0.38f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-mint", "Painted, mint", {{0.66f, 0.8f, 0.7f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-olive", "Painted, olive", {{0.36f, 0.37f, 0.22f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-yellow", "Painted, yellow", {{0.86f, 0.72f, 0.38f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-terracotta", "Painted, terracotta", {{0.65f, 0.33f, 0.22f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-blush", "Painted, blush", {{0.84f, 0.66f, 0.6f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-plum", "Painted, plum", {{0.28f, 0.14f, 0.24f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"paint-charcoal", "Painted, charcoal", {{0.15f, 0.155f, 0.165f}, 0.45f, 0.0f, SurfaceClass::Glossy, "plaster"}},
+  {"stucco-white", "Stucco, white", {{0.84f, 0.83f, 0.8f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"stucco-sand", "Stucco, sand", {{0.68f, 0.57f, 0.42f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"stucco-grey", "Stucco, grey", {{0.5f, 0.5f, 0.49f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"stucco-terracotta", "Stucco, terracotta", {{0.6f, 0.34f, 0.23f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"stucco-sage", "Stucco, sage", {{0.5f, 0.54f, 0.42f}, 0.95f, 0.0f, SurfaceClass::Matte, "stucco"}},
+  {"siding-black", "Lap siding, black", {{0.05f, 0.05f, 0.055f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-yellow", "Lap siding, yellow", {{0.76f, 0.62f, 0.32f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-forest", "Lap siding, forest", {{0.12f, 0.22f, 0.16f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-sky", "Lap siding, sky", {{0.52f, 0.64f, 0.72f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"siding-burgundy", "Lap siding, burgundy", {{0.27f, 0.07f, 0.08f}, 0.85f, 0.0f, SurfaceClass::Matte, "siding"}},
+  {"bark", "Bark", recoloured({{0.2f, 0.14f, 0.1f}, 1.0f, 0.0f, SurfaceClass::Matte, "mulch"})},
+  {"leaf-green", "Leaves, green", {{0.11f, 0.2f, 0.05f}, 1.0f, 0.0f, SurfaceClass::Matte}},
+  {"leaf-dark", "Leaves, dark green", {{0.05f, 0.12f, 0.04f}, 1.0f, 0.0f, SurfaceClass::Matte}},
+  {"leaf-red", "Leaves, copper", {{0.28f, 0.08f, 0.06f}, 1.0f, 0.0f, SurfaceClass::Matte}},
+  {"bamboo", "Bamboo", {{0.62f, 0.5f, 0.27f}, 0.9f, 0.0f, SurfaceClass::Matte}},
+  {"metal-brass", "Metal, brushed brass", {{0.78f, 0.57f, 0.27f}, 0.35f, 1.0f, SurfaceClass::Glossy, "steel"}},
+  {"metal-copper", "Metal, copper", {{0.72f, 0.4f, 0.27f}, 0.35f, 1.0f, SurfaceClass::Glossy, "steel"}},
+  {"metal-white", "Metal, white enamel", {{0.86f, 0.86f, 0.85f}, 0.4f, 0.0f, SurfaceClass::Glossy, "plaster"}},
 };
 
 constexpr uint32_t kFinishCount = sizeof(kFinishes) / sizeof(kFinishes[0]);
@@ -318,6 +424,12 @@ std::string_view kindKey(ObjectKind kind) {
     case ObjectKind::Deck: return "deck";
     case ObjectKind::Path: return "path";
     case ObjectKind::Pool: return "pool";
+    case ObjectKind::Fence: return "fence";
+    case ObjectKind::Room: return "room";
+    case ObjectKind::Stairs: return "stairs";
+    case ObjectKind::Bed: return "bed";
+    case ObjectKind::Structure: return "structure";
+    case ObjectKind::Rug: return "rug";
     case ObjectKind::Block: break;
   }
   return "block";
@@ -329,7 +441,8 @@ constexpr std::string_view kRoofStyles[] = {"gable", "hip", "shed", "flat", "gam
 constexpr std::string_view kRoofFlagKeys[] = {"ridge-caps", "gutters", "dormer", "dormer-window"};
 
 std::optional<ObjectKind> kindFromKey(std::string_view key) {
-  for (ObjectKind kind : {ObjectKind::Block, ObjectKind::Wall, ObjectKind::Door, ObjectKind::Window, ObjectKind::Roof, ObjectKind::Item, ObjectKind::Deck, ObjectKind::Path, ObjectKind::Pool}) {
+  for (uint32_t value = 1; value <= kLastKind; ++value) {
+    const auto kind = static_cast<ObjectKind>(value);
     if (kindKey(kind) == key) return kind;
   }
   return std::nullopt;
@@ -367,9 +480,13 @@ std::string_view poolShapeKey(uint32_t shape) { return kPoolShapes[shape < kPool
 namespace {
 constexpr std::string_view kDoorStyles[] = {"flush", "panel", "half-glass", "full-glass", "french", "sliding", "dutch", "barn",
   "craftsman", "shaker", "sidelights", "bifold", "modern-slot", "louvered",
-  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed", "garage-windows", "garage-board", "garage-plank"};
+  "arched", "arched-panel", "farmhouse", "double-panel", "pivot", "transom-entry", "sidelights-transom", "pocket", "barn-glass",
+  "steel-glass", "slider-wide", "folding-wall", "screen", "planks", "porthole",
+  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed", "garage-windows", "garage-board", "garage-plank",
+  "garage-long", "garage-slat", "garage-crossbuck"};
 constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning",
-  "single-hung", "hopper", "french-casement", "craftsman", "end-vent", "glass-block"};
+  "single-hung", "hopper", "french-casement", "craftsman", "end-vent", "glass-block",
+  "arched", "gothic", "round", "octagon", "diamond", "jalousie", "bay", "bow", "greenhouse", "steel-grid"};
 static_assert(sizeof(kDoorStyles) / sizeof(kDoorStyles[0]) == kDoorStyleCount);
 static_assert(sizeof(kWindowStyles) / sizeof(kWindowStyles[0]) == kWindowStyleCount);
 
@@ -458,6 +575,10 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.size.x = clampMm(object.size.x, kMinOpening, kMaxOpeningWidth);
       clean.size.y = clampMm(object.size.y, kMinOpening, kMaxOpeningHeight);
       clean.style = object.style < (object.kind == ObjectKind::Door ? kDoorStyleCount : kWindowStyleCount) ? object.style : 0;
+      clean.flags = object.flags & kOpeningFlagMask;
+      if (object.kind == ObjectKind::Door) clean.flags &= ~kOpeningBox;
+      else clean.flags &= ~kOpeningMirror;
+      if (clean.flags & (kOpeningShutters | kOpeningBox)) clean.finish2 = object.finish2;
       break;
     }
     case ObjectKind::Roof: {
@@ -500,6 +621,66 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
         clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
         if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
       }
+      break;
+    }
+    case ObjectKind::Fence: {
+      clean.finish2 = object.finish2;
+      clean.style = object.style < fenceStyleCount() ? object.style : 0;
+      const FenceStyle& style = fenceStyle(clean.style);
+      clean.a = {clampMm(object.a.x, -halfW, halfW), clampMm(object.a.y, -halfD, halfD)};
+      clean.b = {clampMm(object.b.x, -halfW, halfW), clampMm(object.b.y, -halfD, halfD)};
+      if (glm::length(clean.b - clean.a) < kMinFenceLength) {
+        const float step = kMinFenceLength;
+        clean.b = {clean.a.x + step <= halfW ? mm(clean.a.x + step) : mm(clean.a.x - step), clean.a.y};
+      }
+      clean.size.y = clampMm(object.size.y, style.lo, style.hi);
+      const float length = glm::length(clean.b - clean.a);
+      if ((object.flags & kFenceGate) && length >= kMinGate + 0.3f) {
+        clean.flags = kFenceGate;
+        clean.size.x = clampMm(object.size.x, kMinGate, std::min(kMaxGate, std::floor((length - 0.3f) * 1000.0f) / 1000.0f));
+        const float reach = clean.size.x * 0.5f + 0.15f;
+        clean.position.x = clampMm(object.position.x, reach, std::max(reach, length - reach));
+      }
+      break;
+    }
+    case ObjectKind::Room: {
+      clean.level = std::min(object.level, kMaxLevel);
+      clean.position = {clampMm(object.position.x, -halfW, halfW), 0.0f, clampMm(object.position.z, -halfD, halfD)};
+      clean.flags = object.flags & kRoomFlagMask;
+      if (!(clean.flags & kRoomFloor)) clean.finish = 0;
+      if (clean.flags & kRoomCeiling) clean.finish2 = object.finish2;
+      if (clean.flags & kRoomWalls) clean.finish3 = object.finish3 < kFinishCount ? object.finish3 : 0;
+      break;
+    }
+    case ObjectKind::Stairs:
+    case ObjectKind::Bed:
+    case ObjectKind::Structure:
+    case ObjectKind::Rug: {
+      clean.finish2 = object.finish2;
+      clean.finish3 = object.finish3 < kFinishCount ? object.finish3 : 0;
+      clean.style = object.style < placedStyleCount(object.kind) ? object.style : 0;
+      const PlacedStyle& style = placedStyle(object.kind, clean.style);
+      for (int axis = 0; axis < 3; ++axis) {
+        clean.size[axis] = style.hi[axis] > 0.0f ? clampMm(object.size[axis], style.lo[axis], style.hi[axis]) : 0.0f;
+      }
+      clean.position = {clampMm(object.position.x, -halfW, halfW), 0.0f, clampMm(object.position.z, -halfD, halfD)};
+      clean.yawDegrees = mm(normalizeYaw(object.yawDegrees));
+      if (clean.yawDegrees >= 360.0f) clean.yawDegrees = 0.0f;
+      clean.flags = object.flags & placedOptionMask(object.kind);
+      if (object.kind == ObjectKind::Stairs) {
+        clean.level = std::min(object.level, kMaxLevel - 1);
+        const auto shape = static_cast<StairShape>(clean.style);
+        // Every tread stays between 20 and 35 cm deep.
+        if (shape == StairShape::Left) clean.size.z = clampMm(clean.size.z, clean.size.x + 1.4f, clean.size.x + 2.45f);
+        if (shape == StairShape::UTurn) clean.size.z = clampMm(clean.size.z, clean.size.x + 1.6f, clean.size.x + 2.8f);
+        if (shape == StairShape::Spiral) clean.size.z = clean.size.x;
+      }
+      if (object.kind == ObjectKind::Rug) {
+        clean.level = std::min(object.level, kMaxLevel);
+        const auto shape = static_cast<RugShape>(clean.style);
+        if (shape == RugShape::Round || shape == RugShape::Octagon) clean.size.z = clean.size.x;
+      }
+      if (object.kind == ObjectKind::Bed) clean.model = object.model < kPlantingCount ? object.model : 0;
       break;
     }
     case ObjectKind::Path: {
@@ -806,7 +987,48 @@ std::string toJson(const Document& document) {
           const std::string_view style = object.kind == ObjectKind::Door ? doorStyleKey(object.style) : windowStyleKey(object.style);
           yyjson_mut_obj_add_strn(doc, item, "style", style.data(), style.size());
         }
+        if (object.flags != 0) yyjson_mut_obj_add_uint(doc, item, "options", object.flags);
+        if (object.flags & (kOpeningShutters | kOpeningBox)) writeFinish(doc, item, "accent", object.finish2);
         break;
+      case ObjectKind::Fence: {
+        const std::string_view style = fenceStyle(object.style).key;
+        yyjson_mut_obj_add_strn(doc, item, "style", style.data(), style.size());
+        writeVec2(doc, item, "a", object.a);
+        writeVec2(doc, item, "b", object.b);
+        yyjson_mut_obj_add_real(doc, item, "height", object.size.y);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "posts", object.finish2);
+        if (object.flags & kFenceGate) writeVec2(doc, item, "gate", {object.position.x, object.size.x});
+        break;
+      }
+      case ObjectKind::Room:
+        yyjson_mut_obj_add_uint(doc, item, "level", object.level);
+        writeVec2(doc, item, "at", {object.position.x, object.position.z});
+        if (object.flags & kRoomFloor) writeFinish(doc, item, "floor", object.finish);
+        if (object.flags & kRoomCeiling) writeFinish(doc, item, "ceiling", object.finish2);
+        if (object.flags & kRoomWalls) writeFinish(doc, item, "walls", object.finish3);
+        if (object.flags & kRoomVaulted) yyjson_mut_obj_add_bool(doc, item, "vaulted", true);
+        break;
+      case ObjectKind::Stairs:
+      case ObjectKind::Bed:
+      case ObjectKind::Structure:
+      case ObjectKind::Rug: {
+        const std::string_view style = placedStyle(object.kind, object.style).key;
+        yyjson_mut_obj_add_strn(doc, item, "style", style.data(), style.size());
+        if (object.kind == ObjectKind::Stairs || object.kind == ObjectKind::Rug) yyjson_mut_obj_add_uint(doc, item, "level", object.level);
+        writeVec2(doc, item, "position", {object.position.x, object.position.z});
+        yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
+        writeVec3(doc, item, "size", object.size);
+        if (object.kind == ObjectKind::Bed) {
+          const std::string_view planting = plantingKey(object.model);
+          yyjson_mut_obj_add_strn(doc, item, "planting", planting.data(), planting.size());
+        }
+        yyjson_mut_obj_add_uint(doc, item, "options", object.flags);
+        writeFinish(doc, item, "finish", object.finish);
+        writeFinish(doc, item, "edge", object.finish2);
+        writeFinish(doc, item, "accent", object.finish3);
+        break;
+      }
       case ObjectKind::Roof: {
         yyjson_mut_obj_add_uint(doc, item, "level", object.level);
         writeVec3(doc, item, "position", object.position);
@@ -1061,6 +1283,14 @@ LoadResult fromJson(std::string_view json, Document& out) {
         const double level = numberOr(yyjson_obj_get(item, "level"), 0);
         return level >= 0 && level <= kMaxLevel ? static_cast<uint32_t>(level) : 0u;
       };
+      const auto textOf = [item](const char* key) {
+        yyjson_val* text = yyjson_obj_get(item, key);
+        return text && yyjson_is_str(text) ? std::string_view(yyjson_get_str(text), yyjson_get_len(text)) : std::string_view();
+      };
+      const auto optionsOf = [item](uint32_t fallback) {
+        const double options = numberOr(yyjson_obj_get(item, "options"), fallback);
+        return options >= 0 && options <= 65535 && options == std::floor(options) ? static_cast<uint32_t>(options) : fallback;
+      };
       switch (object.kind) {
         case ObjectKind::Block:
           if (yyjson_val* name = yyjson_obj_get(item, "name"); name && yyjson_is_str(name)) {
@@ -1099,6 +1329,61 @@ LoadResult fromJson(std::string_view json, Document& out) {
           if (yyjson_val* style = yyjson_obj_get(item, "style"); style && yyjson_is_str(style)) {
             object.style = openingStyleFromKey(object.kind, std::string_view(yyjson_get_str(style), yyjson_get_len(style)));
           }
+          object.flags = optionsOf(0);
+          if (object.flags & (kOpeningShutters | kOpeningBox)) object.finish2 = finishOf("accent", defaultFinish("paint-black"));
+          break;
+        }
+        case ObjectKind::Fence: {
+          object.style = fenceStyleFromKey(textOf("style")).value_or(0);
+          const FenceStyle& style = fenceStyle(object.style);
+          object.a = vec2Or(yyjson_obj_get(item, "a"), object.a);
+          object.b = vec2Or(yyjson_obj_get(item, "b"), object.b);
+          object.size = {0.0f, number("height", style.height), 0.0f};
+          object.finish = finishOf("finish", defaultFinish(style.finish));
+          object.finish2 = finishOf("posts", defaultFinish(style.posts));
+          if (yyjson_val* gate = yyjson_obj_get(item, "gate"); gate && yyjson_is_arr(gate)) {
+            const glm::vec2 value = vec2Or(gate, {0.0f, 1.0f});
+            object.flags = kFenceGate;
+            object.position.x = value.x;
+            object.size.x = value.y;
+          }
+          break;
+        }
+        case ObjectKind::Room: {
+          const glm::vec2 at = vec2Or(yyjson_obj_get(item, "at"), glm::vec2(0.0f));
+          object.level = levelOf();
+          object.position = {at.x, 0.0f, at.y};
+          object.size = glm::vec3(0.0f);
+          if (yyjson_obj_get(item, "floor")) object.flags |= kRoomFloor;
+          if (yyjson_obj_get(item, "ceiling")) object.flags |= kRoomCeiling;
+          if (yyjson_obj_get(item, "walls")) object.flags |= kRoomWalls;
+          if (yyjson_val* vaulted = yyjson_obj_get(item, "vaulted"); vaulted && yyjson_is_true(vaulted)) object.flags |= kRoomVaulted;
+          object.finish = finishOf("floor", defaultFinish("floor-maple"));
+          object.finish2 = finishOf("ceiling", defaultFinish("drywall-white"));
+          object.finish3 = finishOf("walls", defaultFinish("drywall-white"));
+          break;
+        }
+        case ObjectKind::Stairs:
+        case ObjectKind::Bed:
+        case ObjectKind::Structure:
+        case ObjectKind::Rug: {
+          const std::optional<uint32_t> known = placedStyleFromKey(object.kind, textOf("style"));
+          if (!known) {
+            skipped++;
+            continue;
+          }
+          object.style = *known;
+          const PlacedStyle& style = placedStyle(object.kind, object.style);
+          if (object.kind == ObjectKind::Stairs || object.kind == ObjectKind::Rug) object.level = levelOf();
+          const glm::vec2 centre = vec2Or(yyjson_obj_get(item, "position"), glm::vec2(0.0f));
+          object.position = {centre.x, 0.0f, centre.y};
+          object.yawDegrees = number("yaw", 0);
+          object.size = vec3Or(yyjson_obj_get(item, "size"), style.size);
+          object.flags = optionsOf(style.options);
+          if (object.kind == ObjectKind::Bed) object.model = plantingFromKey(textOf("planting")).value_or(0);
+          object.finish = finishOf("finish", defaultFinish(style.finish));
+          object.finish2 = finishOf("edge", defaultFinish(style.finish2));
+          object.finish3 = finishOf("accent", defaultFinish(style.finish3));
           break;
         }
         case ObjectKind::Roof: {

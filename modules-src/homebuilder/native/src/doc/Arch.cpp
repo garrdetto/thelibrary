@@ -8,13 +8,21 @@
 #include <unordered_set>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "doc/ArchMesh.h"
+#include "doc/Area.h"
 #include "doc/Deck.h"
+#include "doc/Fence.h"
+#include "doc/Garden.h"
+#include "doc/OpeningMesh.h"
 #include "doc/Path.h"
+#include "doc/Placed.h"
 #include "doc/Pool.h"
 #include "doc/Polygon.h"
 #include "doc/Roof.h"
+#include "doc/Stairs.h"
+#include "doc/Terrain.h"
 
 namespace hb::arch {
 
@@ -30,19 +38,6 @@ constexpr float kFrameWidth = 0.06f;
 float cross2(glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; }
 glm::vec3 lift(glm::vec2 p, float y) { return {p.x, y, p.y}; }
 glm::vec2 perp(glm::vec2 d) { return {-d.y, d.x}; }
-
-struct Finishes {
-  uint32_t trim = doc::defaultFinish("trim-white");
-  uint32_t glass = doc::defaultFinish("glass-clear");
-  uint32_t metal = doc::defaultFinish("metal-steel");
-  uint32_t floor = doc::defaultFinish("floor-maple");
-  uint32_t ceiling = doc::defaultFinish("drywall-white");
-};
-
-const Finishes& finishes() {
-  static const Finishes table;
-  return table;
-}
 
 struct WallGeom {
   const Object* object = nullptr;
@@ -151,9 +146,27 @@ void joinWalls(std::vector<WallGeom>& walls) {
   }
 }
 
+constexpr float kBaseboard = 0.095f;
+constexpr float kBaseboardDepth = 0.013f;
+
 struct Hole {
   float u0, u1, y0, y1;
   const Object* object;
+  int exteriorSide = 0;
+  /** The first of its leaves in Model::leaves, which every cut of the wall shares. */
+  int32_t firstLeaf = -1;
+
+  Shape shape() const {
+    return object->kind == ObjectKind::Door ? doorShape(object->style, u0, u1, y0, y1) : windowShape(object->style, u0, u1, y0, y1);
+  }
+};
+
+/** A stretch of one wall face that looks onto the same room (or outdoors). */
+struct Stretch {
+  float u0 = 0.0f;
+  float u1 = 0.0f;
+  bool interior = false;
+  uint32_t finish = 0;
 };
 
 struct Cut {
@@ -178,495 +191,40 @@ std::vector<Cut> cutsFor(float height) {
   return cuts;
 }
 
-bool insideAnyRoom(const std::vector<Room>& rooms, uint32_t level, glm::vec2 point) {
+/** What each stretch of a wall's face (side 0 is +n) between u0 and u1 looks onto, and the finish it wears. */
+std::vector<Stretch> stretches(const Document& document, const WallGeom& w, int side, float u0, float u1, const std::vector<Room>& rooms) {
+  const Object& wall = *w.object;
+  const float half = w.thickness * 0.5f;
+  const glm::vec2 probe = w.n * ((side == 0 ? 1.0f : -1.0f) * (half + 0.15f));
+  std::vector<float> breaks{u0, u1};
   for (const Room& room : rooms) {
-    if (room.level == level && geom::contains(room.polygon, point)) return true;
+    if (room.level != wall.level) continue;
+    for (const glm::vec2 p : room.polygon) {
+      const float u = w.u(p);
+      if (u > u0 + 0.01f && u < u1 - 0.01f && std::abs(glm::dot(p - w.a, w.n)) < half + 0.05f) breaks.push_back(u);
+    }
   }
-  return false;
+  std::sort(breaks.begin(), breaks.end());
+  std::vector<Stretch> out;
+  for (size_t i = 0; i + 1 < breaks.size(); ++i) {
+    if (breaks[i + 1] - breaks[i] < 1e-3f) continue;
+    const Room* room = roomAt(rooms, wall.level, w.a + w.d * ((breaks[i] + breaks[i + 1]) * 0.5f) + probe);
+    Stretch stretch{breaks[i], breaks[i + 1], room != nullptr, room ? wall.finish2 : wall.finish};
+    if (room) {
+      const Object* dress = dressing(document, *room);
+      if (dress && (dress->flags & doc::kRoomWalls)) stretch.finish = dress->finish3;
+    }
+    if (!out.empty() && out.back().interior == stretch.interior && out.back().finish == stretch.finish) out.back().u1 = stretch.u1;
+    else out.push_back(stretch);
+  }
+  if (!out.empty()) {
+    out.front().u0 = u0;
+    out.back().u1 = u1;
+  }
+  return out;
 }
 
-/** The local frame of a wall: u along it from a, y up from its base, w across it along n. */
-struct OpeningFrame {
-  glm::vec3 origin;
-  glm::vec3 U;
-  glm::vec3 N;
-  float cut;
-  PartSet* set;
-
-  void box(uint32_t finish, glm::vec3 lo, glm::vec3 hi) const {
-    hi.y = std::min(hi.y, cut);
-    (*set)[finish].box(origin, U, N, lo, hi);
-  }
-  /** A pane of glass centred at depth w. */
-  void glass(float u0, float u1, float y0, float y1, float w) const { box(finishes().glass, {u0, y0, w - 0.006f}, {u1, y1, w + 0.006f}); }
-  /** The four sides of a frame (stiles and rails) of width `bar`, depth w0..w1. */
-  void frame(uint32_t finish, float u0, float u1, float y0, float y1, float bar, float w0, float w1, float bottom = -1.0f) const {
-    const float rail = bottom < 0.0f ? bar : bottom;
-    box(finish, {u0, y0, w0}, {u0 + bar, y1, w1});
-    box(finish, {u1 - bar, y0, w0}, {u1, y1, w1});
-    box(finish, {u0 + bar, y0, w0}, {u1 - bar, y0 + rail, w1});
-    box(finish, {u0 + bar, y1 - bar, w0}, {u1 - bar, y1, w1});
-  }
-  /** Glazing bars dividing a pane into cols × rows lites. */
-  void muntins(uint32_t finish, float u0, float u1, float y0, float y1, int cols, int rows, float w, float bar = 0.022f) const {
-    for (int c = 1; c < cols; ++c) {
-      const float u = u0 + (u1 - u0) * static_cast<float>(c) / static_cast<float>(cols);
-      box(finish, {u - bar * 0.5f, y0, w - 0.012f}, {u + bar * 0.5f, y1, w + 0.012f});
-    }
-    for (int r = 1; r < rows; ++r) {
-      const float y = y0 + (y1 - y0) * static_cast<float>(r) / static_cast<float>(rows);
-      box(finish, {u0, y - bar * 0.5f, w - 0.012f}, {u1, y + bar * 0.5f, w + 0.012f});
-    }
-  }
-  /** A raised panel standing proud of a leaf on both faces (half the leaf's thickness is `half`). */
-  void panel(uint32_t finish, float u0, float u1, float y0, float y1, float half, float proud = 0.008f) const {
-    if (u1 - u0 < 0.04f || y1 - y0 < 0.04f) return;
-    box(finish, {u0, y0, half}, {u1, y1, half + proud});
-    box(finish, {u0, y0, -half - proud}, {u1, y1, -half});
-  }
-  /** Raised panels on one face only (side ±1), as on a garage door's outside. */
-  void facePanel(uint32_t finish, float u0, float u1, float y0, float y1, float half, float side, float proud) const {
-    if (u1 - u0 < 0.02f || y1 - y0 < 0.01f) return;
-    const float a = side * half;
-    const float b = side * (half + proud);
-    box(finish, {u0, y0, std::min(a, b)}, {u1, y1, std::max(a, b)});
-  }
-  void handle(float u, float y) const { box(finishes().metal, {u, y, -0.07f}, {u + 0.04f, y + 0.08f, 0.07f}); }
-};
-
-int countFor(float length, float each, int least) { return std::max(least, static_cast<int>(std::lround(length / each))); }
-
-void buildDoor(const OpeningFrame& o, const Object& door, float L0, float L1, float B, float T, float ext) {
-  const Finishes& f = finishes();
-  const uint32_t leaf = door.finish;
-  const float t = 0.022f;
-  const float width = L1 - L0;
-  const float height = T - B;
-  const float mid = (L0 + L1) * 0.5f;
-  const auto knob = [&](float u) { if (u > L0 + 0.02f && u < L1 - 0.06f) o.handle(u, B + 0.95f); };
-  const auto sixPanel = [&](float u0, float u1, float y0, float y1) {
-    const float m = 0.1f;
-    const float cw = (u1 - u0 - 3.0f * m) * 0.5f;
-    const float avail = y1 - y0 - 4.0f * m;
-    const float rows[3] = {avail * 0.4f, avail * 0.38f, avail * 0.22f};
-    float y = y0 + m;
-    for (float rh : rows) {
-      o.panel(leaf, u0 + m, u0 + m + cw, y, y + rh, t);
-      o.panel(leaf, u1 - m - cw, u1 - m, y, y + rh, t);
-      y += rh + m;
-    }
-  };
-  const auto glazedLeaf = [&](float u0, float u1, float y0, float y1, int cols, int rows, float bottomRail) {
-    o.frame(leaf, u0, u1, y0, y1, 0.11f, -t, t, bottomRail);
-    const float g0 = u0 + 0.11f, g1 = u1 - 0.11f, gb = y0 + bottomRail, gt = y1 - 0.11f;
-    o.glass(g0, g1, gb, gt, 0.0f);
-    o.muntins(leaf, g0, g1, gb, gt, cols, rows, 0.0f);
-  };
-  switch (static_cast<doc::DoorStyle>(door.style)) {
-    case doc::DoorStyle::Panel:
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      sixPanel(L0, L1, B, T);
-      knob(L1 - 0.1f);
-      break;
-    case doc::DoorStyle::HalfGlass: {
-      const float split = B + height * 0.48f;
-      o.box(leaf, {L0, B, -t}, {L1, split, t});
-      const float m = 0.1f;
-      const float cw = (width - 3.0f * m) * 0.5f;
-      o.panel(leaf, L0 + m, L0 + m + cw, B + m, split - m, t);
-      o.panel(leaf, L1 - m - cw, L1 - m, B + m, split - m, t);
-      o.frame(leaf, L0, L1, split, T, 0.11f, -t, t, 0.06f);
-      o.glass(L0 + 0.11f, L1 - 0.11f, split + 0.06f, T - 0.11f, 0.0f);
-      o.muntins(leaf, L0 + 0.11f, L1 - 0.11f, split + 0.06f, T - 0.11f, 2, 3, 0.0f);
-      knob(L1 - 0.1f);
-      break;
-    }
-    case doc::DoorStyle::FullGlass:
-      glazedLeaf(L0, L1, B, T, countFor(width - 0.22f, 0.25f, 2), countFor(height - 0.33f, 0.35f, 3), 0.22f);
-      knob(L1 - 0.1f);
-      break;
-    case doc::DoorStyle::French:
-      glazedLeaf(L0, mid - 0.004f, B, T, countFor(width * 0.5f - 0.22f, 0.22f, 1), countFor(height - 0.33f, 0.35f, 3), 0.22f);
-      glazedLeaf(mid + 0.004f, L1, B, T, countFor(width * 0.5f - 0.22f, 0.22f, 1), countFor(height - 0.33f, 0.35f, 3), 0.22f);
-      knob(mid - 0.08f);
-      knob(mid + 0.04f);
-      break;
-    case doc::DoorStyle::Sliding: {
-      const float lap = 0.04f;
-      o.frame(leaf, L0, mid + lap, B, T, 0.07f, -0.05f, -0.01f, 0.1f);
-      o.glass(L0 + 0.07f, mid + lap - 0.07f, B + 0.1f, T - 0.07f, -0.03f);
-      o.frame(leaf, mid - lap, L1, B, T, 0.07f, 0.01f, 0.05f, 0.1f);
-      o.glass(mid - lap + 0.07f, L1 - 0.07f, B + 0.1f, T - 0.07f, 0.03f);
-      o.box(f.metal, {mid - lap + 0.075f, B + 0.8f, 0.05f}, {mid - lap + 0.1f, B + 1.2f, 0.07f});
-      o.box(f.metal, {mid + lap - 0.1f, B + 0.8f, -0.07f}, {mid + lap - 0.075f, B + 1.2f, -0.05f});
-      break;
-    }
-    case doc::DoorStyle::Dutch: {
-      const float split = B + height * 0.5f;
-      o.box(leaf, {L0, B, -t}, {L1, split - 0.004f, t});
-      o.box(leaf, {L0, split + 0.004f, -t}, {L1, T, t});
-      o.box(leaf, {L0 - 0.01f, split - 0.03f, std::min(ext * t, ext * (t + 0.07f))}, {L1 + 0.01f, split, std::max(ext * t, ext * (t + 0.07f))});
-      const float m = 0.1f;
-      o.panel(leaf, L0 + m, L1 - m, B + m, split - m - 0.03f, t);
-      o.panel(leaf, L0 + m, L1 - m, split + m, T - m, t);
-      knob(L1 - 0.1f);
-      break;
-    }
-    case doc::DoorStyle::Barn: {
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      const int boards = countFor(width, 0.16f, 3);
-      const float bw = width / static_cast<float>(boards);
-      for (int i = 0; i < boards; ++i) {
-        const float u = L0 + bw * static_cast<float>(i);
-        o.panel(leaf, u + 0.005f, u + bw - 0.005f, B, T, t, 0.006f);
-      }
-      for (const float y : {B + 0.12f, B + height * 0.5f - 0.07f, T - 0.26f}) o.panel(leaf, L0 + 0.02f, L1 - 0.02f, y, y + 0.14f, t, 0.02f);
-      const uint32_t black = doc::defaultFinish("metal-black");
-      const float w0 = std::min(ext * (t + 0.03f), ext * (t + 0.06f));
-      const float w1 = std::max(ext * (t + 0.03f), ext * (t + 0.06f));
-      o.box(black, {L0 - 0.15f, T + 0.02f, w0}, {L1 + 0.15f, T + 0.07f, w1});
-      o.box(black, {mid - 0.02f, B + 0.85f, std::min(ext * t, ext * (t + 0.06f))}, {mid + 0.02f, B + 1.25f, std::max(ext * t, ext * (t + 0.06f))});
-      break;
-    }
-    case doc::DoorStyle::Craftsman: {
-      // Three upright lites over a dentil shelf, then three tall flat panels.
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      const float g0 = T - std::max(0.35f, height * 0.26f);
-      const float m = 0.1f;
-      o.box(f.glass, {L0 + m, g0, -t - 0.002f}, {L1 - m, T - m, t + 0.002f});
-      o.muntins(leaf, L0 + m, L1 - m, g0, T - m, 3, 1, 0.0f, 0.03f);
-      o.frame(leaf, L0 + m - 0.02f, L1 - m + 0.02f, g0 - 0.02f, T - m + 0.02f, 0.02f, -t - 0.01f, t + 0.01f);
-      const float shelf = g0 - 0.05f;
-      o.box(leaf, {L0 + 0.04f, shelf - 0.04f, -t - 0.025f}, {L1 - 0.04f, shelf, t + 0.025f});
-      const int dentils = countFor(width - 0.12f, 0.06f, 6);
-      for (int i = 0; i < dentils; ++i) {
-        const float u = L0 + 0.06f + (width - 0.12f) * (static_cast<float>(i) + 0.25f) / static_cast<float>(dentils);
-        o.box(leaf, {u, shelf - 0.075f, -t - 0.015f}, {u + (width - 0.12f) * 0.5f / static_cast<float>(dentils), shelf - 0.04f, t + 0.015f});
-      }
-      const float pw = (width - 4.0f * m) / 3.0f;
-      for (int i = 0; i < 3; ++i) {
-        const float u = L0 + m + static_cast<float>(i) * (pw + m);
-        o.panel(leaf, u, u + pw, B + 0.2f, shelf - 0.15f, t, 0.006f);
-      }
-      knob(L1 - 0.1f);
-      break;
-    }
-    case doc::DoorStyle::Shaker: {
-      // Five flat panels stacked between wide stiles.
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      const float m = 0.11f;
-      const float ph = (height - 6.0f * m * 0.8f) / 5.0f;
-      for (int r = 0; r < 5; ++r) {
-        const float y = B + m * 0.8f + static_cast<float>(r) * (ph + m * 0.8f);
-        o.panel(leaf, L0 + m, L1 - m, y, y + ph, t, 0.005f);
-      }
-      knob(L1 - 0.1f);
-      break;
-    }
-    case doc::DoorStyle::Sidelights: {
-      // An entry door between two tall glass sidelights, each framed and split by a mullion.
-      const float side = std::clamp(width * 0.2f, 0.18f, 0.4f);
-      const float d0 = L0 + side + 0.05f;
-      const float d1 = L1 - side - 0.05f;
-      for (const float u : {d0 - 0.05f, d1}) o.box(f.trim, {u, B, -0.04f}, {u + 0.05f, T, 0.04f});
-      for (const float u0 : {L0, d1 + 0.05f}) {
-        const float u1 = u0 + side;
-        o.frame(leaf, u0, u1, B, T, 0.06f, -t, t, 0.25f);
-        o.glass(u0 + 0.06f, u1 - 0.06f, B + 0.25f, T - 0.06f, 0.0f);
-        o.muntins(leaf, u0 + 0.06f, u1 - 0.06f, B + 0.25f, T - 0.06f, 1, countFor(height - 0.31f, 0.45f, 3), 0.0f);
-      }
-      o.box(leaf, {d0, B, -t}, {d1, T, t});
-      const float m = 0.1f;
-      const float cw = (d1 - d0 - 3.0f * m) * 0.5f;
-      const float avail = height - 3.0f * m;
-      o.panel(leaf, d0 + m, d0 + m + cw, B + m, B + m + avail * 0.62f, t);
-      o.panel(leaf, d1 - m - cw, d1 - m, B + m, B + m + avail * 0.62f, t);
-      o.panel(leaf, d0 + m, d1 - m, T - m - avail * 0.38f, T - m, t);
-      if (d1 - 0.1f > d0 + 0.02f) o.handle(d1 - 0.1f, B + 0.95f);
-      break;
-    }
-    case doc::DoorStyle::Bifold: {
-      // Four narrow folding leaves, two each side, each with two raised panels and a small knob where the pairs meet.
-      const float lw = width / 4.0f;
-      for (int i = 0; i < 4; ++i) {
-        const float u0 = L0 + lw * static_cast<float>(i) + 0.003f;
-        const float u1 = L0 + lw * static_cast<float>(i + 1) - 0.003f;
-        o.box(leaf, {u0, B, -0.018f}, {u1, T, 0.018f});
-        const float m = std::min(0.07f, lw * 0.2f);
-        o.panel(leaf, u0 + m, u1 - m, B + m, B + height * 0.42f, 0.018f, 0.006f);
-        o.panel(leaf, u0 + m, u1 - m, B + height * 0.42f + m, T - m, 0.018f, 0.006f);
-      }
-      o.box(f.metal, {L0 + lw * 2.0f - 0.06f, B + 0.95f, -0.05f}, {L0 + lw * 2.0f - 0.03f, B + 0.98f, 0.05f});
-      o.box(f.metal, {L0 + lw * 2.0f + 0.03f, B + 0.95f, -0.05f}, {L0 + lw * 2.0f + 0.06f, B + 0.98f, 0.05f});
-      o.box(f.metal, {L0, T - 0.02f, -0.03f}, {L1, T, 0.03f});
-      break;
-    }
-    case doc::DoorStyle::ModernSlot: {
-      // A flush slab with a narrow upright glass slot by the hinges and a tall bar pull.
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      const float s0 = L0 + std::min(0.14f, width * 0.15f);
-      const float s1 = s0 + std::min(0.13f, width * 0.15f);
-      o.box(f.glass, {s0, B + 0.22f, -t - 0.002f}, {s1, T - 0.22f, t + 0.002f});
-      const uint32_t black = doc::defaultFinish("metal-black");
-      const float pu = L1 - 0.11f;
-      o.box(black, {pu, B + 0.6f, -0.07f}, {pu + 0.025f, B + 1.5f, -0.05f});
-      o.box(black, {pu, B + 0.6f, 0.05f}, {pu + 0.025f, B + 1.5f, 0.07f});
-      for (const float y : {B + 0.65f, B + 1.45f}) o.box(black, {pu + 0.005f, y, -0.05f}, {pu + 0.02f, y + 0.02f, 0.05f});
-      break;
-    }
-    case doc::DoorStyle::Louvered: {
-      // Stiles and rails around two fields of slanted slats, as on closet and shutter doors.
-      o.frame(leaf, L0, L1, B, T, 0.09f, -t, t, 0.18f);
-      const float mid0 = B + height * 0.45f;
-      o.box(leaf, {L0 + 0.09f, mid0, -t}, {L1 - 0.09f, mid0 + 0.1f, t});
-      for (const auto& [y0, y1] : {std::pair{B + 0.18f, mid0}, std::pair{mid0 + 0.1f, T - 0.09f}}) {
-        const int slats = countFor(y1 - y0, 0.04f, 4);
-        const float sh = (y1 - y0) / static_cast<float>(slats);
-        for (int i = 0; i < slats; ++i) {
-          const float y = y0 + sh * static_cast<float>(i);
-          o.box(leaf, {L0 + 0.09f, y, -t * 0.8f}, {L1 - 0.09f, y + sh * 0.45f, 0.0f});
-          o.box(leaf, {L0 + 0.09f, y + sh * 0.35f, 0.0f}, {L1 - 0.09f, y + sh * 0.8f, t * 0.8f});
-        }
-      }
-      knob(L1 - 0.1f);
-      break;
-    }
-    case doc::DoorStyle::GarageRaised:
-    case doc::DoorStyle::GarageFlush:
-    case doc::DoorStyle::GarageRibbed:
-    case doc::DoorStyle::GarageCarriage:
-    case doc::DoorStyle::GarageGlass:
-    case doc::DoorStyle::GarageWindows:
-    case doc::DoorStyle::GarageBoard:
-    case doc::DoorStyle::GaragePlank: {
-      const int sections = countFor(height, 0.53f, 3);
-      const float sh = height / static_cast<float>(sections);
-      const auto style = static_cast<doc::DoorStyle>(door.style);
-      if (style == doc::DoorStyle::GarageGlass) {
-        const int cols = countFor(width, 0.8f, 2);
-        o.frame(leaf, L0, L1, B, T, 0.06f, -t, t);
-        for (int c = 1; c < cols; ++c) {
-          const float u = L0 + width * static_cast<float>(c) / static_cast<float>(cols);
-          o.box(leaf, {u - 0.03f, B, -t}, {u + 0.03f, T, t});
-        }
-        for (int r = 1; r < sections; ++r) o.box(leaf, {L0, B + sh * r - 0.03f, -t}, {L1, B + sh * r + 0.03f, t});
-        o.glass(L0 + 0.06f, L1 - 0.06f, B + 0.06f, T - 0.06f, 0.0f);
-        break;
-      }
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      if (style == doc::DoorStyle::GarageRaised || style == doc::DoorStyle::GarageWindows) {
-        const int cols = countFor(width, 0.62f, 2);
-        const float m = 0.07f;
-        const float cw = (width - m * static_cast<float>(cols + 1)) / static_cast<float>(cols);
-        for (int r = 0; r < sections; ++r) {
-          // The windows model swaps the top row of panels for lites.
-          const bool lites = style == doc::DoorStyle::GarageWindows && r == sections - 1;
-          for (int c = 0; c < cols; ++c) {
-            const float u = L0 + m + static_cast<float>(c) * (cw + m);
-            const float y0 = B + sh * r + m;
-            const float y1 = B + sh * (r + 1) - m;
-            if (lites) {
-              o.box(f.glass, {u, y0, std::min(ext * t, ext * (t + 0.004f))}, {u + cw, y1, std::max(ext * t, ext * (t + 0.004f))});
-              o.facePanel(leaf, u - 0.02f, u, y0, y1, t, ext, 0.014f);
-              o.facePanel(leaf, u + cw, u + cw + 0.02f, y0, y1, t, ext, 0.014f);
-            } else {
-              o.facePanel(leaf, u, u + cw, y0, y1, t, ext, 0.012f);
-            }
-          }
-        }
-        for (int r = 1; r < sections; ++r) o.facePanel(leaf, L0, L1, B + sh * r - 0.004f, B + sh * r + 0.004f, t, ext, 0.002f);
-      } else if (style == doc::DoorStyle::GarageBoard) {
-        // Board and batten: wide upright boards, a batten over each joint, and a Z of rails across.
-        const int boards = countFor(width, 0.3f, 6);
-        const float bw = width / static_cast<float>(boards);
-        for (int i = 0; i < boards; ++i) o.facePanel(leaf, L0 + bw * i + 0.004f, L0 + bw * (i + 1) - 0.004f, B, T, t, ext, 0.008f);
-        for (int i = 1; i < boards; ++i) o.facePanel(leaf, L0 + bw * i - 0.03f, L0 + bw * i + 0.03f, B, T, t, ext, 0.02f);
-        for (const float y : {B + 0.2f, T - 0.32f}) o.facePanel(leaf, L0 + 0.04f, L1 - 0.04f, y, y + 0.12f, t, ext, 0.03f);
-        const uint32_t black = doc::defaultFinish("metal-black");
-        for (const float u : {mid - 0.25f, mid + 0.17f}) o.facePanel(black, u, u + 0.08f, B + 0.95f, B + 1.0f, t, ext, 0.045f);
-      } else if (style == doc::DoorStyle::GaragePlank) {
-        // Modern horizontal planks with shadow gaps and an upright strip of frosted lites near one side.
-        const int planks = countFor(height, 0.15f, 10);
-        const float ph = height / static_cast<float>(planks);
-        for (int r = 0; r < planks; ++r) o.facePanel(leaf, L0, L1, B + ph * r + 0.006f, B + ph * (r + 1) - 0.006f, t, ext, 0.01f);
-        const float s0 = L1 - std::min(0.5f, width * 0.15f);
-        const float s1 = s0 + 0.16f;
-        if (s1 < L1 - 0.05f) {
-          o.box(f.glass, {s0, B + sh * 0.5f, std::min(ext * t, ext * (t + 0.012f))}, {s1, T - sh * 0.5f, std::max(ext * t, ext * (t + 0.012f))});
-          o.facePanel(f.metal, s0 - 0.02f, s1 + 0.02f, B + sh * 0.5f - 0.02f, B + sh * 0.5f, t, ext, 0.016f);
-          o.facePanel(f.metal, s0 - 0.02f, s1 + 0.02f, T - sh * 0.5f, T - sh * 0.5f + 0.02f, t, ext, 0.016f);
-        }
-      } else if (style == doc::DoorStyle::GarageFlush) {
-        for (int r = 0; r < sections; ++r) o.facePanel(leaf, L0 + 0.03f, L1 - 0.03f, B + sh * r + 0.02f, B + sh * (r + 1) - 0.02f, t, ext, 0.006f);
-      } else if (style == doc::DoorStyle::GarageRibbed) {
-        const int ribs = countFor(height, 0.1f, 6);
-        for (int r = 0; r < ribs; ++r) {
-          const float y = B + height * (static_cast<float>(r) + 0.5f) / static_cast<float>(ribs);
-          o.facePanel(leaf, L0, L1, y - 0.012f, y + 0.012f, t, ext, 0.01f);
-        }
-      } else {
-        // Carriage house: two leaves of vertical boards, a row of lites across the top and black strap hinges and pulls.
-        const uint32_t black = doc::defaultFinish("metal-black");
-        const int boards = countFor(width, 0.15f, 6);
-        for (int i = 0; i < boards; ++i) {
-          const float u = L0 + width * static_cast<float>(i) / static_cast<float>(boards);
-          o.facePanel(leaf, u + 0.006f, u + width / static_cast<float>(boards) - 0.006f, B, T - sh, t, ext, 0.008f);
-        }
-        const float top0 = T - sh + 0.06f;
-        const float top1 = T - 0.06f;
-        for (const float half0 : {L0, mid}) {
-          const float half1 = half0 == L0 ? mid : L1;
-          const int lites = countFor(half1 - half0, 0.4f, 2);
-          const float lw = (half1 - half0) / static_cast<float>(lites);
-          for (int i = 0; i < lites; ++i) {
-            const float u0 = half0 + lw * static_cast<float>(i) + 0.05f;
-            const float u1 = half0 + lw * static_cast<float>(i + 1) - 0.05f;
-            o.box(f.glass, {u0, top0, std::min(ext * t, ext * (t + 0.004f))}, {u1, top1, std::max(ext * t, ext * (t + 0.004f))});
-          }
-          o.facePanel(leaf, half0 + 0.03f, half1 - 0.03f, T - sh, top0, t, ext, 0.012f);
-          for (const float y : {B + 0.35f, T - sh - 0.35f}) {
-            o.facePanel(black, half0 + 0.05f, half0 + 0.45f, y, y + 0.05f, t, ext, 0.02f);
-            o.facePanel(black, half1 - 0.45f, half1 - 0.05f, y, y + 0.05f, t, ext, 0.02f);
-          }
-        }
-        o.facePanel(black, mid - 0.12f, mid - 0.09f, B + 0.9f, B + 1.15f, t, ext, 0.04f);
-        o.facePanel(black, mid + 0.09f, mid + 0.12f, B + 0.9f, B + 1.15f, t, ext, 0.04f);
-      }
-      break;
-    }
-    case doc::DoorStyle::Flush:
-    default:
-      o.box(leaf, {L0, B, -t}, {L1, T, t});
-      knob(L1 - 0.1f);
-      break;
-  }
-}
-
-void buildWindow(const OpeningFrame& o, const Object& window, float G0, float G1, float B, float T) {
-  const uint32_t frame = window.finish;
-  const float width = G1 - G0;
-  const float height = T - B;
-  const float midU = (G0 + G1) * 0.5f;
-  const float midY = (B + T) * 0.5f;
-  const float sash = 0.045f;
-  // A sash: a narrow frame with its glass, at depth w0..w1.
-  const auto sashAt = [&](float u0, float u1, float y0, float y1, float w0, float w1) {
-    o.frame(frame, u0, u1, y0, y1, sash, w0, w1);
-    o.glass(u0 + sash, u1 - sash, y0 + sash, y1 - sash, (w0 + w1) * 0.5f);
-  };
-  switch (static_cast<doc::WindowStyle>(window.style)) {
-    case doc::WindowStyle::Picture:
-      o.glass(G0, G1, B, T, 0.0f);
-      break;
-    case doc::WindowStyle::DoubleHung:
-    case doc::WindowStyle::Colonial: {
-      sashAt(G0, G1, B, midY + 0.02f, -0.035f, -0.005f);
-      sashAt(G0, G1, midY - 0.02f, T, 0.005f, 0.035f);
-      if (static_cast<doc::WindowStyle>(window.style) == doc::WindowStyle::Colonial) {
-        const int cols = countFor(width, 0.3f, 2);
-        const int rows = countFor(height * 0.5f, 0.32f, 2);
-        o.muntins(frame, G0 + sash, G1 - sash, B + sash, midY + 0.02f - sash, cols, rows, -0.02f, 0.018f);
-        o.muntins(frame, G0 + sash, G1 - sash, midY - 0.02f + sash, T - sash, cols, rows, 0.02f, 0.018f);
-      }
-      break;
-    }
-    case doc::WindowStyle::Casement: {
-      const int leaves = width > 1.4f ? 3 : width > 0.7f ? 2 : 1;
-      for (int i = 0; i < leaves; ++i) {
-        const float u0 = G0 + width * static_cast<float>(i) / static_cast<float>(leaves);
-        const float u1 = G0 + width * static_cast<float>(i + 1) / static_cast<float>(leaves);
-        if (i > 0) o.box(frame, {u0 - 0.025f, B, -0.03f}, {u0 + 0.025f, T, 0.03f});
-        sashAt(u0 + (i > 0 ? 0.025f : 0.0f), u1 - (i + 1 < leaves ? 0.025f : 0.0f), B, T, -0.02f, 0.02f);
-      }
-      break;
-    }
-    case doc::WindowStyle::Sliding:
-      sashAt(G0, midU + 0.03f, B, T, -0.035f, -0.005f);
-      sashAt(midU - 0.03f, G1, B, T, 0.005f, 0.035f);
-      break;
-    case doc::WindowStyle::Prairie: {
-      o.glass(G0, G1, B, T, 0.0f);
-      const float inset = std::min(0.12f, std::min(width, height) * 0.2f);
-      o.muntins(frame, G0, G1, B, T, 1, 1, 0.0f);
-      for (const float u : {G0 + inset, G1 - inset}) o.box(frame, {u - 0.011f, B, -0.012f}, {u + 0.011f, T, 0.012f});
-      for (const float y : {B + inset, T - inset}) o.box(frame, {G0, y - 0.011f, -0.012f}, {G1, y + 0.011f, 0.012f});
-      break;
-    }
-    case doc::WindowStyle::Transom: {
-      const float bar = T - std::max(0.25f, height * 0.25f);
-      o.box(frame, {G0, bar - 0.03f, -0.03f}, {G1, bar + 0.03f, 0.03f});
-      o.glass(G0, G1, B, bar - 0.03f, 0.0f);
-      o.glass(G0, G1, bar + 0.03f, T, 0.0f);
-      if (width > 0.9f) o.box(frame, {midU - 0.025f, B, -0.03f}, {midU + 0.025f, bar - 0.03f, 0.03f});
-      break;
-    }
-    case doc::WindowStyle::Awning: {
-      const int rows = height > 1.3f ? 2 : 1;
-      for (int i = 0; i < rows; ++i) {
-        const float y0 = B + height * static_cast<float>(i) / static_cast<float>(rows);
-        const float y1 = B + height * static_cast<float>(i + 1) / static_cast<float>(rows);
-        if (i > 0) o.box(frame, {G0, y0 - 0.025f, -0.03f}, {G1, y0 + 0.025f, 0.03f});
-        sashAt(G0, G1, y0 + (i > 0 ? 0.025f : 0.0f), y1, -0.02f, 0.02f);
-        o.box(finishes().metal, {midU - 0.05f, y0 + 0.06f, -0.06f}, {midU + 0.05f, y0 + 0.08f, -0.02f});
-      }
-      break;
-    }
-    case doc::WindowStyle::SingleHung: {
-      // A fixed upper pane in the frame and one sash below that slides up in front of it.
-      const float rail = midY + 0.02f;
-      o.glass(G0, G1, rail, T, 0.02f);
-      o.box(frame, {G0, rail - 0.03f, 0.0f}, {G1, rail + 0.03f, 0.04f});
-      sashAt(G0, G1, B, rail, -0.035f, -0.005f);
-      o.box(finishes().metal, {midU - 0.05f, B + 0.05f, -0.06f}, {midU + 0.05f, B + 0.07f, -0.035f});
-      break;
-    }
-    case doc::WindowStyle::Hopper: {
-      // One sash hinged at the bottom that tips in from the top, with its latch on the inside of the top rail.
-      sashAt(G0, G1, B, T, -0.02f, 0.02f);
-      o.box(finishes().metal, {midU - 0.05f, T - 0.08f, 0.02f}, {midU + 0.05f, T - 0.06f, 0.06f});
-      break;
-    }
-    case doc::WindowStyle::FrenchCasement: {
-      // A pair of casements that meet in the middle with no post between them, each with a lever handle.
-      sashAt(G0, midU - 0.002f, B, T, -0.02f, 0.02f);
-      sashAt(midU + 0.002f, G1, B, T, -0.02f, 0.02f);
-      for (const float u : {midU - 0.07f, midU + 0.04f}) o.box(finishes().metal, {u, midY - 0.06f, 0.02f}, {u + 0.03f, midY + 0.06f, 0.05f});
-      break;
-    }
-    case doc::WindowStyle::Craftsman: {
-      // A double-hung window with a shorter upper sash split into upright lites over a single-pane lower sash.
-      const float rail = B + height * 0.58f;
-      sashAt(G0, G1, B, rail + 0.02f, -0.035f, -0.005f);
-      sashAt(G0, G1, rail - 0.02f, T, 0.005f, 0.035f);
-      o.muntins(frame, G0 + sash, G1 - sash, rail - 0.02f + sash, T - sash, countFor(width, 0.25f, 3), 1, 0.02f, 0.022f);
-      break;
-    }
-    case doc::WindowStyle::EndVent: {
-      // A wide fixed pane in the middle with a sliding sash at each end.
-      const float end = width * 0.25f;
-      sashAt(G0, G0 + end + 0.03f, B, T, -0.035f, -0.005f);
-      sashAt(G1 - end - 0.03f, G1, B, T, -0.035f, -0.005f);
-      o.box(frame, {G0 + end, B, 0.0f}, {G0 + end + 0.04f, T, 0.03f});
-      o.box(frame, {G1 - end - 0.04f, B, 0.0f}, {G1 - end, T, 0.03f});
-      o.glass(G0 + end + 0.04f, G1 - end - 0.04f, B, T, 0.015f);
-      break;
-    }
-    case doc::WindowStyle::GlassBlock: {
-      // Square glass blocks laid in mortar joints.
-      o.glass(G0, G1, B, T, 0.0f);
-      const uint32_t mortar = doc::defaultFinish("concrete-light");
-      o.muntins(mortar, G0, G1, B, T, countFor(width, 0.19f, 2), countFor(height, 0.19f, 2), 0.0f, 0.012f);
-      break;
-    }
-    case doc::WindowStyle::Standard:
-    default:
-      o.glass(G0, G1, B, T, 0.0f);
-      if (width > 1.2f - 2.0f * kFrameWidth) o.box(frame, {midU - 0.025f, B, -0.03f}, {midU + 0.025f, T, 0.03f});
-      break;
-  }
-}
-
-void buildOpening(Model& model, const WallGeom& w, const Hole& hole, float cutHeight, uint32_t variants, int exteriorSide) {
+void buildOpening(Model& model, const WallGeom& w, Hole& hole, float cutHeight, uint32_t variants) {
   const Finishes& f = finishes();
   const Object& opening = *hole.object;
   const glm::vec3 origin = lift(w.a, w.base);
@@ -677,30 +235,41 @@ void buildOpening(Model& model, const WallGeom& w, const Hole& hole, float cutHe
   const float half = w.thickness * 0.5f;
   const auto at = [&](float u, float y, float wv) { return origin + U * u + kUp * y + N * wv; };
   PartSet set;
+  const Shape shape = hole.shape();
+  const bool curved = shape.curve != Curve::Flat;
 
   Builder reveal = set[w.object->finish2];
+  if (!curved) {
   reveal.quad(at(hole.u0, hole.y0, -half), N * w.thickness, kUp * (top - hole.y0), U);
   reveal.quad(at(hole.u1, hole.y0, -half), N * w.thickness, kUp * (top - hole.y0), -U);
   if (hole.y1 <= cutHeight) reveal.quad(at(hole.u0, hole.y1, -half), U * (hole.u1 - hole.u0), N * w.thickness, -kUp);
   if (hole.y0 > 0.0f) reveal.quad(at(hole.u0, hole.y0, -half), U * (hole.u1 - hole.u0), N * w.thickness, kUp);
+  }
 
-  const OpeningFrame o{origin, U, N, cutHeight, &set};
+  std::deque<LeafMesh> leaves;
+  const bool mirrored = opening.flags & doc::kOpeningMirror;
+  const OpeningFrame o{origin, U, N, cutHeight, &set, &leaves, mirrored, hole.u0 + hole.u1};
   const float depth = half + 0.015f;
   const bool door = opening.kind == ObjectKind::Door;
   const bool garage = door && opening.style >= doc::kFirstGarageStyle;
   const uint32_t frame = door ? f.trim : opening.finish;
   const float fw = garage ? 0.09f : kFrameWidth;
   // The side of the wall that faces outdoors: +n unless only the +n side is a room.
-  const float ext = exteriorSide == 1 ? -1.0f : 1.0f;
+  const float ext = hole.exteriorSide == 1 ? -1.0f : 1.0f;
+  if (curved) {
+    o.lining(w.object->finish2, shape, -half, half);
+    o.ring(frame, shape, 0.0f, fw, -depth, depth, !door);
+  } else {
   o.box(frame, {hole.u0, hole.y0, -depth}, {hole.u0 + fw, hole.y1, depth});
   o.box(frame, {hole.u1 - fw, hole.y0, -depth}, {hole.u1, hole.y1, depth});
   o.box(frame, {hole.u0 + fw, hole.y1 - fw, -depth}, {hole.u1 - fw, hole.y1, depth});
+  if (!door) o.box(frame, {hole.u0 + fw, hole.y0, -depth}, {hole.u1 - fw, hole.y0 + fw, depth});
+  }
   if (door) {
-    buildDoor(o, opening, hole.u0 + fw, hole.u1 - fw, hole.y0, hole.y1 - fw, ext);
+    buildDoor(o, opening, hole.u0 + fw, hole.u1 - fw, hole.y0, hole.y1 - fw, ext, half);
   } else {
-    o.box(frame, {hole.u0 + fw, hole.y0, -depth}, {hole.u1 - fw, hole.y0 + fw, depth});
-    buildWindow(o, opening, hole.u0 + fw, hole.u1 - fw, hole.y0 + fw, hole.y1 - fw);
-    if (hole.y0 > 0.1f) {
+    buildWindow(o, opening, hole.u0 + fw, hole.u1 - fw, hole.y0 + fw, hole.y1 - fw, ext, half);
+    if (hole.y0 > 0.1f && !shape.both()) {
       const float sign = ext;
       const float inner = sign * half;
       const float outer = sign * (half + 0.05f);
@@ -714,21 +283,28 @@ void buildOpening(Model& model, const WallGeom& w, const Hole& hole, float cutHe
   prototype.level = w.object->level;
   prototype.variants = variants;
   prototype.role = Role::Opening;
+  if (cutHeight >= hole.y1 - 1e-4f || cutHeight > hole.y0 + 0.3f) buildOpeningExtras(o, opening, shape, ext, half, f.trim);
   set.flush(model, prototype);
+
+  if (leaves.empty()) return;
+  if (hole.firstLeaf < 0) {
+    hole.firstLeaf = static_cast<int32_t>(model.leaves.size());
+    for (const LeafMesh& leaf : leaves) {
+      model.leaves.push_back(leaf.leaf);
+      model.leaves.back().owner = opening.id;
+      model.leaves.back().level = w.object->level;
+    }
+    const glm::vec2 middle = w.a + w.d * ((hole.u0 + hole.u1) * 0.5f);
+    model.doorways.push_back({opening.id, w.object->level, lift(middle, w.base + hole.y0), w.d, (hole.u1 - hole.u0) * 0.5f - fw, hole.y1 - hole.y0 - fw, garage});
+  }
+  for (size_t i = 0; i < leaves.size(); ++i) {
+    prototype.leaf = hole.firstLeaf + static_cast<int32_t>(i);
+    leaves[i].set.flush(model, prototype);
+  }
 }
 
-void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>& openings, const std::vector<Room>& rooms) {
+void buildWall(Model& model, const Document& document, const WallGeom& w, const std::vector<const Object*>& openings, const std::vector<Room>& rooms) {
   const Object& wall = *w.object;
-  const glm::vec2 mid = (w.a + w.b) * 0.5f;
-  std::array<bool, 2> interior{};
-  std::array<uint32_t, 2> sideFinish{};
-  for (int s = 0; s < 2; ++s) {
-    const float sign = s == 0 ? 1.0f : -1.0f;
-    interior[s] = insideAnyRoom(rooms, wall.level, mid + w.n * sign * (w.thickness * 0.5f + 0.15f));
-    sideFinish[s] = interior[s] ? wall.finish2 : wall.finish;
-  }
-  const int exteriorSide = interior[0] && !interior[1] ? 1 : 0;
-
   std::array<float, 2> u0{w.u(w.corner[0][0]), w.u(w.corner[0][1])};
   std::array<float, 2> u1{w.u(w.corner[1][0]), w.u(w.corner[1][1])};
   const float uMin = std::max(u0[0], u0[1]) + 0.02f;
@@ -744,6 +320,9 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
     hole.u1 = std::min(hole.u1, uMax);
     if (hole.u1 - hole.u0 < 0.1f || hole.y1 - hole.y0 < 0.1f) continue;
     if (!holes.empty() && hole.u0 < holes.back().u1 + 0.02f) continue;
+    const glm::vec2 middle = w.a + w.d * ((hole.u0 + hole.u1) * 0.5f);
+    const glm::vec2 probe = w.n * (w.thickness * 0.5f + 0.15f);
+    hole.exteriorSide = roomAt(rooms, wall.level, middle + probe) && !roomAt(rooms, wall.level, middle - probe) ? 1 : 0;
     holes.push_back(hole);
   }
 
@@ -752,6 +331,8 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
   const glm::vec3 N(w.n.x, 0.0f, w.n.y);
   const auto at = [&](float u, float y, float wv) { return origin + U * u + kUp * y + N * wv; };
   const float half = w.thickness * 0.5f;
+  std::array<std::vector<Stretch>, 2> faces;
+  for (int s = 0; s < 2; ++s) faces[s] = stretches(document, w, s, u0[s], u1[s], rooms);
 
   for (const Cut& cut : cutsFor(w.height)) {
     const float H = cut.height;
@@ -759,11 +340,16 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
     for (int s = 0; s < 2; ++s) {
       const float sign = s == 0 ? 1.0f : -1.0f;
       if (u1[s] - u0[s] < 0.005f) continue;
-      Builder face = set[sideFinish[s]];
+      const OpeningFrame o{origin, U, N, H, &set};
       // Outside faces may wear a wainscot (brick or stone) from the base up to its height, the main finish above it.
-      const float skirt = !interior[s] && wall.overhang > 0.0f ? std::min(wall.overhang, H) : 0.0f;
+      const float wainscot = wall.overhang > 0.0f ? std::min(wall.overhang, H) : 0.0f;
+      for (const Stretch& stretch : faces[s]) {
+      Builder face = set[stretch.finish];
+      const float skirt = stretch.interior ? 0.0f : wainscot;
       Builder lower = set[wall.style];
       const auto rect = [&](float ua, float ub, float ya, float yb) {
+        ua = std::max(ua, stretch.u0);
+        ub = std::min(ub, stretch.u1);
         if (ub - ua < 1e-4f || yb - ya < 1e-4f) return;
         if (skirt > ya) {
           const float split = std::min(skirt, yb);
@@ -780,24 +366,45 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
         rect(cursor, hole.u0, 0.0f, H);
         rect(hole.u0, hole.u1, 0.0f, hole.y0);
         rect(hole.u0, hole.u1, top, H);
+        const float middle = (hole.u0 + hole.u1) * 0.5f;
+        if (middle >= stretch.u0 && middle < stretch.u1) o.infill(skirt > hole.y1 - 0.01f ? wall.style : stretch.finish, hole.shape(), sign * half, sign);
         cursor = hole.u1;
       }
       rect(cursor, u1[s], 0.0f, H);
+      // Rooms have a baseboard along their walls, broken at doors.
+      if (stretch.interior && H > 0.3f) {
+        const float w0 = sign * half;
+        const float w1 = sign * (half + kBaseboardDepth);
+        float from = stretch.u0;
+        const auto board = [&](float ua, float ub) {
+          ub = std::min(ub, stretch.u1);
+          if (ub - ua > 0.02f) set[finishes().trim].box(origin, U, N, {ua, 0.0f, std::min(w0, w1)}, {ub, kBaseboard, std::max(w0, w1)});
+        };
+        for (const Hole& hole : holes) {
+          if (hole.y0 > kBaseboard || hole.u1 < stretch.u0 || hole.u0 > stretch.u1) continue;
+          board(from, hole.u0);
+          from = std::max(from, hole.u1);
+        }
+        board(from, stretch.u1);
+      }
       // A sill course caps the wainscot where the siding starts, broken by openings that cross it.
       if (skirt > 0.0f && skirt < H - 0.01f) {
         const float w0 = sign * half;
         const float w1 = sign * (half + 0.03f);
-        float from = u0[s] - (w.cap[0] ? 0.03f : 0.0f);
+        float from = stretch.u0 - (w.cap[0] && stretch.u0 <= u0[s] ? 0.03f : 0.0f);
         const auto ledge = [&](float ua, float ub) {
+          ua = std::max(ua, stretch.u0 - 0.03f);
+          if (ub - ua < 1e-3f) return;
           set[wall.style].box(origin, U, N, {ua, skirt - 0.05f, std::min(w0, w1)}, {ub, skirt, std::max(w0, w1)});
         };
         for (const Hole& hole : holes) {
-          if (hole.y0 < skirt && hole.y1 > skirt - 0.05f) {
+          if (hole.y0 < skirt && hole.y1 > skirt - 0.05f && hole.u1 > stretch.u0 && hole.u0 < stretch.u1) {
             ledge(from, hole.u0);
             from = hole.u1;
           }
         }
-        ledge(from, u1[s] + (w.cap[1] ? 0.03f : 0.0f));
+        ledge(from, stretch.u1 + (w.cap[1] && stretch.u1 >= u1[s] ? 0.03f : 0.0f));
+      }
       }
     }
 
@@ -843,43 +450,102 @@ void buildWall(Model& model, const WallGeom& w, const std::vector<const Object*>
     prototype.role = Role::Wall;
     set.flush(model, prototype);
 
-    for (const Hole& hole : holes) buildOpening(model, w, hole, H, cut.variants, exteriorSide);
+    for (Hole& hole : holes) buildOpening(model, w, hole, H, cut.variants);
   }
 }
 
-void buildFloors(Model& model, const Room& room) {
+/** A level face over a region: up for floors, down for ceilings. */
+void flat(PartSet& set, uint32_t finish, const geom::Region& region, float y, glm::vec3 normal) {
+  Builder builder = set[finish];
+  for (const auto& t : geom::triangles(region)) builder.triangle(lift(t[0], y), lift(t[1], y), lift(t[2], y), normal);
+}
+
+void buildFloors(Model& model, const Document& document, const Room& room, const std::vector<RoofSolid>& roofs) {
   const Finishes& f = finishes();
   if (room.polygon.size() < 3) return;
   const float elevation = doc::levelElevation(room.level);
+  const Object* dress = dressing(document, room);
+  const uint32_t floorFinish = dress && (dress->flags & doc::kRoomFloor) ? dress->finish : f.floor;
+  const float top = room.level == 0 ? kGroundFloorHeight : elevation;
+
+  // Stairs from the storey below come up through the floor.
+  std::vector<std::vector<glm::vec2>> wells;
+  if (room.level > 0) {
+    for (const Object& object : document.objects) {
+      if (object.kind != ObjectKind::Stairs || object.level + 1 != room.level) continue;
+      for (auto& well : stairs::openings(object)) wells.push_back(std::move(well));
+    }
+  }
+  std::vector<geom::Region> area{{room.polygon}};
+  if (!wells.empty()) area = geom::subtract({room.polygon}, wells);
+
   PartSet set;
-  if (room.level == 0) {
-    std::vector<glm::vec3> points;
-    for (const glm::vec2 p : room.polygon) points.push_back(lift(p, kGroundFloorHeight));
-    set[f.floor].polygon(points, kUp);
-    Part floor;
-    floor.level = 0;
-    floor.role = Role::Floor;
-    floor.castsShadow = false;
-    set.flush(model, floor);
-    return;
+  for (const geom::Region& region : area) flat(set, floorFinish, region, top, kUp);
+  if (!wells.empty()) {
+    // The edges of the opening, from the floor down to the ceiling below.
+    for (const geom::Region& region : geom::intersect(geom::flatten(geom::unite(wells)), {room.polygon})) {
+      const std::vector<glm::vec2>& loop = region.front();
+      const float turned = geom::signedArea(loop) >= 0.0f ? 1.0f : -1.0f;
+      for (size_t i = 0; i < loop.size(); ++i) {
+        const glm::vec2 a = loop[i];
+        const glm::vec2 e = loop[(i + 1) % loop.size()] - a;
+        if (glm::length(e) < 1e-4f) continue;
+        const glm::vec2 in = glm::normalize(glm::vec2(-e.y, e.x)) * turned;
+        set[f.trim].quad(lift(a, elevation - doc::kSlabThickness), lift(e, 0.0f), kUp * doc::kSlabThickness, lift(in, 0.0f));
+      }
+    }
   }
-  std::vector<glm::vec3> top;
-  std::vector<glm::vec3> bottom;
-  for (const glm::vec2 p : room.polygon) {
-    top.push_back(lift(p, elevation));
-    bottom.push_back(lift(p, elevation - doc::kSlabThickness));
-  }
-  set[f.floor].polygon(top, kUp);
   Part floor;
   floor.level = room.level;
   floor.role = Role::Floor;
+  floor.castsShadow = room.level > 0;
   set.flush(model, floor);
-  set[f.ceiling].polygon(bottom, -kUp);
+
+  if (room.level > 0) {
+    // The same slab's underside is the ceiling of the rooms below, each with its own finish.
+    PartSet under;
+    std::vector<std::vector<glm::vec2>> special;
+    for (const Room& below : model.rooms) {
+      if (below.level + 1 != room.level) continue;
+      const Object* lower = dressing(document, below);
+      if (!lower || !(lower->flags & doc::kRoomCeiling)) continue;
+      std::vector<std::vector<glm::vec2>> cut = wells;
+      cut.insert(cut.end(), special.begin(), special.end());
+      const std::vector<geom::Region> shared = geom::intersect({room.polygon}, {below.polygon});
+      for (const geom::Region& region : geom::subtract(geom::flatten(shared), cut)) flat(under, lower->finish2, region, elevation - doc::kSlabThickness, -kUp);
+      special.push_back(below.polygon);
+    }
+    std::vector<geom::Region> rest = area;
+    if (!special.empty()) {
+      special.insert(special.end(), wells.begin(), wells.end());
+      rest = geom::subtract({room.polygon}, special);
+    }
+    for (const geom::Region& region : rest) flat(under, f.ceiling, region, elevation - doc::kSlabThickness, -kUp);
+    Part ceiling;
+    ceiling.level = room.level;
+    ceiling.role = Role::Ceiling;
+    ceiling.castsShadow = false;
+    under.flush(model, ceiling);
+  }
+
+  // Under a roof, a room has a flat ceiling at its walls' tops unless it is open to the rafters.
+  if (room.lowestWall < 0.5f || (dress && (dress->flags & doc::kRoomVaulted))) return;
+  if (roofSurfaceAt(roofs, glm::dvec2(room.label)) < static_cast<double>(elevation + room.lowestWall) - 0.05) return;
+  std::vector<std::vector<glm::vec2>> above;
+  for (const Room& upper : model.rooms) {
+    if (upper.level == room.level + 1) above.push_back(upper.polygon);
+  }
+  std::vector<geom::Region> open{{room.polygon}};
+  if (!above.empty()) open = geom::subtract({room.polygon}, above);
+  PartSet lid;
+  const uint32_t finish = dress && (dress->flags & doc::kRoomCeiling) ? dress->finish2 : f.ceiling;
+  for (const geom::Region& region : open) flat(lid, finish, region, elevation + room.lowestWall - 0.01f, -kUp);
   Part ceiling;
   ceiling.level = room.level;
-  ceiling.role = Role::Ceiling;
+  ceiling.role = Role::Roof;
+  ceiling.variants = VariantFull;
   ceiling.castsShadow = false;
-  set.flush(model, ceiling);
+  lid.flush(model, ceiling);
 }
 
 uint64_t edgeKey(uint32_t a, uint32_t b) { return (static_cast<uint64_t>(std::min(a, b)) << 32) | std::max(a, b); }
@@ -1132,6 +798,93 @@ void buildPools(Model& model, const Document& document) {
   }
 }
 
+/** Adds everything a kit built as one object's parts. */
+void addKit(Model& model, kit::Kit& kit, Part prototype) {
+  prototype.meshUv = true;
+  for (auto& [finish, mesh] : kit.meshes) {
+    if (mesh.empty()) continue;
+    Part part = prototype;
+    part.finish = finish;
+    part.castsShadow = prototype.castsShadow && finish != deck::kLampFinish;
+    part.mesh = std::move(mesh);
+    model.parts.push_back(std::move(part));
+  }
+  if (!kit.water.empty()) {
+    Part part = prototype;
+    part.finish = pool::kWaterFinish;
+    part.surface = static_cast<uint32_t>(pool::Surface::Water);
+    part.castsShadow = false;
+    part.mesh = std::move(kit.water);
+    model.parts.push_back(std::move(part));
+  }
+  for (const deck::Light& light : kit.lights) model.lamps.push_back({prototype.owner, light.position, light.colour, light.intensity, light.range});
+}
+
+void buildStairs(Model& model, const Document& document) {
+  size_t vertices = 0;
+  for (const Object& object : document.objects) {
+    if (object.kind != ObjectKind::Stairs) continue;
+    Part part;
+    part.owner = object.id;
+    part.level = object.level;
+    part.role = Role::Stairs;
+    if (vertices >= stairs::kMaxStairVertices) {
+      kit::Kit plain({0.0f, doc::levelElevation(object.level), 0.0f}, 0.0f);
+      plain.prism(object.finish, stairs::footprint(object), 0.0f, 1.0f);
+      addKit(model, plain, part);
+      continue;
+    }
+    kit::Kit flight = stairs::build(object);
+    kit::Kit guard = stairs::buildGuard(object);
+    vertices += flight.vertexCount() + guard.vertexCount();
+    addKit(model, flight, part);
+    part.level = object.level + 1;
+    addKit(model, guard, part);
+  }
+}
+
+void buildFences(Model& model, const Document& document) {
+  size_t vertices = 0;
+  for (const Object& object : document.objects) {
+    if (object.kind != ObjectKind::Fence) continue;
+    fence::Geometry geometry = fence::build(object, document.lot, vertices >= fence::kMaxFenceVertices);
+    vertices += geometry.kit.vertexCount();
+    Part part;
+    part.owner = object.id;
+    part.role = Role::Fence;
+    addKit(model, geometry.kit, part);
+    for (fence::Gate& gate : geometry.gates) {
+      part.leaf = static_cast<int32_t>(model.leaves.size());
+      model.leaves.push_back(gate.leaf);
+      vertices += gate.kit.vertexCount();
+      addKit(model, gate.kit, part);
+    }
+    if (geometry.gates.empty()) continue;
+    const glm::vec2 d = (object.b - object.a) / object.length();
+    const glm::vec2 middle = object.a + d * object.position.x;
+    model.doorways.push_back({object.id, 0, lift(middle, doc::groundHeight(document.lot, middle)), d, object.size.x * 0.5f - 0.07f, 4.0f, false});
+  }
+}
+
+void buildGarden(Model& model, const Document& document) {
+  size_t vertices = 0;
+  for (const Object& object : document.objects) {
+    if (!doc::isPlaced(object.kind) || object.kind == ObjectKind::Stairs) continue;
+    kit::Kit built = garden::build(object, document, model.rooms, vertices >= garden::kMaxGardenVertices);
+    vertices += built.vertexCount();
+    for (const kit::Scatter& plant : built.plants) {
+      if (model.plants.size() >= garden::kMaxPlants) break;
+      model.plants.push_back({object.id, plant.model, plant.position, plant.yaw, plant.scale});
+    }
+    Part part;
+    part.owner = object.id;
+    part.role = object.kind == ObjectKind::Rug ? Role::Rug : Role::Garden;
+    part.level = object.kind == ObjectKind::Rug ? object.level : 0;
+    part.castsShadow = object.kind == ObjectKind::Structure;
+    addKit(model, built, part);
+  }
+}
+
 Model build(const Document& document) {
   Model model;
   for (uint32_t level = 0; level <= doc::kMaxLevel; ++level) {
@@ -1153,7 +906,7 @@ Model build(const Document& document) {
     static const std::vector<const Object*> none;
     for (const WallGeom& w : walls) {
       const auto it = hosted.find(w.object->id);
-      buildWall(model, w, it == hosted.end() ? none : it->second, model.rooms);
+      buildWall(model, document, w, it == hosted.end() ? none : it->second, model.rooms);
       model.walls.push_back({w.object->id, level, w.a, w.b});
     }
   }
@@ -1181,7 +934,8 @@ Model build(const Document& document) {
       }
     }
   }
-  for (const Room& room : model.rooms) buildFloors(model, room);
+  const std::vector<RoofSolid> roofs = roofSolids(document);
+  for (const Room& room : model.rooms) buildFloors(model, document, room, roofs);
   size_t deckVertices = 0;
   for (const Object& object : document.objects) {
     if (object.kind == ObjectKind::Deck) buildDeck(model, object, document, deckVertices);
@@ -1189,7 +943,67 @@ Model build(const Document& document) {
   buildRoofs(model, document);
   buildPaths(model, document);
   buildPools(model, document);
+  buildStairs(model, document);
+  buildFences(model, document);
+  buildGarden(model, document);
   return model;
+}
+
+const Room* roomAt(const std::vector<Room>& rooms, uint32_t level, glm::vec2 point) {
+  for (const Room& room : rooms) {
+    if (room.level == level && geom::contains(room.polygon, point)) return &room;
+  }
+  return nullptr;
+}
+
+const Object* dressing(const Document& document, const Room& room) {
+  const Object* found = nullptr;
+  for (const Object& object : document.objects) {
+    if (object.kind == ObjectKind::Room && object.level == room.level && geom::contains(room.polygon, {object.position.x, object.position.z})) found = &object;
+  }
+  return found;
+}
+
+glm::mat4 leafPose(const Leaf& leaf, float open, float swing) {
+  constexpr glm::vec3 up(0.0f, 1.0f, 0.0f);
+  const glm::mat4 one(1.0f);
+  const auto turnAbout = [&](glm::vec3 point, float angle, glm::vec3 axis) {
+    return glm::translate(one, point) * glm::rotate(one, angle, axis) * glm::translate(one, -point);
+  };
+  const float toward = glm::dot(glm::cross(up, leaf.along), leaf.normal) >= 0.0f ? 1.0f : -1.0f;
+  switch (leaf.motion) {
+    case LeafMotion::Slide: return glm::translate(one, leaf.slide * open);
+    case LeafMotion::Fold: {
+      const float angle = leaf.angle * open * toward;
+      const glm::vec3 shift = leaf.along * (-2.0f * leaf.width * (1.0f - std::cos(angle)) * static_cast<float>(leaf.slot));
+      const glm::mat4 first = turnAbout(leaf.pivot, angle, up);
+      if (!leaf.second) return glm::translate(one, shift) * first;
+      const glm::vec3 joint = leaf.pivot + leaf.along * leaf.width;
+      const glm::vec3 moved = glm::vec3(first * glm::vec4(joint, 1.0f));
+      return glm::translate(one, shift + moved) * glm::rotate(one, -angle, up) * glm::translate(one, -joint);
+    }
+    case LeafMotion::Roll: {
+      // Up a pair of tracks, round a bend and back under the ceiling.
+      // The bend starts where the top section's middle hangs when the door is shut.
+      const float bend = (leaf.y1 - leaf.y0) * 0.5f;
+      const float centre = (leaf.y0 + leaf.y1) * 0.5f;
+      const float along = centre + open * (leaf.top + bend * 0.4f);
+      const float straight = leaf.top - bend;
+      const float quarter = bend * glm::half_pi<float>();
+      glm::vec3 at = up * along;
+      float angle = 0.0f;
+      if (along > straight + quarter) {
+        at = up * leaf.top + leaf.normal * (bend + along - straight - quarter);
+        angle = glm::half_pi<float>();
+      } else if (along > straight) {
+        angle = (along - straight) / bend;
+        at = up * (straight + bend * std::sin(angle)) + leaf.normal * (bend * (1.0f - std::cos(angle)));
+      }
+      return glm::translate(one, leaf.pivot + at) * glm::rotate(one, angle, glm::cross(up, leaf.normal)) * glm::translate(one, -leaf.pivot - up * centre);
+    }
+    case LeafMotion::Hinge: break;
+  }
+  return turnAbout(leaf.pivot, leaf.angle * open * toward * (swing < 0.0f ? -1.0f : 1.0f), up);
 }
 
 float ceilingAt(const Model& model, uint32_t level, glm::vec2 point) {

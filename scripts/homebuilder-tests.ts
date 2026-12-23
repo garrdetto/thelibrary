@@ -39,7 +39,7 @@ import {
   snapPoint,
 } from '../modules-src/homebuilder/client/editor/plan'
 import { MAX_ITEM_SCALE, MIN_ITEM_SCALE, catalog, catalogIndex, searchCatalog } from '../modules-src/homebuilder/client/editor/catalog'
-import { ceilingHeight, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
+import { ceilingHeight, itemPlaceable, onWall } from '../modules-src/homebuilder/client/editor/ItemPlacer'
 import { DECK_LIMITS, GUARD_HEIGHT, freeDeck, ledgerDeck, ledgerHeight, wallSide } from '../modules-src/homebuilder/client/editor/deck'
 import { exportText } from '../modules-src/homebuilder/client/save/ProjectStore'
 import { COPING_RISE, copingHeight, defaultPool, fitPool, poolBetween, poolCorners } from '../modules-src/homebuilder/client/editor/pool'
@@ -267,7 +267,7 @@ test('the page catalog matches the engine table, model for model', () => {
 test('wall items land on the face the pointer is on, inside the wall', () => {
   const wall = defaultWall(1, [0, 0], [4, 0])
   wall.id = 5
-  const picture = catalog[catalogIndex('picture-landscape')!]
+  const picture = itemPlaceable(catalogIndex('picture-landscape')!)
   const left = onWall(wall, picture, [...picture.size], [3.9, 3 + 1.5, 0.1], [0, 1])
   assert.equal(left.host, 5)
   assert.equal(left.position[2], 1)
@@ -822,4 +822,99 @@ test('traced decks: they fill the outline outside the house, sit flush on its wa
   assert.equal(parsed.model, 5)
   const round = readObjectRecord(new DataView(encode.update(parsed)), 0)
   assert.equal(round.kind, ObjectKind.Deck)
+})
+test('stairs, beds, rugs, structures and fences: styles, sizes and finishes agree with the engine', async () => {
+  const placed = await import('../modules-src/homebuilder/client/editor/placed')
+  const project = await import('../modules-src/homebuilder/shared/project')
+  const source = native('src/doc/Placed.cpp')
+  const header = native('src/doc/Placed.h')
+  const bits = new Map([...header.matchAll(/constexpr uint32_t (k\w+) = 1u << (\d+);/g)].map((match) => [match[1], 1 << Number(match[2])]))
+  const table = (name: string) => source.match(new RegExp(`${name}\\[\\] = \\{\\r?\\n([\\s\\S]*?)\\r?\\n\\};`))![1].split(/\r?\n/)
+  const numbers = (text: string) => text.split(',').map((part) => Number(part.trim().replace(/f$/, '')))
+  const kinds = [
+    ['kStairStyles', placed.stairStyles, project.STAIR_STYLES],
+    ['kBedStyles', placed.bedStyles, project.BED_STYLES],
+    ['kRugStyles', placed.rugStyles, project.RUG_STYLES],
+    ['kStructureStyles', placed.structureStyles, project.STRUCTURE_STYLES],
+  ] as const
+  for (const [name, styles, keys] of kinds) {
+    assert.deepEqual(styles.map((style) => style.key), [...keys], name)
+    const rows = table(name)
+    assert.equal(rows.length, styles.length, name)
+    rows.forEach((row, index) => {
+      const match = row.match(/\{"([^"]+)", \{(.*?)\}, \{(.*?)\}, \{(.*?)\}, "([^"]+)", "([^"]+)", "([^"]+)", (.*?)\},/)!
+      const style = styles[index]
+      const options = match[8].split('|').reduce((all, name) => all | (bits.get(name.trim()) ?? Number(name.trim().replace(/u$/, ''))), 0)
+      assert.deepEqual([style.key, [...style.size], [...style.lo], [...style.hi], style.finish, style.finish2, style.finish3, style.options],
+        [match[1], numbers(match[2]), numbers(match[3]), numbers(match[4]), match[5], match[6], match[7], options])
+      for (const key of [style.finish, style.finish2, style.finish3]) assert.ok(finishes.some((finish) => finish.key === key), key)
+    })
+  }
+  const fences = table('kFenceStyles').map((row) => row.match(/\{"([^"]+)", ([\d.]+)f, ([\d.]+)f, ([\d.]+)f, "([^"]+)", "([^"]+)"\}/)!)
+  assert.deepEqual(placed.fenceStyles.map((style) => [style.key, style.height, style.lo, style.hi, style.finish, style.posts]), fences.map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4]), m[5], m[6]]))
+  assert.deepEqual(placed.fenceStyles.map((style) => style.key), [...project.FENCE_STYLES])
+})
+
+test('fences, room surfaces, stairs, beds, rugs and structures read back from a project file', () => {
+  const objects = [
+    { id: 1, kind: 'fence', style: 'ranch', a: [0, 0], b: [6, 0], height: 1.2, finish: 'cedar-boards', posts: 'cedar-boards', gate: [3, 1.2] },
+    { id: 2, kind: 'room', level: 1, at: [2, 3], floor: 'tile-white', vaulted: true },
+    { id: 3, kind: 'stairs', style: 'u-shape', level: 0, position: [1, 2], yaw: 90, size: [2.1, 3, 2.6], options: 3, finish: 'wood-oak', edge: 'trim-white', accent: 'carpet-cream' },
+    { id: 4, kind: 'bed', style: 'kidney', position: [5, 5], yaw: 0, size: [3, 0, 2], planting: 'ferns', options: 1, finish: 'mulch', edge: 'brick-red', accent: 'mulch' },
+    { id: 5, kind: 'rug', style: 'round', level: 0, position: [0, 0], yaw: 0, size: [2, 0, 2], options: 1, finish: 'carpet-cream', edge: 'carpet-cream', accent: 'carpet-cream' },
+    { id: 6, kind: 'structure', style: 'gazebo', position: [-5, 5], yaw: 30, size: [3.6, 3.4, 3.6], options: 1, finish: 'trim-white', edge: 'roof-charcoal', accent: 'deck-grey' },
+  ]
+  for (const object of objects) assert.ok(projectObjectSchema.safeParse(object).success, object.kind)
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects }))!
+  assert.equal(plan.records.length, objects.length)
+  assert.deepEqual([plan.fences[0].flags, plan.fences[0].position[0], plan.fences[0].size], [1, 3, [1.2, 1.2, 0]])
+  assert.deepEqual([plan.rooms[0].flags, plan.rooms[0].level, plan.rooms[0].position], [9, 1, [2, 0, 3]])
+  const [stairs, bed, rug, structure] = plan.records.slice(2)
+  assert.deepEqual([stairs.style, stairs.yaw, stairs.flags, stairs.size], [2, 90, 3, [2.1, 3, 2.6]])
+  assert.deepEqual([bed.style, bed.model], [3, 6])
+  assert.deepEqual([rug.style, rug.kind], [1, 15])
+  assert.deepEqual([structure.style, structure.yaw], [2, 30])
+})
+
+test('the library lists every style and catalog item once, and every finish it offers exists', async () => {
+  const { entryById, searchLibrary, sections } = await import('../modules-src/homebuilder/client/editor/library')
+  const { DOOR_STYLES, STRUCTURE_STYLES, WINDOW_STYLES } = await import('../modules-src/homebuilder/shared/project')
+  const cards = sections.flatMap((section) => section.entries)
+  assert.ok(sections.every((section) => section.entries.length > 0 || section.tool || section.action), 'every section has cards or does something')
+  for (let style = 0; style < DOOR_STYLES.length; style++) assert.ok(entryById(`door:${style}`), DOOR_STYLES[style])
+  for (let style = 0; style < WINDOW_STYLES.length; style++) assert.ok(entryById(`window:${style}`), WINDOW_STYLES[style])
+  for (const style of STRUCTURE_STYLES) assert.equal(cards.filter((card) => card.id === `structure:${style}`).length, 1, style)
+  for (const model of catalog) assert.ok(entryById(`item:${model.key}`), model.key)
+  for (const card of cards) if (card.choice.type === 'paint') assert.ok(card.choice.finish > 0 || card.id.endsWith(finishes[0].key), card.id)
+  assert.equal(searchLibrary('gazebo').length, 1)
+  assert.ok(searchLibrary('carpet').length > 5)
+})
+
+test('a finish goes on the room, wall, roof, deck or path that was clicked', async () => {
+  const { paint } = await import('../modules-src/homebuilder/client/editor/paint')
+  const plan = parsePlan(JSON.stringify({ lot: { width: 30, depth: 24 }, objects: [
+    { id: 1, kind: 'wall', level: 0, a: [0, 0], b: [4, 0], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 2, kind: 'wall', level: 0, a: [4, 0], b: [4, 4], height: 3, thickness: 0.2, finish: 'siding-grey', inside: 'drywall-white' },
+    { id: 3, kind: 'room', level: 0, at: [1, 1], floor: 'tile-white' },
+    { id: 4, kind: 'path', a: [0, 8], b: [4, 8], width: 1.2, finish: 'concrete', edging: 'none', edge: 'concrete' },
+    { id: 5, kind: 'path', a: [4, 8], b: [8, 8], width: 1.2, finish: 'concrete', edging: 'none', edge: 'concrete' },
+  ] }))!
+  const host = {
+    plan: () => plan,
+    rooms: () => [{ level: 0, x: 2, z: 2 }, { level: 0, x: 10, z: 2 }],
+    roomAt: (_level: number, point: [number, number]) => (point[1] < 0 || point[1] > 4 ? null : point[0] > 0 && point[0] < 4 ? 0 : point[0] > 8 && point[0] < 12 ? 1 : null),
+  }
+  const at = (kind: number, id: number, point: [number, number, number], normal: [number, number, number] = [0, 1, 0]) => ({ kind, id, point, normal }) as never
+  const wall = paint(host, 'walls', 7, at(2, 1, [2, 1, 0.1], [0, 0, 1]))
+  assert.ok('changes' in wall && wall.changes.length === 1 && wall.changes[0].id === 3 && wall.changes[0].finish3 === 7 && wall.changes[0].flags === 5)
+  const other = paint(host, 'floor', 9, at(3, 0, [10, 0, 2]))
+  assert.ok('changes' in other && other.changes[0].id === 0 && other.changes[0].finish === 9 && other.changes[0].position[0] === 10)
+  const every = paint(host, 'floor', 9, at(3, 0, [10, 0, 2]), true)
+  assert.ok('changes' in every && every.changes.length === 2)
+  const outside = paint(host, 'exterior', 4, at(2, 1, [2, 1, -0.1]), true)
+  assert.ok('changes' in outside && outside.changes.length === 2)
+  const path = paint(host, 'paving', 4, at(2, 4, [2, 0, 8]))
+  assert.ok('changes' in path && path.changes.length === 2)
+  assert.ok('message' in paint(host, 'roof', 4, at(1, 0, [9, 0, 9])))
+  assert.ok('message' in paint(host, 'floor', 4, at(1, 0, [20, 0, 20])))
 })

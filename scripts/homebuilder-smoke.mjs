@@ -72,6 +72,26 @@ const waitFor = async (predicate, timeout = 20000, label = 'condition') => {
   throw new Error(`Timed out waiting for ${label}`)
 }
 
+/** The library is folded away while the view is clicked, so it never covers the spot; these open it, use it and fold it again. */
+const foldLibrary = () => page.evaluate(() => document.getElementById('library').classList.add('collapsed'))
+const focusCard = async (id) => {
+  await page.evaluate((card) => window.__hb.editor.library.reveal(card), id)
+  await page.locator(`#cards [data-card="${id}"]`).first().focus()
+}
+const pickCard = async (id) => {
+  await focusCard(id)
+  await page.locator(`#cards [data-card="${id}"]`).first().click()
+  await foldLibrary()
+}
+const chooseView = async (selector, value) => {
+  await page.evaluate(() => {
+    document.getElementById('library').classList.remove('collapsed')
+    window.__hb.editor.library.show('view')
+  })
+  await page.selectOption(selector, value)
+  await foldLibrary()
+}
+
 let gpuInfo = null
 let fatal = null
 try {
@@ -80,6 +100,7 @@ try {
   await page.evaluate(() => localStorage.clear())
   await page.reload()
   await waitFor((s) => s.state === 'ready' || s.state === 'failed', 30000, 'engine start')
+  await foldLibrary()
   const startup = Date.now() - started
   let s = await status()
   check('WebGPU starts', s.state === 'ready', `${startup} ms to ready; features ${s.features.join(', ') || 'none'}; maxTextureDimension2D ${s.maxTextureDimension2D}`)
@@ -160,11 +181,12 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 9 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 11 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
   await waitFor((st) => st.state === 'ready', 30000, 'restart after reload')
+  await foldLibrary()
   // The banner waits for the account check, so give it a moment.
   const bannerVisible = await page.waitForSelector('#recovery', { state: 'visible', timeout: 5000 }).then(() => true, () => false)
   check('Crash-recovery draft is offered after reload', bannerVisible)
@@ -196,7 +218,7 @@ try {
   check('Export → import round trip is exact', imported === saved, exported.suggestedFilename())
 
   for (const [lab, file] of [['off', '04-scene.png']]) {
-    await page.selectOption('#lab', lab)
+    await chooseView('#lab', lab)
     await page.waitForTimeout(300)
     await page.screenshot({ path: join(outDir, file) })
   }
@@ -301,7 +323,7 @@ try {
     triangles[view] = await steadyTriangles()
     await page.screenshot({ path: join(outDir, `07-house-${view.toLowerCase()}.png`) })
   }
-  await page.click('#btn-roof')
+  await pickCard('roof:0')
   await waitFor((st) => st.objectCount === 8, 5000, 'roof')
   triangles.Roof = await steadyTriangles()
   await page.screenshot({ path: join(outDir, '08-house-roof.png') })
@@ -362,7 +384,7 @@ try {
   await page.selectOption('#wall-view', 'Full')
   await page.waitForTimeout(250)
   await page.screenshot({ path: join(outDir, '10-two-storeys-full.png') })
-  await page.selectOption('#sky', 'partly-cloudy')
+  await chooseView('#sky', 'partly-cloudy')
   const photo = await page.waitForFunction(() => {
     const report = window.__hb.assets.report()
     const skyReady = document.querySelector('#sun-height').disabled
@@ -387,12 +409,12 @@ try {
   await page.selectOption('#wall-view', 'Cutaway')
   await canvas.focus()
   await page.keyboard.press('f')
-  check('F opens the furniture catalog', await page.isVisible('#catalog'))
-  await page.fill('#catalog-search', 'chair')
-  const chairs = await page.locator('#catalog-list button').count()
-  check('Catalog search filters the list', chairs >= 3 && chairs < 10, `${chairs} chairs`)
-  await page.fill('#catalog-search', '')
-  await page.click('#catalog-list button[data-model="sofa-carved"]')
+  check('F opens the furniture in the library', await page.evaluate(() => window.__hb.editor.library.section?.id === 'living') && await page.isVisible('[data-card="item:sofa-carved"]'))
+  await page.fill('#library-search', 'chair')
+  const chairs = await page.locator('#cards [data-card]').count()
+  check('Searching the library filters the cards', chairs >= 3 && chairs < 16, `${chairs} chairs`)
+  await page.fill('#library-search', '')
+  await pickCard('item:sofa-carved')
   check('Choosing an item starts placing it', await waitFor((st) => st.tool === 'place', 2000, 'placing').catch(() => false))
   await clickWorld(-2, 0, 1)
   await page.waitForTimeout(150)
@@ -414,7 +436,7 @@ try {
     await page.waitForTimeout(80)
   }
   const settled = await page.evaluate(() => window.__hb.serialize())
-  await page.click('#catalog-list button[data-model="armchair-modern"]')
+  await pickCard('item:armchair-modern')
   await moveToWorld(-2, 0, 2.5)
   const previewing = (await items()).length === 2
   await page.keyboard.press('Control+z')
@@ -422,22 +444,22 @@ try {
   s = await status()
   check('Undo while placing stops placing and leaves the document as it was', previewing && s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === settled,
     `preview ${previewing}, tool ${s.tool}`)
-  await page.click('#catalog-list button[data-model="armchair-modern"]')
+  await pickCard('item:armchair-modern')
   await moveToWorld(-2, 0, 2.5)
-  await page.locator('#catalog-list button[data-model="armchair-modern"]').focus()
+  await focusCard('item:armchair-modern')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(100)
   s = await status()
   check('Escape stops placing while the catalog keeps the focus', s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === settled, `tool ${s.tool}`)
 
-  await page.click('#catalog-list button[data-model="coffee-table"]')
+  await pickCard('item:coffee-table')
   await clickWorld(-2, 0, -1.2)
   await page.waitForTimeout(150)
   const table = (await items()).find((item) => item.model === 'coffee-table')
   // Look down on the table: from the default camera the middle wall stands in front of it.
   await page.evaluate((at) => window.__hb.engine.setCamera({ yaw: 0.5, pitch: 1.15, distance: 7, target: at }), [table.position[0], 0.4, table.position[2]])
   await page.waitForTimeout(100)
-  await page.click('#catalog-list button[data-model="vase"]')
+  await pickCard('item:vase')
   await clickWorld(table.position[0], table.size[1], table.position[2])
   await page.waitForTimeout(150)
   const vase = (await items()).find((item) => item.model === 'vase')
@@ -469,7 +491,7 @@ try {
   const target = await findFace((await plan()).filter((object) => object.kind === 'wall' && object.level === 0))
   if (target) {
     const beforeStray = await page.evaluate(() => window.__hb.serialize())
-    await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await pickCard('item:picture-landscape')
     await moveToWorld(target.x, 1.5, target.z)
     const hovering = (await items()).some((item) => item.model === 'picture-landscape')
     // The top edge of the view is sky from this camera: nowhere a picture can hang.
@@ -505,14 +527,14 @@ try {
     await page.keyboard.press('Escape')
     if (stub) await page.evaluate((id) => { window.__hb.engine.remove(id); window.__hb.engine.flush() }, stub.id)
     const historyBefore = await page.evaluate(() => window.__hb.serialize())
-    await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await pickCard('item:picture-landscape')
     await moveToWorld(target.x, 1.5, target.z)
     const undoEnabled = !(await page.isDisabled('#btn-undo'))
     await page.click('#btn-undo')
     await page.waitForTimeout(100)
     s = await status()
     check('The Undo button stays usable while placing and stops it', undoEnabled && s.tool !== 'place' && (await page.evaluate(() => window.__hb.serialize())) === historyBefore, `enabled ${undoEnabled}, tool ${s.tool}`)
-    await page.click('#catalog-list button[data-model="picture-landscape"]')
+    await pickCard('item:picture-landscape')
     await clickWorld(target.x, 1.5, target.z)
     await page.waitForTimeout(150)
     const picture = (await items()).find((item) => item.model === 'picture-landscape')
@@ -546,7 +568,7 @@ try {
     check('A picture clicked onto a wall hangs on that wall, on the face clicked, centred at the cursor', false, 'no wall face under the cursor from this camera')
   }
 
-  await page.locator('#catalog-list button[data-model="pendant-globe"]').focus()
+  await focusCard('item:pendant-globe')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(150)
   const pendant = (await items()).find((item) => item.model === 'pendant-globe')
@@ -563,7 +585,7 @@ try {
 
   await canvas.focus()
   await page.keyboard.press('PageUp')
-  await page.click('#catalog-list button[data-model="plant-large"]')
+  await pickCard('item:plant-large')
   await clickWorld(-1, 3, 0)
   await page.waitForTimeout(150)
   const plant = (await items()).find((item) => item.model === 'plant-large')
@@ -624,12 +646,7 @@ try {
     engine.create({ ...window.__hb.editor.plan().walls.find((wall) => wall.id === host), id: 0, kind: 4, host, position: [2.0, 0.9, 0], size: [1.2, 1.2, 0], finish: 0 })
     engine.flush()
   }, front.id)
-  if (!(await page.isVisible('#catalog'))) {
-    await canvas.focus()
-    await page.keyboard.press('f')
-  }
-  await page.fill('#catalog-search', '')
-  await page.locator('#catalog-list button[data-model="armchair-classic"]').focus()
+  await focusCard('item:armchair-classic')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(150)
   const chair = (await items()).find((item) => item.model === 'armchair-classic')
@@ -727,6 +744,7 @@ try {
   await page.evaluate(() => window.__hb.engine.setCamera({ yaw: 0.6, pitch: 0.75, distance: 14, target: [9, 0, 6] }))
   await canvas.focus()
   await page.keyboard.press('l')
+  await foldLibrary()
   check('L opens the lot and lawn panel', await page.isVisible('#lot'))
   const lawnBefore = (await lotState()).lawn?.pattern ?? 'stripes'
   const lawnAfter = lawnBefore === 'diamonds' ? 'checker' : 'diamonds'
@@ -744,7 +762,17 @@ try {
   const flatPeak = peak(await lotState())
   await page.click('#lot [data-grade="0"]')
   check('The Raise brush is chosen', await page.evaluate(() => window.__hb.editor.lot.grading))
-  const spot = await screenOf(9, 0, 6)
+  // The first of these ground points that no panel covers.
+  let spot = null
+  for (const [x, z] of [[9, 6], [9, 0], [8, -6], [6, 8], [0, 9], [-9, 6]]) {
+    const at = await screenOf(x, 0, z)
+    const clear = await page.evaluate(([px, py]) => [0, 40].every((by) => document.elementFromPoint(px + by, py)?.tagName === 'CANVAS'), [at.x, at.y])
+    if (clear) {
+      spot = at
+      break
+    }
+  }
+  if (!spot) throw new Error('No open ground to grade in view')
   await page.mouse.move(spot.x, spot.y)
   await page.mouse.down()
   // Held past the recovery draft's delay (the lawn change above scheduled one): the draft must not cut the stroke short.
@@ -841,9 +869,9 @@ try {
   await page.waitForTimeout(100)
   await page.keyboard.press('f')
   await page.waitForTimeout(100)
-  const afterCatalog = await page.evaluate(() => ({ editing: window.__hb.editor.editing, catalog: window.__hb.editor.catalog.open }))
-  check('Opening the catalog mid-wall ends the drawing', afterCatalog.catalog && !afterCatalog.editing, JSON.stringify(afterCatalog))
-  await page.click('#catalog-close')
+  const afterCatalog = await page.evaluate(() => ({ editing: window.__hb.editor.editing, catalog: window.__hb.editor.library.section?.id === 'living' }))
+  check('Opening the furniture mid-wall ends the drawing', afterCatalog.catalog && !afterCatalog.editing, JSON.stringify(afterCatalog))
+  await foldLibrary()
   await page.evaluate((text) => window.__hb.engine.load(text), beforeChain)
   await page.waitForTimeout(150)
   // A fast Level drag, let go before the next frame, still grades its whole path.
@@ -973,17 +1001,21 @@ try {
   await canvas.focus()
   await page.keyboard.press('k')
   check('K picks the deck tool', await waitFor((st) => st.tool === 'deck', 2000, 'deck tool').catch(() => false))
-  await clickWorld(0, 1, -3.1)
-  await clickWorld(2, 0, -6.5)
+  const deckFrom = await screenOf(0, 0, -3.1)
+  const deckTo = await screenOf(2, 0, -6.5)
+  await page.mouse.move(deckFrom.x, deckFrom.y, { steps: 4 })
+  await page.mouse.down()
+  await page.mouse.move(deckTo.x, deckTo.y, { steps: 8 })
+  await page.mouse.up()
   await waitFor((st) => st.objectCount === 5, 5000, 'deck')
   const deckBuilt = (await plan()).find((object) => object.kind === 'deck')
   check('The deck tool builds a deck on a ledger on the wall clicked, out from its outside face',
-    deckBuilt?.host === 1 && deckBuilt.side === -1 && Math.abs(deckBuilt.depth - 3.4) < 0.05 && Math.abs(deckBuilt.width - 2) < 0.05,
+    deckBuilt?.house?.length === 1 && deckBuilt.outline.length === 4 && Math.abs(deckBuilt.depth - 3.4) < 0.05 && Math.abs(deckBuilt.width - 2) < 0.05,
     JSON.stringify(deckBuilt))
-  check('A deck at ground-floor height has stairs and no railings', deckBuilt?.stairs?.side === 'front' && deckBuilt.railings.length === 0, JSON.stringify(deckBuilt?.stairs))
+  check('A deck at ground-floor height has stairs and no railings', deckBuilt?.stairs && !deckBuilt.house.includes(deckBuilt.stairs.edge) && deckBuilt.railings.length === 0, JSON.stringify(deckBuilt?.stairs))
   await page.keyboard.press('Escape')
   const deckFields = await page.evaluate(() => [...document.querySelectorAll('#inspector [data-label]')].map((element) => element.dataset.label))
-  check('The inspector shows the deck\'s height, boards, railings, stairs and lights', ['Deck height (m)', 'Board angle (°)', 'Railing at the front', 'Stairs', 'Step lights'].every((label) => deckFields.includes(label)),
+  check('The inspector shows the deck\'s height, boards, railings, stairs and lights', ['Deck height (m)', 'Board angle (°)', 'Railings on the open sides', 'Stairs', 'Step lights'].every((label) => deckFields.includes(label)),
     deckFields.join(', '))
   await page.screenshot({ path: join(outDir, '12-deck.png') })
   await page.evaluate(() => { window.__hb.editor.select(1) })
@@ -991,12 +1023,12 @@ try {
   await page.evaluate(() => window.__hb.editor.deleteSelection())
   await waitFor((st) => st.objectCount === 4, 3000, 'wall deleted')
   const freed = (await plan()).find((object) => object.kind === 'deck')
-  check('Deleting its wall leaves the deck standing free where it was', freed && freed.host === undefined && Math.abs(freed.position[0] - 1) < 0.01 &&
-    Math.abs(freed.position[1] - (-3.1 - deckBuilt.depth / 2)) < 0.01 && Math.abs(freed.yaw - 180) < 0.01, JSON.stringify(freed))
+  const samePlace = (deck) => deck && JSON.stringify([deck.position, deck.yaw, deck.outline]) === JSON.stringify([deckBuilt.position, deckBuilt.yaw, deckBuilt.outline])
+  check('Deleting its wall leaves the deck standing free where it was', samePlace(freed), JSON.stringify(freed))
   await page.keyboard.press('Control+z')
   await waitFor((st) => st.objectCount === 5, 3000, 'undo wall delete')
   const back = (await plan()).find((object) => object.kind === 'deck')
-  check('Undo puts the wall back with the deck on its ledger', back?.host === 1 && back.offset === deckBuilt.offset, JSON.stringify(back))
+  check('Undo puts the wall back with the deck on its ledger', samePlace(back) && JSON.stringify(back.house) === JSON.stringify(deckBuilt.house), JSON.stringify(back))
   const deckDoc = await page.evaluate(() => window.__hb.serialize())
   const deckReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, deckDoc)
   check('A document with a deck reloads exactly', deckReload === deckDoc, `${deckDoc.length} bytes`)
@@ -1028,7 +1060,7 @@ try {
     poolFields.join(', '))
   const poolFrame = await status()
   check('The pool draws without GPU errors', poolFrame.errors.length === 0, JSON.stringify(poolFrame.errors))
-  await page.selectOption('#sky', 'simple')
+  await chooseView('#sky', 'simple')
   await page.evaluate(() => window.__hb.engine.setSun(215, 38))
   await page.waitForTimeout(1200)
   await page.screenshot({ path: join(outDir, '14-pool-day.png') })

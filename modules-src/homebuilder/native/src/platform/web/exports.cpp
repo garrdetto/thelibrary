@@ -56,6 +56,8 @@ EMSCRIPTEN_KEEPALIVE uint32_t hb_rooms() { return app().rooms(); }
 EMSCRIPTEN_KEEPALIVE float hb_ceiling(uint32_t level, float x, float z) { return app().ceiling(level, x, z); }
 EMSCRIPTEN_KEEPALIVE float hb_ground(float x, float z) { return app().ground(x, z); }
 
+EMSCRIPTEN_KEEPALIVE int32_t hb_room_at(uint32_t level, float x, float z) { return app().roomAt(level, x, z); }
+
 EMSCRIPTEN_KEEPALIVE const float* hb_room_data() { return app().roomData(); }
 
 EMSCRIPTEN_KEEPALIVE uint32_t hb_auto_roof(uint32_t level, uint32_t style) { return app().autoRoof(level, style); }

@@ -69,18 +69,173 @@ function materialInfo(material, json, index) {
   }
 }
 
+/** How a material's colour texture is laid on the UVs (KHR_texture_transform). */
+function uvTransform(material) {
+  const texture = material?.pbrMetallicRoughness?.baseColorTexture ?? material?.normalTexture
+  const transform = texture?.extensions?.KHR_texture_transform
+  if (!transform) return (u, v) => [u, v]
+  const [ox, oy] = transform.offset ?? [0, 0]
+  const [sx, sy] = transform.scale ?? [1, 1]
+  const [c, s] = [Math.cos(transform.rotation ?? 0), Math.sin(transform.rotation ?? 0)]
+  return (u, v) => [c * u * sx + s * v * sy + ox, -s * u * sx + c * v * sy + oy]
+}
+
+/** A small repeatable stream of numbers from 0 to 1. */
+function randomStream(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
+
+/**
+ * Where each picked node stands: as authored, or (for a `patch` of small plants) many turned copies of the file's variants
+ * spread evenly over a disc, each standing on the ground at its own spot.
+ */
+function placeNodes(nodes, patch) {
+  if (!patch) return nodes.map((node) => ({ node, world: node.getWorldMatrix() }))
+  const random = randomStream(patch.seed)
+  const golden = Math.PI * (3 - Math.sqrt(5))
+  return Array.from({ length: patch.count }, (_, i) => {
+    const node = nodes[i % nodes.length]
+    const world = [...node.getWorldMatrix()]
+    const reach = patch.radius * Math.sqrt((i + 0.5) / patch.count)
+    const angle = i * golden + random() * 0.5
+    const turn = random() * Math.PI * 2
+    const scale = 0.85 + random() * 0.35
+    const [c, s] = [Math.cos(turn) * scale, Math.sin(turn) * scale]
+    for (let column = 0; column < 3; column += 1) {
+      const [x, y, z] = [world[column * 4], world[column * 4 + 1], world[column * 4 + 2]]
+      world[column * 4] = c * x + s * z
+      world[column * 4 + 1] = scale * y
+      world[column * 4 + 2] = -s * x + c * z
+    }
+    world[12] = Math.cos(angle) * reach
+    world[14] = Math.sin(angle) * reach
+    return { node, world }
+  })
+}
+
+/**
+ * Thins a plant's foliage to a share of its triangles: whole leaves (islands of connected triangles) are dropped and the rest
+ * grow about their own middles, so the crown keeps its cover and outline.
+ */
+function thinLeaves(part, ratio) {
+  const count = part.vertices.length / 8
+  const parent = new Uint32Array(count).map((_, i) => i)
+  const find = (i) => {
+    let at = i
+    while (parent[at] !== at) {
+      parent[at] = parent[parent[at]]
+      at = parent[at]
+    }
+    return at
+  }
+  const byPosition = new Map()
+  for (let i = 0; i < count; i += 1) {
+    const key = `${part.vertices[i * 8]},${part.vertices[i * 8 + 1]},${part.vertices[i * 8 + 2]}`
+    const first = byPosition.get(key)
+    if (first === undefined) byPosition.set(key, i)
+    else parent[find(i)] = find(first)
+  }
+  for (let i = 0; i < part.indices.length; i += 3) {
+    const a = find(part.indices[i])
+    parent[find(part.indices[i + 1])] = a
+    parent[find(part.indices[i + 2])] = a
+  }
+  const islands = new Map()
+  for (let i = 0; i < part.indices.length; i += 3) {
+    const id = find(part.indices[i])
+    if (!islands.has(id)) islands.set(id, [])
+    islands.get(id).push(i)
+  }
+  const list = [...islands.values()]
+  if (list.length < 40) return null
+  const random = randomStream(17)
+  const grow = Math.min(Math.sqrt(1 / ratio), 2.4)
+  const vertices = []
+  const indices = []
+  for (const triangles of list) {
+    if (random() > ratio) continue
+    const mapped = new Map()
+    const centre = [0, 0, 0]
+    for (const t of triangles) for (let k = 0; k < 3; k += 1) {
+      const v = part.indices[t + k]
+      if (!mapped.has(v)) {
+        mapped.set(v, mapped.size)
+        for (let c = 0; c < 3; c += 1) centre[c] += part.vertices[v * 8 + c]
+      }
+    }
+    const base = vertices.length / 8
+    for (const v of mapped.keys()) {
+      for (let c = 0; c < 3; c += 1) {
+        const middle = centre[c] / mapped.size
+        vertices.push(middle + (part.vertices[v * 8 + c] - middle) * grow)
+      }
+      for (let c = 3; c < 8; c += 1) vertices.push(part.vertices[v * 8 + c])
+    }
+    for (const t of triangles) for (let k = 0; k < 3; k += 1) indices.push(base + mapped.get(part.indices[t + k]))
+  }
+  return { ...part, vertices, indices }
+}
+
+/** Shares a plant's triangle budget: wood keeps up to a third of it, and the leaves are thinned into what is left. */
+async function thinPlant(parts, limit) {
+  const size = (list) => list.reduce((sum, part) => sum + part.indices.length / 3, 0)
+  const leafy = (part) => /lea[fv]|twig|needle/i.test(part.info.name)
+  const wood = parts.filter((part) => !leafy(part))
+  const woodRatio = Math.min(1, (limit * 0.33) / Math.max(size(wood), 1))
+  const slim = new Map()
+  for (const part of wood) slim.set(part, woodRatio < 1 ? compact(await simplify(part, woodRatio, 0.2)) : part)
+  const leaves = parts.filter(leafy)
+  const leafRatio = Math.min(1, (limit - size([...slim.values()])) / Math.max(size(leaves), 1))
+  for (const part of leaves) slim.set(part, leafRatio < 1 ? thinLeaves(part, leafRatio) ?? compact(await simplify(part, leafRatio, 0.2)) : part)
+  return parts.map((part) => slim.get(part))
+}
+
+/** Drops the vertices no triangle uses. */
+function compact(part) {
+  const mapped = new Map()
+  const vertices = []
+  const indices = []
+  for (const v of part.indices) {
+    if (!mapped.has(v)) {
+      mapped.set(v, mapped.size)
+      for (let k = 0; k < 8; k += 1) vertices.push(part.vertices[v * 8 + k])
+    }
+    indices.push(mapped.get(v))
+  }
+  return { ...part, vertices, indices }
+}
+
+/** Resizes a model so its height is `height` metres. */
+function resizeParts(parts, height) {
+  if (!height) return
+  let lo = Infinity
+  let hi = -Infinity
+  for (const part of parts) for (let i = 1; i < part.vertices.length; i += 8) {
+    lo = Math.min(lo, part.vertices[i])
+    hi = Math.max(hi, part.vertices[i])
+  }
+  const scale = height / Math.max(hi - lo, 1e-6)
+  for (const part of parts) for (let i = 0; i < part.vertices.length; i += 8) for (let k = 0; k < 3; k += 1) part.vertices[i + k] *= scale
+}
+
 /** Every triangle of the model in the glTF scene's frame, grouped by material. */
-async function readGeometry(path) {
-  const io = new NodeIO()
-  const document = await io.read(path)
+async function readGeometry(path, model) {
   const json = JSON.parse(readFileSync(path, 'utf8'))
+  // Texture transforms are applied to the UVs below, so the reader need not know the extension.
+  const plain = { ...json, extensionsRequired: (json.extensionsRequired ?? []).filter((name) => name !== 'KHR_texture_transform'), images: undefined, textures: undefined, materials: (json.materials ?? []).map(({ name }) => ({ name })) }
+  const resources = Object.fromEntries((json.buffers ?? []).map((buffer) => [buffer.uri, new Uint8Array(readFileSync(join(dirname(path), decodeURIComponent(buffer.uri))))]))
+  const document = await new NodeIO().readJSON({ json: plain, resources })
   const root = document.getRoot()
   const materials = root.listMaterials()
   const groups = new Map()
-  for (const node of root.listNodes()) {
+  const placements = placeNodes(root.listNodes().filter((node) => node.getMesh() && (!model.pick || model.pick.includes(node.getName()))), model.patch)
+  if (model.pick && placements.length !== model.pick.length) throw new Error(`${model.id} lacks one of ${model.pick.join(', ')}`)
+  for (const { node, world } of placements) {
     const mesh = node.getMesh()
-    if (!mesh) continue
-    const world = node.getWorldMatrix()
     const normals = normalMatrix(world)
     for (const primitive of mesh.listPrimitives()) {
       if (primitive.getMode() !== 4) continue
@@ -92,6 +247,7 @@ async function readGeometry(path) {
       const index = material ? materials.indexOf(material) : -1
       if (!groups.has(index)) groups.set(index, { material: index, vertices: [], indices: [] })
       const group = groups.get(index)
+      const uvOf = uvTransform(json.materials?.[index])
       const base = group.vertices.length / 8
       const count = position.getCount()
       const p = [0, 0, 0]
@@ -104,7 +260,7 @@ async function readGeometry(path) {
         const wp = multiply(world, p[0], p[1], p[2], 1)
         const wn = multiply(normals, n[0], n[1], n[2], 0)
         const length = Math.hypot(...wn) || 1
-        group.vertices.push(wp[0], wp[1], wp[2], wn[0] / length, wn[1] / length, wn[2] / length, t[0], t[1])
+        group.vertices.push(wp[0], wp[1], wp[2], wn[0] / length, wn[1] / length, wn[2] / length, ...uvOf(t[0], t[1]))
       }
       const indices = primitive.getIndices()
       const flip = (world[0] * (world[5] * world[10] - world[6] * world[9]) - world[4] * (world[1] * world[10] - world[2] * world[9]) +
@@ -119,7 +275,7 @@ async function readGeometry(path) {
   return { json, materials: [...groups.values()].sort((a, b) => a.material - b.material).map((group) => ({ ...group, info: materialInfo(materials[group.material], json, group.material) })) }
 }
 
-async function simplify(part, ratio) {
+async function simplify(part, ratio, error = 0.02) {
   await MeshoptSimplifier.ready
   const positions = new Float32Array(part.vertices.length / 8 * 3)
   for (let i = 0; i < positions.length / 3; i += 1) {
@@ -128,7 +284,7 @@ async function simplify(part, ratio) {
     positions[i * 3 + 2] = part.vertices[i * 8 + 2]
   }
   const target = Math.max(3, Math.floor((part.indices.length * ratio) / 3) * 3)
-  const [indices] = MeshoptSimplifier.simplify(new Uint32Array(part.indices), positions, 3, target, 0.02, ['LockBorder'])
+  const [indices] = MeshoptSimplifier.simplify(new Uint32Array(part.indices), positions, 3, target, error, error > 0.02 ? [] : ['LockBorder'])
   return { ...part, indices: Array.from(indices) }
 }
 
@@ -230,8 +386,8 @@ async function packTextures(info, folder, size, cutout) {
 export async function buildModel(model, tiers, outDir, helpers) {
   console.log(`model ${model.key} (polyhaven ${model.id})`)
   const paths = {}
-  for (const size of tiers) paths[size] = await downloadModel(model, size, helpers)
-  const geometry = await readGeometry(paths[tiers[0]])
+  for (const size of tiers) paths[size] = await downloadModel(model, model.download ?? size, helpers)
+  const geometry = await readGeometry(paths[tiers[0]], model)
   const kept = geometry.materials.filter((part) => {
     const drop = part.info.alphaMode === 'BLEND' && /glass/i.test(part.info.name)
     if (drop) console.log(`  dropped ${part.info.name} (blended glass)`)
@@ -240,7 +396,8 @@ export async function buildModel(model, tiers, outDir, helpers) {
   let parts = kept
   const triangles = parts.reduce((sum, part) => sum + part.indices.length / 3, 0)
   const limit = model.maxTriangles ?? DEFAULT_MAX_TRIANGLES
-  if (triangles > limit) parts = await Promise.all(parts.map((part) => simplify(part, limit / triangles)))
+  if (triangles > limit) parts = model.thin ? await thinPlant(parts, limit) : (await Promise.all(parts.map((part) => simplify(part, limit / triangles, model.patch ? 0.2 : 0.02)))).map(compact)
+  resizeParts(parts, model.size)
   turnParts(parts, model.turn)
   const bounds = placePivot(parts, model.mount)
   const meshPath = join(outDir, 'models', model.key, 'mesh.bin')

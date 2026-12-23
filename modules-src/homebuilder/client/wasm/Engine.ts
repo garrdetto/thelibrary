@@ -224,6 +224,13 @@ export class Engine {
     return height
   }
 
+  /** Which of `rooms()` the point lies in, or null outside every room of the level. */
+  roomAt(level: number, x: number, z: number): number | null {
+    const index = this.wasm._hb_room_at(level, x, z)
+    this.dispatch()
+    return index < 0 ? null : index
+  }
+
   /** Roofs that would cover `level`'s floor in `style`, split into rectangles that merge (nothing is added to the project). */
   autoRoof(level: number, style: number): ObjectRecord[] {
     const count = this.wasm._hb_auto_roof(level, style)

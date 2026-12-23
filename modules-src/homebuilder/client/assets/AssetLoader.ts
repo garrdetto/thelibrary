@@ -1,21 +1,26 @@
 import manifest from '../../shared/assets.json'
 import type { Engine, Quality } from '../wasm/Engine'
 
-type SetEntry = (typeof manifest.sets)[number]
 type SkyEntry = (typeof manifest.skies)[number]
-type ModelEntry = (typeof manifest.models)[number]
 type Files = { albedo: string; detail: string }
 
+/** The files of the sharpest tier a set has at or below `tier` (some sets stop at 2048, one at 1024), else its smallest. */
+function filesAt(tiers: Record<string, Files | undefined>, tier: string): Files & { tier: string } {
+  const have = Object.keys(tiers).filter((key) => tiers[key]).sort((a, b) => Number(a) - Number(b))
+  const key = [...have].reverse().find((candidate) => Number(candidate) <= Number(tier)) ?? have[0]
+  return { ...(tiers[key] as Files), tier: key }
+}
+
 /** A texture set the engine knows by index: the finishes first, then every part of every catalog model, in manifest order. */
-type TextureSlot = { key: string; label: string; files: (tier: string) => Files; model: boolean }
+type TextureSlot = { key: string; label: string; files: (tier: string) => Files & { tier: string }; model: boolean }
 
 const slots: TextureSlot[] = [
-  ...manifest.sets.map((set) => ({ key: set.key, label: set.label, files: (tier: string) => set.tiers[tier as keyof SetEntry['tiers']], model: false })),
+  ...manifest.sets.map((set) => ({ key: set.key, label: set.label, files: (tier: string) => filesAt(set.tiers, tier), model: false })),
   ...manifest.models.flatMap((model) =>
     model.parts.map((part, index) => ({
       key: `${model.key}/${index}`,
       label: `${model.label} (${part.name})`,
-      files: (tier: string) => part.tiers[tier as keyof ModelEntry['parts'][number]['tiers']],
+      files: (tier: string) => filesAt(part.tiers, tier),
       model: true,
     })),
   ),
@@ -190,15 +195,15 @@ export class AssetLoader {
     const set = slots[index]
     if (!set) return
     const tierOf = (quality: Quality) => (set.model ? modelTier(quality) : textureTier(quality))
-    const tier = tierOf(this.quality)
+    const files = set.files(tierOf(this.quality))
+    const tier = files.tier
     if (this.uploaded.get(index) === tier) return
-    const files = set.files(tier)
     this.loading.add(index)
     this.onProgress(this.pending())
     try {
       const [albedo, detail] = await Promise.all([this.fetchFile(files.albedo).then(decode), this.fetchFile(files.detail).then(decode)])
       try {
-        if (this.stopped || tierOf(this.quality) !== tier) return
+        if (this.stopped || set.files(tierOf(this.quality)).tier !== tier) return
         const ok = this.engine.uploadTexture(index, 0, albedo) && this.engine.uploadTexture(index, 1, detail)
         if (ok) this.uploaded.set(index, tier)
       } finally {

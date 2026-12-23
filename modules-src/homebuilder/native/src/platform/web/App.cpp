@@ -164,7 +164,8 @@ namespace {
 const char* refusal(uint32_t kind) {
   if (kind == static_cast<uint32_t>(doc::ObjectKind::Item)) return "That does not fit there: wall pieces need a wall long and tall enough for them.";
   if (kind == static_cast<uint32_t>(doc::ObjectKind::Deck)) return "A deck's ledger goes on a wall.";
-  return "Doors and windows go in a wall.";
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Door) || kind == static_cast<uint32_t>(doc::ObjectKind::Window)) return "Doors and windows go in a wall.";
+  return "That does not fit there.";
 }
 
 }
@@ -421,6 +422,13 @@ uint32_t App::autoRoof(uint32_t level, uint32_t style) {
     autoRoofData_.push_back(toRecord(roof));
   }
   return static_cast<uint32_t>(autoRoofData_.size());
+}
+
+int32_t App::roomAt(uint32_t level, float x, float z) {
+  flush();
+  const std::vector<arch::Room>& rooms = scene_.arch().rooms;
+  const arch::Room* room = arch::roomAt(rooms, level, glm::vec2(x, z));
+  return room ? static_cast<int32_t>(room - rooms.data()) : -1;
 }
 
 float App::ground(float x, float z) {

@@ -2,7 +2,8 @@ import type { Engine } from '../wasm/Engine'
 import { ObjectKind, PickKind, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { ObjectRecord, PickHit } from '../wasm/Protocol'
 import { catalogModel } from './catalog'
-import type { CatalogModel } from './catalog'
+import type { Mount } from './catalog'
+import { placedRecord, stylesOf } from './placed'
 import { GRID, STOREY_HEIGHT, levelElevation, nearestWall, projectOnWall, round, snapTo, wallLength } from './plan'
 import type { Plan, Point } from './plan'
 
@@ -10,6 +11,23 @@ import type { Plan, Point } from './plan'
 const WALL_CENTRE = 1.5
 const SCONCE_CENTRE = 1.75
 const UPRIGHT = 0.7
+
+/**
+ * Something the placer can put down: a catalog item, or stairs, a rug, a garden bed or a structure. `ground` things stand on the
+ * lot wherever it is graded to; `level` things lie on the floor of the level being edited, whatever is on it.
+ */
+export type Placeable = { label: string; key: string; mount: Mount | 'ground' | 'level'; size: [number, number, number]; record: ObjectRecord }
+
+export function itemPlaceable(index: number): Placeable {
+  const model = catalogModel(index)
+  return { label: model.label, key: model.key, mount: model.mount, size: model.size, record: { ...emptyRecord(ObjectKind.Item), model: index } }
+}
+
+export function placedPlaceable(kind: number, style: number, planting?: number): Placeable {
+  const record = placedRecord(kind, style, planting)
+  const made = stylesOf(kind)[style]
+  return { label: made.label, key: made.key, mount: kind === ObjectKind.Stairs || kind === ObjectKind.Rug ? 'level' : 'ground', size: record.size, record }
+}
 
 export type PlacerHost = {
   engine: Engine
@@ -36,7 +54,7 @@ export function ceilingHeight(plan: Plan, level: number, measured: number | null
 }
 
 /** A wall item's record on `wall` with its centre at `point` (x, y, z), on the side of the wall `facing` points to. */
-export function onWall(wall: ObjectRecord, model: CatalogModel, size: [number, number, number], point: [number, number, number], facing: Point): ObjectRecord {
+export function onWall(wall: ObjectRecord, model: Placeable, size: [number, number, number], point: [number, number, number], facing: Point): ObjectRecord {
   const length = Math.max(wallLength(wall), 1e-6)
   const dx = (wall.b[0] - wall.a[0]) / length
   const dz = (wall.b[1] - wall.a[1]) / length
@@ -44,7 +62,7 @@ export function onWall(wall: ObjectRecord, model: CatalogModel, size: [number, n
   const half = Math.min(size[0] / 2, length / 2)
   const offset = Math.max(half, Math.min(length - half, projectOnWall(wall, [point[0], point[2]]).offset))
   const elevation = Math.max(0, Math.min(wall.size[1] - size[1], point[1] - levelElevation(wall.level) - size[1] / 2))
-  return { ...emptyRecord(ObjectKind.Item), model: model.index, size: [...size], host: wall.id, level: wall.level, position: [round(offset), round(elevation), side] }
+  return { ...copyRecord(model.record), size: [...size], host: wall.id, level: wall.level, position: [round(offset), round(elevation), side] }
 }
 
 /**
@@ -53,7 +71,7 @@ export function onWall(wall: ObjectRecord, model: CatalogModel, size: [number, n
  * selects it, Escape drops it. Started from the keyboard, the item goes straight to a free spot near the middle of the view.
  */
 export class ItemPlacer {
-  private model: CatalogModel | null = null
+  private model: Placeable | null = null
   private preview: ObjectRecord | null = null
   private yaw = 0
 
@@ -67,12 +85,12 @@ export class ItemPlacer {
     return this.preview?.id ?? 0
   }
 
-  start(index: number) {
+  start(model: Placeable, yaw = 0) {
     this.cancel()
-    this.model = catalogModel(index)
-    this.yaw = 0
-    const where = this.model.mount === 'wall' ? 'a wall' : this.model.mount === 'ceiling' ? 'a ceiling' : 'the floor or a table'
-    this.host.status(`Point at ${where} and click to place the ${this.model.label.toLowerCase()} · R turns it · Escape stops.`)
+    this.model = model
+    this.yaw = yaw
+    const where = { wall: 'a wall', ceiling: 'a ceiling', floor: 'the floor or a table', level: 'the floor', ground: 'the ground' }[model.mount]
+    this.host.status(`Point at ${where} and click to place the ${this.model.label.toLowerCase()} · R turns it · Shift-click places more · Escape stops.`)
   }
 
   /** Ends placement, dropping the preview. Returns whether placement was on. */
@@ -100,7 +118,8 @@ export class ItemPlacer {
     if (!record || !this.show(record, true)) this.hide()
   }
 
-  click(input: PlacerInput) {
+  /** Keeps the preview; with `again` another of the same follows the pointer. */
+  click(input: PlacerInput, again = false) {
     const model = this.model
     if (!model) return
     const record = this.recordAt(input)
@@ -112,7 +131,7 @@ export class ItemPlacer {
       return
     }
     if (!shown || !this.preview) {
-      this.host.announce(model.mount === 'wall' ? 'Wall items go on a wall. Click on a wall.' : 'Click on the floor of this level.')
+      this.host.announce(model.mount === 'wall' ? 'Wall items go on a wall. Click on a wall.' : model.mount === 'ground' ? 'Click on the ground.' : 'Click on the floor of this level.')
       return
     }
     const id = this.preview.id
@@ -120,17 +139,21 @@ export class ItemPlacer {
     this.model = null
     this.host.engine.commit()
     this.host.engine.flush()
+    if (again) {
+      this.start(model, this.yaw)
+      this.host.announce(`${model.label} placed. Click to place another.`)
+      return
+    }
     this.host.status('')
     this.host.select(id)
     this.host.announce(`${model.label} placed.`)
   }
 
   /** Places an item without pointing, for keyboard users: near the middle of the view, on this level. */
-  placeNow(index: number, centre: Point) {
+  placeNow(model: Placeable, centre: Point) {
     this.cancel()
-    const model = catalogModel(index)
     const plan = this.host.plan()
-    const level = this.host.level()
+    const level = model.mount === 'ground' ? 0 : this.host.level()
     let record: ObjectRecord
     if (model.mount === 'wall') {
       const near = nearestWall(plan, level, centre, Infinity)
@@ -157,7 +180,7 @@ export class ItemPlacer {
       }
       const [x, z] = spot
       const y = heightAt(spot)
-      record = { ...emptyRecord(ObjectKind.Item), model: model.index, size: [...model.size], level, position: [round(x), round(y), round(z)] }
+      record = { ...copyRecord(model.record), size: [...model.size], level, position: [round(x), round(y), round(z)] }
     }
     const id = this.host.createNow(record)
     if (!id) {
@@ -180,6 +203,12 @@ export class ItemPlacer {
       if (!wall) return null
       return onWall(wall, model, size, hit.point, [hit.normal[0], hit.normal[2]])
     }
+    if (model.mount === 'ground' || model.mount === 'level') {
+      const on = model.mount === 'ground' && hit.kind === PickKind.Ground ? ([hit.point[0], hit.point[2]] as Point) : input.plane(model.mount === 'ground' ? 0 : levelElevation(level))
+      if (!on) return null
+      const [x, z] = input.free ? on : [snapTo(on[0], GRID), snapTo(on[1], GRID)]
+      return { ...copyRecord(model.record), size, level: model.mount === 'ground' ? 0 : level, yaw: this.yaw, position: [round(x), 0, round(z)] }
+    }
     const floor = levelElevation(level)
     let point: Point | null = null
     let y = 0
@@ -195,7 +224,7 @@ export class ItemPlacer {
     const x = input.free ? point[0] : snapTo(point[0], GRID)
     const z = input.free ? point[1] : snapTo(point[1], GRID)
     if (model.mount === 'ceiling') y = Math.max(0, ceilingHeight(plan, level, this.host.engine.ceiling(level, x, z)) - size[1])
-    return { ...emptyRecord(ObjectKind.Item), model: model.index, size, level, yaw: this.yaw, position: [round(x), round(y), round(z)] }
+    return { ...copyRecord(model.record), size, level, yaw: this.yaw, position: [round(x), round(y), round(z)] }
   }
 
   /** Takes the preview away while the pointer is somewhere the item cannot go; placement stays on. */

@@ -181,7 +181,7 @@ export async function startHomeBuilder(stage: HTMLDivElement) {
   const editor = new BuildEditor(engine, canvas, {
     announce,
     leaveView: () => {
-      byId<HTMLButtonElement>('btn-add').focus()
+      byId('library').querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus()
       announce('Left the 3D view.')
     },
   })

@@ -22,6 +22,7 @@ export type HomeBuilderWasm = {
   _hb_ceiling(level: number, x: number, z: number): number
   _hb_ground(x: number, z: number): number
   _hb_room_data(): number
+  _hb_room_at(level: number, x: number, z: number): number
   _hb_doc_serialize(): number
   _hb_doc_text(): number
   _hb_doc_load(text: number, length: number): number

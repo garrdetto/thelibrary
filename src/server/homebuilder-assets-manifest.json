@@ -1,6 +1,42 @@
 {
  "prefix": "homebuilder-assets/",
  "files": {
+  "models/air-conditioner/1024/0-albedo.avif": {
+   "sha": "5d657e0889da66fde1a4bc306a044dc200202bd4458dd08d6e02588fd25e39bd",
+   "size": 79765
+  },
+  "models/air-conditioner/1024/0-detail.avif": {
+   "sha": "7b1be96e49dcc849249eba982ea9402a6a241e628c8daf54130b0b17ab4c30f4",
+   "size": 143175
+  },
+  "models/air-conditioner/1024/1-albedo.avif": {
+   "sha": "2c008f9fdec04e6b6ba2565813577eacc2f0da684595f6f23763ac5cffb4d09b",
+   "size": 98062
+  },
+  "models/air-conditioner/1024/1-detail.avif": {
+   "sha": "691adf0d366688b28077918c43c822e6abc72cba2e1ab32fc43e03241c8b9bc0",
+   "size": 326583
+  },
+  "models/air-conditioner/2048/0-albedo.avif": {
+   "sha": "a5131fe06941772bd4128d7f99e13e9946d1a7c95d070137d603a01f070bccb8",
+   "size": 192180
+  },
+  "models/air-conditioner/2048/0-detail.avif": {
+   "sha": "15db9383f0fda03f91205a7b245d4257799e7cf6a044999d8a95639e7630fc1e",
+   "size": 385754
+  },
+  "models/air-conditioner/2048/1-albedo.avif": {
+   "sha": "eab2b912d2232d6eb8e38284f6482be6b2c2a04dc237f19b9d6cc324c4619bf9",
+   "size": 175076
+  },
+  "models/air-conditioner/2048/1-detail.avif": {
+   "sha": "1fbaac399f1b0bc6e9ffa4fa299d428d1f51e33257391b64368b5b36b15eff32",
+   "size": 1128775
+  },
+  "models/air-conditioner/mesh.bin": {
+   "sha": "d14581b3a32462a7aa83ec16215c634f84914602795b01d424c4f2410bf534a9",
+   "size": 332876
+  },
   "models/armchair-classic/1024/0-albedo.avif": {
    "sha": "7b0f404c903c4fce48beca59424ff43494b5ad5f3ad200506b5cf1baba9e4aee",
    "size": 117850
@@ -20,6 +56,26 @@
   "models/armchair-classic/mesh.bin": {
    "sha": "9007dd9771b07c676fc591af7fcf61b796b62de9926e6b59cb0fc0e384316b56",
    "size": 187808
+  },
+  "models/armchair-green/1024/0-albedo.avif": {
+   "sha": "b4b11408604db33ddf8d65e1c43339ca494b61f449fa6364341d392a05d19e77",
+   "size": 74426
+  },
+  "models/armchair-green/1024/0-detail.avif": {
+   "sha": "2d8d12d698ef6a3414deb4409a8c4a6496271d631aa870f024ad58a306805801",
+   "size": 206926
+  },
+  "models/armchair-green/2048/0-albedo.avif": {
+   "sha": "f9240a907c8d6df8cdc6e731d98628f43038f64c2c1cb4b1f1c9d559c9b80d41",
+   "size": 285835
+  },
+  "models/armchair-green/2048/0-detail.avif": {
+   "sha": "613cd8965a02d0937faa911d108f097bd28949f00de1d0699645a220e2d4ac0e",
+   "size": 835729
+  },
+  "models/armchair-green/mesh.bin": {
+   "sha": "af2a5b0ac07279b945ec0b490ac652a2fefa3b1a2731b781e7b91d346b2a9659",
+   "size": 144484
   },
   "models/armchair-modern/1024/0-albedo.avif": {
    "sha": "1b90fb347604d8bb103ecc32ee0f3efec16cbe1ef6180a1a304dd59998d7169a",
@@ -57,6 +113,26 @@
    "sha": "c6fe13cf6ceeb77cdb962ce28ac1f56132d97ded82b9a5fc7dcb8be18206fb17",
    "size": 294272
   },
+  "models/armoire/1024/0-albedo.avif": {
+   "sha": "167a50fdc91c8aa944e28f0acafe9f31e06b0078ab9f57649c7c0c0e425cfb3e",
+   "size": 74631
+  },
+  "models/armoire/1024/0-detail.avif": {
+   "sha": "2c02022283f066c14bcf94583d9fc8ef029d42405643f14eda46117ac458c7c3",
+   "size": 183482
+  },
+  "models/armoire/2048/0-albedo.avif": {
+   "sha": "b673498692513c9351a41d26a38bf763c23d508ece3fd4455ab54250a2aa14a4",
+   "size": 201250
+  },
+  "models/armoire/2048/0-detail.avif": {
+   "sha": "7efa29f37f127c8adfdac7e84a755c92986fa48ecb107ea9de9f54105d95e01f",
+   "size": 479810
+  },
+  "models/armoire/mesh.bin": {
+   "sha": "e29882437a01099e89439a922bbb18c74a86ddc24ac7c90ccbc7ef7b21caaf56",
+   "size": 559584
+  },
   "models/bar-stool/1024/0-albedo.avif": {
    "sha": "6a24d6a45006dbf235e396885388d39c62505f176dcc786532a4fa87b80c3a84",
    "size": 117745
@@ -76,6 +152,26 @@
   "models/bar-stool/mesh.bin": {
    "sha": "c380b24490e57a10074b6a88f8902994806a85c25658fc4c6ebd2ce4d97586ce",
    "size": 1103428
+  },
+  "models/basket/1024/0-albedo.avif": {
+   "sha": "87bce13f430adc4110b404fcf6087fa1abd3ec3dc4e004887216e7d6759b763b",
+   "size": 150541
+  },
+  "models/basket/1024/0-detail.avif": {
+   "sha": "a2e4a1152fc83d3a7ea988563dd76be91ab394c5e7bde58467811202f377dd69",
+   "size": 121874
+  },
+  "models/basket/2048/0-albedo.avif": {
+   "sha": "4b16c191e26bd0a38e341d4e2ae1a87c1b533fabe18503c3dee60b1773d2ecc1",
+   "size": 604477
+  },
+  "models/basket/2048/0-detail.avif": {
+   "sha": "20bb7644e530e53bc023405756fad631cf7ac82f6a40c72d2eb0658bc1ad5417",
+   "size": 439637
+  },
+  "models/basket/mesh.bin": {
+   "sha": "88e58a0056906b9f95eef1d58444c3bc4fce816127b0d32b4af065f8e482e7c6",
+   "size": 758616
   },
   "models/bed-double/1024/0-albedo.avif": {
    "sha": "d9a536ba68ec6315b5b07d86ec8d9d48e7e297248d1d179197cde27cf4f3526d",
@@ -117,6 +213,166 @@
    "sha": "2ff9fd259f6dda0b3d8f17a32c4c0e45df6f1a59f13883a84cab217b4fcf3faa",
    "size": 160976
   },
+  "models/bookcase/1024/0-albedo.avif": {
+   "sha": "90c888d20aa3c6300c12734d1fd456bdcc2dc822b547498da2dd62c25a802248",
+   "size": 247931
+  },
+  "models/bookcase/1024/0-detail.avif": {
+   "sha": "df551c0fb8cc837b9b783f1b9c6b077801af3f6939e39f1cfa8c51dd8f55cc32",
+   "size": 427398
+  },
+  "models/bookcase/2048/0-albedo.avif": {
+   "sha": "f55dcf4933c45e07efe0f5310722064bd08dad08b4b599363e389e5705fa91f7",
+   "size": 1032921
+  },
+  "models/bookcase/2048/0-detail.avif": {
+   "sha": "1571122b79ed01f7da49971752c536bfdae14a0e077eff0d1725f8a147e3e071",
+   "size": 1908791
+  },
+  "models/bookcase/mesh.bin": {
+   "sha": "99ff609ac9bf48657a47484c7a7856cabd7d0f37e8e9e701000ad4e931fb46bb",
+   "size": 328640
+  },
+  "models/boulder-flat/1024/0-albedo.avif": {
+   "sha": "968076b6c1438fbe08935cb92c918b4d6b0ecc0fab4c30b0b99b44ec1e6ab9aa",
+   "size": 272215
+  },
+  "models/boulder-flat/1024/0-detail.avif": {
+   "sha": "dcb6f9205c01a5888299e45a93ce307250fd3e015b39c7edfdd602c0a51a206d",
+   "size": 492063
+  },
+  "models/boulder-flat/2048/0-albedo.avif": {
+   "sha": "cbfce24947dcb451a8390f85e3de64d1271d287cef8047eda7ed95c5f24f2fce",
+   "size": 950131
+  },
+  "models/boulder-flat/2048/0-detail.avif": {
+   "sha": "b0eda84a4e8dadc243cf79c950bdaadfbb283efd73ade408536e5cb2caa225ca",
+   "size": 1640081
+  },
+  "models/boulder-flat/mesh.bin": {
+   "sha": "44e4e187466e317e588a0f39a9bcf2bd9c340a56a6353dff8259c33328a8880f",
+   "size": 354464
+  },
+  "models/boulder-group/1024/0-albedo.avif": {
+   "sha": "1060e15e1ccf2a04fc7067a08fec7955d494b3a32a60816320f2489f22946073",
+   "size": 356468
+  },
+  "models/boulder-group/1024/0-detail.avif": {
+   "sha": "432052c73a9aaa7909e38ec0fde9aff67d674b886c0f9bc70d9b5a4c94e5cda4",
+   "size": 442262
+  },
+  "models/boulder-group/2048/0-albedo.avif": {
+   "sha": "93b53863f18235eb2b7b75016a1eed1f0a0d6e77fab869c199b87c846b069542",
+   "size": 1309219
+  },
+  "models/boulder-group/2048/0-detail.avif": {
+   "sha": "ce26f36e051eeb9d4c9305d093ca79b6144481015f3ebdddeae8877655612bea",
+   "size": 1601269
+  },
+  "models/boulder-group/mesh.bin": {
+   "sha": "c230a2c54c6389e8c08485674260c56d85ea507e99596e9cd372d6b8464e00cc",
+   "size": 637704
+  },
+  "models/boulder-large/1024/0-albedo.avif": {
+   "sha": "15b031d550ef36ac677ecd135e44494ccdd74c597ba60f1fcf48e3f3762a807b",
+   "size": 271328
+  },
+  "models/boulder-large/1024/0-detail.avif": {
+   "sha": "0ab15883a8608a4f63029d2dc4d13856b3fd039d616fbedeeccf686cb442d02b",
+   "size": 291207
+  },
+  "models/boulder-large/2048/0-albedo.avif": {
+   "sha": "911956d9344c60197f5ab22bfcef6e476f9cb858a23870af40357aa584d5f269",
+   "size": 1028422
+  },
+  "models/boulder-large/2048/0-detail.avif": {
+   "sha": "0b8fdee6ad263e48d38139587b73822ead68525e8baa05634923cec597ac8319",
+   "size": 885744
+  },
+  "models/boulder-large/mesh.bin": {
+   "sha": "52ed15128633dbcbc74895f2bb49b832dedc465394497b58e50af293174760b2",
+   "size": 463192
+  },
+  "models/boulder-round/1024/0-albedo.avif": {
+   "sha": "dd971fddb9386648e99c30270d82f0113789cc635869fe1871a19405a6829985",
+   "size": 283815
+  },
+  "models/boulder-round/1024/0-detail.avif": {
+   "sha": "4416ba674175328c7890eccb4b6569941a4c120eec1891f8ec21c86b2439fdf8",
+   "size": 341380
+  },
+  "models/boulder-round/2048/0-albedo.avif": {
+   "sha": "a90907b20e1088893f7c6161b78fe61165528c586a055d3bb266cb5bd17fe5b2",
+   "size": 1026578
+  },
+  "models/boulder-round/2048/0-detail.avif": {
+   "sha": "ed58f53d6e8dc527f169d13bed80b41b357bd3f13d8c790f6db18e5953f25951",
+   "size": 1026341
+  },
+  "models/boulder-round/mesh.bin": {
+   "sha": "584905d6e2b4c024e05a16d5f45f957043084e2f8afe8824f9d29ebb14eb5d30",
+   "size": 460392
+  },
+  "models/brass-vase/1024/0-albedo.avif": {
+   "sha": "9a0d217ebd368da08e83f1337e98df11a7987c3d656d98d7974fd5a3072fa46b",
+   "size": 92648
+  },
+  "models/brass-vase/1024/0-detail.avif": {
+   "sha": "b9b9cabbd42f526ab9edc60dd5e24241dc934f61a86af48e209828c0f8edaa0a",
+   "size": 59153
+  },
+  "models/brass-vase/2048/0-albedo.avif": {
+   "sha": "f3a5979184aab9dad714cf34556bf4460d88b2cadeaa7d4d64c47953db4b82f9",
+   "size": 291617
+  },
+  "models/brass-vase/2048/0-detail.avif": {
+   "sha": "a2a9a1b0547a7ebbd16459696bbd97bf5d59e488a1bac780a184c68bec5186fd",
+   "size": 202066
+  },
+  "models/brass-vase/mesh.bin": {
+   "sha": "58af302dc08a2ed990f77ca780656e0c5c22a1723e1893596f38bea3bada2f30",
+   "size": 626920
+  },
+  "models/bust/1024/0-albedo.avif": {
+   "sha": "089c48f3d9406a0ec26145a4caaaeedffde0fc3e573846f2c6cbd699e72b54e9",
+   "size": 102182
+  },
+  "models/bust/1024/0-detail.avif": {
+   "sha": "994adfc8933b64311cac3fb5e980e014f7dff022349ca93d9102fe9e079f85d9",
+   "size": 191535
+  },
+  "models/bust/2048/0-albedo.avif": {
+   "sha": "efbc0f7987dd0c35fa03540940f197c772ad700e49ea42eeecfeb28f31cbb8bb",
+   "size": 284006
+  },
+  "models/bust/2048/0-detail.avif": {
+   "sha": "e281525b798a1d87e3336f345aa72aa32879abf03fe63bec3aa842ce9c399fd5",
+   "size": 550219
+  },
+  "models/bust/mesh.bin": {
+   "sha": "6645c0d2f22de39e0b6fafd1fc412d2f627f3fe48544921bb40a57911346b52f",
+   "size": 521384
+  },
+  "models/ceiling-fan/1024/0-albedo.avif": {
+   "sha": "67b5fc5550d9e5d974cbf1e6115b1c3dcc2e43b1214c366237b002304db5e876",
+   "size": 39347
+  },
+  "models/ceiling-fan/1024/0-detail.avif": {
+   "sha": "21cca3bc8ead0ed2c7641b77f9dd71d7cf466c2694017d183240df40da3c7994",
+   "size": 99021
+  },
+  "models/ceiling-fan/2048/0-albedo.avif": {
+   "sha": "b7f59d49e8371db3c0829565c60e6c0b81deeaa0d87399d6d4918d84fc0bfef8",
+   "size": 99051
+  },
+  "models/ceiling-fan/2048/0-detail.avif": {
+   "sha": "e61354030226625d25c8ff154650fee23459ebd8a923f919f2403227887b4e6c",
+   "size": 253086
+  },
+  "models/ceiling-fan/mesh.bin": {
+   "sha": "d20a329a82095052776815acb86a017ee19b7e3d69c0c8a6f32a9d4b304838af",
+   "size": 553208
+  },
   "models/chandelier/1024/0-albedo.avif": {
    "sha": "94308381a898cafeab0ec03af7693807862b74257401da1c96e8aef40ef01fec",
    "size": 107969
@@ -153,6 +409,150 @@
    "sha": "236d7a4a2fb410d2e1f5a3ef64076e47541ea9e45528d3653c814a998c76839d",
    "size": 741096
   },
+  "models/chandelier-crystal/1024/0-albedo.avif": {
+   "sha": "7e174e425f19346d26577e5e7e1067465d5db0aa4372ba301542c2c52b2842f4",
+   "size": 75200
+  },
+  "models/chandelier-crystal/1024/0-detail.avif": {
+   "sha": "bc74dbe37c8902ab207c3e65cd1f6ed368b79eb326b16271677d32eadc3f7cde",
+   "size": 212454
+  },
+  "models/chandelier-crystal/2048/0-albedo.avif": {
+   "sha": "402dcbea43e2905ef946afdd9b9848b4bdd98a0573907c840a4c7cb34fbdfe33",
+   "size": 217353
+  },
+  "models/chandelier-crystal/2048/0-detail.avif": {
+   "sha": "b17689639d281c9b52b527f291c161f5c3b757b24cfeef567fc160ec5d5f7834",
+   "size": 665910
+  },
+  "models/chandelier-crystal/mesh.bin": {
+   "sha": "9ea2706f9ec10ccde3b0fb5c06e235379443bca23ea1d74cdbfb44be0df4567e",
+   "size": 833892
+  },
+  "models/chandelier-shades/1024/0-albedo.avif": {
+   "sha": "d8fc01d194952b88f713402489b4eee05861b68a18f931ad8efa5a26b7535499",
+   "size": 36849
+  },
+  "models/chandelier-shades/1024/0-detail.avif": {
+   "sha": "1995dba38485a420397b0d29fd2a9cd04e93b816bc50936dd5aa576362b56f3d",
+   "size": 168105
+  },
+  "models/chandelier-shades/1024/1-albedo.avif": {
+   "sha": "7bb4a32fd9cb14019097e4ac5e8c7ff2735717ee208cccd89ec02b00a26ed1ed",
+   "size": 452
+  },
+  "models/chandelier-shades/1024/1-detail.avif": {
+   "sha": "f69d8e89333c9bdd31bb54b488b6f1befe30c2bde7324a79a7a0a1ebffb19880",
+   "size": 457
+  },
+  "models/chandelier-shades/2048/0-albedo.avif": {
+   "sha": "4b3c8cf24a15f8b1c420cc7485f5e81e3a87398d35823592535cc1165990b3c7",
+   "size": 93720
+  },
+  "models/chandelier-shades/2048/0-detail.avif": {
+   "sha": "b3264d529094967b69f7cef8d4d7308801c25bea9da586bc13aa885f94a11909",
+   "size": 423539
+  },
+  "models/chandelier-shades/2048/1-albedo.avif": {
+   "sha": "7bb4a32fd9cb14019097e4ac5e8c7ff2735717ee208cccd89ec02b00a26ed1ed",
+   "size": 452
+  },
+  "models/chandelier-shades/2048/1-detail.avif": {
+   "sha": "f69d8e89333c9bdd31bb54b488b6f1befe30c2bde7324a79a7a0a1ebffb19880",
+   "size": 457
+  },
+  "models/chandelier-shades/mesh.bin": {
+   "sha": "32b88e101016838eb1f79d65617f83631897346f8d25cb2a7970a9284b506d92",
+   "size": 1053312
+  },
+  "models/chess-set/1024/0-albedo.avif": {
+   "sha": "461b481b2dedd78216c04f1529b58bc6139af4df9124ef38f7b4f3de6282c6e8",
+   "size": 109101
+  },
+  "models/chess-set/1024/0-detail.avif": {
+   "sha": "57b5dede764d1a55f38b2fad2c620df0442bbd2835e39d81e015aaaac43eeb1e",
+   "size": 169160
+  },
+  "models/chess-set/1024/1-albedo.avif": {
+   "sha": "3032760578fb8953a7a62a3d0c5056fa8e39a0849a51e002285ca3ee94b758d1",
+   "size": 123389
+  },
+  "models/chess-set/1024/1-detail.avif": {
+   "sha": "72049eaa9f57c46fdec9022a06faa3aceaa9694ac14a90d6cf3b094a7edeb842",
+   "size": 104182
+  },
+  "models/chess-set/1024/2-albedo.avif": {
+   "sha": "b7397aa4b0a98a662b1b1623ffe71799a4258141ea8c9f0bb2391658e5434e41",
+   "size": 58116
+  },
+  "models/chess-set/1024/2-detail.avif": {
+   "sha": "a9e2017af2971ca213f8233ec0ec2aeb0561c690a1adcd2f059f885fe5555bf2",
+   "size": 167544
+  },
+  "models/chess-set/2048/0-albedo.avif": {
+   "sha": "0bc422857edd8c912407ca04733283fa4acd5d501ca030a86f2f7685ff9762b7",
+   "size": 298038
+  },
+  "models/chess-set/2048/0-detail.avif": {
+   "sha": "2ac26d0ef4d0001bfbdca65596f6ff8cfbd2578fd90df62ba2a3b1d4b2a09848",
+   "size": 445333
+  },
+  "models/chess-set/2048/1-albedo.avif": {
+   "sha": "c77e52bd5a9acf043c6cc74b75eefb446eb544ae8798dca208fac2fba9813215",
+   "size": 408875
+  },
+  "models/chess-set/2048/1-detail.avif": {
+   "sha": "1eea49c4fc6336e4abc21c06721e7d6cbf0278719fe7a89d60cc973aa4d2949b",
+   "size": 372354
+  },
+  "models/chess-set/2048/2-albedo.avif": {
+   "sha": "076485d4a5bbf47b5ea3de9e884f200aed807d60da8ee8f0445240d190b3268b",
+   "size": 158658
+  },
+  "models/chess-set/2048/2-detail.avif": {
+   "sha": "4a412d811f30f80a7c4edf4d2689e95c6c45ea229825515c5b2db410c22a204a",
+   "size": 418054
+  },
+  "models/chess-set/mesh.bin": {
+   "sha": "fd86219902e1678e7441c00557fe68e3df13a1f7dd5a52d63f0f2765fafc52b2",
+   "size": 1388424
+  },
+  "models/china-cabinet/1024/0-albedo.avif": {
+   "sha": "30f3671f132e102f9c77ce9a26706b6aecf258ae464b3f9c327472bd0b38ed09",
+   "size": 61415
+  },
+  "models/china-cabinet/1024/0-detail.avif": {
+   "sha": "65beb03b211316182081144d7a4f72ec5b9d7b8efa8a867963a6fb29e7a2a7c2",
+   "size": 101928
+  },
+  "models/china-cabinet/1024/1-albedo.avif": {
+   "sha": "2db4db0d8ef033734d3dfa97bf6e301cdde5eaee82f4b34f60cd589bccdf75d1",
+   "size": 62722
+  },
+  "models/china-cabinet/1024/1-detail.avif": {
+   "sha": "0c4ce57fd55899d9bfc48fdbffaf9d36234724d1d9cfe3b6383ec24ee87fae3a",
+   "size": 74958
+  },
+  "models/china-cabinet/2048/0-albedo.avif": {
+   "sha": "2aeeb8d39b2385e31ab64a39fdc128cb23bdb2ad67c3ecf311e64156033c5535",
+   "size": 188677
+  },
+  "models/china-cabinet/2048/0-detail.avif": {
+   "sha": "a51f9bb6b6e6332654dd660f7e0acd737ba4e89e9656ac7b5f8abf280ed2c424",
+   "size": 290531
+  },
+  "models/china-cabinet/2048/1-albedo.avif": {
+   "sha": "5b6052afb4703c51fe20e81e08ec952a2f3b8c3ce8b93f08ac8a999d72836170",
+   "size": 208297
+  },
+  "models/china-cabinet/2048/1-detail.avif": {
+   "sha": "7b99f2d02713d23206355abb823c917859e77767cd2351135205665563a73099",
+   "size": 227584
+  },
+  "models/china-cabinet/mesh.bin": {
+   "sha": "5c3ee737ed150f33d4deda25e30a5b372a2391bf96f5083ba6d4b4a836ee1867",
+   "size": 1085400
+  },
   "models/coffee-table/1024/0-albedo.avif": {
    "sha": "6e1bc6e0235205b10b330f711ccbbead1244435b727fb7cd7f7cb6146ab0eede",
    "size": 69559
@@ -173,6 +573,26 @@
    "sha": "a96787f0d114e8f785a3f4c5bf2dca3b793aa9ae4bf9ecb041d74ee0650f6943",
    "size": 181928
   },
+  "models/coffee-table-ornate/1024/0-albedo.avif": {
+   "sha": "0f5c047976f1b1c4f9d5e79f327274acb24f896ba31d2c32ee42f5ed841125fa",
+   "size": 141529
+  },
+  "models/coffee-table-ornate/1024/0-detail.avif": {
+   "sha": "8f194eb99774754e29e3ce0ac0bae6da9ec75beb4fe01b7600acd32e62d9097a",
+   "size": 205612
+  },
+  "models/coffee-table-ornate/2048/0-albedo.avif": {
+   "sha": "405d3d55b74fb3210faed8470bdfeb8a3391eabfb837f14436d88bf020f4a6af",
+   "size": 414286
+  },
+  "models/coffee-table-ornate/2048/0-detail.avif": {
+   "sha": "4f16a06cf8fba9e69d899c74c29f134b1bad4bb62fdcc2ff1a46346ccd86bdbf",
+   "size": 649082
+  },
+  "models/coffee-table-ornate/mesh.bin": {
+   "sha": "67697310fb0fa3dec2330d7bb1cda3d2a13e2d50291ec395a9af7f7be04f641a",
+   "size": 346552
+  },
   "models/coffee-table-round/1024/0-albedo.avif": {
    "sha": "33deea245bb90497de5db424be345017c5b2aa86fc7b505d833afc7c6d3c94be",
    "size": 55089
@@ -192,6 +612,102 @@
   "models/coffee-table-round/mesh.bin": {
    "sha": "efcd98c8a119e2d880efdfc856839da438dac819ea007a68e1b5ea9d6b86615e",
    "size": 155416
+  },
+  "models/coffee-table-square/1024/0-albedo.avif": {
+   "sha": "fa8f158f6ecfc27ad09763c1493e01140552bf6a0f54b7b36b33f61178c246a4",
+   "size": 5710
+  },
+  "models/coffee-table-square/1024/0-detail.avif": {
+   "sha": "b7fa22952d3bb351a32fcea379435165c2a0ac876704f7afc0537bd807b5466f",
+   "size": 19452
+  },
+  "models/coffee-table-square/1024/1-albedo.avif": {
+   "sha": "07771c934f5daf8023cd12ff1e60a3e1a7b43d65a2e870410689ef7a006703ea",
+   "size": 156949
+  },
+  "models/coffee-table-square/1024/1-detail.avif": {
+   "sha": "cc601464b4c14916760aa2397697ff976369569d2ecc1920bd8a6d23dce0e30e",
+   "size": 87396
+  },
+  "models/coffee-table-square/2048/0-albedo.avif": {
+   "sha": "9b1ce720f8caf6bf6370dd15c2e9f4463839892396929fcdcec407eb23612605",
+   "size": 30850
+  },
+  "models/coffee-table-square/2048/0-detail.avif": {
+   "sha": "94939db9d3d48c82ccd9e979f338a4d006260b1e16be628f00024c6698b1ca12",
+   "size": 92984
+  },
+  "models/coffee-table-square/2048/1-albedo.avif": {
+   "sha": "8cbcab42e53c09db9967d2722e2183594fb9e388254e4e0f87461c8cc3b899c6",
+   "size": 677113
+  },
+  "models/coffee-table-square/2048/1-detail.avif": {
+   "sha": "e0e6fea60720ced1184f6d561b83a176df396712ef9e2f10e644f12e19327615",
+   "size": 404446
+  },
+  "models/coffee-table-square/mesh.bin": {
+   "sha": "cbb2f5c7790575a9e952dcba43bf3bea30e78e3ab4251799be62ea71da45046f",
+   "size": 964908
+  },
+  "models/console-table/1024/0-albedo.avif": {
+   "sha": "90948c36093cbd5696bb4a8f9762f76daa99032567cf4fca82bca97eed906712",
+   "size": 89752
+  },
+  "models/console-table/1024/0-detail.avif": {
+   "sha": "ac7e397d54a8e0e667aff81fce48caab0ea58b335f73773fbc313548656ce4f4",
+   "size": 218823
+  },
+  "models/console-table/2048/0-albedo.avif": {
+   "sha": "d772ffdbc1a58dbb64ab60fdf93a75d4690f5d9b98376610dfedd96a0c26af9c",
+   "size": 326207
+  },
+  "models/console-table/2048/0-detail.avif": {
+   "sha": "4040e15f6f18ad2917d7b9b90e9135b5ad9b1866343fc588547704cdd3e9a998",
+   "size": 691364
+  },
+  "models/console-table/mesh.bin": {
+   "sha": "a2fa445893a74627fa7d6ea0db8fd0591f5e2115f5562ce4cf4698b5502a2566",
+   "size": 267024
+  },
+  "models/corner-shelves/1024/0-albedo.avif": {
+   "sha": "4b31518e171d26aa43f7e14daf811628bc7cc8bf0f1b23f714ceb3dc29aeebd5",
+   "size": 65406
+  },
+  "models/corner-shelves/1024/0-detail.avif": {
+   "sha": "4ddaaa13131950c377a1079c8bcaf3cc894559532e80400158959d2afa17e607",
+   "size": 352431
+  },
+  "models/corner-shelves/2048/0-albedo.avif": {
+   "sha": "3f455514863f945f9789f118003c11dbad96dec5b810a542021749d5402ce6d8",
+   "size": 263056
+  },
+  "models/corner-shelves/2048/0-detail.avif": {
+   "sha": "62d44a1902ed846bfa79a98e5c1a5ce037fba786b0e317108194e5e7098cdb88",
+   "size": 1530471
+  },
+  "models/corner-shelves/mesh.bin": {
+   "sha": "49df1721195632c7d5c85ae52a0a7902f784d413ac9953aa3699bc3b790bfe34",
+   "size": 23864
+  },
+  "models/day-bed/1024/0-albedo.avif": {
+   "sha": "8117a8fc66b144152cfec11ebbd6fc31ac899bb5510502f10398899e8ec2a6ed",
+   "size": 214347
+  },
+  "models/day-bed/1024/0-detail.avif": {
+   "sha": "9fd64d46af0c023254e8d28a61ba6cb51e139c05d7d0051d76d38fb7d6687a8f",
+   "size": 360865
+  },
+  "models/day-bed/2048/0-albedo.avif": {
+   "sha": "ab2f331b28549bda1d9a182fe655926751ce30b59869d7792dc48afecd2ba447",
+   "size": 728748
+  },
+  "models/day-bed/2048/0-detail.avif": {
+   "sha": "8a7591506415ac655ffe0c1003d6772993078f2e3b303caafc3a79aea87fa857",
+   "size": 1427843
+  },
+  "models/day-bed/mesh.bin": {
+   "sha": "a20078ca43dd2243a12bec43c6319938aa9d931461afe5b5b55fe5d39f7fe0b9",
+   "size": 96620
   },
   "models/desk/1024/0-albedo.avif": {
    "sha": "5599155ee53771472dc5f944cce7b4936fcd4b656f8513697324ba7f24310d59",
@@ -329,6 +845,346 @@
    "sha": "1e6a1f9eefe1f6733e5582a3f54e041f3ac58ece14e8e3f1f378017ead0062ac",
    "size": 957328
   },
+  "models/fern/1024/0-albedo.avif": {
+   "sha": "6f6e5a83176a5c9aa12e3af89f38d667766da9682ebfa251467c936dd096e8b7",
+   "size": 42251
+  },
+  "models/fern/1024/0-detail.avif": {
+   "sha": "effc87d421f043cb7fc9436ecdf836911d153a04b983a5e14ba0544ed4dbcb54",
+   "size": 125169
+  },
+  "models/fern/2048/0-albedo.avif": {
+   "sha": "19932f533d1c1de46c3f6b8b4601265424a00e016bbc4bc5a29d940ed59aecdf",
+   "size": 109108
+  },
+  "models/fern/2048/0-detail.avif": {
+   "sha": "5628a3bf998f9220652b7037c8586fe0a26c7dc6e68ff3193d6b553ea8c524d2",
+   "size": 467984
+  },
+  "models/fern/mesh.bin": {
+   "sha": "491f31e08bbb4c99e377b590e84ed1f2c22312612c5c505bdc45da7b2861eddc",
+   "size": 81768
+  },
+  "models/fire-pit/1024/0-albedo.avif": {
+   "sha": "1ca7ce25944c51b2d1e5f46395f0a08bfb8f646cbe5950b3d554fa0adcf4c58f",
+   "size": 219841
+  },
+  "models/fire-pit/1024/0-detail.avif": {
+   "sha": "79779e4859e2f5211f54db56badd244765d48ea0d8b8496f7141114988c785dd",
+   "size": 406404
+  },
+  "models/fire-pit/2048/0-albedo.avif": {
+   "sha": "2791130811ec8bcbe0a63e720e8a1b23e951f0f8595bdb1e717fb7459bc328b8",
+   "size": 890239
+  },
+  "models/fire-pit/2048/0-detail.avif": {
+   "sha": "c009dd0ebbab0589ccefe07fac06b8770fa7c69d5061ff984e92ee9eafd13c72",
+   "size": 1665732
+  },
+  "models/fire-pit/mesh.bin": {
+   "sha": "097cd6e418b541df4a74ecc7a6149586c3a811619264e75b3706e7b5d38c9822",
+   "size": 119580
+  },
+  "models/flowers-buttercup/1024/0-albedo.avif": {
+   "sha": "38d7620effafc5ac3ec1e82352f751982925c75f7dc0395fc87211a798d26e3b",
+   "size": 74263
+  },
+  "models/flowers-buttercup/1024/0-detail.avif": {
+   "sha": "8604b13f5207422d016a11904b985329eefa49d6c0649a44f0aae43a68ac6f65",
+   "size": 84338
+  },
+  "models/flowers-buttercup/2048/0-albedo.avif": {
+   "sha": "c7c68b7d720cbabaef0e76bebe453fe25e962f0ab915da77339e619fdded58ca",
+   "size": 223942
+  },
+  "models/flowers-buttercup/2048/0-detail.avif": {
+   "sha": "be0220fc74132d408170c37b25c2cc3aa613ad46a40cc591bc4a4af9937fa5c3",
+   "size": 239021
+  },
+  "models/flowers-buttercup/mesh.bin": {
+   "sha": "aec12714f0f36af44c75981c033dcfd2225652e816c4f390dd95dc4f0697b0bd",
+   "size": 1948892
+  },
+  "models/flowers-dandelion/1024/0-albedo.avif": {
+   "sha": "04c9f3f01e415d6b961c59b4d3e8011f84398e148b63c34471f73bc2ad7a422b",
+   "size": 94046
+  },
+  "models/flowers-dandelion/1024/0-detail.avif": {
+   "sha": "5777a485f77a8a8d691d78077c16f9f93b9f432ac0d3b812061f838cc09704b8",
+   "size": 144725
+  },
+  "models/flowers-dandelion/2048/0-albedo.avif": {
+   "sha": "8cd23aa09dd1392e72de4362b9105d22464102e7b7da480c08416753e21d927c",
+   "size": 264878
+  },
+  "models/flowers-dandelion/2048/0-detail.avif": {
+   "sha": "8fbde30a14e0efa46d288ae11f60d488a99307591d2b5258a174c78986decf6f",
+   "size": 425324
+  },
+  "models/flowers-dandelion/mesh.bin": {
+   "sha": "52d2b1bc1744b62959d2be141a94a7e603e265e64af1eaea73417b5301d9e19c",
+   "size": 1953684
+  },
+  "models/flowers-gazania/1024/0-albedo.avif": {
+   "sha": "e293553bd9041afbb9b9efa2e151abee4a658bb2f4d18f9a4f40cd383c1e9465",
+   "size": 111486
+  },
+  "models/flowers-gazania/1024/0-detail.avif": {
+   "sha": "87939b837c8e9290ebc039417a3b6725116c75b0f51d64b0f4b330b442884ede",
+   "size": 318850
+  },
+  "models/flowers-gazania/2048/0-albedo.avif": {
+   "sha": "091df129eb3f54245b0fbf6dae7aa2b55c9289177c19a04a05d9246dcbbb5546",
+   "size": 285891
+  },
+  "models/flowers-gazania/2048/0-detail.avif": {
+   "sha": "f610108d579a4cadda691ee7b09d4927dc826505ebafb42042941b0fe2a2fb57",
+   "size": 852397
+  },
+  "models/flowers-gazania/mesh.bin": {
+   "sha": "1c870673605d66162522fec419d0f55787066177389eb48156e34f8ae06d5117",
+   "size": 1360328
+  },
+  "models/flowers-periwinkle/1024/0-albedo.avif": {
+   "sha": "bcae4321046e744cc686eea4b474caf762522e25ca142b3298665ed040b2bea8",
+   "size": 60436
+  },
+  "models/flowers-periwinkle/1024/0-detail.avif": {
+   "sha": "3f244569e7d052c82537917fff5eb0c49f48e7523f5bfd38b0931f726c89341a",
+   "size": 80545
+  },
+  "models/flowers-periwinkle/2048/0-albedo.avif": {
+   "sha": "01e6902e8f8901d65707db36b3555d6d55869f30fb40c037b4e3e9fa665024ae",
+   "size": 140385
+  },
+  "models/flowers-periwinkle/2048/0-detail.avif": {
+   "sha": "f4b17102f03d5b1ace262f933b08061a6ba02fabb5dd97243c9149f84b5f492f",
+   "size": 195173
+  },
+  "models/flowers-periwinkle/mesh.bin": {
+   "sha": "becef401912b478af1405ec5736c5ba1eb854bbc2d327ae75ec5e4f7d4c9ab8c",
+   "size": 2153872
+  },
+  "models/flowers-ursinia/1024/0-albedo.avif": {
+   "sha": "21eb8ba61200dbf8a4cc425181e268e3525a38acdb7fbdd2f8ffb7e8360e5670",
+   "size": 64885
+  },
+  "models/flowers-ursinia/1024/0-detail.avif": {
+   "sha": "cb5ef2efa2b66fe62b9bdc816671dfc4f0a872c2a418007c5a9d9d6715df7e55",
+   "size": 151339
+  },
+  "models/flowers-ursinia/2048/0-albedo.avif": {
+   "sha": "843e9be364758c870de61cf202b4fa207d48bec0536562d6990d7be8d0514ca3",
+   "size": 142224
+  },
+  "models/flowers-ursinia/2048/0-detail.avif": {
+   "sha": "c28d1c3f60b0c1da1e549e856234fb4b8e0eaa7447a17401ef841ed415f9d9ed",
+   "size": 492023
+  },
+  "models/flowers-ursinia/mesh.bin": {
+   "sha": "ebf8c9d15ae856ea08da14e9af7c6b805fc894af2979fe7f947b327bbb34d928",
+   "size": 1570668
+  },
+  "models/foliage-broad/1024/0-albedo.avif": {
+   "sha": "928e25ad5cb74cd8d64371d1aca4bd34d4cd5b6229ee5a9601e42c4dd7b61362",
+   "size": 59595
+  },
+  "models/foliage-broad/1024/0-detail.avif": {
+   "sha": "37015c14f274bb19d9f14bc0a1c7ceb7738eb267cd19fcecbfccc92864b54f31",
+   "size": 123033
+  },
+  "models/foliage-broad/2048/0-albedo.avif": {
+   "sha": "2bb244b1aed61257ad74dda15856cfc6a38574814e98750c889202193cbf183a",
+   "size": 176179
+  },
+  "models/foliage-broad/2048/0-detail.avif": {
+   "sha": "fd1f2290bcac19bf2546cf16e66a3faf78df3d389253120ef915abfede60fc2d",
+   "size": 514207
+  },
+  "models/foliage-broad/mesh.bin": {
+   "sha": "d439519f62f5545f562a467b8c57fc1466b11513edcb0504471b79e5f622e44f",
+   "size": 500232
+  },
+  "models/garden-bench/1024/0-albedo.avif": {
+   "sha": "7afd85b711a0b02e1b4829cf866c0be002b65f759223620f76c0edff712a3e6b",
+   "size": 75350
+  },
+  "models/garden-bench/1024/0-detail.avif": {
+   "sha": "ad93af2b9512b21c26be16450eb86839c3ab036424d9d6da32e46c7414b27ab9",
+   "size": 299641
+  },
+  "models/garden-bench/2048/0-albedo.avif": {
+   "sha": "305a6d625b6c02204761e83d3e9329d404f248730a120c14aa436b4871233714",
+   "size": 297515
+  },
+  "models/garden-bench/2048/0-detail.avif": {
+   "sha": "3bc7b6a76dff2f1f9745f6e9ad5a9f1ea770fbd2763219d2ac6e3e7d9e73d707",
+   "size": 1331177
+  },
+  "models/garden-bench/mesh.bin": {
+   "sha": "8ed42fc64e093f93fd525973286059c18147f4ff781e9d24c4f585bad5455f8e",
+   "size": 29264
+  },
+  "models/garden-sofa/1024/0-albedo.avif": {
+   "sha": "6435ad4cb67ef99f7e8c836fdce7d94451840be136e77a5217ba5f1383059d60",
+   "size": 100818
+  },
+  "models/garden-sofa/1024/0-detail.avif": {
+   "sha": "3e016ec74a90bf7b157aefc099a02c139a3dd91bfda5ffa36576e4bc4cb0b77d",
+   "size": 168119
+  },
+  "models/garden-sofa/2048/0-albedo.avif": {
+   "sha": "01f9cc203c8662f489e4804ec4175fdbf9f9b676c68d79913ad93d6e530bf616",
+   "size": 358668
+  },
+  "models/garden-sofa/2048/0-detail.avif": {
+   "sha": "5d5b96df05315d721478a6d78a941e52b9b6179986612dd8c5e11f15a0145f49",
+   "size": 538571
+  },
+  "models/garden-sofa/mesh.bin": {
+   "sha": "f18786f56942b7aa71ec5fe236472e189792c266fd56703ff58c2ef7b5557021",
+   "size": 221952
+  },
+  "models/gnome/1024/0-albedo.avif": {
+   "sha": "f1e69a15ddaee639be4afa1f90041b3a3c540b384fd423ed7999d181e000ae51",
+   "size": 84488
+  },
+  "models/gnome/1024/0-detail.avif": {
+   "sha": "4475a722923492b3e43bb0338a50fcdbae78ca3f2605615ad281db32832cd8fc",
+   "size": 163177
+  },
+  "models/gnome/2048/0-albedo.avif": {
+   "sha": "8a9f00858b936e273f74f52fe5f83046418bc88408491dc6cda072505cd29de9",
+   "size": 189651
+  },
+  "models/gnome/2048/0-detail.avif": {
+   "sha": "38962f6d1ae2ed9964db7b6a940ce51941e5d77577849ed58fea279e55a77a0b",
+   "size": 428959
+  },
+  "models/gnome/mesh.bin": {
+   "sha": "f1a377eb8d3874f48dd91de7a269e1331ce7c6dfa7ff1995dbe9d2346476c4a2",
+   "size": 856256
+  },
+  "models/grandfather-clock/1024/0-albedo.avif": {
+   "sha": "33361e0385186678a08116252001d8fd45184c2d659efaf1cebc93ec7daf6044",
+   "size": 113560
+  },
+  "models/grandfather-clock/1024/0-detail.avif": {
+   "sha": "5c2965d55753088d3ab1a4ed360d7d1b75a6c13512aa9a5484fa8d0ccb6484b9",
+   "size": 220139
+  },
+  "models/grandfather-clock/2048/0-albedo.avif": {
+   "sha": "f51f75381e5e4e39abe15d3226339792ef5a5ed5c64379073af993b4da4e4294",
+   "size": 312885
+  },
+  "models/grandfather-clock/2048/0-detail.avif": {
+   "sha": "acf9cd70fc0ca464bb0dfc5c610b7455ef6b1f10fab630b15e453f3a8b1cc6cb",
+   "size": 578867
+  },
+  "models/grandfather-clock/mesh.bin": {
+   "sha": "0a5ff048578bc8cce257f67d526fa5073cfbbb25ff6b75845ce08bdcb0d09ef8",
+   "size": 387884
+  },
+  "models/heater-stove/1024/0-albedo.avif": {
+   "sha": "adef250ad2be0c262b31d95ed1864dbdb43fb47265d3404403397077864243c5",
+   "size": 178135
+  },
+  "models/heater-stove/1024/0-detail.avif": {
+   "sha": "ec0133c0739d90a2e406e1e91eb86a737429e812f55bfd5ab724a9f273fcaf15",
+   "size": 211283
+  },
+  "models/heater-stove/2048/0-albedo.avif": {
+   "sha": "25004bba9faabc6a609483a46a0daa39e7fc274b3e41072cc5387f4e88da0954",
+   "size": 633784
+  },
+  "models/heater-stove/2048/0-detail.avif": {
+   "sha": "05ebd975c5db677a7319711efe5537027df5b06d91d6cf234473a428d2d358da",
+   "size": 757227
+  },
+  "models/heater-stove/mesh.bin": {
+   "sha": "9429804d7d32735f276a44532e165932ab91078894e4bb7ba1aedd0aefb6c4c6",
+   "size": 358288
+  },
+  "models/hose/1024/0-albedo.avif": {
+   "sha": "e20bd8261f852bbf6a4bfc9a9379dd6b410baf0327b11d798be39505aea543a9",
+   "size": 186447
+  },
+  "models/hose/1024/0-detail.avif": {
+   "sha": "d8327d4f6539d2328e93343dde5faf999b280ab0582290f303e5b7be650b5f44",
+   "size": 214662
+  },
+  "models/hose/2048/0-albedo.avif": {
+   "sha": "d1ee606b1b2afebc96c54cd6e39e1e376cc2b9a693c0ec45d3c79c5fe01880b5",
+   "size": 630257
+  },
+  "models/hose/2048/0-detail.avif": {
+   "sha": "e84fae53a8a317ce2def1e48be9b9dcb50a468171da9bd4d19aa9164ce46a802",
+   "size": 965198
+  },
+  "models/hose/mesh.bin": {
+   "sha": "9c14653ae00b8a874dbd95f1c89f661757f4195219bea9b53dca253a6e900a5c",
+   "size": 371832
+  },
+  "models/ladder-chair/1024/0-albedo.avif": {
+   "sha": "9620c71b2ab3276a0b8f02687045f7e1c10270bf8b6bb5a97db9c558463ecfe8",
+   "size": 127655
+  },
+  "models/ladder-chair/1024/0-detail.avif": {
+   "sha": "9dffe1bf861b00391577842a7cab8a04a2aef177fb9e15b678d2a7e9319cfb52",
+   "size": 428046
+  },
+  "models/ladder-chair/2048/0-albedo.avif": {
+   "sha": "7a7754daaf25436cd27e3a32686b62b22929dfb9f7d1422f39d70c728f43b156",
+   "size": 461084
+  },
+  "models/ladder-chair/2048/0-detail.avif": {
+   "sha": "60d388d2a79b6241cce75a027cd494c2fd96508b6251babce56f5161df3bb964",
+   "size": 1875284
+  },
+  "models/ladder-chair/mesh.bin": {
+   "sha": "6c1360d9ae162669161135c380254efd0fe3ee179d5231c9aa57a75c188ea697",
+   "size": 46544
+  },
+  "models/lantern/1024/0-albedo.avif": {
+   "sha": "91718819448c31d19a50b9542ba89729b4d55882cd3582222caf5dc2f212e8a3",
+   "size": 87099
+  },
+  "models/lantern/1024/0-detail.avif": {
+   "sha": "46835453b0673bd4864a4e70ce3795380bf3bd98cd85fbbff1dcba500b7faa68",
+   "size": 224170
+  },
+  "models/lantern/2048/0-albedo.avif": {
+   "sha": "bf76c42e8942affd8062dde4d62a3fdef4532a5862a4350876a0c9fb86b42b8e",
+   "size": 315794
+  },
+  "models/lantern/2048/0-detail.avif": {
+   "sha": "f16fd068816e5c0413b2eb2c95f2fba17b3f5741fc94e57df29a337d546f8498",
+   "size": 1028827
+  },
+  "models/lantern/mesh.bin": {
+   "sha": "35720eaaf944476541d11e1cce4dde5dd204f5c33831218599e1035fbd5ee39b",
+   "size": 976528
+  },
+  "models/lantern-wood/1024/0-albedo.avif": {
+   "sha": "df2b29f2357f46f9b2a6687dc2434c1557151330ed8f3382ec343f4c37d6e57e",
+   "size": 164667
+  },
+  "models/lantern-wood/1024/0-detail.avif": {
+   "sha": "0ba65c8f84d4ad2cf633f6642ca96f1bb43ca4a216840f4718aba1042b8eeb43",
+   "size": 247620
+  },
+  "models/lantern-wood/2048/0-albedo.avif": {
+   "sha": "723d83ffbaadd6dc38ce3b4de461861d81cc989b44730f3fcce98063728c83c4",
+   "size": 629283
+  },
+  "models/lantern-wood/2048/0-detail.avif": {
+   "sha": "8c20eb7dbe838a7a87bc41b1e7d5b1d258b32f56cb9a7d3164e85d66ecff3ea1",
+   "size": 1043988
+  },
+  "models/lantern-wood/mesh.bin": {
+   "sha": "c7da9884061b42b5650ac66d68c96905a7e0ba4aec0a284a24b100d7a6c0c755",
+   "size": 314452
+  },
   "models/lounge-chair/1024/0-albedo.avif": {
    "sha": "567beee2f6797fca1bdfc53e5c6c80a52a1ce7abceee9518cab0b28938fd0d6c",
    "size": 107508
@@ -389,6 +1245,26 @@
    "sha": "8617853f75d606dda4d11ebc521d4bf8af1332857ab9e0ed4573eb9ae5a0f2ee",
    "size": 1308872
   },
+  "models/microwave/1024/0-albedo.avif": {
+   "sha": "d476571b82a328bb7204e738620d0e45e0c51f190327b4e7968d711c0fbae984",
+   "size": 71555
+  },
+  "models/microwave/1024/0-detail.avif": {
+   "sha": "573b61b1000587cc282c4a000eb75a92d480907596b438bf54902b035063e953",
+   "size": 78355
+  },
+  "models/microwave/2048/0-albedo.avif": {
+   "sha": "99fbb0f64fbc41277e456b4cc46f4fa967760bcafc7b5cb5c8acd7680a008d40",
+   "size": 228136
+  },
+  "models/microwave/2048/0-detail.avif": {
+   "sha": "383477fc0e52244f4089807fa9a164097f4403faa1fecb14d359c2361b2f1777",
+   "size": 241968
+  },
+  "models/microwave/mesh.bin": {
+   "sha": "7d7a03c25769ba777167e79de2ab3c19ff18011586491534e121893c4a519f2f",
+   "size": 283168
+  },
   "models/mirror/1024/0-albedo.avif": {
    "sha": "fbe5e578692ed8d9685494cbb48d7e0af02411b87e470f6aa094f711ca638ffc",
    "size": 67975
@@ -429,6 +1305,94 @@
    "sha": "dfdd7c9436c9098d38f2741331b534d62350262c3a74cd4758ac99af1d0f34bb",
    "size": 80736
   },
+  "models/oil-lamp/1024/0-albedo.avif": {
+   "sha": "1d928444aba5a7326f07ff5357692662c06493c2374c7cccd37ab1d479c060ee",
+   "size": 94835
+  },
+  "models/oil-lamp/1024/0-detail.avif": {
+   "sha": "3f39de6a8c14ac921bd465d38df5f5c300650bf7246bfab70822252140d7e79e",
+   "size": 95462
+  },
+  "models/oil-lamp/1024/1-albedo.avif": {
+   "sha": "1f36a661e676dcb913544beb3e5b4500bc6dbba096630bc1036c48a4d747ab1c",
+   "size": 7851
+  },
+  "models/oil-lamp/1024/1-detail.avif": {
+   "sha": "fe9e9f8cf8aeb3225b90d2858f9a93bb5e70332d48773a298b8dbba0ee590549",
+   "size": 833
+  },
+  "models/oil-lamp/2048/0-albedo.avif": {
+   "sha": "9daf1d6244d7a87cb16d74cc179b725448cda1a449c2e6c5d58508a40b833378",
+   "size": 312230
+  },
+  "models/oil-lamp/2048/0-detail.avif": {
+   "sha": "487464962432ca22fbf1c82b5449fecc9fe3f5076fba451c5a6a744de506b8fe",
+   "size": 256044
+  },
+  "models/oil-lamp/2048/1-albedo.avif": {
+   "sha": "cd3b4321340489d9a0ce08a195db99aa99567e7b5d15b07bbf767e973b50f164",
+   "size": 15909
+  },
+  "models/oil-lamp/2048/1-detail.avif": {
+   "sha": "1cc410d7e672f363c59f4e2d0ed51c54775ea4b8dcea1f1a49938b42eb9d86df",
+   "size": 945
+  },
+  "models/oil-lamp/mesh.bin": {
+   "sha": "757cff0e17925bd5b2eeca51543505431bea26bcf56e7ab55572def738263c07",
+   "size": 184752
+  },
+  "models/ornamental-grass/1024/0-albedo.avif": {
+   "sha": "632370983d48289d3e78c889df3b933d89e15ffd2017e22a0174605ccec34f82",
+   "size": 87949
+  },
+  "models/ornamental-grass/1024/0-detail.avif": {
+   "sha": "f3b6ecd04f079acf8ced4ba62d6a831be995d8b438c84a1816b222e0c508f3d3",
+   "size": 185200
+  },
+  "models/ornamental-grass/1024/1-albedo.avif": {
+   "sha": "632370983d48289d3e78c889df3b933d89e15ffd2017e22a0174605ccec34f82",
+   "size": 87949
+  },
+  "models/ornamental-grass/1024/1-detail.avif": {
+   "sha": "f3b6ecd04f079acf8ced4ba62d6a831be995d8b438c84a1816b222e0c508f3d3",
+   "size": 185200
+  },
+  "models/ornamental-grass/1024/2-albedo.avif": {
+   "sha": "632370983d48289d3e78c889df3b933d89e15ffd2017e22a0174605ccec34f82",
+   "size": 87949
+  },
+  "models/ornamental-grass/1024/2-detail.avif": {
+   "sha": "f3b6ecd04f079acf8ced4ba62d6a831be995d8b438c84a1816b222e0c508f3d3",
+   "size": 185200
+  },
+  "models/ornamental-grass/2048/0-albedo.avif": {
+   "sha": "82272bfa0b176ef40e79759185c06501bf9d36f21bf7935409483a42975b277c",
+   "size": 322693
+  },
+  "models/ornamental-grass/2048/0-detail.avif": {
+   "sha": "95e7febc0f70d9f24e5910f32bd0f66e3820f3d3ed965eb83c9f235a7a8f161e",
+   "size": 819630
+  },
+  "models/ornamental-grass/2048/1-albedo.avif": {
+   "sha": "82272bfa0b176ef40e79759185c06501bf9d36f21bf7935409483a42975b277c",
+   "size": 322693
+  },
+  "models/ornamental-grass/2048/1-detail.avif": {
+   "sha": "95e7febc0f70d9f24e5910f32bd0f66e3820f3d3ed965eb83c9f235a7a8f161e",
+   "size": 819630
+  },
+  "models/ornamental-grass/2048/2-albedo.avif": {
+   "sha": "82272bfa0b176ef40e79759185c06501bf9d36f21bf7935409483a42975b277c",
+   "size": 322693
+  },
+  "models/ornamental-grass/2048/2-detail.avif": {
+   "sha": "95e7febc0f70d9f24e5910f32bd0f66e3820f3d3ed965eb83c9f235a7a8f161e",
+   "size": 819630
+  },
+  "models/ornamental-grass/mesh.bin": {
+   "sha": "066dc8d1d6789218ecfba617c178338d6671217ae212d2d1f0fbc46e6a132563",
+   "size": 677132
+  },
   "models/ottoman/1024/0-albedo.avif": {
    "sha": "e97354a180d6d91bb1101e4cd833bfdd93473a92ccf85f6000364a3d3b70dd3d",
    "size": 83561
@@ -448,6 +1412,102 @@
   "models/ottoman/mesh.bin": {
    "sha": "51fda096e921b4410d5f05b24dfd33d21372606c3ad7f367d7ad421570059381",
    "size": 140680
+  },
+  "models/painted-nightstand/1024/0-albedo.avif": {
+   "sha": "0bbca4f1a09e4ae9666bd308915fc362b19fe2797cbf31cebda3952e4dc77ae2",
+   "size": 88953
+  },
+  "models/painted-nightstand/1024/0-detail.avif": {
+   "sha": "d6b9b83bb9ebc46ecf88f2efa1cb83b14a955c271b3b532e018d7f935f2a5308",
+   "size": 267807
+  },
+  "models/painted-nightstand/2048/0-albedo.avif": {
+   "sha": "70b5a7f07a557731dedd3698b67bb1f1dad70a1b0705e3a5d916ac143b39bcb6",
+   "size": 309199
+  },
+  "models/painted-nightstand/2048/0-detail.avif": {
+   "sha": "e490c46a96b7f7153230b3c24664fe323243298ebffda100f5b1185974caf2d8",
+   "size": 1152816
+  },
+  "models/painted-nightstand/mesh.bin": {
+   "sha": "b79b3d6d6748c46d8927283510f3e739d409f386e77e13dc6b6dec18151b14fb",
+   "size": 21776
+  },
+  "models/patio-chair/1024/0-albedo.avif": {
+   "sha": "d99326b3c0fbe5ed2ba5a9c9823d5262f92ec801e6f3ce9931157bf7f9c0374b",
+   "size": 87015
+  },
+  "models/patio-chair/1024/0-detail.avif": {
+   "sha": "96ccb850f00b9b95b0c2a6596fefa784d4b7983790f13f57c571bfdc7f2799e8",
+   "size": 161839
+  },
+  "models/patio-chair/2048/0-albedo.avif": {
+   "sha": "296469eca0e110fd99ccfcfb8d1f7cd46e6c3b46e5535f33a0b1c179267e7fdf",
+   "size": 251895
+  },
+  "models/patio-chair/2048/0-detail.avif": {
+   "sha": "e282d90ee2be47c2b201cf9b9314c971b5cba470f6527b29847245db11435cfa",
+   "size": 475581
+  },
+  "models/patio-chair/mesh.bin": {
+   "sha": "f00ae583d54d26753a848792a8d5a0b4f122c06ed41133c218f80a712387ec56",
+   "size": 144984
+  },
+  "models/patio-set/1024/0-albedo.avif": {
+   "sha": "4147b0c0bd95c510e698015f19f78d7d4ff42977b9910d92c402a0520fba2e78",
+   "size": 77212
+  },
+  "models/patio-set/1024/0-detail.avif": {
+   "sha": "7ee9861365b447e3282384ae648c8b214e7707b7060fd004030660a9dc935ed1",
+   "size": 59054
+  },
+  "models/patio-set/1024/1-albedo.avif": {
+   "sha": "837ad758ca4e5d45687fa587993ed7903e71ce57ceae7d3ecf6e7c6a19a4b1e8",
+   "size": 78496
+  },
+  "models/patio-set/1024/1-detail.avif": {
+   "sha": "29d79789abf3ac632750aa21371a0b096b51e914ba1e8a41c05116f06bb37b57",
+   "size": 68533
+  },
+  "models/patio-set/2048/0-albedo.avif": {
+   "sha": "83976350b43253e61058edbe2f7fa6c39e136ab4f6e9a0ab4d7bc68714c920fc",
+   "size": 219236
+  },
+  "models/patio-set/2048/0-detail.avif": {
+   "sha": "022934e30318aaedc6328432f124b829e77976e5492a9a0c76c8ecad770a17fd",
+   "size": 210920
+  },
+  "models/patio-set/2048/1-albedo.avif": {
+   "sha": "b7051f73f035d02a16df59830367155505e6f5faead405a533973b1f22f686e0",
+   "size": 246249
+  },
+  "models/patio-set/2048/1-detail.avif": {
+   "sha": "55111a2afc7387b696abeb6f25418c2cca685495c1496e0ca6638cc923a9f9eb",
+   "size": 270544
+  },
+  "models/patio-set/mesh.bin": {
+   "sha": "d1cf93f93d9492244c307e3759b4375d9cb0c341a53e32ca42abb1b038cf6d91",
+   "size": 515872
+  },
+  "models/pedestal-table/1024/0-albedo.avif": {
+   "sha": "d9552765211613c24cd347fd3d107f842fc85d371fae3f1b84470c56d6c44542",
+   "size": 61407
+  },
+  "models/pedestal-table/1024/0-detail.avif": {
+   "sha": "93491010bd9e95a6351741f5ba341f74123d4a36cc6605fdb1fe2dcc82e7db83",
+   "size": 59741
+  },
+  "models/pedestal-table/2048/0-albedo.avif": {
+   "sha": "17189f1c3c773d0bf04363ae6baa6a076f52428da01bc718403898e82974610a",
+   "size": 201567
+  },
+  "models/pedestal-table/2048/0-detail.avif": {
+   "sha": "e85738cf1f8e33b1fe194d2651a37b1dd8453df37f7dd4496402e2500d667f0c",
+   "size": 181169
+  },
+  "models/pedestal-table/mesh.bin": {
+   "sha": "a796a5415dbffa903ab3e6198d7e4dd4fa8d47483618a2a74396d935e23ec9a2",
+   "size": 294568
   },
   "models/pendant-globe/1024/0-albedo.avif": {
    "sha": "8c43e544a47e22487edde42c86c305b65e46e96ccde1d1bb4aba5b3863d0b0ab",
@@ -537,6 +1597,78 @@
    "sha": "13b47ed614699818438ae5eb52957a1e10526bc74c595b556296574b85f94003",
    "size": 401480
   },
+  "models/pendant-lantern/1024/0-albedo.avif": {
+   "sha": "5b93afb4fbcc228a0d931467f72a26cfd657d19f40b296a05571153c101b7cfc",
+   "size": 107740
+  },
+  "models/pendant-lantern/1024/0-detail.avif": {
+   "sha": "37e5126a3c40b63081866c831d320263e91d255339819026f7ab6be83fa16763",
+   "size": 252756
+  },
+  "models/pendant-lantern/1024/1-albedo.avif": {
+   "sha": "16ce4194512d2cdfb7b5e14b0a178210230c3abe270ca80a093946c6818b8485",
+   "size": 458
+  },
+  "models/pendant-lantern/1024/1-detail.avif": {
+   "sha": "656d9a88c7e803fa7356f319d33f4b6d2026cd018b1718068ea1f121fd90e41c",
+   "size": 458
+  },
+  "models/pendant-lantern/2048/0-albedo.avif": {
+   "sha": "0d2d7ad67c312ebe63b4aed8194e35710122dda7ec48d17637ec7fdb0945752c",
+   "size": 279804
+  },
+  "models/pendant-lantern/2048/0-detail.avif": {
+   "sha": "678108915260b54220978a4f6e21f817176f6ebe9ac14f77dd62c806f42e6f64",
+   "size": 652292
+  },
+  "models/pendant-lantern/2048/1-albedo.avif": {
+   "sha": "16ce4194512d2cdfb7b5e14b0a178210230c3abe270ca80a093946c6818b8485",
+   "size": 458
+  },
+  "models/pendant-lantern/2048/1-detail.avif": {
+   "sha": "656d9a88c7e803fa7356f319d33f4b6d2026cd018b1718068ea1f121fd90e41c",
+   "size": 458
+  },
+  "models/pendant-lantern/mesh.bin": {
+   "sha": "e5c42f26f67a8f8ae6ba921cd06e8fc11f4b8c7d77ccf9c7d09006e25c3f387e",
+   "size": 253756
+  },
+  "models/picnic-table/1024/0-albedo.avif": {
+   "sha": "b0fc0c1d17c55c95172b0cb68bcf589594c51ae835751c0ccfd0ef381e2c47cd",
+   "size": 135660
+  },
+  "models/picnic-table/1024/0-detail.avif": {
+   "sha": "8168cbd61690121e255c40e237e67670e549252c9497d057be06fa0354b12fd7",
+   "size": 109510
+  },
+  "models/picnic-table/1024/1-albedo.avif": {
+   "sha": "da87d8a63f1126772912177433e8b932c3cb0ce8788490e8b782bc3d0743d6b5",
+   "size": 165540
+  },
+  "models/picnic-table/1024/1-detail.avif": {
+   "sha": "fca2f703dc13cd64330ca76bf1dd63ea96c62062bc783a5a4570d7729f63b4fc",
+   "size": 146957
+  },
+  "models/picnic-table/2048/0-albedo.avif": {
+   "sha": "717946b2a448b60269a53a762e9179de3ec5ac47477f0c23198045aeb91cf4a5",
+   "size": 674802
+  },
+  "models/picnic-table/2048/0-detail.avif": {
+   "sha": "7ceb98ca49050fe8b80be381674b5e8733d65a865ad18e88a37c5df5813328dc",
+   "size": 692779
+  },
+  "models/picnic-table/2048/1-albedo.avif": {
+   "sha": "59fe46f2e03638b1e1281fa51a5d439cf1074761824a3fcf9b43b3037fcd49b9",
+   "size": 878095
+  },
+  "models/picnic-table/2048/1-detail.avif": {
+   "sha": "0824c6e0e49debdc50b74bf798287990661bf5db6e013be743bb2ba36b0dbc55",
+   "size": 1165172
+  },
+  "models/picnic-table/mesh.bin": {
+   "sha": "902f3a50382fde31a02a467e274ea5530d2d15d8a13afe3982ae14df9cabfd1b",
+   "size": 340424
+  },
   "models/picture-landscape/1024/0-albedo.avif": {
    "sha": "6c35a931b4d2ea3abe8700725ebd7aae62813a552c9f9d15cf23e1c57b2a1e2e",
    "size": 67615
@@ -573,6 +1705,42 @@
    "sha": "7bbd019603cef48bebdea785ab92123d0e76b7a2772e38b87c7e76a8a1bb6b38",
    "size": 137056
   },
+  "models/picture-ornate/1024/0-albedo.avif": {
+   "sha": "0138903a23a0223e31bebbd9a637d0638a3a2b333d51c837cc9d8600a140c44c",
+   "size": 157519
+  },
+  "models/picture-ornate/1024/0-detail.avif": {
+   "sha": "543f71d8a56bd344756e83521af6c6e13c785028cc30b37a6d9c7fe098a2e3e3",
+   "size": 313034
+  },
+  "models/picture-ornate/1024/1-albedo.avif": {
+   "sha": "bd48e0be17b41eb0cff79b338f51945f00b34da0b08310d04f010485318b903b",
+   "size": 77979
+  },
+  "models/picture-ornate/1024/1-detail.avif": {
+   "sha": "6cd67bd7ef111f9863cc852695a0792d1b8ffe8b686c582cb31ee4f3842ab92c",
+   "size": 40723
+  },
+  "models/picture-ornate/2048/0-albedo.avif": {
+   "sha": "a7e044ffc16e1bf34cf667a198f1b0330471d8a3001fb96da68cec49e604fe1a",
+   "size": 546306
+  },
+  "models/picture-ornate/2048/0-detail.avif": {
+   "sha": "bf4896c58ab2e7f4749d23f97ccba1a62d96969da946e909eb043c3ab8473fac",
+   "size": 1364971
+  },
+  "models/picture-ornate/2048/1-albedo.avif": {
+   "sha": "d0ea1d5261ae80fc8f00874de7d04b4db6938cb88d7032583f7cb9e6895b03a5",
+   "size": 166082
+  },
+  "models/picture-ornate/2048/1-detail.avif": {
+   "sha": "61c8e2eb066f12c4f227fad57d4644b794bc5782ba142a73684c96b0b02d745c",
+   "size": 140494
+  },
+  "models/picture-ornate/mesh.bin": {
+   "sha": "9126f8c314c6ff5e1e528297e4ccf61282f14b70da02d75b1e8d345912a9ea60",
+   "size": 1036568
+  },
   "models/picture-portrait/1024/0-albedo.avif": {
    "sha": "a89a22eb560ddf19980b4619abcacd9de43eb3ae8126df3e248359276340a16b",
    "size": 12062
@@ -608,6 +1776,42 @@
   "models/picture-portrait/mesh.bin": {
    "sha": "53506f3e78835cbd906bd419933b47374989bc977c23f4dc7932637959f7c4ea",
    "size": 101872
+  },
+  "models/picture-standing/1024/0-albedo.avif": {
+   "sha": "bd73aa82c27210c5bef1094c9511c4bdca66f2915daff3fca205dfeff7954de8",
+   "size": 58566
+  },
+  "models/picture-standing/1024/0-detail.avif": {
+   "sha": "7597fa1772e04db39cf6045e06d320b809fc34cc3cf60c3b49be86f4cade066a",
+   "size": 801
+  },
+  "models/picture-standing/1024/1-albedo.avif": {
+   "sha": "dd45890f6b8ec182f89750ccd698fc95845cb3e4ce8b35b8db380b167b34bf01",
+   "size": 44447
+  },
+  "models/picture-standing/1024/1-detail.avif": {
+   "sha": "2c1b7a0785e94f89190839336f9b45e26c47d75a48bd3cac110e863aca5f74ee",
+   "size": 27896
+  },
+  "models/picture-standing/2048/0-albedo.avif": {
+   "sha": "8af981970848e4ce7ca3dfe826e61178a5e51c61bb42ecb76d39fea3c0a43eb6",
+   "size": 177369
+  },
+  "models/picture-standing/2048/0-detail.avif": {
+   "sha": "8af92108a1dbbb3d9911801f60482e7ff2401c7f240a0aa2ce43cc0a0d71b87a",
+   "size": 913
+  },
+  "models/picture-standing/2048/1-albedo.avif": {
+   "sha": "679abf4ea9a9fff448f92b94c3218c8c8e3fa3829170b7d4da442c5bb251d9dd",
+   "size": 148352
+  },
+  "models/picture-standing/2048/1-detail.avif": {
+   "sha": "74c897e79bd456732e26c8d52bea9f8e8572ea7ef515bad499cccb55a6e5262d",
+   "size": 100655
+  },
+  "models/picture-standing/mesh.bin": {
+   "sha": "43932cc63d0c41af1ab06f7a952a0a161b233c16c222f823e6d666b9a59945e3",
+   "size": 65136
   },
   "models/plant-large/1024/0-albedo.avif": {
    "sha": "074e3f367b999bc2d0823b152de2192892322016ede48c261052fc0181d64f7b",
@@ -701,6 +1905,146 @@
    "sha": "88d9e332cc4ccf1f97ea95c32bab4142a5dc09de3320de295b5cee606d241ca0",
    "size": 295412
   },
+  "models/planter-box/1024/0-albedo.avif": {
+   "sha": "cc1d65fea3ed4c3db1abb244fa56fb8abaac1eeb8bf4334d16c472f3d1ea676f",
+   "size": 130657
+  },
+  "models/planter-box/1024/0-detail.avif": {
+   "sha": "974cadab90c6a29b488329cbe27e9f6e0a6862a63a7c3967c8461b459e92a94c",
+   "size": 210681
+  },
+  "models/planter-box/2048/0-albedo.avif": {
+   "sha": "10b96fa2b1d0a223c175ef9804145fc7a3f10ee2461ceb3e298d8fa0b105ea4d",
+   "size": 465810
+  },
+  "models/planter-box/2048/0-detail.avif": {
+   "sha": "6e33a403c58228c7d5f047a59d9bf92c88fb6b02f5d20c99cf7caa522821ec40",
+   "size": 791457
+  },
+  "models/planter-box/mesh.bin": {
+   "sha": "10d1d33eb6684f9d6d850c293bfc7e8f2811166a77d7372e723867cacf8bdd34",
+   "size": 299184
+  },
+  "models/planter-raised/1024/0-albedo.avif": {
+   "sha": "d842b51ad2fd5846d473b55891047f71ac88bb5375389975705cc83178a9feb4",
+   "size": 138072
+  },
+  "models/planter-raised/1024/0-detail.avif": {
+   "sha": "2f7df58b65a8857a9e4a953b502d53391a22b356c9a1e93a2b53f80d5c4252e5",
+   "size": 232565
+  },
+  "models/planter-raised/2048/0-albedo.avif": {
+   "sha": "b732b6c26ad9c5e45907e14b7e145bf98f6a11dd6119874f17faf466e2d2dee5",
+   "size": 482712
+  },
+  "models/planter-raised/2048/0-detail.avif": {
+   "sha": "60b237f58973728838cdafa0a631dbf0f9f7062a89ed57c93b8e3f398dd8943e",
+   "size": 833921
+  },
+  "models/planter-raised/mesh.bin": {
+   "sha": "21fe9a952029b2fcd06839d0d489e669c0a073a33afde736c75362d5fc473b67",
+   "size": 498856
+  },
+  "models/planter-trough/1024/0-albedo.avif": {
+   "sha": "8d3343a7c206f58aa1b86749cf037475bdfc23f8306fe73a33993a29d2c39456",
+   "size": 123448
+  },
+  "models/planter-trough/1024/0-detail.avif": {
+   "sha": "3b115535599d6429cde9d57a4def3cd7832468acdb923dc3a711f05df09d15b9",
+   "size": 226590
+  },
+  "models/planter-trough/2048/0-albedo.avif": {
+   "sha": "e6ff8cff870487dbc3a40e66f8fa774f6e9582c384df5ea18f20551b7eacd2d4",
+   "size": 416881
+  },
+  "models/planter-trough/2048/0-detail.avif": {
+   "sha": "fe77bb3df4071219bf60bb5e537073ea870484a6b4b3147784563f3b4f7ba14c",
+   "size": 830394
+  },
+  "models/planter-trough/mesh.bin": {
+   "sha": "2c9af97054b723eae3a582dd4e403f2808365fac8862e3d4b1e60441a14146ec",
+   "size": 425000
+  },
+  "models/pot-clay/1024/0-albedo.avif": {
+   "sha": "805ca10e79839f7c97ce94335c4bb2e3c89c4aa59f3e426fb96256763b785d9d",
+   "size": 109961
+  },
+  "models/pot-clay/1024/0-detail.avif": {
+   "sha": "ad0a5c74416ec2c197ce4bf935f0544086ef9a645091fd20a4e2fa15d3549298",
+   "size": 132679
+  },
+  "models/pot-clay/2048/0-albedo.avif": {
+   "sha": "aff68eac13d89864477266c122adcd89f6c40197efd516ffb2e3a273f6d9dc5c",
+   "size": 334262
+  },
+  "models/pot-clay/2048/0-detail.avif": {
+   "sha": "37907ca88346879e530dd7ead99d07901108bd26f6975f6f3271e11dcaae1402",
+   "size": 392168
+  },
+  "models/pot-clay/mesh.bin": {
+   "sha": "6df1484826aed19a6e01802fd754887a3ebc4e88bf901dc69c4bd00a67c45e87",
+   "size": 96616
+  },
+  "models/rock-mossy/1024/0-albedo.avif": {
+   "sha": "2c620729a5738a708dd72bd5bc559c9df08034015ce3e40e2ce1f19e1d280605",
+   "size": 123104
+  },
+  "models/rock-mossy/1024/0-detail.avif": {
+   "sha": "6d5cd6efbbd227de2fb07dbdad034ede7231a36e4685fd10d7de9a581283cb95",
+   "size": 252305
+  },
+  "models/rock-mossy/2048/0-albedo.avif": {
+   "sha": "0c0dee7e98e9301ca88079c61adcf65cbe50b5ec134fd69e97665418ce09c68e",
+   "size": 470508
+  },
+  "models/rock-mossy/2048/0-detail.avif": {
+   "sha": "23b84b9e2fdd7a7d4b8e6622072e9e72f7d7aa815860a95ba4d39251a1caddba",
+   "size": 961667
+  },
+  "models/rock-mossy/mesh.bin": {
+   "sha": "1705a811e0a8dd407609d7c981387c6ae1b741db9ceae56bc482f56e6f5b2acf",
+   "size": 330136
+  },
+  "models/rock-mossy-small/1024/0-albedo.avif": {
+   "sha": "b85c14070afc3abfd6584a49cfa170cadd62c1db38f2e86f0ccdcd78d03d34bc",
+   "size": 144437
+  },
+  "models/rock-mossy-small/1024/0-detail.avif": {
+   "sha": "ed66a06d1d6bebe60e2b8895f256081ef1290104ecfb3137b75d8c8c122d0d7d",
+   "size": 369595
+  },
+  "models/rock-mossy-small/2048/0-albedo.avif": {
+   "sha": "2c93ec99c54fa765fce9ae18a51b7b5a62a3fbcbb22d2ab709433ace8ec2c9e6",
+   "size": 551265
+  },
+  "models/rock-mossy-small/2048/0-detail.avif": {
+   "sha": "a1b4152ae4388ac8b0c704e6a252649c8e42a39978814e48c4118ddbde1175fa",
+   "size": 1253192
+  },
+  "models/rock-mossy-small/mesh.bin": {
+   "sha": "3191fb3cbff901379f069ad800eaf242cefcc100a2dc3253f96a15b728657071",
+   "size": 226256
+  },
+  "models/rocking-chair/1024/0-albedo.avif": {
+   "sha": "7ed55ade275b88f0dc5aec31cb079652f3c8c0c47baa55aa73e5beab739fb466",
+   "size": 83710
+  },
+  "models/rocking-chair/1024/0-detail.avif": {
+   "sha": "5ce63de6f6081d2620a8e51d36ea23ba7c844b208a249cd66308ef819a67c859",
+   "size": 149722
+  },
+  "models/rocking-chair/2048/0-albedo.avif": {
+   "sha": "5e0c00171e2b960877c0826273a45d979780f5daf0ac197298cc05c8e4e8b395",
+   "size": 266813
+  },
+  "models/rocking-chair/2048/0-detail.avif": {
+   "sha": "72437bcd9879f06b82581b87fb7d031760fa748c5a8643adf424a05ec7ff1417",
+   "size": 481979
+  },
+  "models/rocking-chair/mesh.bin": {
+   "sha": "26afb382f6afad26e32de1420c7689128778c8346cd7cfc17b3112f488072481",
+   "size": 462976
+  },
   "models/settee-velvet/1024/0-albedo.avif": {
    "sha": "f61a1937e464eeb69ad020354ee539d2bf3eaef2ba952f849d4f3358eee7c574",
    "size": 36599
@@ -720,6 +2064,202 @@
   "models/settee-velvet/mesh.bin": {
    "sha": "52f6c2b8de14729c0a3b4921ff8f2d140bacf29d466e8488c0471c60832e1d74",
    "size": 91272
+  },
+  "models/shrub-bright/1024/0-albedo.avif": {
+   "sha": "3f4588adb5d9cdeb8cc364371341f68840a29947ce43ac545ac09dc6abb8cdb9",
+   "size": 111435
+  },
+  "models/shrub-bright/1024/0-detail.avif": {
+   "sha": "58a9531a317af219a6dfa7a646ac44c10ddd1b135753e7cbbb45185979ac1d84",
+   "size": 80636
+  },
+  "models/shrub-bright/2048/0-albedo.avif": {
+   "sha": "64e4dcfc90d80531a63f9c2f43631625d5d10141772f9098e4b601cbf4b54130",
+   "size": 299405
+  },
+  "models/shrub-bright/2048/0-detail.avif": {
+   "sha": "e895b6650a3b6d066007d132c8db644b5b8692963065693abd6ee599f1d1848a",
+   "size": 214651
+  },
+  "models/shrub-bright/mesh.bin": {
+   "sha": "0c7fbf095e6ef987e105e11cbbf2f83e9fcd601b0b99231aea5ecac7beba7af5",
+   "size": 2030444
+  },
+  "models/shrub-evergreen/1024/0-albedo.avif": {
+   "sha": "8e980575f0308edf058ec131f4d12a08e32ce2af28dffec334e752d885b07c62",
+   "size": 136316
+  },
+  "models/shrub-evergreen/1024/0-detail.avif": {
+   "sha": "9a2434632a4c4ce41a51765dee61d3dd53559b9a115f3d38e9803e63274cd453",
+   "size": 423701
+  },
+  "models/shrub-evergreen/1024/1-albedo.avif": {
+   "sha": "8e980575f0308edf058ec131f4d12a08e32ce2af28dffec334e752d885b07c62",
+   "size": 136316
+  },
+  "models/shrub-evergreen/1024/1-detail.avif": {
+   "sha": "9a2434632a4c4ce41a51765dee61d3dd53559b9a115f3d38e9803e63274cd453",
+   "size": 423701
+  },
+  "models/shrub-evergreen/2048/0-albedo.avif": {
+   "sha": "5dc4ba6f658dd6bd110a571b9a743881b889f86dce53bc5fd8276bf0a40d6a97",
+   "size": 465383
+  },
+  "models/shrub-evergreen/2048/0-detail.avif": {
+   "sha": "6186a4af5f2951e03ffd98ba3e8c203a2b2f15ea82ebdd41c0128d427933b098",
+   "size": 1550666
+  },
+  "models/shrub-evergreen/2048/1-albedo.avif": {
+   "sha": "5dc4ba6f658dd6bd110a571b9a743881b889f86dce53bc5fd8276bf0a40d6a97",
+   "size": 465383
+  },
+  "models/shrub-evergreen/2048/1-detail.avif": {
+   "sha": "6186a4af5f2951e03ffd98ba3e8c203a2b2f15ea82ebdd41c0128d427933b098",
+   "size": 1550666
+  },
+  "models/shrub-evergreen/mesh.bin": {
+   "sha": "c6cf91c58fae98acc68c6fba515673380451fdd2b976233ed9cce98790ec87bb",
+   "size": 2476568
+  },
+  "models/shrub-evergreen-small/1024/0-albedo.avif": {
+   "sha": "8e980575f0308edf058ec131f4d12a08e32ce2af28dffec334e752d885b07c62",
+   "size": 136316
+  },
+  "models/shrub-evergreen-small/1024/0-detail.avif": {
+   "sha": "9a2434632a4c4ce41a51765dee61d3dd53559b9a115f3d38e9803e63274cd453",
+   "size": 423701
+  },
+  "models/shrub-evergreen-small/1024/1-albedo.avif": {
+   "sha": "8e980575f0308edf058ec131f4d12a08e32ce2af28dffec334e752d885b07c62",
+   "size": 136316
+  },
+  "models/shrub-evergreen-small/1024/1-detail.avif": {
+   "sha": "9a2434632a4c4ce41a51765dee61d3dd53559b9a115f3d38e9803e63274cd453",
+   "size": 423701
+  },
+  "models/shrub-evergreen-small/2048/0-albedo.avif": {
+   "sha": "5dc4ba6f658dd6bd110a571b9a743881b889f86dce53bc5fd8276bf0a40d6a97",
+   "size": 465383
+  },
+  "models/shrub-evergreen-small/2048/0-detail.avif": {
+   "sha": "6186a4af5f2951e03ffd98ba3e8c203a2b2f15ea82ebdd41c0128d427933b098",
+   "size": 1550666
+  },
+  "models/shrub-evergreen-small/2048/1-albedo.avif": {
+   "sha": "5dc4ba6f658dd6bd110a571b9a743881b889f86dce53bc5fd8276bf0a40d6a97",
+   "size": 465383
+  },
+  "models/shrub-evergreen-small/2048/1-detail.avif": {
+   "sha": "6186a4af5f2951e03ffd98ba3e8c203a2b2f15ea82ebdd41c0128d427933b098",
+   "size": 1550666
+  },
+  "models/shrub-evergreen-small/mesh.bin": {
+   "sha": "7450ec68f3aa5c3773e2bf46e719a7205341d45071395ffca840a8670df11bb0",
+   "size": 491504
+  },
+  "models/shrub-round/1024/0-albedo.avif": {
+   "sha": "7db7267e452ded95701e735cf53b4c55a65a6891080713d6b8a6ea6740ff81a0",
+   "size": 114839
+  },
+  "models/shrub-round/1024/0-detail.avif": {
+   "sha": "25811f542ff7f616be986ac5fc33da98dbf4cec1c501a4aa0580daf9d994ed29",
+   "size": 203670
+  },
+  "models/shrub-round/1024/1-albedo.avif": {
+   "sha": "7db7267e452ded95701e735cf53b4c55a65a6891080713d6b8a6ea6740ff81a0",
+   "size": 114839
+  },
+  "models/shrub-round/1024/1-detail.avif": {
+   "sha": "25811f542ff7f616be986ac5fc33da98dbf4cec1c501a4aa0580daf9d994ed29",
+   "size": 203670
+  },
+  "models/shrub-round/1024/2-albedo.avif": {
+   "sha": "7db7267e452ded95701e735cf53b4c55a65a6891080713d6b8a6ea6740ff81a0",
+   "size": 114839
+  },
+  "models/shrub-round/1024/2-detail.avif": {
+   "sha": "25811f542ff7f616be986ac5fc33da98dbf4cec1c501a4aa0580daf9d994ed29",
+   "size": 203670
+  },
+  "models/shrub-round/2048/0-albedo.avif": {
+   "sha": "bdccacfa3edb37ed4e6b40f8f4dab94469a3270c89958a149748fdf2dd9fad0a",
+   "size": 425239
+  },
+  "models/shrub-round/2048/0-detail.avif": {
+   "sha": "634694b7e2a3adf4a833b196dadb8c54106a722bb0dd6604fc22fb17cafb7f38",
+   "size": 847497
+  },
+  "models/shrub-round/2048/1-albedo.avif": {
+   "sha": "bdccacfa3edb37ed4e6b40f8f4dab94469a3270c89958a149748fdf2dd9fad0a",
+   "size": 425239
+  },
+  "models/shrub-round/2048/1-detail.avif": {
+   "sha": "634694b7e2a3adf4a833b196dadb8c54106a722bb0dd6604fc22fb17cafb7f38",
+   "size": 847497
+  },
+  "models/shrub-round/2048/2-albedo.avif": {
+   "sha": "bdccacfa3edb37ed4e6b40f8f4dab94469a3270c89958a149748fdf2dd9fad0a",
+   "size": 425239
+  },
+  "models/shrub-round/2048/2-detail.avif": {
+   "sha": "634694b7e2a3adf4a833b196dadb8c54106a722bb0dd6604fc22fb17cafb7f38",
+   "size": 847497
+  },
+  "models/shrub-round/mesh.bin": {
+   "sha": "6b39f6309f28a32daf2572c883f6124297acdd65ba22d1133744c22bbb2f404a",
+   "size": 2954064
+  },
+  "models/shrub-tall/1024/0-albedo.avif": {
+   "sha": "df6e14fa0508f54533bd44a22ca510ed8cc9ba59238e7cb4d986c8557ae83c6d",
+   "size": 129603
+  },
+  "models/shrub-tall/1024/0-detail.avif": {
+   "sha": "9186a1f270f1b54ae04b97e715f2cadb504030f9d612de592b06fbee100cd0f4",
+   "size": 291878
+  },
+  "models/shrub-tall/1024/1-albedo.avif": {
+   "sha": "df6e14fa0508f54533bd44a22ca510ed8cc9ba59238e7cb4d986c8557ae83c6d",
+   "size": 129603
+  },
+  "models/shrub-tall/1024/1-detail.avif": {
+   "sha": "9186a1f270f1b54ae04b97e715f2cadb504030f9d612de592b06fbee100cd0f4",
+   "size": 291878
+  },
+  "models/shrub-tall/1024/2-albedo.avif": {
+   "sha": "df6e14fa0508f54533bd44a22ca510ed8cc9ba59238e7cb4d986c8557ae83c6d",
+   "size": 129603
+  },
+  "models/shrub-tall/1024/2-detail.avif": {
+   "sha": "9186a1f270f1b54ae04b97e715f2cadb504030f9d612de592b06fbee100cd0f4",
+   "size": 291878
+  },
+  "models/shrub-tall/2048/0-albedo.avif": {
+   "sha": "d3f65c8e9547d39a7d9d5256fe7d1933d3ce9e88add0a3be716bac82204f0df0",
+   "size": 459053
+  },
+  "models/shrub-tall/2048/0-detail.avif": {
+   "sha": "9f3a3b5f2f3f54b9a3d028dc8422e176ea6ffa0a89fd0d825a55b0f87facd3d1",
+   "size": 1088342
+  },
+  "models/shrub-tall/2048/1-albedo.avif": {
+   "sha": "d3f65c8e9547d39a7d9d5256fe7d1933d3ce9e88add0a3be716bac82204f0df0",
+   "size": 459053
+  },
+  "models/shrub-tall/2048/1-detail.avif": {
+   "sha": "9f3a3b5f2f3f54b9a3d028dc8422e176ea6ffa0a89fd0d825a55b0f87facd3d1",
+   "size": 1088342
+  },
+  "models/shrub-tall/2048/2-albedo.avif": {
+   "sha": "d3f65c8e9547d39a7d9d5256fe7d1933d3ce9e88add0a3be716bac82204f0df0",
+   "size": 459053
+  },
+  "models/shrub-tall/2048/2-detail.avif": {
+   "sha": "9f3a3b5f2f3f54b9a3d028dc8422e176ea6ffa0a89fd0d825a55b0f87facd3d1",
+   "size": 1088342
+  },
+  "models/shrub-tall/mesh.bin": {
+   "sha": "cccfb4270de319e0eac3a5ed45299e323f6e1c2f4a69b0a8dcd13905285c9eef",
+   "size": 2278088
   },
   "models/side-table/1024/0-albedo.avif": {
    "sha": "cee9190d0758f1a88809e57b21c221110311890f9a12fd901612584bc2b19e9d",
@@ -797,6 +2337,102 @@
    "sha": "c5814364b5668a2b0e697f907ccd4e249f7c357aee17ced780d76b64b3fedca2",
    "size": 277056
   },
+  "models/sprinkler/1024/0-albedo.avif": {
+   "sha": "2ecb7a95ffde292bcbb097fc2e213308285b548649a4a6349e5bdf427337c139",
+   "size": 187447
+  },
+  "models/sprinkler/1024/0-detail.avif": {
+   "sha": "e21f6392f763b8d7bb6e4bcf361c91c671b5f6249c0cec0e2e5668714b9a5747",
+   "size": 412488
+  },
+  "models/sprinkler/2048/0-albedo.avif": {
+   "sha": "adb4d5b486af116b40d4f5553a09c72ecba9ada09e59412a837ec815ca971907",
+   "size": 630812
+  },
+  "models/sprinkler/2048/0-detail.avif": {
+   "sha": "51448d41995495896601b93cdbe6e78dc6d389ca6a82333634fda4d13846c112",
+   "size": 1616137
+  },
+  "models/sprinkler/mesh.bin": {
+   "sha": "12eda83589cd6b048cb154c2c3884eb898523f964b67e9d55e321160a6753355",
+   "size": 356712
+  },
+  "models/statue-cat/1024/0-albedo.avif": {
+   "sha": "c777439e3b846e126be90fd598c64b7c8a1cd3c7184d621e11bc4429e4877f0c",
+   "size": 293215
+  },
+  "models/statue-cat/1024/0-detail.avif": {
+   "sha": "7ce071619d6c8775ca94969eb023bd53b91853dc2cd1f3af4639d25ba4b0d19e",
+   "size": 561988
+  },
+  "models/statue-cat/2048/0-albedo.avif": {
+   "sha": "1ce82359ee71d29c67361b783411e088c9c735ac1b71a36f6ccfe668a638733c",
+   "size": 1064208
+  },
+  "models/statue-cat/2048/0-detail.avif": {
+   "sha": "92214c953431dd6959eef4431df3b741abf155d3f41887722c50fadb55544cdd",
+   "size": 2152846
+  },
+  "models/statue-cat/mesh.bin": {
+   "sha": "058405e28421db526734098996a3924f2666c376c0fa10bf11cd83ff82dbebe1",
+   "size": 363056
+  },
+  "models/statue-figure/1024/0-albedo.avif": {
+   "sha": "6083fb44161afa828eb4b3818c0e7e88b5986d0eb6936e508b1189f205feec2f",
+   "size": 366105
+  },
+  "models/statue-figure/1024/0-detail.avif": {
+   "sha": "8fc4acf0dce1554d8ad79c3bf16805d8a2834d76054efc07449420400e99d0e5",
+   "size": 506627
+  },
+  "models/statue-figure/2048/0-albedo.avif": {
+   "sha": "2c78de4c29c34dfb98cffc7deb99aa6828765ad5d76bda656d8d8f94a1747766",
+   "size": 1158906
+  },
+  "models/statue-figure/2048/0-detail.avif": {
+   "sha": "0da56e06a71ad4d14a837ee3cf9fcf2169405242076841eb775f1eeb08872d59",
+   "size": 1295493
+  },
+  "models/statue-figure/mesh.bin": {
+   "sha": "51fa3cdda9b8e5940f09b6a5d6238cd8391949d75c4e6d446d07a2b262e4c447",
+   "size": 1078956
+  },
+  "models/statue-horse/1024/0-albedo.avif": {
+   "sha": "693d9e061775114c63824a4eb350ae816bee5743f6d608e8770b037ef5f7e2dd",
+   "size": 91969
+  },
+  "models/statue-horse/1024/0-detail.avif": {
+   "sha": "701d158d90d263ef95e64e606e5f0d9d55a6102901cc001cb167299c205cf3d1",
+   "size": 137957
+  },
+  "models/statue-horse/1024/1-albedo.avif": {
+   "sha": "693d9e061775114c63824a4eb350ae816bee5743f6d608e8770b037ef5f7e2dd",
+   "size": 91969
+  },
+  "models/statue-horse/1024/1-detail.avif": {
+   "sha": "701d158d90d263ef95e64e606e5f0d9d55a6102901cc001cb167299c205cf3d1",
+   "size": 137957
+  },
+  "models/statue-horse/2048/0-albedo.avif": {
+   "sha": "1ed120bbd3fcaf846a8768645fec37c5c53cfb6099a3d30a4c2126617902757b",
+   "size": 307442
+  },
+  "models/statue-horse/2048/0-detail.avif": {
+   "sha": "e2bd679f2e33495cff836f2a72c2399cac0d826525895c8a83e8ecbeebce0d31",
+   "size": 457319
+  },
+  "models/statue-horse/2048/1-albedo.avif": {
+   "sha": "1ed120bbd3fcaf846a8768645fec37c5c53cfb6099a3d30a4c2126617902757b",
+   "size": 307442
+  },
+  "models/statue-horse/2048/1-detail.avif": {
+   "sha": "e2bd679f2e33495cff836f2a72c2399cac0d826525895c8a83e8ecbeebce0d31",
+   "size": 457319
+  },
+  "models/statue-horse/mesh.bin": {
+   "sha": "8a9103c4f46191843f81d81ac108bb11741882eec1da62353de9919cc532a4a0",
+   "size": 671648
+  },
   "models/steel-shelves/1024/0-albedo.avif": {
    "sha": "55579aaebb51b8675de041eb427a9bad44afe988a35d884afc73fcf4142b01b1",
    "size": 74645
@@ -832,6 +2468,430 @@
   "models/steel-shelves/mesh.bin": {
    "sha": "f9e00d894d2522d646377d49b5a29980b1f49ecc974af5bb4cde39dfa9a4a25e",
    "size": 309792
+  },
+  "models/stove/1024/0-albedo.avif": {
+   "sha": "4fc6cd647c1f17d99daf840c9796fd4fc470e6a5c256c3bb051326df1e60c579",
+   "size": 59902
+  },
+  "models/stove/1024/0-detail.avif": {
+   "sha": "a4b9284b8737100f515c8dd6e95e102a756cdea2dd2ec8fc5f6d0cd099f08103",
+   "size": 126174
+  },
+  "models/stove/2048/0-albedo.avif": {
+   "sha": "3b48ccd791025def23fa56fc495f9314d0b55cebd58816845191444a0818172a",
+   "size": 196663
+  },
+  "models/stove/2048/0-detail.avif": {
+   "sha": "46ccd593eff3bf09c07fc51c9e136a28cfdc3825105409841e5471035aae41ad",
+   "size": 460290
+  },
+  "models/stove/mesh.bin": {
+   "sha": "5d74bb6dda9e83ce0ea36892d776c0071baf05069017dffd85be0d9d2dbee2b1",
+   "size": 549296
+  },
+  "models/street-lamp/1024/0-albedo.avif": {
+   "sha": "e72a801d264d0f26c4c63e644c0557dea8dbc9310a5891700a2eee603fb3f6e1",
+   "size": 30963
+  },
+  "models/street-lamp/1024/0-detail.avif": {
+   "sha": "00c53d70796dca3b9c100bb5c53f1844cb1d00eae1676fc6fbe20bf6f16ba02a",
+   "size": 192273
+  },
+  "models/street-lamp/1024/1-albedo.avif": {
+   "sha": "e72a801d264d0f26c4c63e644c0557dea8dbc9310a5891700a2eee603fb3f6e1",
+   "size": 30963
+  },
+  "models/street-lamp/1024/1-detail.avif": {
+   "sha": "00c53d70796dca3b9c100bb5c53f1844cb1d00eae1676fc6fbe20bf6f16ba02a",
+   "size": 192273
+  },
+  "models/street-lamp/2048/0-albedo.avif": {
+   "sha": "7713e83c8f1ea753f756d796efeaca318e86d8678b071231f7e0e78c1389f7e7",
+   "size": 80191
+  },
+  "models/street-lamp/2048/0-detail.avif": {
+   "sha": "79f758527ed54e357abeba0f6a3afaeec0446a993ae028ccadf6eeac0aef0284",
+   "size": 638423
+  },
+  "models/street-lamp/2048/1-albedo.avif": {
+   "sha": "7713e83c8f1ea753f756d796efeaca318e86d8678b071231f7e0e78c1389f7e7",
+   "size": 80191
+  },
+  "models/street-lamp/2048/1-detail.avif": {
+   "sha": "79f758527ed54e357abeba0f6a3afaeec0446a993ae028ccadf6eeac0aef0284",
+   "size": 638423
+  },
+  "models/street-lamp/mesh.bin": {
+   "sha": "6d21bbdcb648d203f52f70e02fe59e30ed4bdbf63d9fc0d2c21b52397b51721b",
+   "size": 920392
+  },
+  "models/television/1024/0-albedo.avif": {
+   "sha": "24a91d8ce403c554ccbe35bbd1e4cd02013575eeb6c7bb952cf8e7a34959126b",
+   "size": 47496
+  },
+  "models/television/1024/0-detail.avif": {
+   "sha": "d755de23345353588d67a36fcd70ac878421354e115608dbc9e1175789f29eb4",
+   "size": 163471
+  },
+  "models/television/2048/0-albedo.avif": {
+   "sha": "5c7b4124ffcf056a1bf180555b5106574a2dca3f8b6049d9fa71389a0f6a372f",
+   "size": 138074
+  },
+  "models/television/2048/0-detail.avif": {
+   "sha": "706976a78ff175fe5184b32b6bc4a4ec1d1d98357fe49d0d9f4384ae2c96d4d9",
+   "size": 512134
+  },
+  "models/television/mesh.bin": {
+   "sha": "fb220c22db36b08be04b02698cd7b97cb2e9955a69aeeefab3b46999a90bc538",
+   "size": 86288
+  },
+  "models/throw-pillows/1024/0-albedo.avif": {
+   "sha": "7d39c03b5b3a3a2b01a8f06c4f76af094f3f08197ec353da23500f37517bb0fe",
+   "size": 242333
+  },
+  "models/throw-pillows/1024/0-detail.avif": {
+   "sha": "b9defd70fb6e11471ca9646b037681974e001e6634995fe3e9783b3719cc96e6",
+   "size": 760359
+  },
+  "models/throw-pillows/2048/0-albedo.avif": {
+   "sha": "889c9c7109c19e2912829fd0063f7c847e9559b5cbc3d917c0fcafaf04c2c470",
+   "size": 701333
+  },
+  "models/throw-pillows/2048/0-detail.avif": {
+   "sha": "3d0d5a68c1cf4f8dffd47b355779542200620b0e8d28f4ee511e357264e7f51f",
+   "size": 3584193
+  },
+  "models/throw-pillows/mesh.bin": {
+   "sha": "95576e748205511c7c91316014cb1ac74deb81465a404a02a7b5e147dd2b230b",
+   "size": 184224
+  },
+  "models/trash-can/1024/0-albedo.avif": {
+   "sha": "a4574e3393d2b43596a0763a12f38cb5c3db00d840b781a04ca86de25b8e78d8",
+   "size": 90551
+  },
+  "models/trash-can/1024/0-detail.avif": {
+   "sha": "ccf6688309603c703951a92a60eb1ef18cb8bbe224eb4bb0f7a80f78579febb9",
+   "size": 282304
+  },
+  "models/trash-can/2048/0-albedo.avif": {
+   "sha": "fd76dede0be7f1ff7b37d43f0f087c313ca404d538fdade287f9ad0cec27777a",
+   "size": 327299
+  },
+  "models/trash-can/2048/0-detail.avif": {
+   "sha": "4b2dc9e86cc316f408a1d90951274a62e950ef7aab63c366acd3c57b5afeb81e",
+   "size": 968569
+  },
+  "models/trash-can/mesh.bin": {
+   "sha": "5d45301f2a8ddbab90f1b5ed4cb9419968aa34c7e2de94de5854726037b257bb",
+   "size": 166408
+  },
+  "models/tree-fir/1024/0-albedo.avif": {
+   "sha": "ada3c31f11a113ce6948350316fc67489fe55d2bea494ca4b7753b1d2eb2bf9e",
+   "size": 247362
+  },
+  "models/tree-fir/1024/0-detail.avif": {
+   "sha": "aeacd0266d3df26fcf9078dfd4681a8038ba1165c0a37191f5b7ae16dd738f64",
+   "size": 558268
+  },
+  "models/tree-fir/1024/1-albedo.avif": {
+   "sha": "eb88d4230dc135d63a6981689956e353a891bf7ce5fdc73b49744342a6885123",
+   "size": 65955
+  },
+  "models/tree-fir/1024/1-detail.avif": {
+   "sha": "0507d758635b18485b01540e6e48773b59f925e1fcfc32752f3d2f89399b2685",
+   "size": 203576
+  },
+  "models/tree-fir/1024/2-albedo.avif": {
+   "sha": "ada3c31f11a113ce6948350316fc67489fe55d2bea494ca4b7753b1d2eb2bf9e",
+   "size": 247362
+  },
+  "models/tree-fir/1024/2-detail.avif": {
+   "sha": "aeacd0266d3df26fcf9078dfd4681a8038ba1165c0a37191f5b7ae16dd738f64",
+   "size": 558268
+  },
+  "models/tree-fir/2048/0-albedo.avif": {
+   "sha": "1f2c10f1d7bdd08cf502f05f6310741739a84b51aa95683078eb46556d5017ec",
+   "size": 779405
+  },
+  "models/tree-fir/2048/0-detail.avif": {
+   "sha": "83160588e8d1a4dd238a6af14da114a40318074dd3dd1b22b1f2e441e1b8d54d",
+   "size": 1409817
+  },
+  "models/tree-fir/2048/1-albedo.avif": {
+   "sha": "c9074099ca6af524122083c26e983d7deb9ca90d7d6097141bfaa8520d875336",
+   "size": 164327
+  },
+  "models/tree-fir/2048/1-detail.avif": {
+   "sha": "907ab7d33231bb308f7ab7f980cdcd7ac4f3e1a9cd3ce4f191343823b3f121de",
+   "size": 503608
+  },
+  "models/tree-fir/2048/2-albedo.avif": {
+   "sha": "1f2c10f1d7bdd08cf502f05f6310741739a84b51aa95683078eb46556d5017ec",
+   "size": 779405
+  },
+  "models/tree-fir/2048/2-detail.avif": {
+   "sha": "83160588e8d1a4dd238a6af14da114a40318074dd3dd1b22b1f2e441e1b8d54d",
+   "size": 1409817
+  },
+  "models/tree-fir/mesh.bin": {
+   "sha": "841b41f689443de4a6f031bcd0623a7e3fc21b33b52ce44285b386221be9b8f9",
+   "size": 4751788
+  },
+  "models/tree-fir-small/1024/0-albedo.avif": {
+   "sha": "ada3c31f11a113ce6948350316fc67489fe55d2bea494ca4b7753b1d2eb2bf9e",
+   "size": 247362
+  },
+  "models/tree-fir-small/1024/0-detail.avif": {
+   "sha": "aeacd0266d3df26fcf9078dfd4681a8038ba1165c0a37191f5b7ae16dd738f64",
+   "size": 558268
+  },
+  "models/tree-fir-small/1024/1-albedo.avif": {
+   "sha": "eb88d4230dc135d63a6981689956e353a891bf7ce5fdc73b49744342a6885123",
+   "size": 65955
+  },
+  "models/tree-fir-small/1024/1-detail.avif": {
+   "sha": "0507d758635b18485b01540e6e48773b59f925e1fcfc32752f3d2f89399b2685",
+   "size": 203576
+  },
+  "models/tree-fir-small/1024/2-albedo.avif": {
+   "sha": "ada3c31f11a113ce6948350316fc67489fe55d2bea494ca4b7753b1d2eb2bf9e",
+   "size": 247362
+  },
+  "models/tree-fir-small/1024/2-detail.avif": {
+   "sha": "aeacd0266d3df26fcf9078dfd4681a8038ba1165c0a37191f5b7ae16dd738f64",
+   "size": 558268
+  },
+  "models/tree-fir-small/2048/0-albedo.avif": {
+   "sha": "1f2c10f1d7bdd08cf502f05f6310741739a84b51aa95683078eb46556d5017ec",
+   "size": 779405
+  },
+  "models/tree-fir-small/2048/0-detail.avif": {
+   "sha": "83160588e8d1a4dd238a6af14da114a40318074dd3dd1b22b1f2e441e1b8d54d",
+   "size": 1409817
+  },
+  "models/tree-fir-small/2048/1-albedo.avif": {
+   "sha": "c9074099ca6af524122083c26e983d7deb9ca90d7d6097141bfaa8520d875336",
+   "size": 164327
+  },
+  "models/tree-fir-small/2048/1-detail.avif": {
+   "sha": "907ab7d33231bb308f7ab7f980cdcd7ac4f3e1a9cd3ce4f191343823b3f121de",
+   "size": 503608
+  },
+  "models/tree-fir-small/2048/2-albedo.avif": {
+   "sha": "1f2c10f1d7bdd08cf502f05f6310741739a84b51aa95683078eb46556d5017ec",
+   "size": 779405
+  },
+  "models/tree-fir-small/2048/2-detail.avif": {
+   "sha": "83160588e8d1a4dd238a6af14da114a40318074dd3dd1b22b1f2e441e1b8d54d",
+   "size": 1409817
+  },
+  "models/tree-fir-small/mesh.bin": {
+   "sha": "eb797c79f86c0661bffdc343bcf8212a5f60be21f17ee24da3f0ee02c9c2d77d",
+   "size": 3336344
+  },
+  "models/tree-oak/1024/0-albedo.avif": {
+   "sha": "c5a0ca5102f08aa8200d886d73bb4a9069c7cc559e2ef5e20eb5373f35cd99b3",
+   "size": 240349
+  },
+  "models/tree-oak/1024/0-detail.avif": {
+   "sha": "682172f3538e40c606dd777d13092a2c7ed9c3007e510aa7a9fd816447a0c684",
+   "size": 636560
+  },
+  "models/tree-oak/1024/1-albedo.avif": {
+   "sha": "520d9f617ce4e8bae7ef7dd1acda627bad673cf50267708a22fd6bb42b1eabc9",
+   "size": 24099
+  },
+  "models/tree-oak/1024/1-detail.avif": {
+   "sha": "86c790389e41a6a2ddf65ceb776785ad1e3a1379c8427f7a4f83afcdd4097abb",
+   "size": 100645
+  },
+  "models/tree-oak/1024/2-albedo.avif": {
+   "sha": "e32ba21dea35ffa0cbb47d60b66854946505d345988ccc53a0f7a4b9a6cd145f",
+   "size": 88355
+  },
+  "models/tree-oak/1024/2-detail.avif": {
+   "sha": "4e42d32d78d3a58ff0ed4212ee5ab33c7b25cf83427f660a80bfee52804a6932",
+   "size": 269405
+  },
+  "models/tree-oak/2048/0-albedo.avif": {
+   "sha": "96d4200d4071ff95b4d1d70430d0e1c4e09c8f69f4b8dbd0ef8a68d352c4846e",
+   "size": 840250
+  },
+  "models/tree-oak/2048/0-detail.avif": {
+   "sha": "8b119b6033a4fe6eafa91273636d75546c2e436cc146236ec6a25b8c29bb43e9",
+   "size": 1991717
+  },
+  "models/tree-oak/2048/1-albedo.avif": {
+   "sha": "af1300e4b6356e55f88f56e6216e8053f2aefa082c1bc27cdb40d57b061f4d54",
+   "size": 53536
+  },
+  "models/tree-oak/2048/1-detail.avif": {
+   "sha": "0b076ced4ffeb03aa5e068239623fd2e0f184f5c3f616a5b19717973c22e9ca0",
+   "size": 343384
+  },
+  "models/tree-oak/2048/2-albedo.avif": {
+   "sha": "14214d23ac7294026a7142a821b3d17f4a5bf67fc51e926c5f58f254ff069260",
+   "size": 178063
+  },
+  "models/tree-oak/2048/2-detail.avif": {
+   "sha": "9a5850696164a16510ea3227f1f57f60ab1402144652433b983883f7f8d03dab",
+   "size": 555712
+  },
+  "models/tree-oak/mesh.bin": {
+   "sha": "7480f0304c82a280b779a15fda9cdfc830869a05b1e2be80d6ff1bfb8c3ac077",
+   "size": 4471532
+  },
+  "models/tree-ornamental/1024/0-albedo.avif": {
+   "sha": "9cf870fcef9de140409975db2037947d7eb46a3cfed90dc626d4cb3cdd449541",
+   "size": 60665
+  },
+  "models/tree-ornamental/1024/0-detail.avif": {
+   "sha": "2aab60240df05661598c2dab04300aa876c64a6ec4cc846ab145600abc83baf9",
+   "size": 134420
+  },
+  "models/tree-ornamental/1024/1-albedo.avif": {
+   "sha": "9afd6987c4c07d3d742b39f9c4163f0c6632533e490bb09a1812aad956b88c26",
+   "size": 52623
+  },
+  "models/tree-ornamental/1024/1-detail.avif": {
+   "sha": "22fc509c5865a3f1039f23222074844f14758ebd86f25474169019e78b1c797a",
+   "size": 201417
+  },
+  "models/tree-ornamental/1024/2-albedo.avif": {
+   "sha": "c4c6dd37a5aeb4a7305edc587e002af1b4b45d1e22f4131547bf8da1a338d9b9",
+   "size": 277022
+  },
+  "models/tree-ornamental/1024/2-detail.avif": {
+   "sha": "72a6522ebc18dc5a23210d2e2f25aa54610818e486abeb65e50f114b4127b6ad",
+   "size": 689036
+  },
+  "models/tree-ornamental/2048/0-albedo.avif": {
+   "sha": "5f9b4b1941fae4fe2a08c94ed55ada279e67f525db7850ee308b9b6bbaa56dab",
+   "size": 154643
+  },
+  "models/tree-ornamental/2048/0-detail.avif": {
+   "sha": "db782b5088c6fa1fce1eccfc01f96e3240b81fb668e75927365ab07a93af4e9a",
+   "size": 321928
+  },
+  "models/tree-ornamental/2048/1-albedo.avif": {
+   "sha": "012350d5da9e7166c245f58a9e349b8d5bb542afc3209403a44f85bcf445d722",
+   "size": 112676
+  },
+  "models/tree-ornamental/2048/1-detail.avif": {
+   "sha": "1d2da5ba39cac99fc12f65ff5e308a3910b452269d56b377a11a0e30c5f319ff",
+   "size": 505398
+  },
+  "models/tree-ornamental/2048/2-albedo.avif": {
+   "sha": "a4fc5a5e6d41b295078bea94856c68c0b4309bb5b5078b305c51c2fdf8290b3c",
+   "size": 897004
+  },
+  "models/tree-ornamental/2048/2-detail.avif": {
+   "sha": "d69c53e8b10d8cc968eae08857faa247dbb993f3719de79a9daf5c6659282e18",
+   "size": 1991503
+  },
+  "models/tree-ornamental/mesh.bin": {
+   "sha": "63f1e9386ed6d18b80b1dde6fff936b5a2aeb0188f87af51943b718d29e35a8c",
+   "size": 3574600
+  },
+  "models/tree-shade/1024/0-albedo.avif": {
+   "sha": "b2aace5eab05dd8c70fdf1f8cf6b666d3fde243d9d02100c67d275c1c2d4cccd",
+   "size": 81918
+  },
+  "models/tree-shade/1024/0-detail.avif": {
+   "sha": "587b6c53e1549ece14a30083e878ee32cf8fd6ad744b8f1f274caa39d49aebb8",
+   "size": 239449
+  },
+  "models/tree-shade/1024/1-albedo.avif": {
+   "sha": "837c118cded8fa9f02f3a792141bc4ec05b58e1f6ff58adf307edc6916086c38",
+   "size": 295289
+  },
+  "models/tree-shade/1024/1-detail.avif": {
+   "sha": "5d6fa9f1b93275961137a535a6e7db319c3c3cc741336539dddd948c6d7b3631",
+   "size": 550859
+  },
+  "models/tree-shade/1024/2-albedo.avif": {
+   "sha": "cc9cf0fc0d4a1ec9b902ef45ce3eb9f5af9516a53b750aaa9cd804684939801c",
+   "size": 144437
+  },
+  "models/tree-shade/1024/2-detail.avif": {
+   "sha": "b14bb30cf41319810c100cc519694af2351f47d18b575daa0659be23a35bcec6",
+   "size": 235740
+  },
+  "models/tree-shade/mesh.bin": {
+   "sha": "a40a20c3eadc11ec1912433f8894d854a2ee101d8b49064682627cc841c62e4c",
+   "size": 8110996
+  },
+  "models/tree-spreading/1024/0-albedo.avif": {
+   "sha": "82ed4792967c8c4f8f1dfce0615efa1a19420253408c55bde3f816e09aa7e9a4",
+   "size": 208777
+  },
+  "models/tree-spreading/1024/0-detail.avif": {
+   "sha": "2cbf6d8bba964601605fd7bb159492b144d49d99ba8e7c7deb23ac01045cd3b2",
+   "size": 613294
+  },
+  "models/tree-spreading/1024/1-albedo.avif": {
+   "sha": "520d9f617ce4e8bae7ef7dd1acda627bad673cf50267708a22fd6bb42b1eabc9",
+   "size": 24099
+  },
+  "models/tree-spreading/1024/1-detail.avif": {
+   "sha": "86c790389e41a6a2ddf65ceb776785ad1e3a1379c8427f7a4f83afcdd4097abb",
+   "size": 100645
+  },
+  "models/tree-spreading/1024/2-albedo.avif": {
+   "sha": "e32ba21dea35ffa0cbb47d60b66854946505d345988ccc53a0f7a4b9a6cd145f",
+   "size": 88355
+  },
+  "models/tree-spreading/1024/2-detail.avif": {
+   "sha": "4e42d32d78d3a58ff0ed4212ee5ab33c7b25cf83427f660a80bfee52804a6932",
+   "size": 269405
+  },
+  "models/tree-spreading/2048/0-albedo.avif": {
+   "sha": "a7b6bbe6e1e5c53aed5fa80367cab28ef70bea4c96f6948deae6fb9f9900beba",
+   "size": 675715
+  },
+  "models/tree-spreading/2048/0-detail.avif": {
+   "sha": "6f39ecf60d91ef58255c09641b3e7e263d826523b5e4f42d18f29574d8a76157",
+   "size": 1823780
+  },
+  "models/tree-spreading/2048/1-albedo.avif": {
+   "sha": "af1300e4b6356e55f88f56e6216e8053f2aefa082c1bc27cdb40d57b061f4d54",
+   "size": 53536
+  },
+  "models/tree-spreading/2048/1-detail.avif": {
+   "sha": "0b076ced4ffeb03aa5e068239623fd2e0f184f5c3f616a5b19717973c22e9ca0",
+   "size": 343384
+  },
+  "models/tree-spreading/2048/2-albedo.avif": {
+   "sha": "14214d23ac7294026a7142a821b3d17f4a5bf67fc51e926c5f58f254ff069260",
+   "size": 178063
+  },
+  "models/tree-spreading/2048/2-detail.avif": {
+   "sha": "9a5850696164a16510ea3227f1f57f60ab1402144652433b983883f7f8d03dab",
+   "size": 555712
+  },
+  "models/tree-spreading/mesh.bin": {
+   "sha": "31485b428b6968d8723446cf76a0c9229a1ffafdfa9a7f6bd561a0a204d4c51f",
+   "size": 3589844
+  },
+  "models/tree-stump/1024/0-albedo.avif": {
+   "sha": "e32b8c63a5591c1aba7d7575bb9c4deb0f0f4c70e50d7b8138b08d6aab839f5d",
+   "size": 301378
+  },
+  "models/tree-stump/1024/0-detail.avif": {
+   "sha": "4d68b89eb6b9a41d6b7b3834ef4a80368c44383670291584a737134807ffe984",
+   "size": 594875
+  },
+  "models/tree-stump/2048/0-albedo.avif": {
+   "sha": "9bac40bc6145f2d21da9e861cae6cb40cbd83ce39e71702d64ef97a541af4051",
+   "size": 908439
+  },
+  "models/tree-stump/2048/0-detail.avif": {
+   "sha": "3de8b4b6c862904db8d13bf4a8b2061ecca2f358e4d9d22cb2746565bff404ec",
+   "size": 1874726
+  },
+  "models/tree-stump/mesh.bin": {
+   "sha": "d7f624c91b60a89c4bae0fca44e06d082b08009b3617576289fde693d7805e4b",
+   "size": 501200
   },
   "models/vase/1024/0-albedo.avif": {
    "sha": "4097431b230390e054997cbc4e0a551099ec015711b06f831df440cdbbaebcbc",
@@ -872,6 +2932,62 @@
   "models/wall-clock/mesh.bin": {
    "sha": "08831ac058d7f1b986f7543310b988cf24cd26c88172a8da4bed1e74f4c0c75a",
    "size": 138048
+  },
+  "models/wall-lamp-caged/1024/0-albedo.avif": {
+   "sha": "77a55649dd56090749f8ec5dfac974ad58dce6498ffd6c01fa994f0357eb068d",
+   "size": 123257
+  },
+  "models/wall-lamp-caged/1024/0-detail.avif": {
+   "sha": "89116ca8c5f6171fa7129f2a557d6e0ea89789114bc1558ad5a5d0da7e7c68e1",
+   "size": 217707
+  },
+  "models/wall-lamp-caged/2048/0-albedo.avif": {
+   "sha": "0d96ffc8ef6325dc14b5978483434e0ef2298016e3db14bd1211d5cf7084212e",
+   "size": 413909
+  },
+  "models/wall-lamp-caged/2048/0-detail.avif": {
+   "sha": "8645a7d2afdd3a5211d750e3465bb3b2c5938b5dc0bcc47c5b2e724b896de78c",
+   "size": 930820
+  },
+  "models/wall-lamp-caged/mesh.bin": {
+   "sha": "320404404b861a070a49bb2b0a7887faf8251260ccaefe86e54ae1202552a772",
+   "size": 142912
+  },
+  "models/wall-lantern/1024/0-albedo.avif": {
+   "sha": "29f3359e01555402642d09b31272b4ffea32dad5b1e028d75d6cf10e5b1d3919",
+   "size": 32189
+  },
+  "models/wall-lantern/1024/0-detail.avif": {
+   "sha": "d7d62ea8da676359673ecbb056e4aad240220a62ac581cfeb0d1161f97b71cf6",
+   "size": 137407
+  },
+  "models/wall-lantern/1024/1-albedo.avif": {
+   "sha": "29f3359e01555402642d09b31272b4ffea32dad5b1e028d75d6cf10e5b1d3919",
+   "size": 32189
+  },
+  "models/wall-lantern/1024/1-detail.avif": {
+   "sha": "d7d62ea8da676359673ecbb056e4aad240220a62ac581cfeb0d1161f97b71cf6",
+   "size": 137407
+  },
+  "models/wall-lantern/2048/0-albedo.avif": {
+   "sha": "a6b789d2ede42896a5a101c6cf82636d5577b69ae419f9af483e9fdbbb0bc4fa",
+   "size": 80485
+  },
+  "models/wall-lantern/2048/0-detail.avif": {
+   "sha": "ede11848d45d3a4346c335dc4c9a04c166a7c71afd54f1032db2e637c21e5137",
+   "size": 467343
+  },
+  "models/wall-lantern/2048/1-albedo.avif": {
+   "sha": "a6b789d2ede42896a5a101c6cf82636d5577b69ae419f9af483e9fdbbb0bc4fa",
+   "size": 80485
+  },
+  "models/wall-lantern/2048/1-detail.avif": {
+   "sha": "ede11848d45d3a4346c335dc4c9a04c166a7c71afd54f1032db2e637c21e5137",
+   "size": 467343
+  },
+  "models/wall-lantern/mesh.bin": {
+   "sha": "92f4b6f7e013bf9a34d1a3533b629820009efd99c57a8d26638e324c98a8a357",
+   "size": 639944
   },
   "models/wall-sconce/1024/0-albedo.avif": {
    "sha": "de871b0c7d8aea8a5e38bcc4a1a25d87079c3c6c517820a3f7133feaeecf954c",
@@ -933,6 +3049,54 @@
    "sha": "5c6cf105eb81bc187f9161a5014ae359b66485513200c766f512fa893af69561",
    "size": 18189432
   },
+  "sets/black-slate/1024/albedo.avif": {
+   "sha": "2c800b5d967e6f7ffdbb4bb9b49ad60a026e638733f73b7b469d62bb230e0774",
+   "size": 160470
+  },
+  "sets/black-slate/1024/detail.avif": {
+   "sha": "4fe4dfa0bb9839f355547fb6a694e59ce15e4221d5e0a5a3a62a7eed0e805526",
+   "size": 549235
+  },
+  "sets/black-slate/2048/albedo.avif": {
+   "sha": "38ac9591da681beabf307bb17df7145286bb993f667719c6cc7c697f7aa95dcb",
+   "size": 480622
+  },
+  "sets/black-slate/2048/detail.avif": {
+   "sha": "e0672c719db2373c91e207130522d246aa6578dbd570982850f4e33275711f2a",
+   "size": 2013364
+  },
+  "sets/blue-pattern-tile/1024/albedo.avif": {
+   "sha": "6e63ca05283cd7fcfa7f2d744cccf12dd996326bb00e4a72c5d5d44c555b7d0c",
+   "size": 366737
+  },
+  "sets/blue-pattern-tile/1024/detail.avif": {
+   "sha": "1b92b7d64cdd98a6da3f81886bd7ee2667cdf9ee7494ee5b1880c1b404ac94ea",
+   "size": 181296
+  },
+  "sets/blue-pattern-tile/2048/albedo.avif": {
+   "sha": "9e54585d3bd8c245f846a3d27d7638e74c8329adb0f9f30f3047c82a9bb82d74",
+   "size": 867033
+  },
+  "sets/blue-pattern-tile/2048/detail.avif": {
+   "sha": "595672e03def839507b922dfde18c1f7bdc79ee3b33d57ae8ba7e04c157b5e6d",
+   "size": 527235
+  },
+  "sets/bluestone/1024/albedo.avif": {
+   "sha": "c5fc8eb0814ba3dae1c24f8dfedf3f2e1f6af72a3a1c8ac6c824bfe05fdd1c58",
+   "size": 255759
+  },
+  "sets/bluestone/1024/detail.avif": {
+   "sha": "df8818b9068c489253f083339fe35c5dcbb4b795a1b8bef3290577e7a831741b",
+   "size": 613336
+  },
+  "sets/bluestone/2048/albedo.avif": {
+   "sha": "6e3846c6128ca3ce2d164bd522b048672ab45ef1a22ba2cc80deaf9e9c1bfaab",
+   "size": 919086
+  },
+  "sets/bluestone/2048/detail.avif": {
+   "sha": "dbb91bc160ca53ade74ad874acfb77e1beaa150bedec74210ea2dfee79a4831e",
+   "size": 2681224
+  },
   "sets/brick/1024/albedo.avif": {
    "sha": "e6f565d232b1f8da25b60cef3c2b22426c8cc110950ee642387312b4e72b6500",
    "size": 357740
@@ -957,6 +3121,22 @@
    "sha": "7aa1720aecc105843855bbf6525782a58f9d28fe3064297bbfb2a850b7598976",
    "size": 10351907
   },
+  "sets/brick-herringbone/1024/albedo.avif": {
+   "sha": "3eea63190c1ea5b132d980674869a5d52da85b8712a7436b951b3f8e6c29729a",
+   "size": 458731
+  },
+  "sets/brick-herringbone/1024/detail.avif": {
+   "sha": "44b4e546e6405b53af78378d2c0a11e7cffbf3947a015b4f30efc3747a57a05b",
+   "size": 786730
+  },
+  "sets/brick-herringbone/2048/albedo.avif": {
+   "sha": "f4cd69cf7276b3c9cf69053b4da877a392539e696910760582abc8f720dd3f13",
+   "size": 2097843
+  },
+  "sets/brick-herringbone/2048/detail.avif": {
+   "sha": "f42f2ad29c6f9baff9fef3c16c607a903f99c363b94ed3eb108a3298ad9facee",
+   "size": 3136271
+  },
   "sets/brick-pavers/1024/albedo.avif": {
    "sha": "8e7dd0f3f50749a1021daf2a7a4d7b7909736e01fa5c710ffcdf2a244f434ed0",
    "size": 73029
@@ -980,6 +3160,150 @@
   "sets/brick-pavers/4096/detail.avif": {
    "sha": "76cd753b6e2e217e4e967d751b3f901962d5da6ab463783c11abf79d546e9f74",
    "size": 2281459
+  },
+  "sets/carpet-checker/1024/albedo.avif": {
+   "sha": "bdee1b57711a8278163a4776028a35906fab35751c29c1deb8731ae592f650df",
+   "size": 815569
+  },
+  "sets/carpet-checker/1024/detail.avif": {
+   "sha": "a25d576d769273ae8abbd539a97a0e8146b3084a0519018fc919310508b6ef33",
+   "size": 1538718
+  },
+  "sets/carpet-checker/2048/albedo.avif": {
+   "sha": "ca47ec0f514722403b92c15bf1e059a11aa0ed9c9f48bb3d60a7b531b58b4c2c",
+   "size": 3168658
+  },
+  "sets/carpet-checker/2048/detail.avif": {
+   "sha": "f106e2739d40398b49476690f894059a73b701e87b9c32329f8572b40041a6b3",
+   "size": 6394876
+  },
+  "sets/carpet-dots/1024/albedo.avif": {
+   "sha": "d7ddf7862e26732fa393341880aa26f7bccebb732b1d59ac6015e6ba0a6f7979",
+   "size": 807017
+  },
+  "sets/carpet-dots/1024/detail.avif": {
+   "sha": "42ab1e6a61fc1a83b447e0330bff17c07b9fb474bc3ca62df04babdbe0ee27b8",
+   "size": 1437249
+  },
+  "sets/carpet-dots/2048/albedo.avif": {
+   "sha": "451337128ed3e2c9672bd3964563dfaba5a038972c2f9d15b41b87b081967418",
+   "size": 2753810
+  },
+  "sets/carpet-dots/2048/detail.avif": {
+   "sha": "1ed54214c24ade0f5d42ef23194898af050c904e1acf3cda2a1143848f75b32a",
+   "size": 6101832
+  },
+  "sets/carpet-grid/1024/albedo.avif": {
+   "sha": "ea1a147f20c911ec98917e83af0ebec3308ae2832835fdd19ab827819ffee551",
+   "size": 736993
+  },
+  "sets/carpet-grid/1024/detail.avif": {
+   "sha": "55635b8e921146805e1ecaa069aa5396a048529d51ee9582e5f644825575c317",
+   "size": 1292322
+  },
+  "sets/carpet-grid/2048/albedo.avif": {
+   "sha": "6979dc0c02598154839bcbbdcb5d539f57325a38f8420a3f93c5e0a884614e14",
+   "size": 2818285
+  },
+  "sets/carpet-grid/2048/detail.avif": {
+   "sha": "69c7896044ad5bf6d5e049a4b26d8484bbf1306459d3bcd576e8750bcbf05c2d",
+   "size": 6146461
+  },
+  "sets/carpet-loop/1024/albedo.avif": {
+   "sha": "441675af6c881d6c32ae8e2a3ea53c93629908c64471e6c513cfc9beb410479d",
+   "size": 414610
+  },
+  "sets/carpet-loop/1024/detail.avif": {
+   "sha": "55c750b9e5426330b84d0b6c20163d3f1c7bc36af3844347aba0d55f97b64228",
+   "size": 1126730
+  },
+  "sets/carpet-loop/2048/albedo.avif": {
+   "sha": "11ea33dc26e260a6266d588517089bfcedd28e0fec5d1e60be3e5aa0f3f6cce4",
+   "size": 976622
+  },
+  "sets/carpet-loop/2048/detail.avif": {
+   "sha": "db1ae0a3bdd8e2293462a51c40a9b1d61450f540dfdaabe26c8dc203c1272bd8",
+   "size": 3859490
+  },
+  "sets/carpet-plush/1024/albedo.avif": {
+   "sha": "3a52e3b96d27da361d60fc40cf09c5be173bc4ce6f9b33da83a1aac85bbd982b",
+   "size": 768278
+  },
+  "sets/carpet-plush/1024/detail.avif": {
+   "sha": "86d094c803d6ac4d248feb71c722767adf9531241ed76ea1f44521a0726dfb68",
+   "size": 1508555
+  },
+  "sets/carpet-plush/2048/albedo.avif": {
+   "sha": "ade6fb9d6c1e54527bc507dacec41af081b0566b0ff541ebff2ff374813af92d",
+   "size": 2252817
+  },
+  "sets/carpet-plush/2048/detail.avif": {
+   "sha": "47df66fced7c8915f46ec10f6e53e3d0c290cc08da411e3589bdbebdc81eb6cf",
+   "size": 4882813
+  },
+  "sets/carpet-weave/1024/albedo.avif": {
+   "sha": "6f86d0f1322db3635dda5adb5cfc11c2be7f1b45728cad4ecb06cb3330a0849b",
+   "size": 346554
+  },
+  "sets/carpet-weave/1024/detail.avif": {
+   "sha": "9b1e220d7d762ca8c4e6a118fc4a5df5f8b4cd6c809539334591ef5d717a4e6c",
+   "size": 889672
+  },
+  "sets/carpet-weave/2048/albedo.avif": {
+   "sha": "59af9b4968c8d932492115e74ed7d9fce95a49ae00ef0f9db8b4570103209a0f",
+   "size": 932857
+  },
+  "sets/carpet-weave/2048/detail.avif": {
+   "sha": "6fac5424ccb77d4a054801bf4e18ba14cb863d0102ef912e977a7ad78f36c769",
+   "size": 3232701
+  },
+  "sets/cedar-boards/1024/albedo.avif": {
+   "sha": "5496686390967081e47b492b1b4a2ffed6d91e82028f6f7f8eb6ce6b26b19c6e",
+   "size": 75060
+  },
+  "sets/cedar-boards/1024/detail.avif": {
+   "sha": "5dc60df1543174e146aa788107794510d44da3a44dc3913ce1f90b997f261738",
+   "size": 219428
+  },
+  "sets/cedar-boards/2048/albedo.avif": {
+   "sha": "97337846a9cb904b34b9179798794d75f53faea6e8592bb4b94d5b5950f7a810",
+   "size": 249644
+  },
+  "sets/cedar-boards/2048/detail.avif": {
+   "sha": "77278b790727538c03ec803f959d87795c6f52c18debe9dc8a5a5aa33cca005d",
+   "size": 1160468
+  },
+  "sets/checker-marble/1024/albedo.avif": {
+   "sha": "28b58c016e409d09125e6a3e6c31120e884f1f6559ef75ccf6976a00696a2446",
+   "size": 165178
+  },
+  "sets/checker-marble/1024/detail.avif": {
+   "sha": "5168b5e92b5327287a58b4d3b3478367b792f7bcdae83c8dc60eeb19e2077614",
+   "size": 27534
+  },
+  "sets/checker-marble/2048/albedo.avif": {
+   "sha": "67312531c62e2b2ac4b3323b0ff49cbc900c5de7bc842c4d407bee0a12c42dae",
+   "size": 676280
+  },
+  "sets/checker-marble/2048/detail.avif": {
+   "sha": "e88a9821ccc4eb18aa7a80db40976f477b4a839f590612023cdedc1c57eb5f5e",
+   "size": 92962
+  },
+  "sets/cobbles/1024/albedo.avif": {
+   "sha": "a1fe08a11021d773c366f8c7883182a4b760967683a185a64cd9b6b311c1c690",
+   "size": 382754
+  },
+  "sets/cobbles/1024/detail.avif": {
+   "sha": "914dea90dad1dbe0354c77bb24a0be5b3a7bf42fc61ad134a79d3a0527675ca0",
+   "size": 619653
+  },
+  "sets/cobbles/2048/albedo.avif": {
+   "sha": "a0701920c7d4820475350ac1013d7ae161e5a9b4ef29530bce4af09f46295db5",
+   "size": 1243292
+  },
+  "sets/cobbles/2048/detail.avif": {
+   "sha": "3ea44d75becbbb7a7e3d0f40007a35061c34fe2900218528d4fd21074d0788b4",
+   "size": 1713827
   },
   "sets/concrete/1024/albedo.avif": {
    "sha": "8ad7f1f1502544dc3f284b219c153a41c9b7d06d1025045d3a90b7388d5f0ba7",
@@ -1029,6 +3353,22 @@
    "sha": "13d97921b991bf1d8bdd989d5abe2261fc8d51efb58afebbb8e39b58809216eb",
    "size": 9032473
   },
+  "sets/dark-boards/1024/albedo.avif": {
+   "sha": "120523f44fb8ca0e9e40f0061d8f11f1da0363e81f32f42b248996ae8166197b",
+   "size": 89808
+  },
+  "sets/dark-boards/1024/detail.avif": {
+   "sha": "5e648bfcf2afe15966757bb4472a42dafd17c041896d0d02fda87ef596632f1e",
+   "size": 270215
+  },
+  "sets/dark-boards/2048/albedo.avif": {
+   "sha": "80beeb1c91c052297291acdf4925e3692f8284ee0f93a9c6169a07aff077c9e3",
+   "size": 311176
+  },
+  "sets/dark-boards/2048/detail.avif": {
+   "sha": "0f02178197eb83ca4282ebf4b1634b22d1d7938174dad4e8d475016faa4d9f6d",
+   "size": 1558158
+  },
   "sets/decking/1024/albedo.avif": {
    "sha": "67636d5f981881a502bb5c6d76ed2feeedf64807ffa895945f9eaa9e7c0cfcbe",
    "size": 172997
@@ -1077,6 +3417,22 @@
    "sha": "ea62386379012fccce4c0421f0cfb85bf5632a0a9b75d61fc737ddc1f698de52",
    "size": 13253937
   },
+  "sets/garden-soil/1024/albedo.avif": {
+   "sha": "a70d6c5cd547887a81662b6edf6576af5cd2ab59bfdad6ef903b67d555b13977",
+   "size": 267509
+  },
+  "sets/garden-soil/1024/detail.avif": {
+   "sha": "05d8dbdb4e171e89bc9b69bccb6ed3b5e89c0c9852210e44cd77c1ce9de29703",
+   "size": 1320580
+  },
+  "sets/garden-soil/2048/albedo.avif": {
+   "sha": "73be7959fbb9dbf4936885bb79f4935414fd7528b915f2f1088ad03630f9fbb1",
+   "size": 723060
+  },
+  "sets/garden-soil/2048/detail.avif": {
+   "sha": "fcaa3c239cbeec2d649c753e29dfb9b892013dada626ad382b127ab43ec6a26f",
+   "size": 4144664
+  },
   "sets/gravel/1024/albedo.avif": {
    "sha": "950ded8c06790e2c0025a25050a7ae32d65d7dadd3fc50b2463283f87fbcbc82",
    "size": 716543
@@ -1100,6 +3456,70 @@
   "sets/gravel/4096/detail.avif": {
    "sha": "9f2837cbd4610b6bfbd32c0fcb1a1719bebd50e80a8e97ca32078a0de7d2be80",
    "size": 19655647
+  },
+  "sets/grey-boards/1024/albedo.avif": {
+   "sha": "3a83ea762998bca4b21d7781f168fe9497e27d66115b31054348f80d7629b91a",
+   "size": 209784
+  },
+  "sets/grey-boards/1024/detail.avif": {
+   "sha": "af1e3530393b06c2226f0fa253e1b06229d138374f1615d44da1a5c1d7e5c77e",
+   "size": 243534
+  },
+  "sets/grey-boards/2048/albedo.avif": {
+   "sha": "3a13f4c4fc643afe5bd4f0508bd76dad3922d01421024dfc86f7b4bf5bd6b5c8",
+   "size": 797881
+  },
+  "sets/grey-boards/2048/detail.avif": {
+   "sha": "80b90016ae7e1af9532cc5129c5965c36c6da5185d4445b9af92cf779726993f",
+   "size": 772768
+  },
+  "sets/herringbone-oak/1024/albedo.avif": {
+   "sha": "25e4c375ce040f347603a5091ad75b6c9f709936a70e5444eeae17a2fed56484",
+   "size": 214537
+  },
+  "sets/herringbone-oak/1024/detail.avif": {
+   "sha": "77992690fcf558a753b7f4d676b205d6a04677aae12d114edbd66e6d94041995",
+   "size": 73999
+  },
+  "sets/herringbone-oak/2048/albedo.avif": {
+   "sha": "1467a883dca0f8316e94e0769a8d77e93e524ef44e2465cb82163eb510a6613e",
+   "size": 946744
+  },
+  "sets/herringbone-oak/2048/detail.avif": {
+   "sha": "c5eaf99495097e3bf02599aa6908b6e12d6bcc513ef9d91ec6227edad218700c",
+   "size": 426670
+  },
+  "sets/hex-pavers/1024/albedo.avif": {
+   "sha": "4c8bd8608cad1a84da7aaf78e032605483f6cf1b1fabd4d737ef60b2c5647ab6",
+   "size": 376185
+  },
+  "sets/hex-pavers/1024/detail.avif": {
+   "sha": "b8c2a2f34d0a21758d9f5fa07bd3759e9d6bc23361a829bba870a6a918fc9a6c",
+   "size": 509853
+  },
+  "sets/hex-pavers/2048/albedo.avif": {
+   "sha": "49a8c012b21d29bd46097096c4c4b783a82700574b47a36b7e91e74ce049baaf",
+   "size": 1799087
+  },
+  "sets/hex-pavers/2048/detail.avif": {
+   "sha": "d41abe8d61e2caf151633622c2126f503d3d1cfd8f726bda3abb09eed636d369",
+   "size": 2698294
+  },
+  "sets/hickory/1024/albedo.avif": {
+   "sha": "ece8a437f5ddf40dcc8d8bddb695f2a15473e97e6dd9189bcb4866fd219c9485",
+   "size": 158281
+  },
+  "sets/hickory/1024/detail.avif": {
+   "sha": "3dddaba9a97f8aa3a46550143452a660db028a2bfb03c3211df55f68e2fccda0",
+   "size": 66630
+  },
+  "sets/hickory/2048/albedo.avif": {
+   "sha": "c8ee87a5f068264b5c05518eb2646c1a0888a970d304ac3a8dce5a1cf85b8361",
+   "size": 739584
+  },
+  "sets/hickory/2048/detail.avif": {
+   "sha": "50cbba6fa31c22ec8b7bf5df3a378c3bc9aa6457ba483a4d07be688df6f0286e",
+   "size": 792813
   },
   "sets/lawn/1024/albedo.avif": {
    "sha": "bf579f0384fbcfafe581293657ed5b7f837728c0dfeba55f0fc5b3551dfae751",
@@ -1125,6 +3545,22 @@
    "sha": "a52192a440849030e9d09d9bfa7d8a7c32650fd1bb07bf26a7054c582aa76342",
    "size": 24202473
   },
+  "sets/mahogany/1024/albedo.avif": {
+   "sha": "5837e8eabd9d30df79c1ab17520ad8f51e1c5f93300b1695211ed3ee8db365e2",
+   "size": 51734
+  },
+  "sets/mahogany/1024/detail.avif": {
+   "sha": "0c05cad1454199ec97b6993c2e08c1027e2d0870494cb3d39b7085110e710d81",
+   "size": 118420
+  },
+  "sets/mahogany/2048/albedo.avif": {
+   "sha": "fb62c7ca51369703a1d535ea510ca6a3671b301d6c8ee0944ee5e9bf55cfc71e",
+   "size": 269030
+  },
+  "sets/mahogany/2048/detail.avif": {
+   "sha": "f4d6353137b17b1c3985af716c83b4b1246c4cc965f1a73db72f9cb0aa251736",
+   "size": 566432
+  },
   "sets/maple/1024/albedo.avif": {
    "sha": "9372f235fc1d8a40e9253df72110e1f6d473fdfb8b2a1cafb2d04d3d20a2fccf",
    "size": 253671
@@ -1148,6 +3584,54 @@
   "sets/maple/4096/detail.avif": {
    "sha": "aa379e1ec98a54e5dc20625089c2a5c4f77ff95bf96c258acfec3fa7ce966463",
    "size": 4318042
+  },
+  "sets/marble-black/1024/albedo.avif": {
+   "sha": "3d9cb89ec6d1c77b96118e71150f42074302c75ae5adf0da49d2167954065ab1",
+   "size": 545882
+  },
+  "sets/marble-black/1024/detail.avif": {
+   "sha": "9f751778f4f80875f49ff09aa17b75fafe16c75848c7d479f78a6c9a6055043f",
+   "size": 10878
+  },
+  "sets/marble-black/2048/albedo.avif": {
+   "sha": "f3d18d48674f89563e79b3b4fc2ba47b1e0a25c2215da537940fc88a42dec886",
+   "size": 1493221
+  },
+  "sets/marble-black/2048/detail.avif": {
+   "sha": "133737cc1ff7cecd90fef564f03937c80191219b4ad1d14a02979c41c05744db",
+   "size": 34136
+  },
+  "sets/marble-white/1024/albedo.avif": {
+   "sha": "64b96074fbc6bf64dc2f1fe1c16570931ccd00eeffd1d47977137ba98f448b86",
+   "size": 641713
+  },
+  "sets/marble-white/1024/detail.avif": {
+   "sha": "aaaa40a7e9ec39dc825ffe3056aa309212765dc491331c9ccc8aee863af5bf65",
+   "size": 49666
+  },
+  "sets/marble-white/2048/albedo.avif": {
+   "sha": "cffd075b23b6259f7a452fa80a38cdd077468f7469f4ae7622e0c45ecb680219",
+   "size": 2632507
+  },
+  "sets/marble-white/2048/detail.avif": {
+   "sha": "4fedd347b1cc522040b1f665fc2006709b7d4a5ad7ab8f1456b19c107ff82aaa",
+   "size": 180409
+  },
+  "sets/mulch/1024/albedo.avif": {
+   "sha": "775c474e935a0fbff54223e6510e289af14b9ce89510bc3dbc648f0f7038f607",
+   "size": 521925
+  },
+  "sets/mulch/1024/detail.avif": {
+   "sha": "b4a3830ba241f28d3214f657a7ba03c04aa74df0c505c90f9665d142e43cf962",
+   "size": 1326035
+  },
+  "sets/mulch/2048/albedo.avif": {
+   "sha": "fb555ef1cd58f6a8b85b58a33b5ed88dc72ff33c87044004a59ec4fcd0ea992f",
+   "size": 1607214
+  },
+  "sets/mulch/2048/detail.avif": {
+   "sha": "ac8ceedf2a14d6a54f1c1ec15241b5cc3e7c8591b1d5c2f6e4210ab64e07bcf1",
+   "size": 4273088
   },
   "sets/oak/1024/albedo.avif": {
    "sha": "a02c97c6cc3e42b924a87c26f4a8187fb732f25c459a336d81f8a7c0ac948886",
@@ -1173,6 +3657,70 @@
    "sha": "b5335e9e2e308c395ff0877a0d3123e867a2ec44a46c30823d0dcfae46bcff28",
    "size": 12603405
   },
+  "sets/oak-wide/1024/albedo.avif": {
+   "sha": "3d7eb88f0db28bce52b24158d560f2ff8c1f9bfd17023468373d89bb992bd3da",
+   "size": 144530
+  },
+  "sets/oak-wide/1024/detail.avif": {
+   "sha": "f32fd131bb5ee6e2a3f9e0e1555eb520917cf797fa7e3fb684822b2398c942b6",
+   "size": 81806
+  },
+  "sets/oak-wide/2048/albedo.avif": {
+   "sha": "5ae732178916b8228722efbc635bb2ce4dac378a29feb009753aa23adc16a7c1",
+   "size": 686764
+  },
+  "sets/oak-wide/2048/detail.avif": {
+   "sha": "4e3ef971e6620fdae241e81616d0ec5f310d1a5432767604969068d6cffb0f49",
+   "size": 643192
+  },
+  "sets/parquet/1024/albedo.avif": {
+   "sha": "21d173710c9929f21a5d37f764eea9c578836e4c28d9f771e4d7753bfa92a376",
+   "size": 261489
+  },
+  "sets/parquet/1024/detail.avif": {
+   "sha": "d3facdeb845faaed2df62b08efd77d70dfe0a4b913a1e661aa25e91082af5b64",
+   "size": 28033
+  },
+  "sets/parquet/2048/albedo.avif": {
+   "sha": "376d296e59e3df6cef1f60a26805cb521dc6417c75a32373ab3fa66940930a5e",
+   "size": 1007884
+  },
+  "sets/parquet/2048/detail.avif": {
+   "sha": "291b440b81fd90c2d0a4c9efcf9559a01c88d93d3a3438227d6508f590ecc8f2",
+   "size": 273542
+  },
+  "sets/patio-tile/1024/albedo.avif": {
+   "sha": "d44de83c03b885595186cb96a673a5c7705a7391cff4c94a4673bd83e010a38e",
+   "size": 150084
+  },
+  "sets/patio-tile/1024/detail.avif": {
+   "sha": "aa956407205c2a575508ceb1a93c937ab7847beaa6c0d096e771be05a550a9bc",
+   "size": 90370
+  },
+  "sets/patio-tile/2048/albedo.avif": {
+   "sha": "9b90e6075ef769e153016f7ddb97f4c1e0a8d61f98e71fc7a7975288d06000bf",
+   "size": 825594
+  },
+  "sets/patio-tile/2048/detail.avif": {
+   "sha": "ed1f5382cbf217e67c65e989396ff7c88693b9ae17b19fd924627bc4b9b0203b",
+   "size": 888367
+  },
+  "sets/pea-gravel/1024/albedo.avif": {
+   "sha": "7b3aadb93eccd2c5547e59caba1eedfeea60260e98f0e60c4c3ceda12cd1a5f3",
+   "size": 372372
+  },
+  "sets/pea-gravel/1024/detail.avif": {
+   "sha": "202babb7bbaba5fbcb29b612c6db5081dfe241db1a1f362d1ac8cd148d85cee5",
+   "size": 1207638
+  },
+  "sets/pea-gravel/2048/albedo.avif": {
+   "sha": "a14699971d3ee4b1f44a83c66353853a91eef022cd99074912c7bba6c7715ff0",
+   "size": 985863
+  },
+  "sets/pea-gravel/2048/detail.avif": {
+   "sha": "acd119946ea53d0be6183f434b6ef495c76a717163c597b2f7ecc02f4c13820c",
+   "size": 3212358
+  },
   "sets/plaster/1024/albedo.avif": {
    "sha": "b17ded54f58415aac202bd8e49112a9131407bbb103fbd4f95f498d363596b31",
    "size": 7072
@@ -1196,6 +3744,38 @@
   "sets/plaster/4096/detail.avif": {
    "sha": "7b65c3a06f7290df15628157c6dc2de0a6fc483873abab79b68fb4d05302e640",
    "size": 558246
+  },
+  "sets/play-sand/1024/albedo.avif": {
+   "sha": "7fa69f6ee63968dcf9f2fd83b34f4999bd1b5a0936eef80e21009dae008faf8d",
+   "size": 346276
+  },
+  "sets/play-sand/1024/detail.avif": {
+   "sha": "7ff8109c81db6a779eb38863c3d57baf11e242ba03e47765e7d23319cee49841",
+   "size": 658741
+  },
+  "sets/play-sand/2048/albedo.avif": {
+   "sha": "3e1041307a8cbf8fb1cb269b92a17f205113b318ca74f16008a253fc64ec7285",
+   "size": 1574023
+  },
+  "sets/play-sand/2048/detail.avif": {
+   "sha": "81729abb3095a75dc81a0d7269cd7fee276a97319d513d290b7bf8a5d1d60c1b",
+   "size": 3127862
+  },
+  "sets/river-stones/1024/albedo.avif": {
+   "sha": "e4efb2aa37d1304ade49a6333223bde0a60bfc4173198983c9b70630e44c388c",
+   "size": 311855
+  },
+  "sets/river-stones/1024/detail.avif": {
+   "sha": "d75498b3bd931ee9874a12f38016248bc64bd8e5f4029095f12d5e65234d8e41",
+   "size": 854750
+  },
+  "sets/river-stones/2048/albedo.avif": {
+   "sha": "076b2202db1abfcfd32b1e9faebb14a10c04a3d450373913b445b302264d400f",
+   "size": 964220
+  },
+  "sets/river-stones/2048/detail.avif": {
+   "sha": "58d7352a3308ef6a6dd72d0f777e963e8f89a986b7d61041a2b76f095fdf53e3",
+   "size": 2607981
   },
   "sets/shingles/1024/albedo.avif": {
    "sha": "2a56a1808afab17f6d1561bdd33cee8aa2d5ddc2c86a017145d34ab31a89963e",
@@ -1245,6 +3825,54 @@
    "sha": "4e98703395d486b80a78afc815c74b42ad7e75360c02fdaa67f0eb679c0847a0",
    "size": 5993107
   },
+  "sets/slate-tile/1024/albedo.avif": {
+   "sha": "67c757652ec1db34753f4817892a6de1169d66488a39e5618e3b75c19db1d026",
+   "size": 182916
+  },
+  "sets/slate-tile/1024/detail.avif": {
+   "sha": "a418a70eaa1796cc1c6495f78e7f0788fd7bd9a15e01a186397c24e2a4ec71b2",
+   "size": 223481
+  },
+  "sets/slate-tile/2048/albedo.avif": {
+   "sha": "359e197f71420a93dd325322e0cd198050ea001f13920a5557ffb97e0fd2e5ed",
+   "size": 888714
+  },
+  "sets/slate-tile/2048/detail.avif": {
+   "sha": "153fb4c31edce3a293447273b52b65b745613907adae8f3bc3a6a9e5b3767d22",
+   "size": 995113
+  },
+  "sets/square-tile/1024/albedo.avif": {
+   "sha": "fd7069c8c9c81a7b91d00934a580df113acbfd35753fb3159526c9e07ca96269",
+   "size": 28738
+  },
+  "sets/square-tile/1024/detail.avif": {
+   "sha": "ddab94fb3499d209ee66cc9f4b793741b69b8d5f4e7346f9be6973be76dd49ba",
+   "size": 53201
+  },
+  "sets/square-tile/2048/albedo.avif": {
+   "sha": "9d2d9326fe951227e1f56846e9a0594d78900ca3d1eace805d7e1813a4977ed8",
+   "size": 62172
+  },
+  "sets/square-tile/2048/detail.avif": {
+   "sha": "18872842fa10a072c5ce86863df9f974d01a6ea1cdcf1208a55a5bfe9cb394cb",
+   "size": 206026
+  },
+  "sets/stacked-stone/1024/albedo.avif": {
+   "sha": "a8b57d64ac13c45bf6fff156dcd5f4ec6310e101d0229b9ffb320c5afb170bc0",
+   "size": 201894
+  },
+  "sets/stacked-stone/1024/detail.avif": {
+   "sha": "beb9c82e04655f3e0d784423569731075278586642c5d24f1fbad4c255e521b0",
+   "size": 712719
+  },
+  "sets/stacked-stone/2048/albedo.avif": {
+   "sha": "87b29c2b801f3905ced3bea7863c94f77a38017109ad77026351c1673d0ef1e6",
+   "size": 585470
+  },
+  "sets/stacked-stone/2048/detail.avif": {
+   "sha": "edc0dcde055fc848980bf09de6276131405a57a682ce44cc92d97bb5ce839c82",
+   "size": 1971950
+  },
   "sets/steel/1024/albedo.avif": {
    "sha": "a57b7763b28cdf4c33c39dacb582469e4abb6a2ee4c54f10610875e85f8a12aa",
    "size": 385614
@@ -1293,6 +3921,38 @@
    "sha": "35c13ba85ebdcdca03e16f7355bf72ed19ee897e5c17951648f90c08b2723b92",
    "size": 12872357
   },
+  "sets/terracotta/1024/albedo.avif": {
+   "sha": "168266ff76ecb42a9b90071b6643a0ba83efabd4c21e0775c8752bab562b134b",
+   "size": 87963
+  },
+  "sets/terracotta/1024/detail.avif": {
+   "sha": "814ba7ab15b60fa85a4247adefc5cf30f185e130bd11872d693ba69c6861fc51",
+   "size": 270220
+  },
+  "sets/terracotta/2048/albedo.avif": {
+   "sha": "a3ef766b491f4a1a608fa614cea438abaff64cfd639536e5602adb52bcd6c277",
+   "size": 347048
+  },
+  "sets/terracotta/2048/detail.avif": {
+   "sha": "0193d2d64055ed4ccd77373e90b36f5d5fb61bb09013b2b49f7595304e272d5a",
+   "size": 1535153
+  },
+  "sets/terrazzo/1024/albedo.avif": {
+   "sha": "383773caa4fff37e5ac07575297af4d61eb69a0fff0059bd6942be6853ba9172",
+   "size": 334827
+  },
+  "sets/terrazzo/1024/detail.avif": {
+   "sha": "91de64212d00be652227b54fcd67558684d2be7f1a4b7499c869d6b636be9060",
+   "size": 56655
+  },
+  "sets/terrazzo/2048/albedo.avif": {
+   "sha": "1e6aadc15982411598b6d8ef170eb0d037639fa78fea3c7b907a26b3e378c95b",
+   "size": 857964
+  },
+  "sets/terrazzo/2048/detail.avif": {
+   "sha": "e90cf6b00756f6d9724745c1dbb7a9e699648385dea66ebb0fc4151f72ac5874",
+   "size": 157568
+  },
   "sets/tile/1024/albedo.avif": {
    "sha": "9f369608325aa7f4eabea1d50493575654cbcbc6e17d7fffff26b58822a2d298",
    "size": 110176
@@ -1316,6 +3976,54 @@
   "sets/tile/4096/detail.avif": {
    "sha": "e07d540e325430fe39026371d3438d4e13e3894b25542169eff492ded0d8a629",
    "size": 3686999
+  },
+  "sets/travertine/1024/albedo.avif": {
+   "sha": "573d5e21fafaedbdea264f2c76f22ea470009db90b6a9b7660b29277581209e8",
+   "size": 136420
+  },
+  "sets/travertine/1024/detail.avif": {
+   "sha": "8084c6c3584ad32d603cd8c9f7f61fa87ccc53898abb4e6012db785d6515bd9c",
+   "size": 54364
+  },
+  "sets/travertine/2048/albedo.avif": {
+   "sha": "20fc1c19b0f28bd58ed54b7ba9df6bf44fab1f40c5263c54e7dc3be496b83ef2",
+   "size": 510721
+  },
+  "sets/travertine/2048/detail.avif": {
+   "sha": "345a91e7337e33b2bac94033f309dbc071e2b33af4bbd5f053777bdd202aa8b4",
+   "size": 297322
+  },
+  "sets/victorian-tile/1024/albedo.avif": {
+   "sha": "85929ae30dd869f30c3a2f7f6db2ed965e336005d5a52a6906e1fdde785f7f8a",
+   "size": 415188
+  },
+  "sets/victorian-tile/1024/detail.avif": {
+   "sha": "76628c8dc8878676dba4bfe21c209d9a0ffdf4b8c528268ba6926b4842c1d411",
+   "size": 1343336
+  },
+  "sets/victorian-tile/2048/albedo.avif": {
+   "sha": "06892bca81b7fd31ffaa7104787858d6cbc3de1a34f921de65565217973e7aeb",
+   "size": 1336904
+  },
+  "sets/victorian-tile/2048/detail.avif": {
+   "sha": "398975f22f8b242518ee5849496ecb8d5075163bd3bb07b2f4ac1f1326ff77ca",
+   "size": 3804177
+  },
+  "sets/walnut-boards/1024/albedo.avif": {
+   "sha": "1e803c5c911474d039881993068c9a3feba1ac4d379f3f91f04d211dbb5a0a83",
+   "size": 320597
+  },
+  "sets/walnut-boards/1024/detail.avif": {
+   "sha": "ad92db42350e11a22cdebbbf3c601057d0113a96c7f4acc08c378f1bf5b5c379",
+   "size": 284267
+  },
+  "sets/walnut-boards/2048/albedo.avif": {
+   "sha": "458af2560920617e0b685b3cd859d8668d70f9ddf5501dd1f9980221113ca4b0",
+   "size": 1114165
+  },
+  "sets/walnut-boards/2048/detail.avif": {
+   "sha": "05dbc8cc2fc3bca1ffafd379777e01efd310fe7dcee3416f0373af9845584b53",
+   "size": 1301429
   },
   "skies/afternoon/4096.avif": {
    "sha": "63400f480f070fa62c3f73008b3628670d53427581c9f0b66a3951cb2850eb13",
