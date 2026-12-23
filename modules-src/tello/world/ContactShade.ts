@@ -2,12 +2,17 @@
  * The soft darkness where things meet: along the foot of every building on the ground and up its wall, and under the
  * eaves of houses. Sky light can't reach into those corners; without it a building looks set down on the lawn instead of
  * standing in it. Thin see-through strips, so it costs a few draws and works at every detail level.
+ *
+ * The same strips, adding light instead of taking it, are the pools under downtown's lamps after dark.
  */
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { Material } from '@babylonjs/core/Materials/material'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Mats } from '../../foxlake/fp/core/Tex'
 import type { TelloLand } from '../region'
 import { edgesOf, roofBehind, roofsOf } from './Buildings'
 import { blockedBuildings } from './Clearance'
@@ -15,6 +20,7 @@ import { ROOF } from '../data/MapData'
 import type { Floor } from './Floor'
 import { groundSink } from './Ground'
 import { releaseVertices } from './Roads'
+import { lampSpots } from './StreetDressing'
 import { layerPull } from './Surfaces'
 
 const CELL = 384
@@ -88,13 +94,43 @@ export async function contactStrips(land: TelloLand, floor: Pick<Floor, 'at'>, p
   return out
 }
 
-export async function buildContactShade(scene: Scene, land: TelloLand, floor: Pick<Floor, 'at'>, pace?: () => Promise<void>): Promise<Mesh[]> {
+export async function buildContactShade(scene: Scene, land: TelloLand, floor: Pick<Floor, 'at'>, mats: Mats, pace?: () => Promise<void>): Promise<Mesh[]> {
   const strips = await contactStrips(land, floor, pace)
   const mat = new StandardMaterial('tello-contact', scene)
   mat.diffuseColor = mat.specularColor = mat.ambientColor = Color3.Black()
   mat.backFaceCulling = false
   mat.disableDepthWrite = true
   mat.zOffset = layerPull(scene, -8)
+  const shade = await meshStrips(scene, land, strips, 'tello-contact', mat, pace)
+  return [...shade, ...(await meshStrips(scene, land, lampPools(land, floor), 'tello-lamp-pool', poolMaterial(scene, mats), pace))]
+}
+
+const POOL: readonly [number, number][] = [[0.1, 1], [1.2, 0.85], [2.6, 0.5], [4.4, 0.2], [7, 0]]
+const POOL_SIDES = 20
+
+/** A round of light on the ground under each downtown lamp. */
+export function lampPools(land: TelloLand, floor: Pick<Floor, 'at'>): ContactStrips {
+  const out = new ContactStrips()
+  for (const lamp of lampSpots(land)) {
+    out.ribbon(POOL.map(([r]) => Array.from({ length: POOL_SIDES + 1 }, (_v, i): [number, number, number] => {
+      const a = (i / POOL_SIDES) * Math.PI * 2, x = lamp.x + Math.cos(a) * r, z = -lamp.z + Math.sin(a) * r
+      return [x, drawnHeight(land, floor, x, z) + 0.026, z]
+    })), POOL.map(([, light]) => light))
+  }
+  return out
+}
+
+function poolMaterial(scene: Scene, mats: Mats): Material {
+  const mat = mats.plain('tello-lamp-pool', { color: 0x000000, gloss: 0, emissive: 0xffc98a, emissiveIntensity: 0, twoSided: true })
+  mat.alphaMode = Constants.ALPHA_ADD
+  mat.transparencyMode = Material.MATERIAL_ALPHABLEND
+  mat.disableDepthWrite = true
+  mat.zOffset = layerPull(scene, -9)
+  if (!mats.nightGlow.some((g) => g.m === mat)) mats.nightGlow.push({ m: mat, k: 0.08 })
+  return mat
+}
+
+async function meshStrips(scene: Scene, land: TelloLand, strips: ContactStrips, name: string, mat: Material, pace?: () => Promise<void>): Promise<Mesh[]> {
   const meshes: Mesh[] = []
   for (const [key, { positions, colors, indices }] of strips.cells) {
     const data = new VertexData()
@@ -107,7 +143,7 @@ export async function buildContactShade(scene: Scene, land: TelloLand, floor: Pi
     data.normals = Float32Array.from(positions, (_v, i) => (i % 3 === 1 ? 1 : 0))
     data.colors = Float32Array.from(colors)
     data.indices = Uint32Array.from(indices)
-    const mesh = new Mesh(`tello-contact:${key}`, scene)
+    const mesh = new Mesh(`${name}:${key}`, scene)
     data.applyToMesh(mesh, false)
     mesh.hasVertexAlpha = true
     mesh.material = mat

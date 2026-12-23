@@ -25,6 +25,7 @@ const SLOT: Record<string, RGB> = {
 const WHITE: RGB = [1, 1, 1]
 
 export interface PlaceMats {
+  brick: Material
   paint: Material
   glass: Material
   lit: Material
@@ -37,6 +38,7 @@ export function placeMats(mats: Mats): PlaceMats {
   const lit = mats.plain('t-window-lit', { color: 0x38424b, gloss: 0.8, keepGloss: true, emissive: 0xffc98a, emissiveIntensity: 0 })
   if (!mats.nightGlow.some((g) => g.m === lit)) mats.nightGlow.push({ m: lit, k: LIT_WINDOW })
   return {
+    brick: mats.textured('h-brick', 'brick', { vcolor: true }),
     paint: mats.plain('h-paint', { vcolor: true, gloss: 0.22 }),
     glass: mats.glass('glass-house', 0xa9c3d1, 0.38),
     lit,

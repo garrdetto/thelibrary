@@ -53,8 +53,8 @@ const AGE = `
 fn phLine(n: f32, scale: f32, wide: f32) -> f32 {
   let px: f32 = max(fwidth(n), 0.00001);
   let d: f32 = abs(n - 0.5);
-  let half: f32 = wide * scale * 1.3;
-  return (1.0 - smoothstep(half, half + px * 1.4, d)) * clamp(half * 2.2 / px, 0.0, 1.0);
+  let reach: f32 = wide * scale * 1.3;
+  return (1.0 - smoothstep(reach, reach + px * 1.4, d)) * clamp(reach * 2.2 / px, 0.0, 1.0);
 }
 fn phAge(p: vec2f) -> f32 {
   let bent: vec2f = p + (vec2f(phNoise(p * 1.9), phNoise(p * 1.9 + 17.0)) - 0.5) * 0.5 + (vec2f(phNoise(p * 9.0), phNoise(p * 9.0 + 31.0)) - 0.5) * 0.14;

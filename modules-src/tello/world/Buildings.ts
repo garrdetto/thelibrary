@@ -30,17 +30,26 @@ const BRICK = [0xb8573f, 0xa5503c, 0xc27a5a, 0xe2d6c2]
 const ROOF_TONES = [0x3b3d42, 0x4a3d34, 0x2f3a46, 0x5a3a2e, 0x46494c, 0x3e4a3c, 0x55504a]
 const METAL = [0xc9c2b0, 0xa9b0b4, 0x8d9aa0, 0x7f9482, 0xd9d6cf, 0x9a6a55, 0x6f86a0]
 const INDUSTRIAL = [0xcbbd9a, 0xb6bcbf, 0x8d9d8a, 0xa5533f, 0x7c8ea3, 0xe2ddd0, 0x9a8f7c, 0x6e8575, 0xc7b48a, 0x9aa3a8]
-const STORE = [0xd9cdb8, 0xc7b299, 0xb8573f, 0xcfc8ba, 0xa9a39a, 0xdcc9a0, 0xb9c1c4, 0xc98f6b]
+/** What a shop or civic building nobody photographed is built of, with the colours that go with it. */
+const SHOP: Record<'brick' | 'stucco' | 'siding', readonly number[]> = {
+  brick: [0x9c5b45, 0x84503f, 0xb58d68, 0xa8765a, 0xc4a983, 0x87584a],
+  stucco: [0xd9cdb8, 0xcfc8ba, 0xc7b299, 0xdfd8c8, 0xbdb3a2],
+  siding: [0xd5d2c8, 0xb9c1c4, 0xaaa59b, 0xcdc1a6, 0xe2e0d8],
+}
 const TRIM: RGB = hexRGB(0xe2e0d9)
-const STOREY = 3.6
 
 export type V3 = [number, number, number]
 
 /** The wall colour of a shop, civic or industrial building that no photo dresses (the factory-finished metal of a pole building, a shop's paint or brick). */
 export function wallTone(b: BuildingData): number {
-  if (b.k === 'store') return pick(STORE, b.s, 1)
-  if (b.k === 'civic') return pick(BRICK, b.s, 1)
+  if (b.k === 'store' || b.k === 'civic') return pick(SHOP[shopFinish(b)], b.s, 1)
   return pick(INDUSTRIAL, b.s, 1)
+}
+
+/** The wall of a shop or civic building no photo dresses. */
+export function shopFinish(b: BuildingData): 'brick' | 'stucco' | 'siding' {
+  const r = rand(b.s, 6)
+  return b.k === 'civic' || r < 0.5 ? 'brick' : r < 0.72 ? 'stucco' : 'siding'
 }
 
 export function rand(seed: number, salt: number): number {
@@ -140,10 +149,8 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
     garage: mats.textured('garage', 'garage', { color: 0xf0eee8 }),
     glass: mats.plain('tello-window', { vcolor: true, gloss: 0.95, keepGloss: true }),
     lit: mats.plain('t-window-lit', { color: 0x38424b, gloss: 0.8, keepGloss: true, emissive: 0xffc98a, emissiveIntensity: 0 }),
-    store: mats.facade('store'),
     stucco: mats.textured('tello-stucco', 'stucco', { vcolor: true }),
     stone: mats.textured('tello-stone', 'stone', { vcolor: true }),
-    civic: mats.facade('brick'),
     post: mats.plain('t-post', { color: 0xe6e6e2, gloss: 0.45 }),
   }
   if (!mats.nightGlow.some((g) => g.m === M.lit)) mats.nightGlow.push({ m: M.lit, k: LIT_WINDOW })
@@ -190,8 +197,8 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
       wall = get(finish, true)
       color = photoRGB(known.wall)
     } else if (facade) {
-      wall = get(b.k === 'store' ? M.store : M.civic, true)
-      color = hexRGB(wallTone(b))
+      wall = get(M[shopFinish(b)], true)
+      color = photoRGB(wallTone(b))
     } else if (b.k === 'industrial') {
       wall = get(M.metal, true)
       color = hexRGB(wallTone(b))
@@ -203,14 +210,11 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
       wall = get(r < 0.72 ? M.siding : r < 0.86 ? M.brick : M.boards, true)
       color = hexRGB(r < 0.72 || r >= 0.86 ? pick(SIDING, b.s, 1) : pick(BRICK, b.s, 1))
     }
-    // A facade's window rows are 3.6 m apart: stretch them so whole storeys fit the real wall height.
-    const storeys = Math.max(1, Math.round(roofs[0].eave / STOREY))
-    const vScale = facade ? (storeys * STOREY) / roofs[0].eave : 1
     const grime: RGB = [color[0] * 0.8, color[1] * 0.8, color[2] * 0.8]
     for (const e of edges) {
       const top = floor + roofBehind(roofs, e).eave + parapet
       facing(wall, [[e.ax, bottom, e.az], [e.bx, bottom, e.bz], [e.bx, top, e.bz], [e.ax, top, e.az]], [e.nx, 0, e.nz],
-        [[e.at, (bottom - floor) * vScale], [e.at + e.len, (bottom - floor) * vScale], [e.at + e.len, (top - floor) * vScale], [e.at, (top - floor) * vScale]], [grime, grime, color, color])
+        [[e.at, (bottom - floor)], [e.at + e.len, (bottom - floor)], [e.at + e.len, (top - floor)], [e.at, (top - floor)]], [grime, grime, color, color])
     }
     // A block taller than its neighbours shows its own wall above their roofs.
     for (const r of roofs) {
@@ -221,15 +225,16 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
         const [bx, bz] = corners[(i + 1) % 4]
         const len = Math.hypot(bx - ax, bz - az)
         facing(wall, [[ax, floor + lowEave - 0.05, az], [bx, floor + lowEave - 0.05, bz], [bx, floor + r.eave, bz], [ax, floor + r.eave, az]], [(ax + bx) / 2 - r.cx, 0, (az + bz) / 2 - r.cz],
-          [[0, lowEave * vScale], [len, lowEave * vScale], [len, r.eave * vScale], [0, r.eave * vScale]], color)
+          [[0, lowEave], [len, lowEave], [len, r.eave], [0, r.eave]], color)
       }
     }
-    if (!facade && (!known || known.house)) {
+    if (!known || known.house) {
       const found = get(M.foundation)
+      const high = facade ? floor + 0.12 : floor + 0.28
       for (const e of edges) {
         const ox = e.nx * 0.03, oz = e.nz * 0.03
-        facing(found, [[e.ax + ox, bottom, e.az + oz], [e.bx + ox, bottom, e.bz + oz], [e.bx + ox, floor + 0.28, e.bz + oz], [e.ax + ox, floor + 0.28, e.az + oz]], [e.nx, 0, e.nz],
-          [[e.at, 0], [e.at + e.len, 0], [e.at + e.len, floor + 0.28 - bottom], [e.at, floor + 0.28 - bottom]])
+        facing(found, [[e.ax + ox, bottom, e.az + oz], [e.bx + ox, bottom, e.bz + oz], [e.bx + ox, high, e.bz + oz], [e.ax + ox, high, e.az + oz]], [e.nx, 0, e.nz],
+          [[e.at, 0], [e.at + e.len, 0], [e.at + e.len, high - bottom], [e.at, high - bottom]])
       }
       const kitted = houseKit && !known && (b.k === 'house' || b.k === 'garage')
       if (kitted) {
@@ -238,14 +243,14 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
         if (b.k === 'house') cornerBoards(trimmed, edges, floor, roofs, wall === get(M.siding, true) || wall === get(M.boards, true))
         houseParts = { paint: trimmed, glass: get(M.glass, true, false), lit: get(M.lit, false, false), garage: get(M.garage, false, false), foundation: get(M.foundation, false, false), shingle: get(M.shingles, true, false), brick: get(M.brick, true, false), wall }
         houseFront = front
-      } else if (b.k !== 'industrial') openings(b, edges, floor, roofs, land, get(M.paint, true, false), get(M.glass, true, false), get(M.lit, false, false), get(b.k === 'house' ? M.door : M.garage, false, false))
+      } else if (b.k !== 'industrial' && !facade) openings(b, edges, floor, roofs, land, get(M.paint, true, false), get(M.glass, true, false), get(M.lit, false, false), get(b.k === 'house' ? M.door : M.garage, false, false))
     }
     // Roofs.
     const tin = b.k === 'industrial' || (b.k === 'shed' && rand(b.s, 2) >= 0.5)
     const pitched = get(tin ? M.tin : M.shingles, true)
     const tone = hexRGB(b.rc ? aerialRoof(b.rc) : tin ? pick([0x8d9296, 0x6f7a7c, 0x7a4a40, 0x5d6f62, 0xb9bdbf], b.s, 5) : pick(ROOF_TONES, b.s, 5))
     const under = get(M.paint, true)
-    const over = b.k === 'shed' ? 0.2 : commercial ? 0.25 : 0.38
+    const over = known && b.k === 'civic' ? -0.15 : b.k === 'shed' ? 0.2 : commercial ? 0.25 : 0.38
     if (oneCap) {
       const roof = get(M.flat)
       const ring: number[] = []

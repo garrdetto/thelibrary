@@ -164,7 +164,7 @@ export class Montello {
     await pace('buildBridges')
     this.lotHouses = (await buildBuildings(this.root, s.mats, this.sink, land, s.lotHouses, () => pace())).apart
     for (const index of this.cleared) this.clearHouse(index)
-    roads.push(...(await buildContactShade(scene, land, floor, () => pace())))
+    roads.push(...(await buildContactShade(scene, land, floor, s.mats, () => pace())))
     await pace('contactShade')
     const [downtownKit, quarryKit] = await kits
     await pace('kits')

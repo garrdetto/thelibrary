@@ -87,7 +87,7 @@ export async function buildStreetPaint(scene: Scene, land: TelloLand, pace?: () 
   const detail = () => detailTexture(scene)
   const slab = (color: SurfaceSpec['color'], tint: Color3): SurfaceSpec => ({ color, zOffset: -12, layers: [{ key: 'broomed-concrete', road: true }], painted: { texture: detail, tint } })
   // Paint lies in the asphalt's grain and wears off its high stones.
-  const line = (color: SurfaceSpec['color']): SurfaceSpec => ({ color, zOffset: -12, drift: 0.12, layers: [{ key: 'asphalt', contrast: 0.32, bump: 0.8, worn: 0.5 }], painted: { texture: () => null, tint: new Color3(...color) } })
+  const line = (color: SurfaceSpec['color']): SurfaceSpec => ({ color, zOffset: -12, drift: 0.12, layers: [{ key: 'asphalt', contrast: 0.32, bump: 0.8, worn: 0.32 }], painted: { texture: () => null, tint: new Color3(...color) } })
   const mats: Record<Paint, StandardMaterial> = {
     white: surfaceMaterial(scene, 'tello-paint-white', line([0.66, 0.66, 0.62])),
     yellow: surfaceMaterial(scene, 'tello-paint-yellow', line([0.66, 0.4, 0.045])),

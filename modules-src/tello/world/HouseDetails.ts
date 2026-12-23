@@ -92,10 +92,10 @@ function laid(kit: ModelKit, hb: HouseBuilders, name: string, m: Matrix, over: P
   )
 }
 
-/** A double-hung window on a side or back wall in a handful of quads (casing, sill, two sashes, a blind), so a whole town of windows stays cheap. */
 /** Height of a house window over its own floor, for the room seen through it (`WindowGlass.ts`). */
 const SILL = 0.9
 
+/** A double-hung window on a side or back wall in a handful of quads (casing, sill, two sashes, a blind), so a whole town of windows stays cheap. */
 function flatWindow(hb: HouseBuilders, e: Edge, mid: number, y: number, half: number, tall: number, trim: RGB, lit: boolean, seed: number): void {
   const dx = (e.bx - e.ax) / e.len
   const dz = (e.bz - e.az) / e.len
@@ -221,7 +221,7 @@ export function dressRoof(kit: ModelKit, hb: HouseBuilders, inp: HouseInput, fro
   if (rand(b.s, 7) < 0.55) chimney(kit, hb, inp)
   if (main.type === ROOF.gableFirst || main.type === ROOF.gableSecond) dormers(kit, hb, inp, front)
   const back = edges.findIndex((e, i) => i !== front && e.len >= 3 && rand(b.s, 40 + i) < 0.5)
-  if (back >= 0 && rand(b.s, 41) < 0.3) laid(kit, hb, 'ac-unit', onWall(edges[back], edges[back].len * 0.3, floor, 0.02), {})
+  if (back >= 0 && rand(b.s, 41) < 0.3) laid(kit, hb, 'ac-unit', onWall(edges[back], edges[back].len * 0.3, floor, 0.02), { metal: hexRGB(0xb9b6ac), paint: hexRGB(0xc9c6bc), trim: hexRGB(0xc9c6bc) })
 }
 
 function chimney(kit: ModelKit, hb: HouseBuilders, inp: HouseInput): void {

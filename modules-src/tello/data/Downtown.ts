@@ -450,9 +450,13 @@ export const CORNER_GARAGE = {
   lot: [-30.5, -6.4, -14, -2.3, -15.8, 7.3, -28.9, 4.2, -30.9, 12.6, -38.9, 10, -33.4, -3.4],
 }
 
-/** Buildings dressed outside the storefronts (the corner garage): the finish and colour of their walls all round. */
+/** The municipal building on Underwood Avenue: brown brick all round (`world/Landmarks.ts` builds its street side). */
+const MUNICIPAL = { at: [-134.7, 13.5] as [number, number], wall: 0xa06c4c }
+
+/** Buildings dressed outside the storefronts (the corner garage and the municipal building): the finish and colour of their walls all round. */
 export function dressedWalls(x: number, z: number): Pick<FrontStyle, 'wall' | 'upper' | 'house'> | undefined {
   if (Math.hypot(CORNER_GARAGE.at[0] - x, CORNER_GARAGE.at[1] - z) < 1) return { wall: CORNER_GARAGE.wall, upper: 'boards' }
+  if (Math.hypot(MUNICIPAL.at[0] - x, MUNICIPAL.at[1] - z) < 1) return { wall: MUNICIPAL.wall, upper: 'brick' }
   return undefined
 }
 
