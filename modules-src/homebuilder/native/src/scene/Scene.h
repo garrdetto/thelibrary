@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "doc/Document.h"
 #include "doc/Terrain.h"
 #include "render/Material.h"
+#include "walk/Walker.h"
 
 namespace hb {
 
@@ -31,6 +34,8 @@ enum RenderFlags : uint32_t {
   RenderWater = 1u << 2,
   RenderUnderwater = 1u << 3,
   RenderGhost = 1u << 4,
+  // Casts a shadow but is not seen: the walking person when the camera looks through their eyes.
+  RenderShadowOnly = 1u << 5,
 };
 
 struct MeshRenderer {
@@ -55,6 +60,10 @@ struct OrbitCamera {
   float fovY = 0.75f;
   float nearPlane = 0.05f;
   float farPlane = 4200.0f;
+  /** While someone walks the property the view is theirs: from `eye` along `look`, and the orbit values wait unchanged. */
+  bool walking = false;
+  glm::vec3 eye{0.0f};
+  glm::vec3 look{0.0f, 0.0f, 1.0f};
 
   glm::vec3 position() const;
   glm::mat4 view() const;
@@ -78,6 +87,8 @@ enum class BuiltinMesh : uint32_t { Sphere = 0, Ground = 1, Box = 2, Count = 3 }
 
 /** Mesh ids from here on are model parts: kModelMeshBase + the part's index in doc::modelPart. */
 constexpr uint32_t kModelMeshBase = 1u << 24;
+/** And from here on the parts of the person walking: body, head and hair, skinned anew each frame. */
+constexpr uint32_t kPersonMeshBase = 1u << 25;
 
 /** How walls on the active level show: all up, cut down on the camera's side, cut down, or only a footprint. */
 enum class WallView : uint32_t { Full = 0, Cutaway = 1, Low = 2, Hidden = 3 };
@@ -114,6 +125,11 @@ public:
   const std::unordered_set<doc::ObjectId>& shownOwners() const { return shownOwners_; }
   /** How many items use each catalog model, indexed like doc::model. */
   const std::vector<uint32_t>& modelUse() const { return modelUse_; }
+  /** Lamps from the catalog that the view shows. */
+  const std::vector<arch::Lamp>& itemLamps() const { return itemLamps_; }
+  /** Changes whenever the building or a lamp in it does. */
+  uint64_t lightVersion() const { return lightVersion_; }
+  glm::vec3 finishColour(uint32_t finish) const { return materials_[finishBase_ + finish].baseColor; }
   void setSelected(doc::ObjectId id);
   doc::ObjectId selected() const { return selected_; }
   /** Draws one object half see-through and without shadows (a placement preview); kNoObject for none. */
@@ -138,7 +154,24 @@ public:
   /** Contours on (1) or off (0), then the grading brush's centre x, z and radius (0 when hidden). */
   glm::vec4 groundOverlay() const { return groundOverlay_; }
 
+  /** Someone walks the property as `person`, starting near `near`; or goes on as them when already walking. */
+  void startWalk(const doc::Document& document, uint32_t person, glm::vec3 near);
+  void stopWalk();
+  bool walking() const { return camera_.walking; }
+  walk::Walker& walker() { return walker_; }
+  const walk::World& walkWorld() const { return world_; }
+  uint32_t walkPerson() const { return personIndex_; }
+  void stepWalk(const walk::Controls& controls, float dt);
+  /** The person whose file the walk still needs, or −1. */
+  int32_t wantedPerson() const { return camera_.walking && !people_[personIndex_] ? static_cast<int32_t>(personIndex_) : -1; }
+  bool givePerson(uint32_t index, const uint8_t* bytes, size_t size);
+  const MeshData& personMesh(size_t part) const { return personMeshes_[part]; }
+  /** Changes whenever the person's mesh does. */
+  uint64_t personVersion() const { return personVersion_; }
+
 private:
+  void posePerson(float dt);
+  void poseLeaves();
   uint32_t addMaterial(const Material& material);
   entt::entity add(BuiltinMesh mesh, uint32_t material, const Transform& transform, bool castsShadow = true);
   void buildMaterialTestScene();
@@ -157,10 +190,12 @@ private:
     float height = 0.0f;
     bool placed = false;
     bool valid = false;
+    std::optional<arch::Lamp> lamp;
     std::vector<entt::entity> parts;
   };
   void applyItem(ItemState& state, const doc::Object& object, const doc::Document& document);
   void removeItem(doc::ObjectId id);
+  void gatherLamps();
   void setItemFlags(doc::ObjectId id);
 
   entt::registry registry_;
@@ -199,6 +234,8 @@ private:
   std::unordered_set<doc::ObjectId> hiddenItems_;
   std::unordered_set<doc::ObjectId> shownOwners_;
   std::vector<uint32_t> modelUse_;
+  std::vector<arch::Lamp> itemLamps_;
+  uint64_t lightVersion_ = 1;
   bool labVisible_ = false;
 
   arch::Model arch_;
@@ -212,6 +249,15 @@ private:
   std::unordered_set<doc::ObjectId> archIds_;
   WallView view_ = WallView::Cutaway;
   uint32_t level_ = 0;
+
+  walk::World world_;
+  walk::Walker walker_;
+  std::vector<std::optional<walk::Person>> people_;
+  uint32_t personIndex_ = 0;
+  uint32_t personMaterialBase_ = 0;
+  std::array<entt::entity, walk::kPersonParts> personEntities_{};
+  std::array<MeshData, walk::kPersonParts> personMeshes_;
+  uint64_t personVersion_ = 0;
 };
 
 }

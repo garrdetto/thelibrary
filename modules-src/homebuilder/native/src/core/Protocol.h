@@ -186,6 +186,22 @@ struct InputBlock {
   float zoom;
 };
 
+/** What the walking controls carry besides movement (hb_walk_input's flags). */
+constexpr uint32_t kWalkJog = 1u << 0;
+constexpr uint32_t kWalkFirstPerson = 1u << 1;
+constexpr uint32_t kWalkSteady = 1u << 2;
+
+/** The walk as hb_walk_state reports it. room indexes hb_rooms, −1 outdoors. */
+struct WalkState {
+  float position[3];
+  float heading;
+  float speed;
+  uint32_t person;
+  uint32_t ready;
+  int32_t room;
+  uint32_t doorsOpen;
+};
+
 struct ReadyEvent {
   uint32_t features;
   uint32_t maxTextureDimension2D;
@@ -206,7 +222,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 13;
+constexpr uint32_t kProtocolVersion = 14;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

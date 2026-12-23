@@ -39,6 +39,12 @@ add_library(hb_doc STATIC
   src/doc/Fence.cpp
   src/doc/Garden.cpp
   src/doc/Structures.cpp
+  src/doc/Lamps.cpp
+  src/core/Bvh.cpp
+  src/light/ProbeGrid.cpp
+  src/walk/Person.cpp
+  src/walk/Walker.cpp
+  src/walk/World.cpp
 )
 target_include_directories(hb_doc PUBLIC src)
 target_link_libraries(hb_doc PUBLIC glm::glm yyjson PRIVATE hb_clipper2 hb_earcut)
@@ -46,7 +52,7 @@ target_compile_definitions(hb_doc PUBLIC ${HB_DEFINES})
 target_compile_options(hb_doc PRIVATE ${HB_COMMON_FLAGS} -Wall -Wextra -Wno-unused-parameter)
 
 if(HB_TESTS)
-  add_executable(homebuilder_tests tests/doc_tests.cpp tests/roof_tests.cpp tests/placed_tests.cpp)
+  add_executable(homebuilder_tests tests/doc_tests.cpp tests/roof_tests.cpp tests/placed_tests.cpp tests/walk_tests.cpp tests/light_tests.cpp)
   target_link_libraries(homebuilder_tests PRIVATE hb_doc doctest::doctest)
   target_compile_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1)
   target_link_options(homebuilder_tests PRIVATE ${HB_COMMON_FLAGS} -O1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sASSERTIONS=1 -sNODERAWFS=0)
@@ -58,6 +64,7 @@ add_executable(homebuilder
   src/core/Ring.cpp
   src/gpu/Device.cpp
   src/gpu/Gpu.cpp
+  src/render/IndoorLight.cpp
   src/render/Material.cpp
   src/render/Mesh.cpp
   src/render/Renderer.cpp
@@ -82,6 +89,7 @@ set(HB_EXPORTS
   _hb_flush _hb_restart _hb_pick _hb_pick_plane _hb_view_proj _hb_rooms _hb_auto_roof _hb_auto_roof_data _hb_ceiling _hb_ground _hb_room_at _hb_room_data _hb_doc_serialize _hb_doc_text _hb_doc_load _hb_doc_new _hb_doc_set_name _hb_message _hb_history
   _hb_capture_release _hb_debug_lose_device _hb_alloc _hb_free
   _hb_texture_define _hb_texture_upload _hb_texture_wanted _hb_model_wanted _hb_model_upload _hb_sky_define _hb_sky_upload _hb_sky_clear _hb_set_camera
+  _hb_walk_start _hb_walk_stop _hb_walk_input _hb_walk_place _hb_walk_state _hb_person_wanted _hb_person_upload
 )
 list(JOIN HB_EXPORTS "," HB_EXPORTS_JOINED)
 

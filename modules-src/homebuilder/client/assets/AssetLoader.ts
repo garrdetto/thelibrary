@@ -11,7 +11,7 @@ function filesAt(tiers: Record<string, Files | undefined>, tier: string): Files 
   return { ...(tiers[key] as Files), tier: key }
 }
 
-/** A texture set the engine knows by index: the finishes first, then every part of every catalog model, in manifest order. */
+/** A texture set the engine knows by index: the finishes first, then every part of every catalog model and person, in manifest order. */
 type TextureSlot = { key: string; label: string; files: (tier: string) => Files & { tier: string }; model: boolean }
 
 const slots: TextureSlot[] = [
@@ -20,6 +20,14 @@ const slots: TextureSlot[] = [
     model.parts.map((part, index) => ({
       key: `${model.key}/${index}`,
       label: `${model.label} (${part.name})`,
+      files: (tier: string) => filesAt(part.tiers, tier),
+      model: true,
+    })),
+  ),
+  ...manifest.people.flatMap((person) =>
+    person.parts.map((part) => ({
+      key: `${person.key}/${part.name}`,
+      label: `${person.label} (${part.name})`,
       files: (tier: string) => filesAt(part.tiers, tier),
       model: true,
     })),
@@ -77,6 +85,7 @@ export class AssetLoader {
   private readonly models = new Set<number>()
   private readonly modelsLoading = new Set<number>()
   private readonly modelsFailed = new Set<number>()
+  private readonly people = new Set<number>()
   private quality: Quality
   private sky: SkyKey = DEFAULT_SKY
   private skyRequest = 0
@@ -157,6 +166,8 @@ export class AssetLoader {
     for (const index of this.engine.wantedModels(manifest.models.length)) {
       if (!this.modelsLoading.has(index) && !this.modelsFailed.has(index)) void this.loadModel(index)
     }
+    const person = this.engine.wantedPerson()
+    if (person !== null && !this.people.has(person)) void this.loadPerson(person)
   }
 
   private async loadModel(index: number) {
@@ -175,6 +186,21 @@ export class AssetLoader {
     } finally {
       this.modelsLoading.delete(index)
       this.onProgress(this.pending())
+    }
+  }
+
+  /** `people` holds those asked for: the engine keeps their files through a device restart, and a failed one waits before another try. */
+  private async loadPerson(index: number) {
+    const person = manifest.people[index]
+    if (!person) return
+    this.people.add(index)
+    try {
+      const bytes = new Uint8Array(await (await this.fetchFile(person.mesh)).arrayBuffer())
+      if (this.stopped) return
+      if (!this.engine.uploadPerson(index, bytes)) throw new Error('The engine did not take the file.')
+    } catch (error) {
+      console.warn(`[homebuilder] could not load the ${person.label}`, error)
+      window.setTimeout(() => this.people.delete(index), 5000)
     }
   }
 
@@ -265,5 +291,6 @@ function skyValues(sky: SkyEntry): number[] {
     ...sky.logRange.map(([low]) => low + shift),
     ...sky.logRange.map(([, high]) => high + shift),
     sky.lowElevation,
+    sky.skyShare * TARGET_IRRADIANCE,
   ]
 }

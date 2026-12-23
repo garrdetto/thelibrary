@@ -7,7 +7,7 @@ struct SkyParams {
   ground: vec4f,
 };
 
-// A point light: position and range, then colour times intensity.
+// A point light: position and range, then colour times intensity and the room it lights (0: outdoors).
 struct Lamp {
   position: vec4f,
   colour: vec4f,
@@ -37,6 +37,12 @@ struct Frame {
   mow: vec4f,
   overlay: vec4f,
   sky: SkyParams,
+  // Light indoors (IndoorLight::Uniforms).
+  probeOrigin: vec4f,
+  probeCell: vec4f,
+  probeSize: vec4f,
+  roomRect: vec4f,
+  roomFloors: vec4f,
   // x: how many lamps are lit this frame; y: how far on they are (a dusk sensor: off in daylight).
   lampState: vec4f,
   lamps: array<Lamp, 24>,

@@ -9,22 +9,35 @@
 #include "doc/Catalog.h"
 #include "doc/Deck.h"
 #include "doc/Finishes.h"
+#include "doc/Lamps.h"
 #include "doc/Pool.h"
 
 namespace hb {
+
+namespace {
+
+/** Rooms are seen from inside while walking, so the view is wider than the orbit camera's. */
+constexpr float kWalkFov = 1.02f;
+
+}
 
 glm::mat4 Transform::matrix() const {
   return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
 }
 
 glm::vec3 OrbitCamera::position() const {
+  if (walking) return eye;
   const float cp = std::cos(pitch);
   return target + distance * glm::vec3(cp * std::sin(yaw), std::sin(pitch), cp * std::cos(yaw));
 }
 
-glm::mat4 OrbitCamera::view() const { return glm::lookAt(position(), target, glm::vec3(0.0f, 1.0f, 0.0f)); }
+glm::mat4 OrbitCamera::view() const {
+  return glm::lookAt(position(), walking ? eye + look : target, glm::vec3(0.0f, 1.0f, 0.0f));
+}
 
-glm::mat4 OrbitCamera::projection(float aspect) const { return glm::perspective(fovY, aspect, nearPlane, farPlane); }
+glm::mat4 OrbitCamera::projection(float aspect) const {
+  return glm::perspective(fovY, aspect, nearPlane, farPlane);
+}
 
 void OrbitCamera::orbit(float dx, float dy) {
   yaw -= dx;
@@ -77,9 +90,30 @@ Scene::Scene() {
     Material material{glm::vec3(1.0f), 1.0f, part.metallic, part.surface, part.set};
     material.meshUv = true;
     material.cutout = part.cutout;
+    const std::string_view key(part.set);
+    const std::string_view model = key.substr(0, key.find('/'));
+    material.foliage = part.cutout && doc::isFoliage(model);
+    const std::optional<uint32_t> index = doc::modelFromKey(model);
+    const doc::LampInfo* lamp = doc::lampInfo(model);
+    if (lamp && index && (lamp->glows >> (i - doc::model(*index).firstPart) & 1u)) material.emissive = 1.4f;
     addMaterial(material);
   }
   modelUse_.assign(doc::modelCount(), 0);
+  people_.resize(walk::personCount());
+  personMaterialBase_ = static_cast<uint32_t>(materials_.size());
+  for (uint32_t i = 0; i < walk::personCount(); ++i) {
+    for (uint32_t p = 0; p < walk::kPersonParts; ++p) {
+      Material material{glm::vec3(1.0f), 1.0f, 0.0f, SurfaceClass::Matte, walk::person(i).sets[p]};
+      material.meshUv = true;
+      material.cutout = p == 2;
+      addMaterial(material);
+    }
+  }
+  for (uint32_t p = 0; p < walk::kPersonParts; ++p) {
+    personEntities_[p] = registry_.create();
+    registry_.emplace<Transform>(personEntities_[p]);
+    registry_.emplace<MeshRenderer>(personEntities_[p], kPersonMeshBase + p, personMaterialBase_ + p, true, false, 0u);
+  }
 
   Transform ground;
   ground.position.y = -doc::kGroundDrop;
@@ -204,7 +238,26 @@ void Scene::applyItem(ItemState& state, const doc::Object& object, const doc::Do
     renderer.castsShadow = true;
     renderer.visible = placement.valid;
   }
+  state.lamp.reset();
+  if (const doc::LampInfo* lamp = placement.valid ? doc::lampInfo(model.key) : nullptr) {
+    const glm::vec3 offset = transform.rotation * (lamp->at * object.size);
+    state.lamp = arch::Lamp{object.id, placement.base + offset, lamp->colour, lamp->intensity, lamp->range};
+  }
   setItemFlags(object.id);
+}
+
+void Scene::gatherLamps() {
+  std::vector<arch::Lamp> lamps;
+  for (const auto& [id, state] : items_) {
+    if (state.lamp) lamps.push_back(*state.lamp);
+  }
+  std::sort(lamps.begin(), lamps.end(), [](const arch::Lamp& a, const arch::Lamp& b) { return a.owner < b.owner; });
+  const bool same = lamps.size() == itemLamps_.size() && std::equal(lamps.begin(), lamps.end(), itemLamps_.begin(), [](const arch::Lamp& a, const arch::Lamp& b) {
+    return a.owner == b.owner && a.position == b.position && a.intensity == b.intensity && a.colour == b.colour;
+  });
+  if (same) return;
+  itemLamps_ = std::move(lamps);
+  lightVersion_++;
 }
 
 void Scene::setItemFlags(doc::ObjectId id) {
@@ -233,6 +286,7 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
       objects_[object.id] = entity;
       applyObject(entity, object);
     }
+    gatherLamps();
     rebuildArch(document);
     return;
   }
@@ -261,6 +315,7 @@ void Scene::syncDocument(const doc::Document& document, const std::unordered_set
     }
     applyObject(it->second, *object);
   }
+  gatherLamps();
   if (archDirty) {
     // Wall items follow their wall, so a wall edit moves them even though their own records did not change.
     for (auto& [id, state] : items_) {
@@ -285,6 +340,7 @@ void Scene::rebuildArch(const doc::Document& document) {
     versions[i] = same ? dynamicVersions_[i] : ++dynamicCounter_;
   }
   arch_ = std::move(next);
+  lightVersion_++;
   dynamicVersions_ = std::move(versions);
   updateDig(document);
   while (archEntities_.size() > arch_.parts.size()) {
@@ -310,6 +366,8 @@ void Scene::rebuildArch(const doc::Document& document) {
     renderer.castsShadow = part.castsShadow;
   }
   partVisible_.assign(arch_.parts.size(), 0);
+  if (camera_.walking) world_.build(document, arch_);
+  poseLeaves();
   placePlants();
   applyArchHighlight();
   updateVisibility();
@@ -355,6 +413,76 @@ void Scene::placePlants() {
   }
 }
 
+void Scene::poseLeaves() {
+  for (size_t i = 0; i < archEntities_.size() && i < arch_.parts.size(); ++i) {
+    const int32_t leaf = arch_.parts[i].leaf;
+    Transform& transform = registry_.get<Transform>(archEntities_[i]);
+    transform = Transform{};
+    if (!camera_.walking || leaf < 0 || static_cast<size_t>(leaf) >= arch_.leaves.size()) continue;
+    for (const walk::Door& door : world_.doors) {
+      if (door.doorway.owner != arch_.leaves[static_cast<size_t>(leaf)].owner) continue;
+      const glm::mat4 pose = arch::leafPose(arch_.leaves[static_cast<size_t>(leaf)], door.eased(), door.swing);
+      transform.position = glm::vec3(pose[3]);
+      transform.rotation = glm::quat_cast(glm::mat3(pose));
+      break;
+    }
+  }
+}
+
+void Scene::startWalk(const doc::Document& document, uint32_t person, glm::vec3 near) {
+  personIndex_ = std::min(person, walk::personCount() - 1);
+  personMeshes_ = {};
+  personVersion_++;
+  if (camera_.walking) return;
+  world_ = walk::World{};
+  world_.build(document, arch_);
+  walker_ = walk::Walker{};
+  walker_.start(world_, near);
+  camera_.walking = true;
+  camera_.fovY = kWalkFov;
+  stepWalk({}, 0.0f);
+}
+
+void Scene::stopWalk() {
+  camera_.walking = false;
+  camera_.fovY = OrbitCamera{}.fovY;
+  for (const entt::entity entity : personEntities_) registry_.get<MeshRenderer>(entity).visible = false;
+  poseLeaves();
+}
+
+void Scene::stepWalk(const walk::Controls& controls, float dt) {
+  if (!camera_.walking) return;
+  walker_.step(world_, controls, dt);
+  camera_.eye = walker_.eye();
+  camera_.look = walker_.lookDirection();
+  poseLeaves();
+  posePerson(dt);
+}
+
+bool Scene::givePerson(uint32_t index, const uint8_t* bytes, size_t size) {
+  if (index >= people_.size()) return false;
+  people_[index] = walk::parsePerson(bytes, size);
+  return people_[index].has_value();
+}
+
+void Scene::posePerson(float dt) {
+  const std::optional<walk::Person>& person = people_[personIndex_];
+  if (person) {
+    walker_.animate(world_, *person, dt);
+    walk::skin(*person, walker_.rig(), personMeshes_);
+    personVersion_++;
+  }
+  for (uint32_t p = 0; p < walk::kPersonParts; ++p) {
+    MeshRenderer& renderer = registry_.get<MeshRenderer>(personEntities_[p]);
+    renderer.visible = person.has_value();
+    renderer.material = personMaterialBase_ + personIndex_ * walk::kPersonParts + p;
+    renderer.flags = walker_.bodyShown() ? 0u : static_cast<uint32_t>(RenderShadowOnly);
+    Transform& transform = registry_.get<Transform>(personEntities_[p]);
+    transform.position = walker_.position();
+    transform.rotation = glm::angleAxis(walker_.heading(), glm::vec3(0.0f, 1.0f, 0.0f));
+  }
+}
+
 void Scene::setView(WallView view, uint32_t level) {
   view_ = view;
   level_ = std::min(level, doc::kMaxLevel);
@@ -373,7 +501,7 @@ void Scene::updateVisibility() {
   }
   if (count) centre /= static_cast<float>(count);
   std::unordered_set<doc::ObjectId> cut;
-  if (view_ == WallView::Cutaway && count) {
+  if (view_ == WallView::Cutaway && count && !camera_.walking) {
     const glm::vec2 toCamera = camera - centre;
     const float reach = glm::length(toCamera);
     for (const arch::WallSummary& wall : arch_.walls) {
@@ -388,7 +516,7 @@ void Scene::updateVisibility() {
   for (size_t i = 0; i < arch_.parts.size(); ++i) {
     const arch::Part& part = arch_.parts[i];
     bool show = false;
-    if (view_ == WallView::Full) {
+    if (view_ == WallView::Full || camera_.walking) {
       show = part.variants & arch::VariantFull;
     } else if (part.role == arch::Role::Roof || part.level > level_) {
       show = false;
@@ -413,7 +541,7 @@ void Scene::updateVisibility() {
   hiddenItems_.clear();
   for (auto& [id, state] : items_) {
     bool hidden = false;
-    if (view_ != WallView::Full) {
+    if (view_ != WallView::Full && !camera_.walking) {
       if (state.level > level_) {
         hidden = true;
       } else if (state.level == level_) {

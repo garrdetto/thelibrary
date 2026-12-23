@@ -29,6 +29,8 @@ struct Material {
   bool meshMetres = false;
   /** Texture sets that carry their own colour (brick, stone) worn in the finish colour instead: their luminance times it. */
   bool recolour = false;
+  /** Model parts that light passes through: leaves and blades. */
+  bool foliage = false;
 };
 
 /** How a texture set dresses a material: its real-world size, whether the finish colour tints it, and its relief depth. */
@@ -46,7 +48,7 @@ struct GpuMaterial {
   float metallic;
   float specular;
   float surface;
-  /** x 1 / metres (0: no texture), y relief depth in metres, z 1 when the finish colour tints the texture (2: recolours it by luminance), w 1 when loaded. */
+  /** x 1 / metres (0: no texture), y relief depth in metres (model parts: 1 for leaves), z 1 when the finish colour tints the texture (2: recolours it by luminance), w 1 when loaded. */
   glm::vec4 texture;
   /** rgb the finish colour divided by the texture's average colour, for tinted sets; w how strongly the surface glows. */
   glm::vec4 tint;

@@ -3025,6 +3025,390 @@
    "sha": "fbcf646315064ed7c5a8efee305f8a848420459e409f7aade8b3122fd691e113",
    "size": 334056
   },
+  "people/person-anna/body/1024/albedo.avif": {
+   "sha": "7de07c70d627691a7c03c4b2dc78778e00df7fb4bcc8810006a353c353765e69",
+   "size": 108627
+  },
+  "people/person-anna/body/1024/detail.avif": {
+   "sha": "65430bad8f04a24d0069d1a4216bd53d9adb96fd0d98656a1c68ef038a956321",
+   "size": 118060
+  },
+  "people/person-anna/body/2048/albedo.avif": {
+   "sha": "1d11064bc39ca2d17f9f934fc021894983c56a6ab42f92031fe04bdbaa443557",
+   "size": 512257
+  },
+  "people/person-anna/body/2048/detail.avif": {
+   "sha": "e3cb4a9ac932211d2ab47588284fc176874ffa5c59f07c6a114720b59c80d8d0",
+   "size": 460837
+  },
+  "people/person-anna/hair/1024/albedo.avif": {
+   "sha": "6e7c8ffa5d4673816e2549cdf0b00ac33edc55eb7b3523d9e79f280bda462352",
+   "size": 255280
+  },
+  "people/person-anna/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-anna/hair/2048/albedo.avif": {
+   "sha": "1728bf6facc9abb3ceb4f76634f5158cf58b08feb236ea034b93d20d321b6cef",
+   "size": 458442
+  },
+  "people/person-anna/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-anna/head/1024/albedo.avif": {
+   "sha": "6697bbf350010a0ba821cd5231993285347a823cbf6607c2b47cb7d011b7e8c6",
+   "size": 100297
+  },
+  "people/person-anna/head/1024/detail.avif": {
+   "sha": "6552b37bb14ad07e5dae52e3bc6f0a9353eec5f3330afc73fb6c1528cd0a8d04",
+   "size": 120613
+  },
+  "people/person-anna/head/2048/albedo.avif": {
+   "sha": "7a5dd1768ab4f58fb8e31ba7fc4dd29cf0b0439923b6ea611d8cb7800d3c907b",
+   "size": 403033
+  },
+  "people/person-anna/head/2048/detail.avif": {
+   "sha": "2286fb499f3b3e40b31a02f8131f2633f6fb136a2c123c922570122d0b18152f",
+   "size": 601008
+  },
+  "people/person-anna/person.bin": {
+   "sha": "89b6980c12aacd688680ebbe91c5ce93d68b9e25c7a80ace89f8d20b5588f08d",
+   "size": 510968
+  },
+  "people/person-ben/body/1024/albedo.avif": {
+   "sha": "3b57cc2f3f59ab0a41bc4ec97b4d51ddc0b47c987f0fc6c61e9e4e90a92d886b",
+   "size": 53511
+  },
+  "people/person-ben/body/1024/detail.avif": {
+   "sha": "27efd72be6a12e1eb4ce90e9dc8cb606e32b8abf5c8d5631e226847be16b01c8",
+   "size": 113879
+  },
+  "people/person-ben/body/2048/albedo.avif": {
+   "sha": "216e09558576488ca51e8c2537aef02206206c8476f835cfb64fd5410a50037f",
+   "size": 171373
+  },
+  "people/person-ben/body/2048/detail.avif": {
+   "sha": "1d1cb15942e9371e4c4368faa1b63b98df8f91fe41fddfd611f38a101cd13a2f",
+   "size": 520000
+  },
+  "people/person-ben/hair/1024/albedo.avif": {
+   "sha": "8e661423c299f527393e273904829d73576d81c7553c1b3cb9864c441bf5b9bb",
+   "size": 231330
+  },
+  "people/person-ben/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-ben/hair/2048/albedo.avif": {
+   "sha": "24f4a6c433d71520d5fe9ea4cc2daf3598f14842e142c9124e73b237f7db625b",
+   "size": 452208
+  },
+  "people/person-ben/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-ben/head/1024/albedo.avif": {
+   "sha": "bd6f32b92630083f5d04d3b70c90b1aa2cc535a9c30d80c7755e1e8c9b87de29",
+   "size": 92737
+  },
+  "people/person-ben/head/1024/detail.avif": {
+   "sha": "8f959744243a060a095ff6d1f44438b55cbd459d319b7e40a5ce51dba6be3123",
+   "size": 114752
+  },
+  "people/person-ben/head/2048/albedo.avif": {
+   "sha": "6a2d7a87bef7ca17c8f44ef79e9651a14baa00f7d142d83ce2bd8557fcacf382",
+   "size": 358260
+  },
+  "people/person-ben/head/2048/detail.avif": {
+   "sha": "3625ec0218f4a30298ad29e83d853e461a927f0b02940dac03d3d9115d6ffceb",
+   "size": 587997
+  },
+  "people/person-ben/person.bin": {
+   "sha": "256098d3036ba25217021f791ad155be3faadcee8180136b0000daeccfe0ce61",
+   "size": 455472
+  },
+  "people/person-claire/body/1024/albedo.avif": {
+   "sha": "49bb38a4730a6f45d098fb9964e57f18e95645c4dbad5526fd755b29b4033fbb",
+   "size": 184474
+  },
+  "people/person-claire/body/1024/detail.avif": {
+   "sha": "2d4a9ccbb922752486e93c1c8e0f8ade37d7623fd56d111c9b2342f76eb555b7",
+   "size": 468693
+  },
+  "people/person-claire/body/2048/albedo.avif": {
+   "sha": "6fe9c981f008ce53a0359f777681508cda7f0ffd919ceaf1d82efd8a0f57e26e",
+   "size": 817784
+  },
+  "people/person-claire/body/2048/detail.avif": {
+   "sha": "a8a145e0a9bf471a7a95ba77fea9bb7437560dd9348184b02d9944bbf6ac1e9b",
+   "size": 2161708
+  },
+  "people/person-claire/hair/1024/albedo.avif": {
+   "sha": "e38fea03b3c15e7115d7e8ac9d6d4c92e4d53f9e198ef9f8e854dd3ce02c4205",
+   "size": 305980
+  },
+  "people/person-claire/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-claire/hair/2048/albedo.avif": {
+   "sha": "d9958d56e7e150a2766c5d5a0b9cdf293b631911b31d12e6560be9c904016e6a",
+   "size": 721510
+  },
+  "people/person-claire/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-claire/head/1024/albedo.avif": {
+   "sha": "4b0307808d7906b785ccba0d81d58855ee24fd350a17d09c7b683ae940df195c",
+   "size": 89686
+  },
+  "people/person-claire/head/1024/detail.avif": {
+   "sha": "aa95677d63cef66f5f152404e15524656b9e6bf0b64bd197e4452de84fa2b8f9",
+   "size": 104704
+  },
+  "people/person-claire/head/2048/albedo.avif": {
+   "sha": "a786138191c35d5dab3f8e006b1ddc37f4d6206d8a673758f450d0d711072281",
+   "size": 360934
+  },
+  "people/person-claire/head/2048/detail.avif": {
+   "sha": "43317d4b34887e48e4d6ada6604d35056c9418a02bd07a3a1f7813dbd3494378",
+   "size": 321311
+  },
+  "people/person-claire/person.bin": {
+   "sha": "65da4d45f489af24b2421f2594c625190bbe87a04fb5df96faa4c762b3cf777a",
+   "size": 517352
+  },
+  "people/person-marcus/body/1024/albedo.avif": {
+   "sha": "11d551c2478f0217364aeec0166adf04f44488310933effb3c97094851b8b25a",
+   "size": 199513
+  },
+  "people/person-marcus/body/1024/detail.avif": {
+   "sha": "11daf8221560e44cd96a38b49b47f4c187617f8aa6666f5895a0ee12f33776f6",
+   "size": 230390
+  },
+  "people/person-marcus/body/2048/albedo.avif": {
+   "sha": "04e26e6faf69dc04a9ae896024e0af4a047b167a47f0901871fb73d41687a71a",
+   "size": 922132
+  },
+  "people/person-marcus/body/2048/detail.avif": {
+   "sha": "713c040edfab57ef10b5c39a03c6fb437f7492b4eb6decd25db153f5bec8e35b",
+   "size": 872504
+  },
+  "people/person-marcus/head/1024/albedo.avif": {
+   "sha": "982889ac31080f2c205d56c6cdfdaa3745aebc6d9aa503d1fed4c2456a726404",
+   "size": 90235
+  },
+  "people/person-marcus/head/1024/detail.avif": {
+   "sha": "3a7f71fa215989a9c5edb799c35d20be82baf42f5163fc93b74dfd74479e857b",
+   "size": 76208
+  },
+  "people/person-marcus/head/2048/albedo.avif": {
+   "sha": "50aa284dc806743d35a1809ce8c228dd7768c6f61a6af1baed7b02414ba43ae3",
+   "size": 443496
+  },
+  "people/person-marcus/head/2048/detail.avif": {
+   "sha": "0b5101bedea11cf1596cfeb2ee3c9530cb88dc181cb2023ead21b3bf95817d04",
+   "size": 235907
+  },
+  "people/person-marcus/person.bin": {
+   "sha": "9ebd77cdf51237d83387480e0f370a9a82748cdc6fbafd586f3de684c3381911",
+   "size": 426128
+  },
+  "people/person-mei/body/1024/albedo.avif": {
+   "sha": "49dcdc40a56d6da8e1761bb2eb87b3e353fd2798e4140bf476f36670c432aac4",
+   "size": 218511
+  },
+  "people/person-mei/body/1024/detail.avif": {
+   "sha": "27d1a99a4c19f398f397da9d788d24201455d9d2beb9c30e8df2f8bf8b9ced45",
+   "size": 131687
+  },
+  "people/person-mei/body/2048/albedo.avif": {
+   "sha": "4656641840cf723c1abaaeac3961f9b8474808a60bccb9b34e3046a9c8c98a36",
+   "size": 875389
+  },
+  "people/person-mei/body/2048/detail.avif": {
+   "sha": "1ea4eac5cef449820ab4ccc404da01dff82c5d6aa0ea0805f59003e71738e187",
+   "size": 1022821
+  },
+  "people/person-mei/hair/1024/albedo.avif": {
+   "sha": "3844d9764fac5beefd5c8d05566675cf1167ed9e68df9977b986dbad02bb8ded",
+   "size": 167099
+  },
+  "people/person-mei/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-mei/hair/2048/albedo.avif": {
+   "sha": "20f6640e11ed98206576fc2534218e9857582f444e0328fc7e20704d1e9d1f57",
+   "size": 425906
+  },
+  "people/person-mei/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-mei/head/1024/albedo.avif": {
+   "sha": "6bf8785a3a820ba31693919b938171050ce8e72c21342aa119401d80068b97d4",
+   "size": 69578
+  },
+  "people/person-mei/head/1024/detail.avif": {
+   "sha": "8a66de89fc2517936e36433e0e440dfd2245e194075d6a72dca7e42fbfddf8e6",
+   "size": 70619
+  },
+  "people/person-mei/head/2048/albedo.avif": {
+   "sha": "a3d0a02c90a97929b72f95cf6b3f4e68cf33d56ed7ff2a24ffa3f581f8dbc7df",
+   "size": 324020
+  },
+  "people/person-mei/head/2048/detail.avif": {
+   "sha": "eb8fe9d5b98da73dd30d05ef189184cff0a20b41777bffff0fcb36df0dcc5b2d",
+   "size": 316575
+  },
+  "people/person-mei/person.bin": {
+   "sha": "f0f8ecb6731ab26450eb6a843d1422352354a0b4fdeabdcb74d8542987610ff6",
+   "size": 505720
+  },
+  "people/person-paul/body/1024/albedo.avif": {
+   "sha": "8164287e66f4ddea785754fe70780ff83a1ebc9f7f8822f8043aeca16e7bc114",
+   "size": 87181
+  },
+  "people/person-paul/body/1024/detail.avif": {
+   "sha": "1fc2f03714546d892dd55f59d713cad75e8d81c508f43be7fd41ed3b89f54b76",
+   "size": 204981
+  },
+  "people/person-paul/body/2048/albedo.avif": {
+   "sha": "77c7b5a3da25fecf5973b7815bc7ab3fe04f19c31205a36796ddc415e479c2d4",
+   "size": 276695
+  },
+  "people/person-paul/body/2048/detail.avif": {
+   "sha": "3c4c6cd5685fe0e7070d24f3b567504e6219810f74f15a1c449a01b1b8e37666",
+   "size": 827436
+  },
+  "people/person-paul/head/1024/albedo.avif": {
+   "sha": "db3f7e3c1ad89ccc1a06ecb4b8a1b5f48b324f1a3396a5e7d896811207281c2f",
+   "size": 99820
+  },
+  "people/person-paul/head/1024/detail.avif": {
+   "sha": "f3fa89662b97360463cdd90868eed45ea0d8fdb8334f46121d50840c5bcf17d6",
+   "size": 133054
+  },
+  "people/person-paul/head/2048/albedo.avif": {
+   "sha": "e25314ad544b1c739070b59cea5488ad43051ac38da12cdd95dc772792e409f4",
+   "size": 446371
+  },
+  "people/person-paul/head/2048/detail.avif": {
+   "sha": "31f53234ab7f73ffe30977d6010e6a611630324805b50fef269706a05ac13b2a",
+   "size": 568486
+  },
+  "people/person-paul/person.bin": {
+   "sha": "eff4df86b67b17cfd85aef913a8fdb3922fe5292a26766c7875b8bbaecef729e",
+   "size": 429448
+  },
+  "people/person-rosa/body/1024/albedo.avif": {
+   "sha": "8216aa8344f7234f8881a851ff7046378db63aeb5f9655849269ac211a4ec60c",
+   "size": 93553
+  },
+  "people/person-rosa/body/1024/detail.avif": {
+   "sha": "ffabcfa7f1ce60f20379458a0eadb4e05e09172040fa59b1f52737c22b6aa8a8",
+   "size": 238169
+  },
+  "people/person-rosa/body/2048/albedo.avif": {
+   "sha": "fd921b3155cdb33b67f71436a9659f2defc72e6829bc54c4e01a1a00e6eb76f0",
+   "size": 495147
+  },
+  "people/person-rosa/body/2048/detail.avif": {
+   "sha": "90f872127ef057dab6c3e84d44f42f4be686b7463cbe47c2b94a8c6c96cf0d9c",
+   "size": 1039647
+  },
+  "people/person-rosa/hair/1024/albedo.avif": {
+   "sha": "56838a651092610c8a5f70d33923306c6fb31a8ff05a9abd4f744a57d526641a",
+   "size": 169354
+  },
+  "people/person-rosa/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-rosa/hair/2048/albedo.avif": {
+   "sha": "f76d4d6a9dc5d59981b86a37f014d794a31f4bae4b8e8cca7ec469765273af17",
+   "size": 446732
+  },
+  "people/person-rosa/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-rosa/head/1024/albedo.avif": {
+   "sha": "35383a4aed65edc74282c711e5c3d452cbb2176547eee9c9ca415d232ff64145",
+   "size": 93739
+  },
+  "people/person-rosa/head/1024/detail.avif": {
+   "sha": "b675eda4614d67c6c93dec5c927e1cf9c9fec0fe5928a73e022d844db5d60c1f",
+   "size": 111070
+  },
+  "people/person-rosa/head/2048/albedo.avif": {
+   "sha": "90a2948bf35e88788b248860cdd9c3b826ee6d48edfefadffc468221a100115f",
+   "size": 415000
+  },
+  "people/person-rosa/head/2048/detail.avif": {
+   "sha": "ba5c203dc7aa7d86d29b7d5c9ac6302c6e8a2cfa99cc350840a0526461a5a219",
+   "size": 565976
+  },
+  "people/person-rosa/person.bin": {
+   "sha": "043b2b5c604fc0adca0b5fb8236577333e94ac2e6b4d5932e5b8396f04a46e84",
+   "size": 539136
+  },
+  "people/person-tom/body/1024/albedo.avif": {
+   "sha": "1b9c581a8fb0a0301496e08d66d8778de6c555aca8adbd049202c705d382f4a1",
+   "size": 72152
+  },
+  "people/person-tom/body/1024/detail.avif": {
+   "sha": "e1cd5c54c91c16291dffe83cd64c93166958016fbc018142af28238cc6c7b96f",
+   "size": 106327
+  },
+  "people/person-tom/body/2048/albedo.avif": {
+   "sha": "1a457f61131be648216c71eabf7f2e95cfc325ae2bcfbb6293856d4514af23d0",
+   "size": 338806
+  },
+  "people/person-tom/body/2048/detail.avif": {
+   "sha": "71e961c367074fb9bf4d50171590fd546ec996b3560c49455ddbb41e4610d698",
+   "size": 778361
+  },
+  "people/person-tom/hair/1024/albedo.avif": {
+   "sha": "ec534ae4a54333499878ad07e96ffdb470a0e8f3685c4c475e8e8f0284a77fd3",
+   "size": 186442
+  },
+  "people/person-tom/hair/1024/detail.avif": {
+   "sha": "cdec6af539f7edefa7842dfb2efed073b024c7cc70ff0d708e06229c71ff5fd0",
+   "size": 800
+  },
+  "people/person-tom/hair/2048/albedo.avif": {
+   "sha": "dfac7b2586212c7a0611edef742edac28b188343c3175a5b451da7824e1dd663",
+   "size": 467272
+  },
+  "people/person-tom/hair/2048/detail.avif": {
+   "sha": "81ad7bd4d1ec2c42ea07847ff1f5220ea3980e06475d6d54d6c945b46166ca0f",
+   "size": 865
+  },
+  "people/person-tom/head/1024/albedo.avif": {
+   "sha": "4a2cd98b195fe175a6ea14a9e6e9dac90aed3aa29884c1331eeee02899b0fbbb",
+   "size": 76474
+  },
+  "people/person-tom/head/1024/detail.avif": {
+   "sha": "2aa6ada575af60455754bec423c2ec2f04ef00f3816a675f91cba90fda47e100",
+   "size": 125263
+  },
+  "people/person-tom/head/2048/albedo.avif": {
+   "sha": "8fb0dc1d6916a5a004bcab19d19b7897b7f0a50877c6937887fccbf222ff50b4",
+   "size": 322700
+  },
+  "people/person-tom/head/2048/detail.avif": {
+   "sha": "44fa2102f21470e61531c059f1669c7e51f6e6c7811298f83e0185e393cfcd0d",
+   "size": 516353
+  },
+  "people/person-tom/person.bin": {
+   "sha": "8e07abda8f45a6ecbd10a38ebb8dcb0f3d4c260217a5c47616a552b131392bc3",
+   "size": 454528
+  },
   "sets/asphalt/1024/albedo.avif": {
    "sha": "4ae70f27d93d95dabc6c90a7d2775348297be22a174864413b82391b3f24ffa9",
    "size": 366540

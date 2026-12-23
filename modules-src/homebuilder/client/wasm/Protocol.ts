@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 13
+export const PROTOCOL_VERSION = 14
 
 export const CommandType = {
   SetQuality: 1,

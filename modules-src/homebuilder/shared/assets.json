@@ -6228,6 +6228,366 @@
    ]
   }
  ],
+ "people": [
+  {
+   "key": "person-anna",
+   "label": "Woman, pink shirt",
+   "group": "Women",
+   "source": "Female_Adult_01",
+   "mesh": "people/person-anna/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-anna/body/1024/albedo.avif",
+       "detail": "people/person-anna/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-anna/body/2048/albedo.avif",
+       "detail": "people/person-anna/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-anna/head/1024/albedo.avif",
+       "detail": "people/person-anna/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-anna/head/2048/albedo.avif",
+       "detail": "people/person-anna/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-anna/hair/1024/albedo.avif",
+       "detail": "people/person-anna/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-anna/hair/2048/albedo.avif",
+       "detail": "people/person-anna/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-mei",
+   "label": "Woman, blazer",
+   "group": "Women",
+   "source": "Female_Adult_05",
+   "mesh": "people/person-mei/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-mei/body/1024/albedo.avif",
+       "detail": "people/person-mei/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-mei/body/2048/albedo.avif",
+       "detail": "people/person-mei/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-mei/head/1024/albedo.avif",
+       "detail": "people/person-mei/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-mei/head/2048/albedo.avif",
+       "detail": "people/person-mei/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-mei/hair/1024/albedo.avif",
+       "detail": "people/person-mei/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-mei/hair/2048/albedo.avif",
+       "detail": "people/person-mei/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-rosa",
+   "label": "Woman, brown dress",
+   "group": "Women",
+   "source": "Female_Adult_11",
+   "mesh": "people/person-rosa/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-rosa/body/1024/albedo.avif",
+       "detail": "people/person-rosa/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-rosa/body/2048/albedo.avif",
+       "detail": "people/person-rosa/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-rosa/head/1024/albedo.avif",
+       "detail": "people/person-rosa/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-rosa/head/2048/albedo.avif",
+       "detail": "people/person-rosa/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-rosa/hair/1024/albedo.avif",
+       "detail": "people/person-rosa/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-rosa/hair/2048/albedo.avif",
+       "detail": "people/person-rosa/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-claire",
+   "label": "Woman, cardigan",
+   "group": "Women",
+   "source": "Female_Adult_14",
+   "mesh": "people/person-claire/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-claire/body/1024/albedo.avif",
+       "detail": "people/person-claire/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-claire/body/2048/albedo.avif",
+       "detail": "people/person-claire/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-claire/head/1024/albedo.avif",
+       "detail": "people/person-claire/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-claire/head/2048/albedo.avif",
+       "detail": "people/person-claire/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-claire/hair/1024/albedo.avif",
+       "detail": "people/person-claire/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-claire/hair/2048/albedo.avif",
+       "detail": "people/person-claire/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-tom",
+   "label": "Man, cream sweater",
+   "group": "Men",
+   "source": "Male_Adult_02",
+   "mesh": "people/person-tom/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-tom/body/1024/albedo.avif",
+       "detail": "people/person-tom/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-tom/body/2048/albedo.avif",
+       "detail": "people/person-tom/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-tom/head/1024/albedo.avif",
+       "detail": "people/person-tom/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-tom/head/2048/albedo.avif",
+       "detail": "people/person-tom/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-tom/hair/1024/albedo.avif",
+       "detail": "people/person-tom/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-tom/hair/2048/albedo.avif",
+       "detail": "people/person-tom/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-ben",
+   "label": "Man, blue shirt",
+   "group": "Men",
+   "source": "Male_Adult_08",
+   "mesh": "people/person-ben/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-ben/body/1024/albedo.avif",
+       "detail": "people/person-ben/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-ben/body/2048/albedo.avif",
+       "detail": "people/person-ben/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-ben/head/1024/albedo.avif",
+       "detail": "people/person-ben/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-ben/head/2048/albedo.avif",
+       "detail": "people/person-ben/head/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "hair",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-ben/hair/1024/albedo.avif",
+       "detail": "people/person-ben/hair/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-ben/hair/2048/albedo.avif",
+       "detail": "people/person-ben/hair/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-marcus",
+   "label": "Man, denim jacket",
+   "group": "Men",
+   "source": "Male_Adult_12",
+   "mesh": "people/person-marcus/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-marcus/body/1024/albedo.avif",
+       "detail": "people/person-marcus/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-marcus/body/2048/albedo.avif",
+       "detail": "people/person-marcus/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-marcus/head/1024/albedo.avif",
+       "detail": "people/person-marcus/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-marcus/head/2048/albedo.avif",
+       "detail": "people/person-marcus/head/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "key": "person-paul",
+   "label": "Man, grey shirt",
+   "group": "Men",
+   "source": "Male_Adult_14",
+   "mesh": "people/person-paul/person.bin",
+   "parts": [
+    {
+     "name": "body",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-paul/body/1024/albedo.avif",
+       "detail": "people/person-paul/body/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-paul/body/2048/albedo.avif",
+       "detail": "people/person-paul/body/2048/detail.avif"
+      }
+     }
+    },
+    {
+     "name": "head",
+     "tiers": {
+      "1024": {
+       "albedo": "people/person-paul/head/1024/albedo.avif",
+       "detail": "people/person-paul/head/1024/detail.avif"
+      },
+      "2048": {
+       "albedo": "people/person-paul/head/2048/albedo.avif",
+       "detail": "people/person-paul/head/2048/detail.avif"
+      }
+     }
+    }
+   ]
+  }
+ ],
  "versions": {
   "models/air-conditioner/1024/0-albedo.avif": "5d657e0889da66fd",
   "models/air-conditioner/1024/0-detail.avif": "7b1be96e49dcc849",
@@ -6985,6 +7345,102 @@
   "models/wall-sconce/2048/1-albedo.avif": "c99600c97c098f5d",
   "models/wall-sconce/2048/1-detail.avif": "8efbdfc4bd1510d1",
   "models/wall-sconce/mesh.bin": "fbcf646315064ed7",
+  "people/person-anna/body/1024/albedo.avif": "7de07c70d627691a",
+  "people/person-anna/body/1024/detail.avif": "65430bad8f04a24d",
+  "people/person-anna/body/2048/albedo.avif": "1d11064bc39ca2d1",
+  "people/person-anna/body/2048/detail.avif": "e3cb4a9ac932211d",
+  "people/person-anna/hair/1024/albedo.avif": "6e7c8ffa5d467381",
+  "people/person-anna/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-anna/hair/2048/albedo.avif": "1728bf6facc9abb3",
+  "people/person-anna/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-anna/head/1024/albedo.avif": "6697bbf350010a0b",
+  "people/person-anna/head/1024/detail.avif": "6552b37bb14ad07e",
+  "people/person-anna/head/2048/albedo.avif": "7a5dd1768ab4f58f",
+  "people/person-anna/head/2048/detail.avif": "2286fb499f3b3e40",
+  "people/person-anna/person.bin": "89b6980c12aacd68",
+  "people/person-ben/body/1024/albedo.avif": "3b57cc2f3f59ab0a",
+  "people/person-ben/body/1024/detail.avif": "27efd72be6a12e1e",
+  "people/person-ben/body/2048/albedo.avif": "216e09558576488c",
+  "people/person-ben/body/2048/detail.avif": "1d1cb15942e9371e",
+  "people/person-ben/hair/1024/albedo.avif": "8e661423c299f527",
+  "people/person-ben/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-ben/hair/2048/albedo.avif": "24f4a6c433d71520",
+  "people/person-ben/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-ben/head/1024/albedo.avif": "bd6f32b92630083f",
+  "people/person-ben/head/1024/detail.avif": "8f959744243a060a",
+  "people/person-ben/head/2048/albedo.avif": "6a2d7a87bef7ca17",
+  "people/person-ben/head/2048/detail.avif": "3625ec0218f4a302",
+  "people/person-ben/person.bin": "256098d3036ba252",
+  "people/person-claire/body/1024/albedo.avif": "49bb38a4730a6f45",
+  "people/person-claire/body/1024/detail.avif": "2d4a9ccbb9227524",
+  "people/person-claire/body/2048/albedo.avif": "6fe9c981f008ce53",
+  "people/person-claire/body/2048/detail.avif": "a8a145e0a9bf471a",
+  "people/person-claire/hair/1024/albedo.avif": "e38fea03b3c15e71",
+  "people/person-claire/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-claire/hair/2048/albedo.avif": "d9958d56e7e150a2",
+  "people/person-claire/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-claire/head/1024/albedo.avif": "4b0307808d7906b7",
+  "people/person-claire/head/1024/detail.avif": "aa95677d63cef66f",
+  "people/person-claire/head/2048/albedo.avif": "a786138191c35d5d",
+  "people/person-claire/head/2048/detail.avif": "43317d4b34887e48",
+  "people/person-claire/person.bin": "65da4d45f489af24",
+  "people/person-marcus/body/1024/albedo.avif": "11d551c2478f0217",
+  "people/person-marcus/body/1024/detail.avif": "11daf8221560e44c",
+  "people/person-marcus/body/2048/albedo.avif": "04e26e6faf69dc04",
+  "people/person-marcus/body/2048/detail.avif": "713c040edfab57ef",
+  "people/person-marcus/head/1024/albedo.avif": "982889ac31080f2c",
+  "people/person-marcus/head/1024/detail.avif": "3a7f71fa215989a9",
+  "people/person-marcus/head/2048/albedo.avif": "50aa284dc806743d",
+  "people/person-marcus/head/2048/detail.avif": "0b5101bedea11cf1",
+  "people/person-marcus/person.bin": "9ebd77cdf51237d8",
+  "people/person-mei/body/1024/albedo.avif": "49dcdc40a56d6da8",
+  "people/person-mei/body/1024/detail.avif": "27d1a99a4c19f398",
+  "people/person-mei/body/2048/albedo.avif": "4656641840cf723c",
+  "people/person-mei/body/2048/detail.avif": "1ea4eac5cef44982",
+  "people/person-mei/hair/1024/albedo.avif": "3844d9764fac5bee",
+  "people/person-mei/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-mei/hair/2048/albedo.avif": "20f6640e11ed9820",
+  "people/person-mei/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-mei/head/1024/albedo.avif": "6bf8785a3a820ba3",
+  "people/person-mei/head/1024/detail.avif": "8a66de89fc251793",
+  "people/person-mei/head/2048/albedo.avif": "a3d0a02c90a97929",
+  "people/person-mei/head/2048/detail.avif": "eb8fe9d5b98da73d",
+  "people/person-mei/person.bin": "f0f8ecb6731ab264",
+  "people/person-paul/body/1024/albedo.avif": "8164287e66f4ddea",
+  "people/person-paul/body/1024/detail.avif": "1fc2f03714546d89",
+  "people/person-paul/body/2048/albedo.avif": "77c7b5a3da25fecf",
+  "people/person-paul/body/2048/detail.avif": "3c4c6cd5685fe0e7",
+  "people/person-paul/head/1024/albedo.avif": "db3f7e3c1ad89ccc",
+  "people/person-paul/head/1024/detail.avif": "f3fa89662b973604",
+  "people/person-paul/head/2048/albedo.avif": "e25314ad544b1c73",
+  "people/person-paul/head/2048/detail.avif": "31f53234ab7f73ff",
+  "people/person-paul/person.bin": "eff4df86b67b17cf",
+  "people/person-rosa/body/1024/albedo.avif": "8216aa8344f7234f",
+  "people/person-rosa/body/1024/detail.avif": "ffabcfa7f1ce60f2",
+  "people/person-rosa/body/2048/albedo.avif": "fd921b3155cdb33b",
+  "people/person-rosa/body/2048/detail.avif": "90f872127ef057da",
+  "people/person-rosa/hair/1024/albedo.avif": "56838a651092610c",
+  "people/person-rosa/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-rosa/hair/2048/albedo.avif": "f76d4d6a9dc5d599",
+  "people/person-rosa/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-rosa/head/1024/albedo.avif": "35383a4aed65edc7",
+  "people/person-rosa/head/1024/detail.avif": "b675eda4614d67c6",
+  "people/person-rosa/head/2048/albedo.avif": "90a2948bf35e8878",
+  "people/person-rosa/head/2048/detail.avif": "ba5c203dc7aa7d86",
+  "people/person-rosa/person.bin": "043b2b5c604fc0ad",
+  "people/person-tom/body/1024/albedo.avif": "1b9c581a8fb0a030",
+  "people/person-tom/body/1024/detail.avif": "e1cd5c54c91c1629",
+  "people/person-tom/body/2048/albedo.avif": "1a457f61131be648",
+  "people/person-tom/body/2048/detail.avif": "71e961c367074fb9",
+  "people/person-tom/hair/1024/albedo.avif": "ec534ae4a5433349",
+  "people/person-tom/hair/1024/detail.avif": "cdec6af539f7edef",
+  "people/person-tom/hair/2048/albedo.avif": "dfac7b2586212c7a",
+  "people/person-tom/hair/2048/detail.avif": "81ad7bd4d1ec2c42",
+  "people/person-tom/head/1024/albedo.avif": "4a2cd98b195fe175",
+  "people/person-tom/head/1024/detail.avif": "2aa6ada575af6045",
+  "people/person-tom/head/2048/albedo.avif": "8fb0dc1d6916a5a0",
+  "people/person-tom/head/2048/detail.avif": "44fa2102f21470e6",
+  "people/person-tom/person.bin": "8e07abda8f45a6ec",
   "sets/asphalt/1024/albedo.avif": "4ae70f27d93d95da",
   "sets/asphalt/1024/detail.avif": "bd4f73b669e1c4b4",
   "sets/asphalt/2048/albedo.avif": "5d4d6a94b0bee35d",

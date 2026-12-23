@@ -74,7 +74,7 @@ function shotOf(entry: Entry): Shot | null {
     const opening = defaultOpening(kind, 1, 4, choice.style)
     if (choice.tool === 'door') opening.finish = finish(choice.style % 3 === 0 ? 'wood-oak' : choice.style % 3 === 1 ? 'wood-walnut' : 'trim-white')
     if (choice.tool === 'garage' && choice.style % 2) opening.finish = finish('wood-cedar')
-    return { id, records: [wall, opening], view: WallView.Full, camera: { ...framed([opening.size[0], opening.size[1], 0.2], opening.position[1] + opening.size[1] / 2, 0.38, 0.06, 0.95) }, sun: 78 }
+    return { id, records: [wall, opening], view: WallView.Full, camera: { ...framed([opening.size[0], opening.size[1], 0.2], opening.position[1] + opening.size[1] / 2, 0.38, 0.06, 0.95) }, sun: 50 }
   }
   if (choice.type === 'roof') return { id, records: [[-4, -3], [4, -3], [4, 3], [-4, 3]].map((corner, index, all) => defaultWall(0, corner as [number, number], all[(index + 1) % 4] as [number, number])), view: WallView.Full, roof: choice.style, camera: framed([8, 6, 6], 2.6, 0.6, 0.32, 0.95) }
   if (choice.type === 'place') {
@@ -84,7 +84,7 @@ function shotOf(entry: Entry): Shot | null {
       return { id, records: [...room(2.6, camera), record], view: WallView.Cutaway, camera }
     }
     if (choice.kind === ObjectKind.Stairs) {
-      const camera = framed([record.size[0], 3, record.size[2]], 1.5, 0.75, 0.25, 0.9)
+      const camera = framed([record.size[0], 4, record.size[2]], 2, 0.75, 0.25, 1.05)
       return { id, records: [...room(3.4, camera), record], view: WallView.Cutaway, camera }
     }
     const tall = choice.kind === ObjectKind.Bed ? 0.8 : record.size[1]

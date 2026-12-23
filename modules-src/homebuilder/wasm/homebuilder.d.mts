@@ -43,6 +43,13 @@ export type HomeBuilderWasm = {
   _hb_sky_upload(bitmap: number, width: number, height: number): number
   _hb_sky_clear(): void
   _hb_set_camera(yaw: number, pitch: number, distance: number, x: number, y: number, z: number): void
+  _hb_walk_start(person: number): number
+  _hb_walk_stop(): void
+  _hb_walk_input(moveX: number, moveY: number, lookX: number, lookY: number, zoom: number, flags: number): void
+  _hb_walk_place(x: number, y: number, z: number, yaw: number): void
+  _hb_walk_state(): number
+  _hb_person_wanted(): number
+  _hb_person_upload(person: number, bytes: number, size: number): number
   hbBitmaps?: Map<number, ImageBitmap>
 }
 

@@ -179,5 +179,15 @@
     { "key": "chess-set", "id": "chess_set", "label": "Chess set", "category": "Decor", "mount": "floor", "maxTriangles": 40000 },
     { "key": "brass-vase", "id": "brass_vase_01", "label": "Vase, brass", "category": "Decor", "mount": "floor" },
     { "key": "basket", "id": "wicker_basket_01", "label": "Wicker basket", "category": "Decor", "mount": "floor" }
+  ],
+  "people": [
+    { "key": "person-anna", "id": "Female_Adult_01", "label": "Woman, pink shirt", "sex": "f", "textures": "f001" },
+    { "key": "person-mei", "id": "Female_Adult_05", "label": "Woman, blazer", "sex": "f", "textures": "f005" },
+    { "key": "person-rosa", "id": "Female_Adult_11", "label": "Woman, brown dress", "sex": "f", "textures": "f011" },
+    { "key": "person-claire", "id": "Female_Adult_14", "label": "Woman, cardigan", "sex": "f", "textures": "f017" },
+    { "key": "person-tom", "id": "Male_Adult_02", "label": "Man, cream sweater", "sex": "m", "textures": "m003" },
+    { "key": "person-ben", "id": "Male_Adult_08", "label": "Man, blue shirt", "sex": "m", "textures": "m014" },
+    { "key": "person-marcus", "id": "Male_Adult_12", "label": "Man, denim jacket", "sex": "m", "textures": "m007", "noHair": true },
+    { "key": "person-paul", "id": "Male_Adult_14", "label": "Man, grey shirt", "sex": "m", "textures": "m012", "noHair": true }
   ]
 }

@@ -146,5 +146,16 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4f {
   let occlusion = mix(0.5, 1.0, pow(t, 0.6)) * screenOcclusion(in.clip.xy);
   let irradiance = textureSampleLevel(irradianceMap, linearSampler, shadingN, 0.0).rgb / PI;
   let ambient = irradiance * albedo * occlusion * frame.lighting.x;
-  return vec4f(finishColor(direct + ambient, in.world), 1.0);
+  var lamps = vec3f(0.0);
+  let lit = min(u32(frame.lampState.x), 24u);
+  for (var i = 0u; i < lit; i++) {
+    let lamp = frame.lamps[i];
+    if (lamp.colour.w > 0.5) { continue; }
+    let toLamp = lamp.position.xyz - in.world;
+    let d2 = max(dot(toLamp, toLamp), 0.01);
+    let range = lamp.position.w;
+    let window = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
+    lamps += lamp.colour.rgb * (max(dot(shadingN, toLamp) * inverseSqrt(d2), 0.0) * window * window / d2);
+  }
+  return vec4f(finishColor(direct + ambient + lamps * albedo * occlusion / PI, in.world), 1.0);
 }

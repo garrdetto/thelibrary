@@ -94,6 +94,10 @@ wgpu::BindGroupLayout createBindGroupLayout(const wgpu::Device& device, const ch
         out.texture.sampleType = wgpu::TextureSampleType::UnfilterableFloat;
         out.texture.viewDimension = entry.dimension;
         break;
+      case LayoutEntry::Kind::UintTexture:
+        out.texture.sampleType = wgpu::TextureSampleType::Uint;
+        out.texture.viewDimension = entry.dimension;
+        break;
       case LayoutEntry::Kind::DepthTexture:
         out.texture.sampleType = wgpu::TextureSampleType::Depth;
         out.texture.viewDimension = entry.dimension;

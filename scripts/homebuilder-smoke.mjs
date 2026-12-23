@@ -31,7 +31,7 @@ mkdirSync(outDir, { recursive: true })
 const results = []
 const check = (name, ok, detail = '') => {
   results.push({ name, ok: Boolean(ok), detail })
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
+  console.log(`${(performance.now() / 1000).toFixed(1).padStart(6)}s ${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
 }
 
 function pngSize(path) {
@@ -60,7 +60,7 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => consoleErrors.push(String(error)))
 
 const status = () => page.evaluate(() => {
-  const { engine, editor, assets, serialize, startCapture, ...rest } = window.__hb ?? {}
+  const { engine, editor, assets, walk, serialize, startCapture, ...rest } = window.__hb ?? {}
   return rest
 })
 const waitFor = async (predicate, timeout = 20000, label = 'condition') => {
@@ -401,6 +401,41 @@ try {
   }, house)
   check('The house reloads exactly', reloaded.ok && reloaded.text === house, `${house.length} bytes`)
   writeFileSync(join(outDir, 'house.json'), house)
+
+  // View as human: from the left room through the door in the dividing wall, with the door opening ahead and shutting behind.
+  await page.click('#btn-walk')
+  const human = () => page.evaluate(() => window.__hb.walk.state)
+  const walkUntil = async (predicate, timeout) => {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const now = await human()
+      if (now && predicate(now)) return now
+      await page.waitForTimeout(50)
+    }
+    return null
+  }
+  check('View as human brings someone into the scene', (await walkUntil((h) => h.ready, 20000)) !== null, await page.locator('#walk-person option:checked').textContent())
+  await page.evaluate(() => window.__hb.engine.walkPlace(-2.4, 0, 0.1, Math.PI / 2))
+  await page.waitForTimeout(300)
+  await page.keyboard.down('KeyW')
+  const opened = await walkUntil((h) => h.doorsOpen > 0, 6000)
+  const inside = await walkUntil((h) => h.position[0] > 1.2, 8000)
+  await page.keyboard.up('KeyW')
+  check('The door opens for someone walking up to it, and they walk through', opened !== null && inside !== null, JSON.stringify(inside?.position.map((v) => Number(v.toFixed(2)))))
+  check('The door is shut again behind them', (await walkUntil((h) => h.doorsOpen === 0, 5000)) !== null)
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(outDir, '12-human-indoors.png') })
+  await page.keyboard.down('KeyW')
+  await page.waitForTimeout(3000)
+  await page.keyboard.up('KeyW')
+  const wall = await human()
+  check('Walls stop them', wall.position[0] > 3 && wall.position[0] < 3.75 && wall.speed < 0.3, `x ${wall.position[0].toFixed(2)}`)
+  await page.keyboard.press('v')
+  check('V looks through their eyes', (await page.getAttribute('#walk-eyes', 'aria-pressed')) === 'true')
+  await page.keyboard.press('v')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  check('Escape goes back to building with the project unchanged', (await page.isVisible('#library')) && (await page.evaluate(() => window.__hb.serialize())) === house)
 
   // Phase 1: furniture and decor from the catalog, on the house drawn above.
   const items = async () => (await plan()).filter((object) => object.kind === 'item')
