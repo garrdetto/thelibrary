@@ -128,7 +128,7 @@ export function directionAt(u: number, v: number): V3 {
 const halfF = new Float32Array(1)
 const halfI = new Uint32Array(halfF.buffer)
 
-function toHalf(value: number): number {
+export function toHalf(value: number): number {
   halfF[0] = value
   const x = halfI[0], sign = (x >>> 16) & 0x8000, exp = ((x >>> 23) & 0xff) - 127 + 15, mant = x & 0x7fffff
   if (exp <= 0) return sign
@@ -158,13 +158,13 @@ export function bakeSky(scene: Scene, params: SkyParams, limit = 60000): RawText
 }
 
 /** A dome around the camera drawing `texture` unlit, behind everything else. */
-export function skyDome(scene: Scene, texture: RawTexture, radius: number): Mesh {
+export function skyDome(scene: Scene, texture: RawTexture, radius: number, bottom = 1): Mesh {
   const rows = 64, cols = 128, positions: number[] = [], uvs: number[] = [], indices: number[] = []
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       const u = c / cols, v = r / rows, d = directionAt(u, v)
       positions.push(d[0] * radius, d[1] * radius, d[2] * radius)
-      uvs.push(u, v)
+      uvs.push(u, Math.min(1, v / bottom))
     }
   }
   for (let r = 0; r < rows; r++) {

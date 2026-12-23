@@ -46,7 +46,9 @@ export function buildDellsInfield({ scene, center, ribbon, P, L, TURN, HW, S_LIN
   const grassTile = 2800;
 
   const grass = new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal || null, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, metalness: 0 });
-  const road = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0xcbc5b8, roughness: 1, metalness: 0, ...off(2) });
+  const road = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0xdededb, roughness: 1, metalness: 0, ...off(2) });
+  grass.userData.surface = { kind: 'grass', u: 2800, v: 2800 };
+  road.userData.surface = { kind: 'asphalt', u: 10, v: 10 };
   const lane = new THREE.MeshStandardMaterial({ map: TEX.concrete || null, color: TEX.concrete ? 0xb9b6b0 : 0x8f8c86, roughness: 1, metalness: 0, ...off(2) });
   const padMat = new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 1, metalness: 0, ...off(3) });
   const padGrassMat = grass.clone(); Object.assign(padGrassMat, off(4));
