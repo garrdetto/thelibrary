@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlignLeft, Eraser, Minimize2, PaintBucket, Sparkles, Wand2 } from 'lucide-react'
 import { dependents, precedents, rulesAt } from '@/lib/excel/analyze'
 import { minifyFormula, patternKey, prettyFormula } from '@/lib/excel/formula'
-import { fillFormula, setFormulas } from '@/lib/excel/edits'
+import { setFormulas } from '@/lib/excel/edits'
+import { editText } from '@/lib/excel/cells'
 import { areaName, cellName, compressAreas } from '@/lib/excel/refs'
 import { findSheet, getCell, type Workbook } from '@/lib/excel/workbook'
 import { callAt, checkFormula, completions, matchingBracket, type AssistContext, type Completion } from '@/lib/excel/assist'
@@ -11,18 +12,20 @@ import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import type { Selection, Workbench } from './useWorkbench'
 import { RuleSwatch } from './RuleSwatch'
 import { GoToBox } from './SelectionTools'
+import { commitEntry, focusGrid } from './actions'
+import type { Preferences } from './preferences'
 
-type Props = { bench: Workbench; editRequest: number; onAsk: (task: ExcelTask, focus: ExcelFocus) => void; onGo: (sheet: string, ref: string) => void }
+type Props = { bench: Workbench; onAsk: (task: ExcelTask, focus: ExcelFocus) => void; onGo: (sheet: string, ref: string) => void }
 
 export function selectionArea(selection: Selection) {
   return { r1: Math.min(selection.row, selection.endRow), c1: Math.min(selection.col, selection.endCol), r2: Math.max(selection.row, selection.endRow), c2: Math.max(selection.col, selection.endCol) }
 }
 
-export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
+export function FormulaBar({ bench, prefs, onAsk }: { bench: Workbench; prefs: Preferences; onAsk: (task: ExcelTask, focus: ExcelFocus) => void }) {
   const { workbook, selection } = bench
   const sheet = workbook && selection ? findSheet(workbook, selection.sheet) : null
   const cell = sheet && selection ? getCell(sheet, selection.row, selection.col) : null
-  const original = cell?.formula !== null && cell?.formula !== undefined ? `=${cell.formula}` : ''
+  const original = workbook && sheet && selection ? editText(workbook, sheet, selection.row, selection.col, prefs.dates) : ''
   const [draft, setDraft] = useState(original)
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
@@ -34,14 +37,12 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
   const issues = useMemo(() => draft.trim().startsWith('=') && draft.trim() !== original.trim() ? checkFormula(draft, context) : [], [draft, original, context])
   const brackets = useMemo(() => matchingBracket(draft, caret), [draft, caret])
   useEffect(() => { setDraft(original) }, [original, selection?.sheet, selection?.row, selection?.col])
-  useEffect(() => { if (editRequest) input.current?.focus() }, [editRequest])
   if (!workbook || !selection || !sheet) return null
   const area = selectionArea(selection)
   const multi = area.r1 !== area.r2 || area.c1 !== area.c2
   const address = multi ? areaName(area) : cellName(selection.row, selection.col)
   const inArray = cell?.arrayRef && cell.arrayRef !== cell.ref
-  const changed = draft.trim() !== original.trim()
-  const valueOnly = cell && cell.formula === null && cell.value !== null
+  const changed = draft !== original
 
   const accept = (item: Completion) => {
     if (!suggestions) return
@@ -51,21 +52,13 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
     setPick(0)
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(position, position); setCaret(position) })
   }
-  const apply = () => {
-    const text = draft.trim()
-    if (!text) return
-    if (!text.startsWith('=')) { bench.setMessage({ tone: 'error', text: 'Start a formula with =. Typed values are not changed here; only formulas are.' }); return }
-    const blocking = issues.find(issue => issue.level === 'error')
-    if (blocking) { bench.setMessage({ tone: 'error', text: `Fix this first: ${blocking.message}` }); return }
-    bench.apply(`Set ${sheet.name}!${cellName(selection.row, selection.col)}`, current => setFormulas(current, sheet.name, [{ row: selection.row, col: selection.col, formula: text }]))
+  const commit = (many: boolean) => {
+    const problem = commitEntry(bench, prefs, selection.row, selection.col, draft, many)
+    if (problem) bench.setMessage({ tone: 'error', text: `${cellName(selection.row, selection.col)}: ${problem}` })
+    return !problem
   }
-  const fill = () => {
-    const text = draft.trim()
-    if (!text.startsWith('=')) return
-    const cells = (area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1)
-    if (cells > 100_000) { bench.setMessage({ tone: 'error', text: 'Select up to 100,000 cells to fill at once.' }); return }
-    bench.apply(`Filled ${sheet.name}!${areaName(area)}`, current => setFormulas(current, sheet.name, fillFormula(text, { row: selection.row, col: selection.col }, area)))
-  }
+  const apply = () => { if (commit(false)) { input.current?.blur(); focusGrid() } }
+  const fill = () => { if (commit(true)) { input.current?.blur(); focusGrid() } }
   const clear = () => {
     if (!cell?.formula) return
     bench.apply(`Turned ${sheet.name}!${cell.ref} into its value`, current => setFormulas(current, sheet.name, [{ row: selection.row, col: selection.col, formula: null }]))
@@ -77,10 +70,10 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
   return <div className="xw-fbar">
     <GoToBox bench={bench}/>
     <textarea ref={input} className="xw-ftext" value={draft} rows={Math.min(10, Math.max(1, draft.split('\n').length))} spellCheck={false} aria-label={`Formula in ${address}`}
-      placeholder={valueOnly ? 'This cell holds a typed value. Type a formula starting with = to replace it.' : 'Type a formula starting with =, or ask the AI to write one'} disabled={Boolean(inArray)}
+      placeholder="Type a value, or a formula starting with =" disabled={Boolean(inArray)}
       onChange={event => { setDraft(event.target.value); setCaret(event.target.selectionStart); setHideSuggest(false); setPick(0) }}
       onSelect={event => setCaret(event.currentTarget.selectionStart)}
-      onBlur={() => setTimeout(() => setHideSuggest(true), 150)}
+      onBlur={event => { setTimeout(() => setHideSuggest(true), 150); if (changed && !event.currentTarget.closest('.xw-fbar')?.contains(event.relatedTarget as globalThis.Node | null)) commit(false) }}
       onFocus={() => setHideSuggest(false)}
       role="combobox" aria-expanded={Boolean(suggestions)} aria-autocomplete="list" aria-controls="xw-suggest"
       onKeyDown={event => {
@@ -104,10 +97,10 @@ export function FormulaBar({ bench, editRequest, onAsk }: Omit<Props, 'onGo'>) {
     </div>}
     <div className="xw-factions">
       {inArray && <span className="xw-muted">Part of the array formula in {cell?.arrayRef}; edit its first cell.</span>}
-      <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={apply} disabled={!changed || !draft.trim()}>Apply <kbd>Enter</kbd></button>
-      {multi && <button type="button" className="adm-btn xw-btn-sm" onClick={fill} disabled={!draft.trim().startsWith('=')} title="Fill this formula into every selected cell, adjusting relative references (Ctrl+Enter)"><PaintBucket size={15}/> Fill {areaName(area)}</button>}
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${prettyFormula(draft.replace(/^=/, ''))}`)} disabled={!draft.startsWith('=')} title="Spread the formula over lines by its brackets"><AlignLeft size={15}/> Format</button>
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${minifyFormula(draft.replace(/^=/, ''))}`)} disabled={!draft.startsWith('=')}><Minimize2 size={15}/> One line</button>
+      <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={apply} disabled={!changed}>Apply <kbd>Enter</kbd></button>
+      {multi && <button type="button" className="adm-btn xw-btn-sm" onClick={fill} title="Put this into every selected cell; formulas adjust (Ctrl+Enter)"><PaintBucket size={15}/> Fill {areaName(area)}</button>}
+      {draft.startsWith('=') && <><button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${prettyFormula(draft.replace(/^=/, ''))}`)} title="Spread the formula over lines by its brackets"><AlignLeft size={15}/> Format</button>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${minifyFormula(draft.replace(/^=/, ''))}`)}><Minimize2 size={15}/> One line</button></>}
       {cell?.formula && <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={clear} title="Replace the formula with its last calculated value"><Eraser size={15}/> Keep value only</button>}
       <button type="button" className="adm-btn xw-btn-sm" onClick={() => onAsk('explain', focus)}><Sparkles size={15}/> Explain</button>
       <button type="button" className="adm-btn xw-btn-sm" onClick={() => onAsk(cell?.formula || multi ? 'optimize' : 'write', focus)}><Wand2 size={15}/> {cell?.formula || multi ? 'Improve' : 'Write one'}</button>

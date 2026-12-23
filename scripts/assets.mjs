@@ -47,6 +47,7 @@ const PRESETS = [
   { match: /^(maplestreet\/town|sandlot3d\/ballpark_|shorttrack\/track_|botwreck\/arena|botwreck\/crates)/, name: 'static', join: true, simplify: 0, textureQuality: 92 },
   { match: /^shorttrack\/(crowd|trees)_/, name: 'instanced', join: false, simplify: 0, textureQuality: 92, compress: false },
   { match: /^shorttrack\/dells_woods\.glb$/, name: 'woods', join: false, flatten: false, palette: false, instance: false, keepAttributes: true, simplify: 0, textureQuality: 90, compress: false },
+  { match: /^shorttrack\/(venue|fans)_kit\.glb$/, name: 'venue', join: false, flatten: false, palette: false, instance: false, keepAttributes: true, simplify: 0, textureQuality: 92, compress: false },
   { match: /^hood\/furniture\.glb$/, name: 'props', join: true, flatten: false, palette: false, simplify: 0, textureQuality: 92 },
   { match: /^(sandlot3d\/(athlete|field_detail)|hood\/(sim|vehicles)|proskater\/board)\.glb$/, name: 'slots', join: false, flatten: false, palette: false, keepAttributes: true, simplify: 0, textureQuality: 92 },
   { match: /^(proskater\/skater|sandlot3d\/toons\/p\d+|gspro\/golfer)\.glb$/, name: 'character', join: false, flatten: false, simplify: 0, textureQuality: 92 },
