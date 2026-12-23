@@ -99,8 +99,8 @@ export function FormulaBar({ bench, prefs, onAsk }: { bench: Workbench; prefs: P
       {inArray && <span className="xw-muted">Part of the array formula in {cell?.arrayRef}; edit its first cell.</span>}
       <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={apply} disabled={!changed}>Apply <kbd>Enter</kbd></button>
       {multi && <button type="button" className="adm-btn xw-btn-sm" onClick={fill} title="Put this into every selected cell; formulas adjust (Ctrl+Enter)"><PaintBucket size={15}/> Fill {areaName(area)}</button>}
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${prettyFormula(draft.replace(/^=/, ''))}`)} disabled={!draft.startsWith('=')} title="Spread the formula over lines by its brackets"><AlignLeft size={15}/> Format</button>
-      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${minifyFormula(draft.replace(/^=/, ''))}`)} disabled={!draft.startsWith('=')}><Minimize2 size={15}/> One line</button>
+      {draft.startsWith('=') && <><button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${prettyFormula(draft.replace(/^=/, ''))}`)} title="Spread the formula over lines by its brackets"><AlignLeft size={15}/> Format</button>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDraft(`=${minifyFormula(draft.replace(/^=/, ''))}`)}><Minimize2 size={15}/> One line</button></>}
       {cell?.formula && <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={clear} title="Replace the formula with its last calculated value"><Eraser size={15}/> Keep value only</button>}
       <button type="button" className="adm-btn xw-btn-sm" onClick={() => onAsk('explain', focus)}><Sparkles size={15}/> Explain</button>
       <button type="button" className="adm-btn xw-btn-sm" onClick={() => onAsk(cell?.formula || multi ? 'optimize' : 'write', focus)}><Wand2 size={15}/> {cell?.formula || multi ? 'Improve' : 'Write one'}</button>

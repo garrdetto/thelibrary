@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { cellScalar, cellText, editText, parseEntry, writeCells, type CellPatch } from '../../src/lib/excel/cells'
 import { staleCells } from '../../src/lib/excel/calc'
 import { saveWorkbook, readWorkbookFrom } from '../../src/lib/excel/edits'
+import { entryProblem, listOptions } from '../../src/lib/excel/choices'
+import { setValidations } from '../../src/lib/excel/refactor'
 import { autoSum, fillArea, makeClip, pasteClip, pasteGrid, seriesValue } from '../../src/lib/excel/fill'
 import { applyFormat, bandedLook, borderPreset, shiftDecimals } from '../../src/lib/excel/format'
 import { styleAt } from '../../src/lib/excel/layout'
@@ -375,4 +377,18 @@ test('AutoSum finds the numbers, and decimals can be stepped', () => {
   assert.deepEqual(autoSum(book, 'Data', area('A1:B1')), [{ row: 1, col: 3, formula: '=SUM(A1:B1)' }])
   assert.deepEqual(['General', '$#,##0.00', '0.0%', '#,##0_);(#,##0)'].map(code => shiftDecimals(code, 1)), ['0.0', '$#,##0.000', '0.00%', '#,##0.0_);(#,##0.0)'])
   assert.deepEqual(['$#,##0.00', '0.0%', '0'].map(code => shiftDecimals(code, -1)), ['$#,##0.0', '0%', '0'])
+})
+
+test('drop-downs offer their list and typing is checked against the rule', () => {
+  const base = make([['Rep', 'Ana'], ['', 'Ben'], ['', 'Cleo']])
+  const rule = (sqref: string, type: 'list' | 'whole', formula1: string, formula2 = '') => ({ sqref, type, operator: type === 'whole' ? 'between' : null, formula1, formula2, allowBlank: true, inCellDropdown: true, promptTitle: '', prompt: '', errorStyle: 'stop' as const, errorTitle: '', error: '' })
+  const book = readWorkbookFrom(setValidations(base, 'Data', [rule('A2', 'list', '=$B$1:$B$3'), rule('A3', 'whole', '1', '10'), rule('C1', 'list', '"Yes,No"')]), base)
+  const sheet = book.sheets[0]
+  assert.deepEqual(listOptions(book, sheet, 2, 1), ['Ana', 'Ben', 'Cleo'])
+  assert.deepEqual(listOptions(book, sheet, 1, 3), ['Yes', 'No'])
+  assert.equal(listOptions(book, sheet, 3, 1), null)
+  assert.equal(entryProblem(book, sheet, 2, 1, 'Ben', 'Ben'), null)
+  assert.ok(entryProblem(book, sheet, 2, 1, 'Zed', 'Zed'))
+  assert.equal(entryProblem(book, sheet, 3, 1, '5', 5), null)
+  assert.ok(entryProblem(book, sheet, 3, 1, '50', 50))
 })

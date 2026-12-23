@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
-import { cellText, writeCells } from '@/lib/excel/cells'
+import { cellScalar, cellText, writeCells } from '@/lib/excel/cells'
 import type { PasteOptions } from '@/lib/excel/fill'
 import { applyFormat, bandedLook } from '@/lib/excel/format'
-import { styleAt } from '@/lib/excel/layout'
+import { styleAt, styleIndexAt } from '@/lib/excel/layout'
 import { blankRows, cellsOfKind, deleteSheetRows, findDuplicateRows, removeRowsInRange, sortRange, type PickKind, type SortKey } from '@/lib/excel/rearrange'
 import { areaName, cellName, indexToCol, type Area } from '@/lib/excel/refs'
 import { combineColumns, combineSheets, similarEntries, splitColumn, splitIntoSheets, splitText, summarize, totalsByColor, unifyEntries, unpivot, type Measure, type SplitRule } from '@/lib/excel/reshape'
@@ -129,9 +129,10 @@ function Preview({ problem, items, empty }: { problem: string | null; items: { a
   return <ul className="xw-preview" aria-label="Preview">{items.slice(0, 6).map(item => <li key={item.at}><b>{item.at}</b><del>{item.before || '(blank)'}</del><span aria-hidden>→</span><ins>{item.after || '(blank)'}</ins></li>)}</ul>
 }
 
-function SplitCard({ ctx, workbook, sheet }: CardProps) {
+function SplitCard({ ctx, workbook, sheet, area: data }: CardProps) {
   const at = target(ctx.bench)!
-  const area = { ...at.area, c2: at.area.c1 }
+  const lone = at.area.r1 === at.area.r2 && data.r2 > data.r1
+  const area = lone ? { r1: hasHeader(workbook, sheet, data) ? data.r1 + 1 : data.r1, r2: data.r2, c1: at.area.c1, c2: at.area.c1 } : { ...at.area, c2: at.area.c1 }
   const [by, setBy] = useState<'comma' | 'space' | 'line' | 'other' | 'pattern' | 'width'>('comma')
   const [other, setOther] = useState('-')
   const [width, setWidth] = useState(3)
@@ -140,7 +141,7 @@ function SplitCard({ ctx, workbook, sheet }: CardProps) {
   const preview = safely(() => { const items = []; for (let row = area.r1; row <= Math.min(area.r2, sheet.maxRow) && items.length < 5; row++) { const text = cellText(workbook, sheet, row, area.c1); if (text) items.push({ at: cellName(row, area.c1), before: text, after: splitText(text, rule).join('  |  ') }) } return items })
   return <>
     <div className="xw-row">
-      <label className="xw-field">Split column {indexToCol(area.c1)} at<select className="xw-select" value={by} onChange={event => setBy(event.target.value as typeof by)}><option value="comma">Commas</option><option value="space">Spaces</option><option value="line">Line breaks</option><option value="other">Other text</option><option value="pattern">A pattern (regular expression)</option><option value="width">Every so many characters</option></select></label>
+      <label className="xw-field">Split {areaName(area)} at<select className="xw-select" value={by} onChange={event => setBy(event.target.value as typeof by)}><option value="comma">Commas</option><option value="space">Spaces</option><option value="line">Line breaks</option><option value="other">Other text</option><option value="pattern">A pattern (regular expression)</option><option value="width">Every so many characters</option></select></label>
       {(by === 'other' || by === 'pattern') && <label className="xw-field">{by === 'other' ? 'Text' : 'Pattern'}<input className="xw-input" value={other} onChange={event => setOther(event.target.value)}/></label>}
       {by === 'width' && <label className="xw-field">Characters<input className="xw-input" type="number" min={1} value={width} onChange={event => setWidth(Number(event.target.value))}/></label>}
       <label className="xw-check"><input type="checkbox" checked={keep} onChange={event => setKeep(event.target.checked)}/> Keep the original column</label>
@@ -181,9 +182,12 @@ function UnpivotCard(props: CardProps) {
 function SummaryCard(props: CardProps) {
   const { workbook, sheet, area, col } = props
   const names = useTitles(props, true)
-  const numeric = useMemo(() => columnsOf(area).filter(item => { const cell = sheet.cells.get(`${area.r1 + 1}:${item}`); return typeof cell?.value === 'number' && !workbook.dateStyles.has(cell.s) }), [workbook, sheet, area.r1, area.c1, area.c2])
+  const numeric = useMemo(() => columnsOf(area).filter(item => typeof cellScalar(workbook, sheet, area.r1 + 1, item) === 'number' && !workbook.dateStyles.has(styleIndexAt(sheet, area.r1 + 1, item))), [workbook, sheet, area.r1, area.c1, area.c2])
   const [value, setValue] = useState(() => numeric.includes(col) ? col : numeric[numeric.length - 1] ?? area.c2)
-  const [rows, setRows] = useState<number[]>(() => [columnsOf(area).find(item => !numeric.includes(item)) ?? area.c1])
+  const [rows, setRows] = useState<number[]>(() => {
+    const spread = columnsOf(area).filter(item => !numeric.includes(item)).map(item => { const seen = new Set<string>(); const last = Math.min(area.r2, area.r1 + 2_000); for (let row = area.r1 + 1; row <= last; row++) seen.add(cellText(workbook, sheet, row, item).toLowerCase()); return { item, share: (seen.size < 2 ? 1 : seen.size / Math.max(1, last - area.r1)) + (typeof cellScalar(workbook, sheet, area.r1 + 1, item) === 'string' ? 0 : 1) } })
+    return [spread.sort((a, b) => a.share - b.share)[0]?.item ?? area.c1]
+  })
   const [across, setAcross] = useState<number | null>(null)
   const [measure, setMeasure] = useState<Measure>(numeric.length ? 'sum' : 'count')
   return <>
@@ -224,15 +228,15 @@ function CombineSheetsCard(props: CardProps) {
   </>
 }
 
-function ColorsCard({ ctx, workbook, sheet }: CardProps) {
-  const at = target(ctx.bench)!
+function ColorsCard({ ctx, workbook, sheet, area }: CardProps) {
+  const [at] = useState(() => { const chosen = target(ctx.bench)!; return chosen.area.r1 === chosen.area.r2 && chosen.area.c1 === chosen.area.c2 ? { area } : chosen })
   const [of, setOf] = useState<'fill' | 'font'>('fill')
   const { r1, r2, c1, c2 } = at.area
   const found = useMemo(() => safely(() => totalsByColor(workbook, sheet, at.area, of)), [workbook, sheet, r1, r2, c1, c2, of])
   return <>
     <label className="xw-check">Group by <select className="xw-select" value={of} onChange={event => setOf(event.target.value as 'fill' | 'font')}><option value="fill">cell colour</option><option value="font">text colour</option></select></label>
     {found.problem ? <p className="xw-muted">{found.problem}</p> : <table className="xw-table"><thead><tr><th>Colour</th><th>Cells</th><th>Numbers</th><th>Sum</th><th>Average</th></tr></thead><tbody>{found.value!.map(group => <tr key={`${group.color}`}><td><button type="button" className="xw-link" onClick={() => select(ctx.bench, sheet.name, { r1: group.first.row, r2: group.first.row, c1: group.first.col, c2: group.first.col })}><i className="xw-dotcolor" style={{ background: group.color ?? 'transparent' }}/> {group.color ?? 'None'}{group.conditional ? ' (some by a rule)' : ''}</button></td><td>{group.count.toLocaleString()}</td><td>{group.numbers.toLocaleString()}</td><td>{group.sum.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td><td>{group.numbers ? (group.sum / group.numbers).toLocaleString(undefined, { maximumFractionDigits: 6 }) : '—'}</td></tr>)}</tbody></table>}
-    <p className="xw-muted">Counts colours set by hand and by conditional formats.</p>
+    <p className="xw-muted">For {areaName(at.area)}. Counts colours set by hand and by conditional formats; select a range before opening this to total only that.</p>
   </>
 }
 
@@ -322,7 +326,7 @@ export function ToolCard({ ctx, tool }: { ctx: Context; tool: ToolId }) {
   const Card = cards[tool]
   const range = followsSelection.includes(tool) ? target(ctx.bench)!.area : at.area
   const key = followsSelection.includes(tool) ? `${tool}:${at.sheet.name}` : `${tool}:${at.sheet.name}:${areaName(at.area)}`
-  const plain = tool === 'history' || tool === 'combine-sheets' || tool === 'select'
+  const plain = tool === 'history' || tool === 'colors' || tool === 'similar' || tool === 'split' || tool === 'combine-sheets' || tool === 'select'
   return <section className="xw-tool" aria-label={titles[tool]}>
     <header><h3>{titles[tool]}</h3>{!plain && <span className="xw-mono">{at.sheet.name}!{areaName(range)}</span>}<button type="button" className="xw-rbtn" onClick={() => ctx.openTool(null)} aria-label={`Close ${titles[tool]}`}><X size={16}/></button></header>
     <div className="xw-toolbody"><Card key={key} ctx={ctx} {...at}/></div>

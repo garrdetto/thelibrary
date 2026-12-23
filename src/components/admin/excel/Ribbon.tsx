@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Baseline, ChevronDown, Columns3, Grid3x3, Hash, ListFilter, PaintBucket, Search, Settings2, Sparkles, Table2, Eye, Combine } from 'lucide-react'
+import { Baseline, ChevronDown, Columns3, Grid3x3, Hash, ListFilter, PaintBucket, Sparkles, Table2, Eye, Combine } from 'lucide-react'
 import type { FormatPatch } from '@/lib/excel/format'
 import { focusGrid, formatSelection, target, type Context } from './actions'
 import { activeLook, commandById, keysOf } from './commands'
@@ -11,7 +11,7 @@ const palette = ['#000000', '#404040', '#7F7F7F', '#BFBFBF', '#FFFFFF', '#C00000
 export const numberFormats: [string, string][] = [['General', 'General'], ['#,##0', '1,235'], ['#,##0.00', '1,234.50'], ['$#,##0.00', '$1,234.50'], ['_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)', 'Accounting'], ['0%', '12%'], ['0.0%', '12.3%'], ['#,##0_);[Red](#,##0)', '(Red negatives)'], ['0.00E+00', '1.23E+03'], ['#,##0,"K"', '1,235K'], ['0.0,,"M"', '1.2M'], ['m/d/yyyy', '3/14/2026'], ['dd/mm/yyyy', '14/03/2026'], ['yyyy-mm-dd', '2026-03-14'], ['d mmm yyyy', '14 Mar 2026'], ['dddd, mmmm d', 'Saturday, March 14'], ['h:mm AM/PM', '1:30 PM'], ['[h]:mm', 'Hours over 24'], ['00000', 'Leading zeros (00042)'], ['(000) 000-0000', 'Phone'], ['@', 'Text']]
 
 /** A button that opens a menu below it, closed by a click elsewhere, Escape or picking something. */
-export function DropMenu({ label, icon, children, wide = false }: { label: string; icon: ReactNode; children: ReactNode; wide?: boolean }) {
+export function DropMenu({ label, icon, children, bare = false }: { label: string; icon: ReactNode; children: ReactNode; bare?: boolean }) {
   const details = useRef<HTMLDetailsElement>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -20,7 +20,7 @@ export function DropMenu({ label, icon, children, wide = false }: { label: strin
     window.addEventListener('pointerdown', away, true)
     return () => window.removeEventListener('pointerdown', away, true)
   }, [open])
-  return <details ref={details} className={`xw-menu xw-rmenu${wide ? ' is-wide' : ''}`} onToggle={event => {
+  return <details ref={details} className="xw-menu xw-rmenu" onToggle={event => {
     const element = event.currentTarget
     setOpen(element.open)
     const list = element.querySelector<HTMLElement>('.xw-menu-list')
@@ -30,7 +30,7 @@ export function DropMenu({ label, icon, children, wide = false }: { label: strin
     list.style.marginLeft = `${Math.min(0, window.innerWidth - 12 - rect.right)}px`
   }} onKeyDown={event => { if (event.key === 'Escape' && details.current?.open) { event.stopPropagation(); details.current.open = false; details.current.querySelector('summary')?.focus() } }}
     onClick={event => { if ((event.target as HTMLElement).closest('.xw-menu-list button') && details.current) details.current.open = false }}>
-    <summary className="xw-rbtn" title={label}>{icon}<span>{label}</span><ChevronDown size={12} aria-hidden/></summary>
+    <summary className="xw-rbtn" title={label}>{icon}<span className={bare ? 'xw-sr' : undefined}>{label}</span><ChevronDown size={12} aria-hidden/></summary>
     <div className="xw-menu-list">{open && children}</div>
   </details>
 }
@@ -92,21 +92,17 @@ export function Ribbon({ ctx }: { ctx: Context }) {
       <select className="xw-select xw-font" aria-label="Font" value={font} onChange={event => { formatSelection(ctx.bench, 'Changed the font', { fontName: event.target.value }); focusGrid() }}>{(fonts.includes(font) ? fonts : [font, ...fonts]).map(name => <option key={name}>{name}</option>)}</select>
       <select className="xw-select xw-size" aria-label="Font size" value={size} onChange={event => { formatSelection(ctx.bench, 'Changed the font size', { fontSize: Number(event.target.value) }); focusGrid() }}>{(sizes.includes(size) ? sizes : [...sizes, size].sort((a, b) => a - b)).map(value => <option key={value}>{value}</option>)}</select>
       {['bold', 'italic', 'underline', 'strike'].map(id => <CommandButton key={id} ctx={ctx} id={id}/>)}
-      <DropMenu label="Fill" icon={<PaintBucket size={16} style={{ borderBottom: `3px solid ${look?.fill ?? 'transparent'}` }}/>}><Colors ctx={ctx} of="fill"/></DropMenu>
-      <DropMenu label="Text colour" icon={<Baseline size={16} style={{ borderBottom: `3px solid ${look?.font ?? 'currentColor'}` }}/>}><Colors ctx={ctx} of="color"/></DropMenu>
+      <DropMenu bare label="Fill" icon={<PaintBucket size={16} style={{ borderBottom: `3px solid ${look?.fill ?? 'transparent'}` }}/>}><Colors ctx={ctx} of="fill"/></DropMenu>
+      <DropMenu bare label="Text colour" icon={<Baseline size={16} style={{ borderBottom: `3px solid ${look?.font ?? 'currentColor'}` }}/>}><Colors ctx={ctx} of="color"/></DropMenu>
     </div>
     <div className="xw-rgroup">{['align-left', 'align-center', 'align-right', 'wrap'].map(id => <CommandButton key={id} ctx={ctx} id={id}/>)}</div>
     <div className="xw-rgroup">
-      <DropMenu label="Number" icon={<Hash size={16}/>} wide>
+      <DropMenu label="Number" icon={<Hash size={16}/>}>
         {numberFormats.map(([code, example]) => <button key={code} type="button" className="xw-item" aria-pressed={(look?.numFmt ?? 'General') === code} onClick={() => formatSelection(ctx.bench, 'Set the number format', { numFmt: code })}><i aria-hidden/><span>{example}</span></button>)}
         <CustomNumber ctx={ctx}/>
       </DropMenu>
       <CommandButton ctx={ctx} id="fewer-decimals"/><CommandButton ctx={ctx} id="more-decimals"/>
     </div>
     <div className="xw-rgroup">{groups.map(group => <DropMenu key={group.label} label={group.label} icon={group.icon}>{group.items.map((id, index) => id === '-' ? <hr key={index}/> : <CommandItem key={id} ctx={ctx} id={id}/>)}</DropMenu>)}</div>
-    <div className="xw-rgroup is-end">
-      <button type="button" className="xw-rbtn" onClick={ctx.openPalette} title={`Search every command (${keysOf(commandById.get('palette')!, ctx.prefs.keys)})`}><Search size={16}/><span>Commands</span></button>
-      <button type="button" className="xw-rbtn" onClick={ctx.openCustomize} title="Choose the pinned buttons and shortcuts"><Settings2 size={16}/><span>Customize</span></button>
-    </div>
   </div>
 }

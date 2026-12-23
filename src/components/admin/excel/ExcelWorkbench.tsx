@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Plus, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
+import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Search, Settings2, Network, PanelRightClose, PanelRightOpen, Plus, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
 import { dependents, precedents, formulaPatterns } from '@/lib/excel/analyze'
 import { patternKey } from '@/lib/excel/formula'
 import { areaName, cellName } from '@/lib/excel/refs'
@@ -215,13 +215,16 @@ export default function ExcelWorkbench() {
   }
 
   const formulaCount = workbook.sheets.reduce((sum, item) => sum + item.formulaCells.length, 0)
+  const nameCount = workbook.names.filter(name => !name.hidden).length
   const ruleCount = workbook.sheets.reduce((sum, item) => sum + item.cf.length, 0)
   return <div className="xw" onDragOver={event => event.preventDefault()} onDrop={onDrop}>
     <div className="xw-bar">
       <div className="xw-file">
         <strong title={workbook.fileName}>{workbook.fileName} {bench.dirty && <span className="xw-dirty">· unsaved changes</span>}</strong>
-        <small>{workbook.sheets.length} sheets · {formulaCount.toLocaleString()} formulas · {ruleCount.toLocaleString()} conditional formats · {workbook.names.length} names{workbook.vba ? ` · ${workbook.vba.modules.length} macro modules` : ''}</small>
+        <small>{workbook.sheets.length} sheet{workbook.sheets.length === 1 ? '' : 's'} · {formulaCount.toLocaleString()} formulas · {ruleCount.toLocaleString()} conditional formats · {nameCount} name{nameCount === 1 ? '' : 's'}{workbook.vba ? ` · ${workbook.vba.modules.length} macro modules` : ''}</small>
       </div>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDialog('palette')} title={`Search every command (${prefs.keys.palette ?? commandById.get('palette')!.keys})`}><Search size={16}/> Search commands</button>
+      <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setDialog('customize')} title="Choose the toolbar buttons, shortcuts and typing rules"><Settings2 size={16}/> Customize</button>
       <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={bench.undo} disabled={!bench.canUndo} title={bench.undoLabel ? `Undo: ${bench.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}><Undo2 size={16}/> Undo</button>
       <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={bench.redo} disabled={!bench.canRedo} title="Redo (Ctrl+Y)"><Redo2 size={16}/> Redo</button>
       <button type="button" className="adm-btn adm-btn-primary xw-btn-sm" onClick={bench.download} title="Download the edited workbook (Ctrl+S)"><Download size={16}/> Save a copy</button>
@@ -269,7 +272,7 @@ export default function ExcelWorkbench() {
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3ccf7a' }}/> Uses the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #f5b942' }}/> Breaks the pattern</span>
             <span><i style={{ background: 'linear-gradient(225deg,#b27cff 30%,transparent 30%)' }}/> {showRules ? 'Rule the browser can’t evaluate' : 'Has conditional formats'}</span>
-            <span><i style={{ borderBottom: '2px dotted var(--lib-accent)' }}/> <em>Recalculated here</em> after your edits</span>
+            {!showStyles && <span><i style={{ borderBottom: '2px dotted var(--lib-accent)' }}/> <em>Recalculated here</em> after your edits</span>}
           </div>
           <details className="xw-keys">
             <summary>How to edit, select and use shortcuts</summary>

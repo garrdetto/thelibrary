@@ -77,7 +77,19 @@ export function commitEntry(bench: Workbench, prefs: Preferences, row: number, c
     const cells = openRows(sheet, spots.r1, spots.r2).flatMap(line => Array.from({ length: spots.c2 - spots.c1 + 1 }, (_, index) => entryPatch(workbook, sheet, line, spots.c1 + index, entered, { order: prefs.dates, asText: prefs.entry === 'text' })))
     return bench.attempt(`Filled ${sheet.name}!${areaName(area)}`, current => writePlanned(current, sheet.name, cells))
   }
-  return bench.attempt(entered === '' ? `Cleared ${sheet.name}!${cellName(row, col)}` : `Set ${sheet.name}!${cellName(row, col)}`, current => writePlanned(current, sheet.name, [patch]))
+  return bench.attempt(entered === '' ? `Cleared ${sheet.name}!${cellName(row, col)}` : `Set ${sheet.name}!${cellName(row, col)}`, current => {
+    const parts = writePlanned(current, sheet.name, [patch])
+    const width = typeof patch.value === 'number' ? widthFor(workbook, sheet, col, entered.trim()) : null
+    return width ? setColumns({ ...current, parts }, sheet.name, new Map([[col, { width }]])) : parts
+  })
+}
+
+/** Like Excel, a column nobody has resized widens for a number or date typed into it that would otherwise show as ####. */
+function widthFor(workbook: Workbook, sheet: Sheet, col: number, text: string) {
+  if (sheet.layout.columns.some(info => info.width !== null && col >= info.min && col <= info.max)) return null
+  const base = workbook.baseFont
+  const pixels = measure(text, `${base.size * 4 / 3}px ${fontStack(base.name)}`) + 12
+  return pixels > columnPixels(workbook, sheet, col)[col] ? pixels / digitWidth(base) : null
 }
 
 const hiddenByFilter = (sheet: Sheet, row: number) => Boolean(sheet.filter && sheet.layout.hiddenRows.has(row))

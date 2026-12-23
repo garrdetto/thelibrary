@@ -13,6 +13,7 @@ type Props = {
   typed: boolean
   style: CSSProperties
   below: boolean
+  toLeft: boolean
   context: AssistContext
   options: string[] | null
   openList: boolean
@@ -23,7 +24,7 @@ type Props = {
 }
 
 /** The box that opens over a cell for typing: values, formulas with suggestions, drop-down choices you can search, and a calendar for dates. */
-export function CellEditor({ handle, label, initial, typed, style, below, context, options, openList, date, dateOrder, onCommit, onCancel }: Props) {
+export function CellEditor({ handle, label, initial, typed, style, below, toLeft, context, options, openList, date, dateOrder, onCommit, onCancel }: Props) {
   const [draft, setDraft] = useState(initial)
   const [caret, setCaret] = useState(initial.length)
   const [pick, setPick] = useState(-1)
@@ -129,7 +130,7 @@ export function CellEditor({ handle, label, initial, typed, style, below, contex
   }
 
   const dateValue = (() => { const read = parseDateText(draft.trim(), dateOrder); if (!read) return ''; const [month, day, year] = formatDateText(read.serial, 'mdy').split('/'); return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` })()
-  return <div ref={box} className={`xw-editor${below ? '' : ' is-above'}`} style={style} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}
+  return <div ref={box} className={`xw-editor${below ? '' : ' is-above'}${toLeft ? ' is-left' : ''}`} style={style} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}
     onBlur={event => { if (!box.current?.contains(event.relatedTarget as globalThis.Node | null)) finish(input.current?.value ?? draft, 'stay') }}>
     <textarea ref={input} className={formula ? 'is-formula' : ''} value={draft} rows={1} spellCheck={false} aria-label={label} aria-invalid={Boolean(problem)} aria-autocomplete="list" aria-expanded={list > 0}
       onChange={event => { pointed.current = null; setDraft(event.target.value); setCaret(event.target.selectionStart); setPick(-1); setHidden(false); setProblem(null) }}

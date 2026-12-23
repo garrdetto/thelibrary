@@ -606,7 +606,7 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onShortcut, on
       {sizing && <div className="xw-sizing" style={sizing.axis === 'cols' ? { top: view.top, left: offsets[sizing.index - 1] + (sizing.index <= fc ? view.left : 0) + sizing.pixels, width: 2, height: view.height } : { left: view.left, top: tops[sizing.index - 1] + (sizing.index <= fr ? view.top : 0) + sizing.pixels, height: 2, width: view.width }} aria-hidden/>}
       {edit && editArea && <CellEditor key={`${edit.row}:${edit.col}`} handle={editor} label={`Edit ${cellName(edit.row, edit.col)}`} initial={edit.text} typed={edit.typed} openList={edit.list} context={context} dateOrder={dateOrder}
         options={listOptions(workbook, sheet, edit.row, edit.col)} date={validationAt(sheet, edit.row, edit.col)?.type === 'date' || workbook.dateStyles.has(styleIndexAt(sheet, edit.row, edit.col))}
-        below={editTop - view.top < view.height * 0.6} style={{ top: editTop, left: editLeft, minWidth: Math.max(60, offsets[Math.min(editArea.c2, cols)] - offsets[Math.min(editArea.c1, cols) - 1]), minHeight: Math.max(20, tops[Math.min(editArea.r2, rows)] - tops[Math.min(editArea.r1, rows) - 1]) }}
+        toLeft={editLeft - view.left > view.width - 240 && editLeft - view.left > 200} below={editTop - view.top < view.height * 0.6} style={{ top: editTop, left: editLeft, minWidth: Math.max(60, offsets[Math.min(editArea.c2, cols)] - offsets[Math.min(editArea.c1, cols) - 1]), minHeight: Math.max(20, tops[Math.min(editArea.r2, rows)] - tops[Math.min(editArea.r1, rows) - 1]) }}
         onCommit={commitEdit} onCancel={() => { setEdit(null); box.current?.focus({ preventScroll: true }) }}/>}
     </div>
   </div>
