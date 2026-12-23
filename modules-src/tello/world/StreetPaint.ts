@@ -8,14 +8,17 @@
  * Streets outside downtown are unmarked; highways and county roads get white edge lines and a broken or double yellow centre line.
  */
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { RoadData } from '../data/MapData'
 import { CURB, CURB_WALK, isMainLeg, LANE, LEG_WIDTH, townProfiles, type StreetProfile } from '../data/Streets'
 import { detailTexture } from '../../rackreel/world/World'
 import type { TelloLand } from '../region'
+import type { Floor } from './Floor'
+import { arcsByRoad, cornerCuts, CURB_TOP, edgeLine, keptSpans, projectOn } from './Curbs'
 import { batchOf, CELL, stationsOf, toMesh, type Batch } from './Roads'
+import { surfaceMaterial, type SurfaceSpec } from './Surfaces'
 import { pavementOf } from './Clearance'
 import { FORECOURT } from '../data/Forecourts'
 import { pointInRing } from './Poly'
@@ -28,6 +31,8 @@ const WALK_NEAR_ROAD = -0.3
 const LINE = 0.11
 const STALL = 6.7
 const TICK = 1.9
+/** Metres the white line moves over for each metre along the street. */
+const TAPER = 0.1
 
 type Paint = 'white' | 'yellow' | 'walk' | 'apron' | 'curb'
 /** The street's own lift (highway class), and the sidewalk's top above it. */
@@ -41,47 +46,54 @@ interface Gap { x: number; z: number; r: number; full: boolean }
  * Editor's edits ran, so only the streets still on the map are painted.
  */
 /** Street paint, sidewalks and highway lines; `pace`, when given, is awaited between streets so a running game keeps drawing frames. */
-export async function buildStreetPaint(scene: Scene, land: TelloLand, pace?: () => Promise<void>): Promise<Mesh[]> {
+export async function buildStreetPaint(scene: Scene, land: TelloLand, pace?: () => Promise<void>, floor?: Floor): Promise<Mesh[]> {
   const profiles = townProfiles(land.doc)
   const batches = new Map<string, Batch>()
   const pavement = pavementOf(land)
   const forecourts = land.doc.lots.filter((l) => FORECOURT.test((l as { n?: string }).n ?? ''))
-  const quad: Quad = (paint, c, lift = LIFT, ys) => {
-    if (paint === 'walk' || paint === 'apron' || paint === 'curb') {
+  const quad: Quad = (paint, c, lift = LIFT, ys, along) => {
+    if (along !== null && (paint === 'walk' || paint === 'apron' || paint === 'curb')) {
       // Sidewalks stop where another street or lane crosses them, and open onto fuel forecourts.
       const cx = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, cz = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4
       if (pavement.inside(cx, cz) > (paint === 'curb' ? WALK_OVER_ROAD : WALK_NEAR_ROAD)) return
       if (forecourts.some((l) => pointInRing(l.p, cx, cz))) return
     }
+    if (floor && (paint === 'walk' || paint === 'apron')) floor.quad(c, ys ?? [lift, lift, lift, lift])
     const b = batchOf(batches, `${paint}|${Math.floor(c[0][0] / CELL)},${Math.floor(c[0][1] / CELL)}`)
     const v = b.positions.length / 3
     c.forEach(([x, z], k) => {
       b.positions.push(land.toSceneX(x), ys ? land.heightAt(x, z) + ys[k] : land.heightAt(x, z) + lift, land.toSceneZ(z))
       b.uvs.push(x, z + (ys ? ys[k] : 0))
     })
+    if (along) along.forEach((d, k) => { b.lane[(v + k) * 2] = d; b.lane[(v + k) * 2 + 1] = -1 })
     b.indices.push(v, v + 1, v + 2, v, v + 2, v + 3)
   }
   const live = new Set(land.doc.roads)
+  const arcs = arcsByRoad(land.doc)
   for (const [road, prof] of profiles) {
     if (!live.has(road)) continue
     if (pace) await pace()
     const gaps = gapsFor(land, road)
     paintStreet(prof, gaps, quad)
-    sidewalks(prof, gaps, quad, road.n === 'West Montello Street')
+    sidewalks(road, prof, gaps, arcs, quad, road.n === 'West Montello Street')
   }
+  cornerPads(profiles, live, arcs, quad)
   for (const m of junctionMarks(land)) quad('white', m)
   for (const road of land.doc.roads) {
     if (!hasHighwayLines(road) || profiles.has(road)) continue
     if (pace) await pace()
     highwayLines(land, road, gapsFor(land, road), quad)
   }
-  const concrete = detailTexture(scene)
+  const detail = () => detailTexture(scene)
+  const slab = (color: SurfaceSpec['color'], tint: Color3): SurfaceSpec => ({ color, zOffset: -12, layers: [{ key: 'broomed-concrete', road: true }], painted: { texture: detail, tint } })
+  // Paint lies in the asphalt's grain and wears off its high stones.
+  const line = (color: SurfaceSpec['color']): SurfaceSpec => ({ color, zOffset: -12, drift: 0.12, layers: [{ key: 'asphalt', contrast: 0.32, bump: 0.8 }], painted: { texture: () => null, tint: new Color3(...color) } })
   const mats: Record<Paint, StandardMaterial> = {
-    white: paint(scene, 'white', new Color3(0.86, 0.86, 0.84)),
-    yellow: paint(scene, 'yellow', new Color3(0.86, 0.66, 0.16)),
-    walk: paint(scene, 'walk', new Color3(0.74, 0.73, 0.7), concrete),
-    apron: paint(scene, 'apron', new Color3(0.6, 0.5, 0.45), concrete),
-    curb: paint(scene, 'curb', new Color3(0.82, 0.81, 0.78), concrete),
+    white: surfaceMaterial(scene, 'tello-paint-white', line([0.66, 0.66, 0.62])),
+    yellow: surfaceMaterial(scene, 'tello-paint-yellow', line([0.66, 0.4, 0.045])),
+    walk: surfaceMaterial(scene, 'tello-paint-walk', slab([0.31, 0.3, 0.272], new Color3(0.74, 0.73, 0.7))),
+    apron: surfaceMaterial(scene, 'tello-paint-apron', slab([0.25, 0.175, 0.14], new Color3(0.6, 0.5, 0.45))),
+    curb: surfaceMaterial(scene, 'tello-paint-curb', slab([0.32, 0.31, 0.28], new Color3(0.82, 0.81, 0.78))),
   }
   const out: Mesh[] = []
   for (const [key, b] of batches) {
@@ -89,17 +101,6 @@ export async function buildStreetPaint(scene: Scene, land: TelloLand, pace?: () 
     out.push(toMesh(scene, `tello-paint:${key}`, b, mats[key.split('|')[0] as Paint]))
   }
   return out
-}
-
-function paint(scene: Scene, name: string, color: Color3, texture?: StandardMaterial['diffuseTexture']): StandardMaterial {
-  const mat = new StandardMaterial(`tello-paint-${name}`, scene)
-  mat.diffuseColor = color
-  if (texture) mat.diffuseTexture = texture
-  mat.specularColor = Color3.Black()
-  mat.ambientColor = new Color3(0.35, 0.35, 0.35)
-  mat.backFaceCulling = false
-  mat.zOffset = -12
-  return mat
 }
 
 /** Where `road`'s lines stop: cross streets (everything) and alleys or driveways (just the curb-side lines). */
@@ -131,7 +132,11 @@ function gapsFor(land: TelloLand, road: RoadData): Gap[] {
   return out
 }
 
-type Quad = (paint: Paint, c: [number, number][], lift?: number, ys?: number[]) => void
+/**
+ * Lays one piece: `ys` gives each corner its own height over the ground in place of `lift`, `along` its distance down the
+ * street (for the joints between slabs), or null for a piece that is kept whatever lies under it.
+ */
+type Quad = (paint: Paint, c: [number, number][], lift?: number, ys?: number[], along?: number[] | null) => void
 
 /** Broken yellow centre line where passing is allowed: ten feet of paint, thirty feet of gap. */
 const DASH = 3.05
@@ -214,14 +219,16 @@ function paintStreet(prof: StreetProfile, gaps: Gap[], quad: Quad): void {
     const w = LINE / 2
     quad(paint, [[ax - a.sx * w, az - a.sz * w], [bx - b.sx * w, bz - b.sz * w], [bx + b.sx * w, bz + b.sz * w], [ax + a.sx * w, az + a.sz * w]])
   }
+  // The white line runs along the parking lane, or near the curb where there is none, and tapers from one to the other.
+  const white = frames.map((f) => {
+    let off = Infinity
+    frames.forEach((g, k) => { off = Math.min(off, (parking[k] ? LANE : half[k] - 0.3) + Math.abs(g.along - f.along) * TAPER) })
+    return off
+  })
   for (let i = 0; i < n - 1; i++) {
     line('yellow', i, () => 0.12, false)
     line('yellow', i, () => -0.12, false)
-    const park = parking[i] && parking[i + 1]
-    for (const side of [1, -1]) {
-      if (park) line('white', i, () => side * LANE, true)
-      else line('white', i, (k) => side * (half[k] - 0.3), true)
-    }
+    for (const side of [1, -1]) line('white', i, (k) => side * white[k], true)
   }
   // Stall ticks out from the parking line to the curb.
   let next = STALL / 2
@@ -312,39 +319,110 @@ function junctionMarks(land: TelloLand): [number, number][][] {
   return out
 }
 
-/** Raised sidewalks with a curb along both sides of a downtown street. */
-function sidewalks(prof: StreetProfile, gaps: Gap[], quad: Quad, apronStreet: boolean): void {
-  const { pts, half } = prof
-  const n = pts.length / 2
-  const frame = (i: number) => {
+/** Metres between the rows of slabs, and how far a slab takes to ramp down to a driveway. */
+const SLAB = 1
+const RAMP = 1.7
+
+/** Raised sidewalks along both sides of a downtown street, from the curb (`Curbs.ts`) to the buildings, ramping down at driveways and stopping where a corner's pad takes over. */
+function sidewalks(road: RoadData, prof: StreetProfile, gaps: Gap[], arcs: ReturnType<typeof arcsByRoad>, quad: Quad, apronStreet: boolean): void {
+  const line = edgeLine(prof.pts)
+  const n = prof.pts.length / 2
+  const total = line.along[n - 1]
+  const cuts = cornerCuts(road, line, arcs.get(road) ?? []).filter((c) => c.town)
+  const normal = (i: number): [number, number] => {
     const a = Math.max(0, i - 1), c = Math.min(n - 1, i + 1)
-    const dx = pts[c * 2] - pts[a * 2], dz = pts[c * 2 + 1] - pts[a * 2 + 1]
-    const len = Math.hypot(dx, dz) || 1
-    return { x: pts[i * 2], z: pts[i * 2 + 1], sx: -dz / len, sz: dx / len }
+    const dx = prof.pts[c * 2] - prof.pts[a * 2], dz = prof.pts[c * 2 + 1] - prof.pts[a * 2 + 1], len = Math.hypot(dx, dz) || 1
+    return [-dz / len, dx / len]
   }
-  const crossing = (x: number, z: number) => gaps.some((g) => g.full && Math.hypot(g.x - x, g.z - z) < g.r)
-  const cut = (x: number, z: number) => gaps.some((g) => !g.full && Math.hypot(g.x - x, g.z - z) < g.r)
-  for (let i = 0; i < n - 1; i++) {
-    const a = frame(i), b = frame(i + 1)
-    for (const side of [1, -1]) {
-      const outer = side > 0 ? prof.outerL : prof.outerR
-      const at = (f: typeof a, off: number): [number, number] => [f.x + f.sx * side * off, f.z + f.sz * side * off]
-      const ha = half[i], hb = half[i + 1]
-      if (crossing(...at(a, ha + 1)) || crossing(...at(b, hb + 1))) continue
-      const low = cut(...at(a, ha + 1)) || cut(...at(b, hb + 1))
-      const top = low ? ROAD + 0.03 : WALK
-      // Curb: the face up from the street and a lighter top along the edge.
-      if (!low) {
-        quad('curb', [at(a, ha), at(b, hb), at(b, hb), at(a, ha)], 0, [ROAD, ROAD, WALK, WALK])
-        quad('curb', [at(a, ha), at(b, hb), at(b, hb + 0.15), at(a, ha + 0.15)], top)
+  for (const side of [1, -1] as const) {
+    const outer = side > 0 ? prof.outerL : prof.outerR
+    for (const [from, to] of keptSpans(total, cuts.filter((c) => c.side === side))) {
+      const steps = Math.max(1, Math.ceil((to - from) / SLAB))
+      let i = 0
+      let last: { x: number; z: number; sx: number; sz: number; half: number; outer: number; walk: number; top: number; along: number } | null = null
+      for (let s = 0; s <= steps; s++) {
+        const along = from + ((to - from) * s) / steps
+        while (i + 2 < n && line.along[i + 1] < along) i++
+        const t = Math.max(0, Math.min(1, (along - line.along[i]) / (line.along[i + 1] - line.along[i] || 1)))
+        const mix = (a: number, b: number) => a + (b - a) * t
+        const [ax, az] = normal(i), [bx, bz] = normal(i + 1)
+        const nx = mix(ax, bx) * side, nz = mix(az, bz) * side, len = Math.hypot(nx, nz) || 1
+        const half = mix(prof.half[i], prof.half[i + 1]), out = mix(outer[i], outer[i + 1])
+        const x = mix(prof.pts[i * 2], prof.pts[i * 2 + 2]), z = mix(prof.pts[i * 2 + 1], prof.pts[i * 2 + 3])
+        let low = 0
+        for (const g of gaps) {
+          if (g.full) continue
+          const d = Math.hypot(g.x - x - (nx / len) * half, g.z - z - (nz / len) * half)
+          low = Math.max(low, 1 - Math.min(1, Math.max(0, (d - g.r) / RAMP)))
+        }
+        const here = { x, z, sx: nx / len, sz: nz / len, half, outer: out, walk: apronStreet ? Math.min(out, half + CURB_WALK) : out, top: WALK + (ROAD + 0.03 - WALK) * low, along }
+        if (last && last.outer > last.half && out > half) slab(quad, last, here, apronStreet)
+        last = here
       }
-      const walkA = apronStreet ? Math.min(outer[i], ha + CURB_WALK) : outer[i]
-      const walkB = apronStreet ? Math.min(outer[i + 1], hb + CURB_WALK) : outer[i + 1]
-      const e = low ? 0 : 0.15
-      quad('walk', [at(a, ha + e), at(b, hb + e), at(b, walkB), at(a, walkA)], top)
-      if (apronStreet && outer[i] > walkA + 0.1 && outer[i + 1] > walkB + 0.1) quad('apron', [at(a, walkA), at(b, walkB), at(b, outer[i + 1]), at(a, outer[i])], top)
-      // The walk's outer edge steps down to the ground (inside the wall where it meets a building).
-      quad('curb', [at(a, outer[i]), at(b, outer[i + 1]), at(b, outer[i + 1]), at(a, outer[i])], 0, [top, top, -0.05, -0.05])
     }
   }
+}
+
+interface SlabRow { x: number; z: number; sx: number; sz: number; half: number; outer: number; walk: number; top: number; along: number }
+
+function slab(quad: Quad, a: SlabRow, b: SlabRow, apronStreet: boolean): void {
+  const at = (f: SlabRow, off: number): [number, number] => [f.x + f.sx * off, f.z + f.sz * off]
+  const tops = [a.top, b.top, b.top, a.top], along = [a.along, b.along, b.along, a.along]
+  const inner = CURB_TOP - 0.01
+  quad('walk', [at(a, a.half + inner), at(b, b.half + inner), at(b, b.walk), at(a, a.walk)], 0, tops, along)
+  if (apronStreet && a.outer > a.walk + 0.1 && b.outer > b.walk + 0.1) quad('apron', [at(a, a.walk), at(b, b.walk), at(b, b.outer), at(a, a.outer)], 0, tops, along)
+  // The walk's outer edge steps down to the ground (inside the wall where it meets a building).
+  quad('curb', [at(a, a.outer), at(b, b.outer), at(b, b.outer), at(a, a.outer)], 0, [a.top, b.top, -0.05, -0.05])
+}
+
+/** The slab in the crook of a downtown corner: from the curb's curve out to where the two sidewalks' far edges meet. */
+function cornerPads(profiles: ReturnType<typeof townProfiles>, live: ReadonlySet<RoadData>, arcs: ReturnType<typeof arcsByRoad>, quad: Quad): void {
+  const seen = new Set<unknown>()
+  const reach = (road: RoadData, x: number, z: number): number => {
+    const prof = profiles.get(road)
+    if (!prof) return 0
+    const line = edgeLine(prof.pts)
+    const { at, side } = projectOn(line, x, z)
+    let i = 0
+    while (i + 1 < line.along.length && line.along[i + 1] <= at) i++
+    const outer = side > 0 ? prof.outerL : prof.outerR
+    let best = 0
+    for (let k = Math.max(0, i - 2); k <= Math.min(outer.length - 1, i + 3); k++) best = Math.max(best, outer[k] - prof.half[k])
+    return best
+  }
+  for (const uses of arcs.values()) {
+    for (const { arc } of uses) {
+      if (seen.has(arc) || !live.has(arc.a.road) || !live.has(arc.b.road) || arc.a.road.k > 1 || arc.b.road.k > 1) continue
+      seen.add(arc)
+      const p = arc.pts, n = p.length / 2
+      const ta: [number, number] = [p[0], p[1]], tb: [number, number] = [p[n * 2 - 2], p[n * 2 - 1]]
+      const wa = reach(arc.a.road, ...ta), wb = reach(arc.b.road, ...tb)
+      if (wa < 0.6 && wb < 0.6) continue
+      const [ox, oz] = arc.centre
+      const out = (x: number, z: number, d: number): [number, number] => {
+        const len = Math.hypot(ox - x, oz - z) || 1
+        return [x + ((ox - x) / len) * d, z + ((oz - z) / len) * d]
+      }
+      const w = { a: Math.max(0.6, wa), b: Math.max(0.6, wb) }
+      const far = [out(...ta, w.a), out(...tb, w.b)]
+      const x = meet(far[0], [arc.a.dx, arc.a.dz], far[1], [arc.b.dx, arc.b.dz])
+      if (!x || Math.hypot(x[0] - arc.corner[0], x[1] - arc.corner[1]) > 14) continue
+      const lay = (c: [number, number][]) => quad('walk', c, WALK, undefined, null)
+      for (let i = 0; i + 1 < n; i++) {
+        const a = out(p[i * 2], p[i * 2 + 1], CURB_TOP - 0.01), b = out(p[i * 2 + 2], p[i * 2 + 3], CURB_TOP - 0.01)
+        lay([a, b, x, x])
+      }
+      lay([out(...ta, CURB_TOP - 0.01), x, far[0], far[0]])
+      lay([out(...tb, CURB_TOP - 0.01), far[1], x, x])
+      for (const end of far) quad('curb', [end, x, x, end], 0, [WALK, WALK, -0.05, -0.05], null)
+    }
+  }
+}
+
+/** Where the line through `p` along `u` crosses the one through `q` along `v`. */
+function meet(p: readonly number[], u: readonly number[], q: readonly number[], v: readonly number[]): [number, number] | null {
+  const det = u[0] * v[1] - u[1] * v[0]
+  if (Math.abs(det) < 0.15) return null
+  const t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / det
+  return [p[0] + u[0] * t, p[1] + u[1] * t]
 }

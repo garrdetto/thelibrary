@@ -18,9 +18,11 @@ import type { Physics } from '../../foxlake/fp/physics/Physics'
 import type { TownGfx } from '../../foxlake/town/TownGfx'
 import type { RegionCuller } from '../../foxlake/core/RegionCuller'
 import type { TelloLand } from '../region'
-import { GroundStream } from './Ground'
+import { buildCurbs } from './Curbs'
+import { GroundStream, VergeStrips } from './Ground'
 import { Water, WATER_CHUNK } from './Water'
-import { bridgeSolids, buildBridges, buildRoads, releaseVertices } from './Roads'
+import { Floor } from './Floor'
+import { bridgeSolids, buildBridges, buildRoads, type LawnQuad, releaseVertices } from './Roads'
 import { buildStreetPaint } from './StreetPaint'
 import { BUILDING_CELL, buildBuildings, type ApartBuilding } from './Buildings'
 import { buildBarricades } from './Barricades'
@@ -37,6 +39,7 @@ import { KIT_URL, ModelKit } from './Kit'
 import { roadIndex, roadNameAt } from '../town/Routes'
 import { shiftedPhysics, type Shift, type StaticSink } from './Sink'
 import { Forest, PLANT_RADIUS } from './Forest'
+import { Horizon } from './Horizon'
 
 const NAME_CELL = 64
 const WALL_HEIGHT = 30
@@ -70,6 +73,7 @@ export class Montello {
   private falls: Falls | null = null
   private forest: Forest | null = null
   private ground: GroundStream | null = null
+  private readonly horizon: Horizon
   private readonly nameIndex: Map<number, number[]>
   private lotHouses = new Map<number, ApartBuilding>()
   private readonly cleared = new Set<number>()
@@ -80,10 +84,12 @@ export class Montello {
     this.root.scaling.set(1, 1, -1)
     this.root.computeWorldMatrix(true)
     this.sink = shiftedPhysics(s.physics, s.shift)
+    this.horizon = new Horizon(s.host.ctx.scene, land)
     this.nameIndex = roadIndex(land.doc.roads, NAME_CELL)
   }
 
   private solidsBuilt = false
+  private groundReach = 1000
   /** How the last `build` was cut up: slices run and the longest one (ms of work in one frame). */
   readonly buildStats = { slices: 0, longestMs: 0, longest: '' }
 
@@ -120,12 +126,24 @@ export class Montello {
       (mesh, x, z, radius) => s.culler.addGroup([mesh], x, z, radius),
       (mesh) => s.culler.remove([mesh]),
     )
+    this.ground.reach = this.groundReach
     await this.ground.prime(land.toSceneX(start.x), land.toSceneZ(start.z), GROUND_PRIME, () => pace())
     await pace('buildGround')
     this.water = new Water(s.host.ctx, land)
     await pace('water')
-    const roads = [...(await buildRoads(scene, land, () => pace())), ...(await buildStreetPaint(scene, land, () => pace()))]
+    const verges = new VergeStrips(land), floor = new Floor(land)
+    const lawn: LawnQuad = (c, ys) => {
+      verges.quad(c, ys)
+      floor.quad(c, ys)
+    }
+    const roads = [...(await buildRoads(scene, land, () => pace(), lawn, floor)), ...(await buildStreetPaint(scene, land, () => pace(), floor))]
     await pace('buildRoads')
+    buildCurbs(this.root, s.mats, land, lawn, floor)
+    await pace('buildCurbs')
+    floor.finish(this.sink)
+    await pace('floor')
+    roads.push(...verges.meshes(scene, this.ground.material))
+    await pace('buildCurbs')
     const bridges = buildBridges(scene, land, (mesh) => s.gfx.addCaster(mesh))
     for (const b of bridgeSolids(land)) this.sink.addStaticBox({ cx: b.x, cy: b.y, cz: -b.z, hx: b.across, hy: b.up, hz: b.along, rotY: Math.atan2(Math.sin(b.heading), -Math.cos(b.heading)) })
     progress(0.4, 'Raising the town…')
@@ -168,6 +186,13 @@ export class Montello {
     }
   }
 
+  /** How far the town is drawn in full, its woods are planted, and the country beyond goes on (the detail level). */
+  setReach(full: number, woods: number, far: number): void {
+    this.groundReach = full + 140
+    if (this.ground) this.ground.reach = this.groundReach
+    this.horizon.setReach(Math.min(full, woods) - 25, far)
+  }
+
   /** Hands the town's static meshes to the culler (call once the builders have frozen them). */
   ready(): void {
     const still = this.root.getChildMeshes(false).filter((m) => m.isWorldMatrixFrozen)
@@ -180,6 +205,7 @@ export class Montello {
     const at = focus ?? this.s.host.driving?.position ?? this.s.host.player
     this.forest?.update(dt, at.x, at.z)
     this.ground?.update(dt, at.x, at.z)
+    if (this.ground) this.horizon.update(dt, at.x, at.z)
     this.water?.update(dt, this.s.host.lighting)
     this.junction?.update(dt)
     this.falls?.update(dt)

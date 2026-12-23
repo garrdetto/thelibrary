@@ -13,7 +13,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ChunkedBuilders, hexRGB, type MeshBuilder } from '../../foxlake/fp/core/Geo'
 import type { Mats } from '../../foxlake/fp/core/Tex'
 import { DOWNTOWN_BOX, DOWNTOWN_STREETS } from '../data/Downtown'
-import { halfAt, isMainLeg, townProfiles } from '../data/Streets'
+import { CURB, halfAt, isMainLeg, townProfiles } from '../data/Streets'
 import type { TelloLand } from '../region'
 import { lightCut } from './EditedFeatures'
 import type { StaticSink } from './Sink'
@@ -21,6 +21,8 @@ import { SignAtlas } from './SignAtlas'
 
 const POST_STEP = 19
 const POLE_H = 4.1
+/** The sidewalk's top over the ground (`StreetPaint.ts`). */
+const WALK_TOP = 0.06 + CURB
 const BANNER = { text: 'MONTELLO', board: 0x9cc6e6, ink: 0x163a66 }
 
 export interface DressingStats { posts: number; tower: boolean }
@@ -106,7 +108,7 @@ export function lampSpots(land: TelloLand): { x: number; y: number; z: number; o
         // Where two carriageways run side by side (Main Street's north end), keep off the other one.
         if (land.doc.roads.some((r) => r !== road && (DOWNTOWN_STREETS.includes(r.n) || r.n === 'State Highway 23') && nearRoad([r.p], x, z, halfAt(profiles, r, x, z) + 0.6))) continue
         // Town frame: z flips. The arm reaches out over the street (back toward the centre line).
-        out.push({ x, y: land.heightAt(x, z), z: -z, out: { x: -nx, z: nz } })
+        out.push({ x, y: land.heightAt(x, z) + WALK_TOP, z: -z, out: { x: -nx, z: nz } })
       }
     }
   }

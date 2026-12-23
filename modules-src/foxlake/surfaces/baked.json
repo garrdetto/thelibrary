@@ -1,0 +1,134 @@
+{
+ "forest-floor": {
+  "metres": 2,
+  "average": [
+   0.24435,
+   0.17164,
+   0.10857
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/forest-floor/1024/albedo.avif?v=daa654afb821",
+    "detail": "/textures/lifesim/forest-floor/1024/detail.avif?v=50467c24274e"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/forest-floor/2048/albedo.avif?v=73ddf22934f9",
+    "detail": "/textures/lifesim/forest-floor/2048/detail.avif?v=5143050d7536"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/forest-floor/4096/albedo.avif?v=a09d5991be8c",
+    "detail": "/textures/lifesim/forest-floor/4096/detail.avif?v=dd91009b4593"
+   }
+  }
+ },
+ "broomed-concrete": {
+  "metres": 2,
+  "average": [
+   0.41976,
+   0.39977,
+   0.36479
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/broomed-concrete/1024/albedo.avif?v=46b26e0584ff",
+    "detail": "/textures/lifesim/broomed-concrete/1024/detail.avif?v=71848fd83f2e"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/broomed-concrete/2048/albedo.avif?v=1988262c524f",
+    "detail": "/textures/lifesim/broomed-concrete/2048/detail.avif?v=d8f8ac8d9bf6"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/broomed-concrete/4096/albedo.avif?v=9461deda7ea5",
+    "detail": "/textures/lifesim/broomed-concrete/4096/detail.avif?v=566bcc819472"
+   }
+  }
+ },
+ "granite": {
+  "metres": 4,
+  "average": [
+   0.12177,
+   0.05886,
+   0.02806
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/granite/1024/albedo.avif?v=54b58e5d0b78",
+    "detail": "/textures/lifesim/granite/1024/detail.avif?v=d1425c6a0e68"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/granite/2048/albedo.avif?v=699df09e0670",
+    "detail": "/textures/lifesim/granite/2048/detail.avif?v=bcac0007afea"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/granite/4096/albedo.avif?v=7d39e15604a9",
+    "detail": "/textures/lifesim/granite/4096/detail.avif?v=76ce8ae95878"
+   }
+  }
+ },
+ "bark-oak": {
+  "metres": 1.6,
+  "average": [
+   0.1618,
+   0.13093,
+   0.09857
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/bark-oak/1024/albedo.avif?v=be1f276b72ca",
+    "detail": "/textures/lifesim/bark-oak/1024/detail.avif?v=530774084d0c"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/bark-oak/2048/albedo.avif?v=989ae4235f5f",
+    "detail": "/textures/lifesim/bark-oak/2048/detail.avif?v=2aa048f45d28"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/bark-oak/4096/albedo.avif?v=86bb10504512",
+    "detail": "/textures/lifesim/bark-oak/4096/detail.avif?v=846afe0996cc"
+   }
+  }
+ },
+ "bark-pine": {
+  "metres": 1.6,
+  "average": [
+   0.20903,
+   0.13936,
+   0.09755
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/bark-pine/1024/albedo.avif?v=2d5744a514c8",
+    "detail": "/textures/lifesim/bark-pine/1024/detail.avif?v=879d80b7c6c0"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/bark-pine/2048/albedo.avif?v=9233e069beff",
+    "detail": "/textures/lifesim/bark-pine/2048/detail.avif?v=28b0c8ce9362"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/bark-pine/4096/albedo.avif?v=f886bbe75574",
+    "detail": "/textures/lifesim/bark-pine/4096/detail.avif?v=41868c1f8868"
+   }
+  }
+ },
+ "bark-birch": {
+  "metres": 1.6,
+  "average": [
+   0.60498,
+   0.57202,
+   0.5131
+  ],
+  "tiers": {
+   "1024": {
+    "albedo": "/textures/lifesim/bark-birch/1024/albedo.avif?v=978be0994bd7",
+    "detail": "/textures/lifesim/bark-birch/1024/detail.avif?v=ef5b7631a718"
+   },
+   "2048": {
+    "albedo": "/textures/lifesim/bark-birch/2048/albedo.avif?v=b66ee5b12dc7",
+    "detail": "/textures/lifesim/bark-birch/2048/detail.avif?v=b930a0a7dc92"
+   },
+   "4096": {
+    "albedo": "/textures/lifesim/bark-birch/4096/albedo.avif?v=70e88fcb10bb",
+    "detail": "/textures/lifesim/bark-birch/4096/detail.avif?v=1e379bee9d4f"
+   }
+  }
+ }
+}

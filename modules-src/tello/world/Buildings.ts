@@ -21,7 +21,7 @@ import { ROOF, type BuildingData } from '../data/MapData'
 import type { TelloLand } from '../region'
 import { triangulate } from './Poly'
 import { dressedWalls, knownFronts } from '../data/Downtown'
-import { dressOpenings, dressRoof, frontEdge, type HouseBuilders } from './HouseDetails'
+import { dressOpenings, dressRoof, frontEdge, paneColor, type HouseBuilders } from './HouseDetails'
 import { blockedBuildings } from './Clearance'
 import { KIT_URL, ModelKit } from './Kit'
 
@@ -135,10 +135,10 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
     shingles: mats.textured('roof-shingles', 'shingles', { vcolor: true }),
     tin: mats.textured('t-roof-tin', 'metal', { vcolor: true, tile: 1.4, metal: 0.4, gloss: 0.45 }),
     flat: mats.textured('roof-flat', 'roofFlat'),
-    foundation: mats.textured('foundation', 'concrete', { color: 0x9c9890, tile: 1.5 }),
+    foundation: mats.textured('tello-foundation', 'concrete', { color: 0xdcdad4, tile: 1.5 }),
     door: mats.textured('door', 'planks', { color: 0x6b4a2e, tile: 1 }),
     garage: mats.textured('garage', 'garage', { color: 0xf0eee8 }),
-    glass: mats.glass('glass-house', 0xa9c3d1, 0.38),
+    glass: mats.plain('tello-window', { vcolor: true, gloss: 0.95, keepGloss: true }),
     lit: mats.plain('t-window-lit', { color: 0x38424b, gloss: 0.8, keepGloss: true, emissive: 0xffc98a, emissiveIntensity: 0 }),
     store: mats.facade('store'),
     stucco: mats.textured('tello-stucco', 'stucco', { vcolor: true }),
@@ -236,9 +236,9 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
         const front = frontEdge(edges, land)
         const trimmed = get(M.paint, true, false)
         if (b.k === 'house') cornerBoards(trimmed, edges, floor, roofs, wall === get(M.siding, true) || wall === get(M.boards, true))
-        houseParts = { paint: trimmed, glass: get(M.glass, false, false), lit: get(M.lit, false, false), garage: get(M.garage, false, false), foundation: get(M.foundation, false, false), shingle: get(M.shingles, true, false), brick: get(M.brick, true, false), wall }
+        houseParts = { paint: trimmed, glass: get(M.glass, true, false), lit: get(M.lit, false, false), garage: get(M.garage, false, false), foundation: get(M.foundation, false, false), shingle: get(M.shingles, true, false), brick: get(M.brick, true, false), wall }
         houseFront = front
-      } else if (b.k !== 'industrial') openings(b, edges, floor, roofs, land, get(M.paint, true, false), get(M.glass, false, false), get(M.lit, false, false), get(b.k === 'house' ? M.door : M.garage, false, false))
+      } else if (b.k !== 'industrial') openings(b, edges, floor, roofs, land, get(M.paint, true, false), get(M.glass, true, false), get(M.lit, false, false), get(b.k === 'house' ? M.door : M.garage, false, false))
     }
     // Roofs.
     const tin = b.k === 'industrial' || (b.k === 'shed' && rand(b.s, 2) >= 0.5)
@@ -509,7 +509,7 @@ function openings(b: BuildingData, edges: Edge[], floor: number, roofs: Roof[], 
         const tall = Math.min(1.25, wallH - (y - floor) - 0.25)
         if (tall < 0.6) continue
         quad(trim, e, mid - w - 0.08, mid + w + 0.08, y - 0.08, y + tall + 0.08, 0.03, TRIM)
-        quad(rand(b.s, i * 31 + k * 7 + s) < 0.3 ? lit : glass, e, mid - w, mid + w, y, y + tall, 0.08)
+        quad(rand(b.s, i * 31 + k * 7 + s) < 0.3 ? lit : glass, e, mid - w, mid + w, y, y + tall, 0.08, paneColor(b.s, i * 31 + k * 7 + s))
       }
     }
   }

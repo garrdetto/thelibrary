@@ -40,7 +40,7 @@ export function placeMats(mats: Mats): PlaceMats {
     paint: mats.plain('h-paint', { vcolor: true, gloss: 0.22 }),
     glass: mats.glass('glass-house', 0xa9c3d1, 0.38),
     lit,
-    foundation: mats.textured('foundation', 'concrete', { color: 0x9c9890, tile: 1.5 }),
+    foundation: mats.textured('tello-foundation', 'concrete', { color: 0xdcdad4, tile: 1.5 }),
     garage: mats.textured('garage', 'garage', { color: 0xf0eee8 }),
     dirt: mats.plain('tello-field-dirt', { color: 0xa88a62, gloss: 0 }),
   }

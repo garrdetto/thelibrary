@@ -27,6 +27,7 @@ import type { ControlRow } from '../../rackreel/ui/Controls'
 import { setHostRoot, setRenderer } from '../fp/core/Geo'
 import { Mats, setAnisotropy } from '../fp/core/Tex'
 import { Assets } from '../fp/core/Assets'
+import { usePhotoSurfaces, type PhotoSurfaces } from '../surfaces/PhotoSurfaces'
 import { Physics } from '../fp/physics/Physics'
 import { VehicleModels } from '../fp/physics/VehicleModels'
 import { Houses } from '../fp/world/Houses'
@@ -50,6 +51,8 @@ import { TownHud } from './TownHud'
 import { Wading } from './Wading'
 import { RegionCuller } from '../core/RegionCuller'
 import { DETAIL, loadDetail, saveDetail } from '../core/Detail'
+import { Supersample } from '../core/Supersample'
+import { useEvenHaze } from '../surfaces/Haze'
 import type { DetailLevel } from '../core/Detail'
 import type { DetailSwitch } from '../../rackreel/ui/PauseMenu'
 import { CasinoHost } from '../casino/CasinoHost'
@@ -163,9 +166,10 @@ export class FoxLakeTown implements GameExtension {
   private buildSeq = 0
   private readonly culler = new RegionCuller(CULL_REACH)
   private level: DetailLevel = loadDetail()
+  private supersample: Supersample | null = null
   /** The Esc menu's High detail switch (Standard is everyone's default; see `core/Detail.ts`). */
   readonly detail: DetailSwitch = {
-    high: () => this.level === 'high',
+    high: () => this.level !== 'standard',
     setHigh: (on) => {
       this.level = on ? 'high' : 'standard'
       saveDetail(this.level)
@@ -173,6 +177,8 @@ export class FoxLakeTown implements GameExtension {
     },
     note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges and sun shadows, farther, with more grass, trees and glow.',
   }
+  /** The photographed surfaces every wall, roof, road and lawn is laid with. */
+  surfaces: PhotoSurfaces | null = null
   private readonly casino = new CasinoHost()
   private casinoMounted = false
   /** The developer panel and the spawned vehicles anyone can drive (dev/). */
@@ -208,12 +214,14 @@ export class FoxLakeTown implements GameExtension {
 
   async build(host: GameHost): Promise<void> {
     this.host = host
+    useEvenHaze()
     const land = this.land
     const { scene } = host.ctx
     this.gfx = new TownGfx(scene, (mesh, add) => (add ? host.addCaster(mesh) : host.removeCaster(mesh)))
     this.culler.attach(scene)
     setRenderer(this.gfx)
-    setAnisotropy(8)
+    setAnisotropy(DETAIL[this.level].anisotropy)
+    this.surfaces = usePhotoSurfaces(scene, DETAIL[this.level].surfaces, DETAIL[this.level].anisotropy)
     this.root = new TransformNode('fox-lake-town', scene)
     this.root.position.set(TOWN_OFFSET.x, TOWN_OFFSET.y, TOWN_OFFSET.z)
     this.root.scaling.set(1, 1, -1)
@@ -249,7 +257,14 @@ export class FoxLakeTown implements GameExtension {
     if (!host) return
     const d = DETAIL[this.level]
     host.ctx.resolution.setCap(d.lines)
+    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned)
+    this.supersample.set(d.supersample ? d.lines : 0)
+    this.surfaces?.setTier(d.surfaces, d.anisotropy)
     this.culler.setReach(d.cullReach)
+    this.montello.setReach(d.cullReach, d.treeOut, d.horizon)
+    host.ctx.camera.maxZ = d.horizon + 800
+    // WebGL's depth buffer has no precision to spare for the first centimetres: distant windows sink into their walls.
+    if (host.ctx.backend !== 'webgpu') host.ctx.camera.minZ = 0.1
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
@@ -550,6 +565,11 @@ export class FoxLakeTown implements GameExtension {
     this.dev?.update(dt, night)
     this.mats.setNight(night)
     this.gfx.update(night, this.host.clock.sky.glow)
+    // Lighting has just set the lake country's haze; by day the town's air is clearer.
+    const { scene } = this.host.ctx
+    scene.fogDensity *= DETAIL[this.level].haze + (1 - DETAIL[this.level].haze) * night
+    // The sky is drawn in linear light and materials take their fog in screen light: hand it over in theirs, so far land meets the sky.
+    scene.fogColor.copyFrom(this.host.lighting.fogColor).toGammaSpaceToRef(scene.fogColor)
     const focus = this.townFocus()
     this.houses.update(dt, focus)
     this.neighbors.update(dt, night, focus)

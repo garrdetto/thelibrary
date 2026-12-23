@@ -202,7 +202,8 @@ function head(kit: Kit, x: number, y: number, mz: number, face: [number, number]
   const lens = kit.chunks.get(x, z, kit.M.lens, { colors: true, cast: false })
   for (const b of [body, plate, lens]) b.transform(frame)
   body.box(-W / 2, -H / 2, -0.3, W / 2, H / 2, 0)
-  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.34, W / 2 + 0.16, H / 2 + 0.16, -0.31, { color: hexRGB(0xe8c21a) })
+  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.34, W / 2 + 0.16, H / 2 + 0.16, -0.32, { color: hexRGB(0x101113) })
+  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.32, W / 2 + 0.16, H / 2 + 0.16, -0.31, { color: hexRGB(0xe8c21a) })
   plate.box(-W / 2 - 0.11, -H / 2 - 0.11, -0.31, W / 2 + 0.11, H / 2 + 0.11, -0.3, { color: hexRGB(0x101113) })
   for (let i = 0; i < sections; i++) {
     const [cx, cy] = at(i)

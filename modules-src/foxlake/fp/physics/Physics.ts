@@ -226,6 +226,13 @@ export class Physics {
     this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, cols, { x: size, y: 1, z: size }).setFriction(1.0).setCollisionGroups(MASK.ground), body);
   }
 
+  /** Fixed ground as triangles (x, y, z per point, wound upwards), such as raised sidewalks; wakes anything parked on it. */
+  addGroundMesh(points: Float32Array, indices: Uint32Array) {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(points, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(1.0).setCollisionGroups(MASK.ground), body);
+    this.world.forEachRigidBody((b) => { if (b.isDynamic() && b.isSleeping()) b.wakeUp(); });
+  }
+
   /** Static solids that might touch a circle of radius `r` around (x, z), on or off. */
   solidsNear(x: number, z: number, r: number, out: Solid[] = []): Solid[] {
     out.length = 0;

@@ -159,6 +159,16 @@ export class TelloLand {
     return deck !== null && deck > g ? deck : g
   }
 
+  /** The town's pavement, sidewalks and curbside lawns once they are built. */
+  floor: { at(x: number, z: number): number | null } | null = null
+
+  /** Where feet come to rest: the pavement or lawn drawn over the ground, or the ground itself. */
+  standAt(x: number, z: number): number {
+    const ground = this.heightAt(x, z)
+    const over = this.floor?.at(x, z) ?? null
+    return over !== null && over > ground ? over : ground
+  }
+
   /** The water surface at (x, z), or null on dry land. */
   waterAt(x: number, z: number): number | null {
     const n = this.side
@@ -292,7 +302,7 @@ export class TelloLand {
   outside(): OutsideLand {
     return {
       contains: (x, z, margin) => this.holdsScene(x, z, EDGE_MARGIN + margin) && this.playable(x - this.offset.x, z - this.offset.z, margin),
-      heightAt: (x, z) => (this.holdsScene(x, z) ? this.heightAt(x - this.offset.x, z - this.offset.z) : 0),
+      heightAt: (x, z) => (this.holdsScene(x, z) ? this.standAt(x - this.offset.x, z - this.offset.z) : 0),
       grassAt: (x, z) => this.grassAt(x - this.offset.x, z - this.offset.z),
     }
   }

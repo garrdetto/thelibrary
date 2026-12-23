@@ -1,5 +1,5 @@
 /**
- * Life Sim's two detail levels. Everyone starts on Standard, a lighter picture that runs smoother on most computers;
+ * Life Sim's three detail levels. Everyone starts on Standard, a lighter picture that runs smoother on most computers;
  * High is the full picture. The Esc menu switches between them at once, and the choice is kept on this device.
  *
  * Standard draws at up to 1080 lines instead of 1440, turns town cells and woods off sooner (700 m, still inside the
@@ -10,9 +10,16 @@
  * High is the sharp picture: edges smoothed with 4x multisampling (MSAA) like Home Builder's, grass out to 140 % of its
  * usual reach (about 118 m) with whole clumps drawn 60 % farther before they thin out, and full trees kept to 200 m with low trees out to 820 m, just inside where town cells are
  * switched off, with cascaded sun shadows (soft-edged, on the grass and leaves too) and a stronger sun.
+ *
+ * 4K is High drawn at 2160 lines whatever the screen's size (`Supersample.ts`) with 4096-pixel surfaces, clearer air and
+ * everything drawn farther. It needs a strong graphics card, and is only ever chosen by hand.
  */
 
-export type DetailLevel = 'standard' | 'high'
+import type { PhotoTier } from '../surfaces/PhotoSurfaces'
+
+export type DetailLevel = 'standard' | 'high' | '4k'
+export const DETAIL_LEVELS: readonly DetailLevel[] = ['standard', 'high', '4k']
+export const DETAIL_NAMES: Record<DetailLevel, string> = { standard: 'Standard', high: 'High', '4k': '4K' }
 
 export interface DetailSettings {
   /** Most lines the frame is rendered at. */
@@ -31,25 +38,36 @@ export interface DetailSettings {
   msaa: number
   /** Cascaded sun shadows and the sunlit look that goes with them (`?shadows=off` leaves them out for one visit). */
   shadows: boolean
+  /** Pixels across each photographed surface (asphalt, siding, grass; `surfaces/PhotoSurfaces.ts`), and how sharply they stay in focus at a slant. */
+  surfaces: PhotoTier
+  anisotropy: number
+  /** Draws at `lines` even where the screen has fewer. */
+  supersample: boolean
+  /** Metres the surveyed country goes on past the town (`tello/world/Horizon.ts`). */
+  horizon: number
+  /** How thick the daytime haze is, as a share of the lake country's. */
+  haze: number
   /** Texture size other people's tailored clothes are painted at. */
   crowdCloth: number
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  standard: { lines: 1080, cullReach: 700, grass: 0.7, grassFull: 1, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, crowdCloth: 512 },
-  high: { lines: 1440, cullReach: 860, grass: 1.4, grassFull: 1.6, treeLow: 200, treeOut: 820, bloom: true, msaa: 4, shadows: true, crowdCloth: 1024 },
+  standard: { lines: 1080, cullReach: 700, grass: 0.7, grassFull: 1, treeLow: 80, treeOut: 520, bloom: false, msaa: 1, shadows: false, surfaces: 1024, anisotropy: 8, supersample: false, horizon: 1500, haze: 0.74, crowdCloth: 512 },
+  high: { lines: 1440, cullReach: 860, grass: 1.4, grassFull: 1.6, treeLow: 200, treeOut: 820, bloom: true, msaa: 4, shadows: true, surfaces: 2048, anisotropy: 16, supersample: false, horizon: 2400, haze: 0.46, crowdCloth: 1024 },
+  '4k': { lines: 2160, cullReach: 1400, grass: 1.6, grassFull: 1.9, treeLow: 260, treeOut: 1340, bloom: true, msaa: 4, shadows: true, surfaces: 4096, anisotropy: 16, supersample: true, horizon: 3400, haze: 0.34, crowdCloth: 1024 },
 }
 
 export const DEFAULT_DETAIL: DetailLevel = 'standard'
 const KEY = 'tl-lifesim-detail'
 
-/** The device's saved level; `?detail=high` or `?detail=standard` overrides it for one visit. */
+/** The device's saved level; `?detail=standard`, `high` or `4k` overrides it for one visit. */
 export function loadDetail(search = typeof location === 'undefined' ? '' : location.search): DetailLevel {
   const asked = new URLSearchParams(search).get('detail')
-  if (asked === 'high' || asked === 'standard') return asked
+  const known = (level: string | null) => DETAIL_LEVELS.find((l) => l === level)
+  const visit = known(asked)
+  if (visit) return visit
   try {
-    const saved = localStorage.getItem(KEY)
-    return saved === 'high' ? 'high' : DEFAULT_DETAIL
+    return known(localStorage.getItem(KEY)) ?? DEFAULT_DETAIL
   } catch {
     return DEFAULT_DETAIL
   }
