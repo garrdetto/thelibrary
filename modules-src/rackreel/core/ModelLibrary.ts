@@ -13,8 +13,10 @@ export const MODEL_NAMES = [
   'deer', 'antlers', 'bear', 'utv', 'boat', 'rod', 'rifle', 'treestand', 'cabin', 'quad', 'boxblind',
   'fish-muskie', 'fish-pike', 'fish-walleye', 'fish-smallmouth', 'fish-perch', 'fish-carp', 'bowboat', 'wildman', 'bow',
 ] as const
+/** Models only the standalone lake country plants (`world/LakeFlora.ts`): trees with their `-mid` and `-lo` versions, scanned props and ground plants. */
+export type LakeModelName = `${'fir' | 'maple' | 'oak' | 'birch' | 'rock' | 'log' | 'stump'}-${string}` | 'bracken' | 'turf'
 /** Every model; Fox Lake's `outfitters` building is loaded only by the game that uses it. */
-export type ModelName = typeof MODEL_NAMES[number] | 'outfitters'
+export type ModelName = typeof MODEL_NAMES[number] | 'outfitters' | LakeModelName
 
 export interface ModelPart {
   name: string

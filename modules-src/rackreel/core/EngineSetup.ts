@@ -22,6 +22,7 @@ import { createEngine } from './EngineBoot'
 import { attachResolution } from './Resolution'
 import { createShadowLayers } from './ShadowLayers'
 import { createCascadedShadows } from './CascadedShadows'
+import type { CascadeOptions } from './CascadedShadows'
 import type { ShadowLayers } from './ShadowLayers'
 import { needsRecentre } from './ShadowPolicy'
 import type { Resolution } from './Resolution'
@@ -89,7 +90,7 @@ export interface EngineContext {
  * `reverseDepth`: depth runs from 1 near to 0 far (see `GameOptions.reverseDepth`); the sky shader follows it.
  * `cascaded`: sun shadows from cascaded shadow maps (`CascadedShadows.ts`) instead of the cached two-layer map.
  */
-export async function createEngineSetup(canvas: HTMLCanvasElement, shadowMapSize = SHADOW_MAP_SIZE, reverseDepth = false, cascaded = false): Promise<EngineContext> {
+export async function createEngineSetup(canvas: HTMLCanvasElement, shadowMapSize = SHADOW_MAP_SIZE, reverseDepth = false, cascaded = false, cascades?: CascadeOptions): Promise<EngineContext> {
   const { engine, backend, watchFirstFrame } = await createEngine(canvas)
   engine.enableOfflineSupport = false
   engine.useReverseDepthBuffer = reverseDepth
@@ -152,7 +153,7 @@ export async function createEngineSetup(canvas: HTMLCanvasElement, shadowMapSize
   sky.groundColor = new Color3(0.4, 0.37, 0.29)
   sky.specular = Color3.Black()
 
-  const shadowLayers = cascaded ? createCascadedShadows(scene, sun, shadowMapSize) : createShadowLayers(scene, sun, shadowMapSize)
+  const shadowLayers = cascaded ? createCascadedShadows(scene, sun, shadowMapSize, cascades) : createShadowLayers(scene, sun, shadowMapSize)
   const shadows = shadowLayers.shadows
 
   const pipeline = new DefaultRenderingPipeline('grade', true, scene, [camera])

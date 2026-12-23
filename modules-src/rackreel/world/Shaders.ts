@@ -36,6 +36,22 @@ float vnoise(vec2 p) {
   return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
 }
 float fbm2(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { s += vnoise(p) * a; p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+#ifdef RR_LAKE
+uniform sampler2D skyMap;
+uniform vec3 hazeColor;
+// The scanned sky (scripts/rackreel/sky.mjs): the upper half of the sphere with the sun in the middle column.
+vec3 lakeSky(vec3 d, float disc) {
+  float turn = atan(d.z, d.x) - atan(sunDir.z, sunDir.x);
+  vec2 at = vec2(0.5 + turn / 6.2831853, 1.0 - asin(clamp(d.y, 0.0, 1.0)) / 1.5707963);
+  vec3 day = pow(textureLod(skyMap, at, 0.0).rgb, vec3(2.2)) * 3.0;
+  float low = 1.0 - smoothstep(0.0, 0.26, d.y);
+  day = mix(day, hazeColor * 1.25, low * low * 0.8);
+  float sun = max(dot(d, sunDir), 0.0);
+  day += vec3(1.0, 0.9, 0.74) * (smoothstep(0.99994, 0.999985, sun) * 60.0 * disc + pow(sun, 900.0) * 1.6 + pow(sun, 48.0) * 0.22) * smoothstep(-0.03, 0.02, sunDir.y);
+  day = mix(day, day * vec3(0.95, 0.56, 0.4) + vec3(0.9, 0.34, 0.12) * low * 0.35 * pow(max(dot(normalize(d.xz + 1e-4), normalize(sunDir.xz + 1e-4)), 0.0), 2.0), glow);
+  return mix(day, skyColor(d), night);
+}
+#endif
 `
 
 Effect.ShadersStore.rrSkyVertexShader = /* glsl */ `
@@ -61,8 +77,13 @@ uniform float time;
 ${skyFunctions}
 void main() {
   vec3 d = normalize(vDir);
+#ifdef RR_LAKE
+  vec3 col = lakeSky(d, 1.0);
+  if (d.y > 0.0 && night > 0.01) {
+#else
   vec3 col = skyColor(d);
   if (d.y > 0.0) {
+#endif
     vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 95.0;
     vec2 cell = floor(sp);
     float h = hash12(cell);
@@ -93,6 +114,9 @@ void main() {
     cloud = mix(cloud, vec3(1.0, 0.55, 0.35) * (1.1 - shade * 0.5), glow * 0.55);
     vec3 nightCloud = vec3(0.05, 0.06, 0.085) + vec3(0.12, 0.13, 0.16) * pow(max(dot(d, moonDir), 0.0), 4.0) * (1.0 - shade);
     cloud = mix(cloud, nightCloud, night);
+#ifdef RR_LAKE
+    c *= night;
+#endif
     col = mix(col, cloud, c * smoothstep(0.0, 0.18, d.y) * 0.85);
   }
   gl_FragColor = vec4(col, 1.0);
@@ -104,10 +128,16 @@ attribute vec3 position;
 uniform mat4 world;
 uniform mat4 viewProjection;
 varying vec3 vWorld;
+#ifdef RR_LAKE
+varying vec4 vClip;
+#endif
 void main() {
   vec4 w = world * vec4(position, 1.0);
   vWorld = w.xyz;
   gl_Position = viewProjection * w;
+#ifdef RR_LAKE
+  vClip = gl_Position;
+#endif
 }`
 
 Effect.ShadersStore.rrWaterFragmentShader = /* glsl */ `
@@ -129,6 +159,9 @@ uniform float pierHalf;
 uniform vec3 hullCenter;
 uniform float hullYaw;
 uniform float hullVisible;
+uniform sampler2D mirrorMap;
+uniform float mirrorOn;
+varying vec4 vClip;
 #endif
 ${skyFunctions}
 vec2 waveGrad(vec2 p) {
@@ -167,12 +200,16 @@ void main() {
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
 #ifdef RR_LAKE
-  // Reproject the sky's broad cloud layer without another scene render.
-  vec2 cloudUV = R.xz / (R.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
-  float cloudBase = 0.5 * vnoise(cloudUV) + 0.25 * vnoise(cloudUV * 2.03 + 17.1) + 0.11;
-  float cover = smoothstep(0.46, 0.74, cloudBase) * smoothstep(0.0, 0.18, R.y);
-  vec3 cloudTint = mix(vec3(0.76, 0.78, 0.81), vec3(0.96, 0.56, 0.36), glow);
-  vec3 refl = mix(skyColor(R), mix(cloudTint, vec3(0.06, 0.07, 0.10), night), cover * 0.72);
+  vec3 refl = lakeSky(R, 0.0);
+  // The wooded far shore, where the ray leaves low over the water.
+  float shoreLine = 0.085 + 0.03 * vnoise(vec2(atan(R.z, R.x) * 21.0, 3.0)) + 0.018 * vnoise(vec2(atan(R.z, R.x) * 95.0, 9.0));
+  vec3 shoreTint = mix(vec3(0.05, 0.058, 0.026), hazeColor, 0.22) * mix(1.0, 0.1, night);
+  refl = mix(shoreTint, refl, smoothstep(shoreLine - 0.02, shoreLine + 0.025, R.y));
+  if (mirrorOn > 0.5) {
+    vec2 screen = vClip.xy / vClip.w * 0.5 + 0.5;
+    screen += vec2(g.x, abs(g.y) + 0.35 * abs(g.x)) * vec2(0.55, 0.9) * mix(1.0, 0.45, smoothstep(6.0, 90.0, dist));
+    refl = textureLod(mirrorMap, clamp(screen, 0.002, 0.998), 0.0).rgb;
+  }
   // Longer paths through tannin-stained water absorb red first.
   float pathLength = depth / sqrt(0.44 + 0.56 * V.y * V.y);
   vec3 transmission = exp(vec3(-0.93, -0.52, -0.42) * pathLength);
@@ -230,7 +267,11 @@ void main() {
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   float f = 1.0 - exp(-pow(fogDensity * dist, 2.0));
+#ifdef RR_LAKE
+  col = mix(col, hazeColor, f);
+#else
   col = mix(col, fogColor, f);
+#endif
   gl_FragColor = vec4(col, alpha);
 }`
 
@@ -283,6 +324,23 @@ fn fbm2(q: vec2f) -> f32 {
   }
   return s;
 }
+#ifdef RR_LAKE
+var skyMapSampler: sampler;
+var skyMap: texture_2d<f32>;
+uniform hazeColor: vec3f;
+// The scanned sky (scripts/rackreel/sky.mjs): the upper half of the sphere with the sun in the middle column.
+fn lakeSky(d: vec3f, disc: f32) -> vec3f {
+  let turn = atan2(d.z, d.x) - atan2(uniforms.sunDir.z, uniforms.sunDir.x);
+  let at = vec2f(0.5 + turn / 6.2831853, 1.0 - asin(clamp(d.y, 0.0, 1.0)) / 1.5707963);
+  var day = pow(textureSampleLevel(skyMap, skyMapSampler, at, 0.0).rgb, vec3f(2.2)) * 3.0;
+  let low = 1.0 - smoothstep(0.0, 0.26, d.y);
+  day = mix(day, uniforms.hazeColor * 1.25, low * low * 0.8);
+  let sun = max(dot(d, uniforms.sunDir), 0.0);
+  day += vec3f(1.0, 0.9, 0.74) * (smoothstep(0.99994, 0.999985, sun) * 60.0 * disc + pow(sun, 900.0) * 1.6 + pow(sun, 48.0) * 0.22) * smoothstep(-0.03, 0.02, uniforms.sunDir.y);
+  day = mix(day, day * vec3f(0.95, 0.56, 0.4) + vec3f(0.9, 0.34, 0.12) * low * 0.35 * pow(max(dot(normalize(d.xz + 1e-4), normalize(uniforms.sunDir.xz + 1e-4)), 0.0), 2.0), uniforms.glow);
+  return mix(day, skyColor(d), uniforms.night);
+}
+#endif
 `
 
 ShaderStore.ShadersStoreWGSL.rrSkyVertexShader = /* wgsl */ `
@@ -307,8 +365,14 @@ ${skyFunctionsWgsl}
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
   let d = normalize(fragmentInputs.vDir);
+#ifdef RR_LAKE
+  var col = lakeSky(d, 1.0);
+  let overhead = d.y > 0.0 && uniforms.night > 0.01;
+#else
   var col = skyColor(d);
-  if (d.y > 0.0) {
+  let overhead = d.y > 0.0;
+#endif
+  if (overhead) {
     let sp = vec2f(atan2(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 95.0;
     let cell = floor(sp);
     let h = hash12(cell);
@@ -327,7 +391,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Shade along the projected sun direction using the same density field.
     let density = fbm2(uv);
     let facing = vnoise(uv + uniforms.sunDir.xz * 0.19);
-    let c = smoothstep(0.46, 0.74, density);
+    let c = smoothstep(0.46, 0.74, density) * uniforms.night;
     let shade = clamp(0.42 + 0.85 * (facing - density) + 0.65 * (density - 0.48), 0.0, 1.0);
 #else
     let c = smoothstep(0.5, 0.85, fbm2(uv));
@@ -349,11 +413,17 @@ attribute position: vec3f;
 uniform world: mat4x4f;
 uniform viewProjection: mat4x4f;
 varying vWorld: vec3f;
+#ifdef RR_LAKE
+varying vClip: vec4f;
+#endif
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
   let w = uniforms.world * vec4f(vertexInputs.position, 1.0);
   vertexOutputs.vWorld = w.xyz;
   vertexOutputs.position = uniforms.viewProjection * w;
+#ifdef RR_LAKE
+  vertexOutputs.vClip = uniforms.viewProjection * w;
+#endif
 }`
 
 ShaderStore.ShadersStoreWGSL.rrWaterFragmentShader = /* wgsl */ `
@@ -375,6 +445,10 @@ uniform pierHalf: f32;
 uniform hullCenter: vec3f;
 uniform hullYaw: f32;
 uniform hullVisible: f32;
+var mirrorMapSampler: sampler;
+var mirrorMap: texture_2d<f32>;
+uniform mirrorOn: f32;
+varying vClip: vec4f;
 #endif
 ${skyFunctionsWgsl}
 fn waveGrad(p: vec2f) -> vec2f {
@@ -413,12 +487,16 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   var R = reflect(-V, N);
   R.y = abs(R.y);
 #ifdef RR_LAKE
-  // Reproject the sky's broad cloud layer without another scene render.
-  let cloudUV = R.xz / (R.y + 0.12) * 1.6 + vec2f(uniforms.time * 0.004, uniforms.time * 0.0015);
-  let cloudBase = 0.5 * vnoise(cloudUV) + 0.25 * vnoise(cloudUV * 2.03 + 17.1) + 0.11;
-  let cover = smoothstep(0.46, 0.74, cloudBase) * smoothstep(0.0, 0.18, R.y);
-  let cloudTint = mix(vec3f(0.76, 0.78, 0.81), vec3f(0.96, 0.56, 0.36), uniforms.glow);
-  let refl = mix(skyColor(R), mix(cloudTint, vec3f(0.06, 0.07, 0.10), uniforms.night), cover * 0.72);
+  var refl = lakeSky(R, 0.0);
+  // The wooded far shore, where the ray leaves low over the water.
+  let shoreLine = 0.085 + 0.03 * vnoise(vec2f(atan2(R.z, R.x) * 21.0, 3.0)) + 0.018 * vnoise(vec2f(atan2(R.z, R.x) * 95.0, 9.0));
+  let shoreTint = mix(vec3f(0.05, 0.058, 0.026), uniforms.hazeColor, 0.22) * mix(1.0, 0.1, uniforms.night);
+  refl = mix(shoreTint, refl, smoothstep(shoreLine - 0.02, shoreLine + 0.025, R.y));
+  if (uniforms.mirrorOn > 0.5) {
+    var screen = fragmentInputs.vClip.xy / fragmentInputs.vClip.w * 0.5 + 0.5;
+    screen += vec2f(g.x, abs(g.y) + 0.35 * abs(g.x)) * vec2f(0.55, 0.9) * mix(1.0, 0.45, smoothstep(6.0, 90.0, dist));
+    refl = textureSampleLevel(mirrorMap, mirrorMapSampler, clamp(screen, vec2f(0.002), vec2f(0.998)), 0.0).rgb;
+  }
   // Longer paths through tannin-stained water absorb red first.
   let pathLength = depth / sqrt(0.44 + 0.56 * V.y * V.y);
   let transmission = exp(vec3f(-0.93, -0.52, -0.42) * pathLength);
@@ -478,6 +556,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   let f = 1.0 - exp(-pow(uniforms.fogDensity * dist, 2.0));
+#ifdef RR_LAKE
+  col = mix(col, uniforms.hazeColor, f);
+#else
   col = mix(col, uniforms.fogColor, f);
+#endif
   fragmentOutputs.color = vec4f(col, alpha);
 }`

@@ -12,10 +12,16 @@ Babylon fishing and hunting module; Life Sim runs on its code. Moved out of AGEN
 
 ### Lake rendering
 
-Standalone Rack & Reel enables RR_LAKE in World.ts for the GLSL and WGSL sky and water shaders. Keep the two versions in sync. The reflected clouds approximate the first two noise octaves of the sky without a reflection pass. Terrain vertex colors bake shoreline dampness and local occlusion. Hosts supplying a site or terrain keep their own look.
+Standalone Rack & Reel draws scanned ground, sky, trees, rocks and plants in linear light. Pictures are CC0 scans from Poly Haven, fetched and built by `scripts/rackreel/` (`scans.mjs` with `scans.lock.json`, then `ground`, `sky`, `plants`, `trees`, `rrm`, `props.py`) into `public/modules/rackreel/textures/` and `models/`.
 
-Pause → Graphics saves the adaptive resolution ceiling in tl-rackreel-graphics alongside the independent Shadows switch. Low (default), Medium, High and Ultra cap at 900, 1080, 1440 and 2160 lines respectively. Use ?quality=low|medium|high|ultra to override the saved ceiling or ?res=1080 to pin resolution and disable adaptation.
+- `world/LakeLook.ts` owns the picture: the sky, `LakeShading.ts` (a plugin on every standard material: sun, a light box measured from the sky, and a faint sky cube on paint and metal only, per the gloss rule), `ScannedGround.ts`, the sky cube and the lake's mirror.
+- `world/LakeTier.ts` says what Low, Medium, High and Ultra turn on. Low is the default. `?quality=` overrides the saved setting and `?res=1080` pins the resolution.
+- `world/Woods.ts` draws trees and scatter: one instanced mesh per model, part and detail level, refilled as the view moves. Plants come in groups that can be added and removed. `LakeFlora.ts` loads the models and textures.
+- Sky, water and foliage shaders exist in GLSL and WGSL; keep both in step. `RR_LAKE` and `LAKE` mark the lake's branches.
+- Set `imageProcessing.exposure` at most once per frame: each new value makes Babylon check every material again.
 
-LakeDetail.ts finishes the standalone cabin, canopy and hunter templates before instancing. The merged standing seams follow the cabin generator dimensions. A local 128 m ambient mask bakes the footpath and contact shading onto UV2. The grass builder follows the same path via grass holes. The four presets also scale grass draw distance to 62%, 76%, 90% and 100%. Host worlds retain the original grass and model setup.
+Host worlds keep the plain look unless they pass `GameOptions.scanned`: `{ picture: true, trees: true, detail: 'low' }`. `picture` is the sky, water and lighting together, `trees` needs `picture`, and the host's ground, resolution and characters stay its own. `GameHost.setScanDetail` changes the detail later. With `trees`, `Foliage.plantTrees` returns stands without meshes, because `Woods` culls them itself.
 
-Lakefront.ts groups shoreline rocks and plants by shoreline sector. The pier hardware and boat accessories follow their parent meshes. All additions are visual only, distance culled and confined to the standalone lake. The RR_LAKE shaders estimate short water reflections and contact darkening from the stationary pier frame and the moving boat, with no reflection render target.
+`node scripts/rackreel-dev.mjs` serves this module and Life Sim from source; `scripts/rackreel-capture.mjs` photographs fixed spots and times frames.
+
+Lakefront.ts dresses the shore, the pier and the boat. LakeDetail.ts finishes the cabin and hunter templates and bakes the clearing's footpath onto UV2.

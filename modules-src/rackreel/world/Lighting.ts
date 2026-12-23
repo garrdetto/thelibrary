@@ -7,6 +7,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { EngineContext } from '../core/EngineSetup'
 import { FOG_COLOR, FOG_DENSITY } from '../core/EngineSetup'
 import type { Clock, Direction, SkyState } from '../systems/TimeOfDay'
+import type { LakeLook } from './LakeLook'
 
 const REAIM = Math.cos((0.4 * Math.PI) / 180)
 const MIN_KEY_ELEVATION = Math.sin((4 * Math.PI) / 180)
@@ -32,6 +33,11 @@ const CHARACTER_NIGHT_LIFT = 0.12
 const MATTE_DIFFUSE = 0.94
 const MATTE_AMBIENT = 0.6
 const MATTE_LIFT = 0.035
+/** Clear October air over the standalone lake country. */
+const LAKE_FOG = new Color3(0.68, 0.755, 0.84)
+const LAKE_FOG_DENSITY = 0.0016
+const LAKE_SUN = new Color3(1.0, 0.94, 0.85)
+const LAKE_EXPOSURE = { day: 1.55, night: 1.9 }
 
 /** A host world's own picture on top of Rack & Reel's lighting (Fox Lake). */
 export interface LightingLook {
@@ -74,7 +80,7 @@ export class Lighting {
   private readonly tmp = new Color3()
   state!: SkyState
 
-  constructor(private readonly ctx: EngineContext, private readonly skyMat: ShaderMaterial, private readonly waterMat: ShaderMaterial, private readonly clock: Clock, private look: LightingLook = {}) {
+  constructor(private readonly ctx: EngineContext, private readonly skyMat: ShaderMaterial, private readonly waterMat: ShaderMaterial, private readonly clock: Clock, private look: LightingLook = {}, private readonly lake: LakeLook | null = null) {
     if (look.shadowDarkness !== undefined) ctx.shadows.setDarkness(Math.min(1, Math.max(0, look.shadowDarkness)))
     this.update(true)
   }
@@ -114,7 +120,7 @@ export class Lighting {
     }
     const sun = ctx.sun
     if (useSun) {
-      Color3.LerpToRef(DAY.low, DAY.sun, smooth(2, 20, s.sunElevation), sun.diffuse)
+      Color3.LerpToRef(DAY.low, this.lake ? LAKE_SUN : DAY.sun, smooth(2, 20, s.sunElevation), sun.diffuse)
       sun.intensity = 2.35 * sunK
     } else {
       sun.diffuse.copyFrom(DAY.moon)
@@ -134,12 +140,17 @@ export class Lighting {
       sky.groundColor.scaleInPlace(fill)
       ctx.scene.ambientColor.scaleInPlace(fill)
     }
-    Color3.LerpToRef(FOG_COLOR, DUSK_FOG, s.glow * 0.7, this.tmp)
+    Color3.LerpToRef(this.lake ? LAKE_FOG : FOG_COLOR, DUSK_FOG, s.glow * 0.7, this.tmp)
     Color3.LerpToRef(this.tmp, NIGHT.fog, n, this.fogColor)
     ctx.scene.fogColor.copyFrom(this.fogColor)
-    ctx.scene.fogDensity = FOG_DENSITY * (1 + n * 0.35)
+    ctx.scene.fogDensity = (this.lake ? LAKE_FOG_DENSITY : FOG_DENSITY) * (1 + n * 0.35)
+    this.lake?.setSky(s, useSun ? this.sunVec : this.moonVec, this.fogColor)
+    if (this.lake) ctx.scene.ambientColor.set(0, 0, 0)
     ctx.scene.clearColor = new Color4(this.fogColor.r, this.fogColor.g, this.fogColor.b, 1)
-    ctx.pipeline.imageProcessing.exposure = (1.08 + (1.42 * 1.05 - 1.08) * n) * (1 + ((this.look.nightBrightness ?? 1) - 1) * n)
+    // Set once: every new value makes the engine check all materials again.
+    ctx.pipeline.imageProcessing.exposure = this.lake
+      ? LAKE_EXPOSURE.day + (LAKE_EXPOSURE.night - LAKE_EXPOSURE.day) * n
+      : (1.08 + (1.42 * 1.05 - 1.08) * n) * (1 + ((this.look.nightBrightness ?? 1) - 1) * n)
     ctx.pipeline.bloomThreshold = 0.92 - n * 0.22
     for (const mat of [this.skyMat, this.waterMat]) {
       mat.setVector3('sunDir', this.sunVec)
