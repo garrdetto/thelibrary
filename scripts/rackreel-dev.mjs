@@ -2,7 +2,10 @@
  * Serves the Rack & Reel page straight from source, without bundling, for working on its look.
  *
  *   node scripts/rackreel-dev.mjs [port]      then open http://127.0.0.1:3310/rackreel/index.html
+ *
+ * Life Sim, which runs on the same code, is at /foxlake/index.html?solo.
  */
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
@@ -22,7 +25,8 @@ const server = await createServer({
     name: 'rackreel-models',
     configureServer(s) {
       s.middlewares.use((req, _res, next) => {
-        if (req.url?.startsWith('/rackreel/rackreel/')) req.url = `/modules${req.url.slice('/rackreel'.length)}`
+        const asked = /^\/(?:rackreel|foxlake)\/([^?]+)/.exec(req.url ?? '')
+        if (asked && !existsSync(join(root, 'modules-src', asked[0])) && existsSync(join(root, 'public/modules', asked[1]))) req.url = `/modules/${asked[1]}`
         next()
       })
     },

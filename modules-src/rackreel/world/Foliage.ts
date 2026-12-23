@@ -16,7 +16,7 @@ import { LAKE_LEVELS, LAKE_TREES, leafTint, speciesOf } from './LakeFlora'
 import type { LakeFlora } from './LakeFlora'
 import type { LakeTier } from './LakeTier'
 import { Woods } from './Woods'
-import type { Planting } from './Woods'
+import type { Group, PlantedPart, Planting } from './Woods'
 import type { Stone } from './Lakefront'
 import { linkGeometry } from './SharedGeometry'
 import { HALF, HIGHWAY, Terrain, fbm, forestDensity, highwayCoord, lakeCoord, marshWeight, trailOffset } from './Terrain'
@@ -72,6 +72,9 @@ export class Foliage {
   /** The standalone lake country's trees and scatter; host worlds plant in stands instead. */
   readonly woods: Woods | null = null
   private readonly lakeLook: boolean
+  private treeSteps: readonly number[] = [115, 310, 1400]
+  /** What `plantTrees` put in `woods`, by the stand it handed out. */
+  private readonly hosted = new Map<Stand, Group[]>()
   private readonly lakeTrees: { matrices: FloatBatch; trunk: FloatBatch; crown: FloatBatch; model: string }[] = []
   private readonly lakeProps: { matrices: FloatBatch; tints: FloatBatch; model: string; kind: Scatter }[] = []
   private readonly treeMatrices: Record<TreeKind, FloatBatch> = { pine: new FloatBatch(4096), hardwood: new FloatBatch(4096), birch: new FloatBatch(1024) }
@@ -80,7 +83,7 @@ export class Foliage {
   private readonly scatterMatrices: Record<Scatter, FloatBatch> = { fern: new FloatBatch(4096), rock: new FloatBatch(256), log: new FloatBatch(256), cattail: new FloatBatch(4096) }
   private readonly scatterTints: Record<Scatter, FloatBatch> = { fern: new FloatBatch(1024), rock: new FloatBatch(16), log: new FloatBatch(16), cattail: new FloatBatch(1024) }
 
-  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading, flora: LakeFlora | null = null) {
+  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading, private readonly flora: LakeFlora | null = null) {
     this.lakeLook = flora !== null
     for (let sj = 0; sj < STANDS; sj++) for (let si = 0; si < STANDS; si++) this.buildStand(si, sj)
     if (flora) this.woods = this.plantWoods(flora)
@@ -214,18 +217,18 @@ export class Foliage {
     return batch
   }
 
+  private treePlanting(flora: LakeFlora, batch: typeof this.lakeTrees[number]): Planting {
+    const species = speciesOf(batch.model)
+    const sway = TREE_SWAY[species === 'fir' ? 'pine' : species === 'birch' ? 'birch' : 'hardwood']
+    const levels = (part: string) => LAKE_LEVELS.map((level) => flora.mesh(batch.model + level, part))
+    const bark = flora.plant(`${species}-bark`, `${species}-bark`, { ...sway, solid: true })
+    const leaves = flora.plant(`${species}-leaves`, `${species}-leaves`, { ...sway, flutter: species === 'fir' ? 0.015 : 0.05, twoSided: true, volume: true, translucency: species === 'fir' ? 0.16 : 0.5 })
+    const parts: PlantedPart[] = [{ name: 'trunk', meshes: levels('trunk'), material: bark, tints: batch.trunk.toArray() }, { name: 'crown', meshes: levels('crown'), material: leaves, tints: batch.crown.toArray() }]
+    return { name: batch.model, matrices: batch.matrices.toArray(), steps: this.treeSteps, shadow: 1, parts }
+  }
+
   private plantWoods(flora: LakeFlora): Woods {
-    const plantings: Planting[] = this.lakeTrees.map((batch) => {
-      const species = speciesOf(batch.model)
-      const sway = TREE_SWAY[species === 'fir' ? 'pine' : species === 'birch' ? 'birch' : 'hardwood']
-      const levels = (part: string) => LAKE_LEVELS.map((level) => flora.mesh(batch.model + level, part))
-      const bark = flora.plant(`${species}-bark`, `${species}-bark`, { ...sway, solid: true })
-      const leaves = flora.plant(`${species}-leaves`, `${species}-leaves`, { ...sway, flutter: species === 'fir' ? 0.015 : 0.05, twoSided: true, volume: true, translucency: species === 'fir' ? 0.16 : 0.5 })
-      return {
-        name: batch.model, matrices: batch.matrices.toArray(), steps: [115, 310, 1400], shadow: 1,
-        parts: [{ name: 'trunk', meshes: levels('trunk'), material: bark, tints: batch.trunk.toArray() }, { name: 'crown', meshes: levels('crown'), material: leaves, tints: batch.crown.toArray() }],
-      }
-    })
+    const plantings: Planting[] = this.lakeTrees.map((batch) => this.treePlanting(flora, batch))
     for (const batch of this.lakeProps) {
       const sways = batch.kind === 'fern' || batch.kind === 'cattail'
       const [model, part] = SCATTER_PARTS[batch.kind]
@@ -255,9 +258,14 @@ export class Foliage {
     })
   }
 
+  private setTreeSteps(steps: readonly number[]): void {
+    this.treeSteps = steps
+    this.woods?.setSteps((name) => /^(fir|maple|oak|birch)-/.test(name), steps)
+  }
+
   /** The lake country's detail for a Graphics preset: how far each tree model and the shadows reach. */
   setTier(tier: LakeTier): void {
-    this.woods?.setSteps((name) => /^(fir|maple|oak|birch)-/.test(name), tier.trees)
+    this.setTreeSteps(tier.trees)
     this.woods?.setReach(tier.shadowReach)
   }
 
@@ -278,6 +286,11 @@ export class Foliage {
       let list = cells.get(key)
       if (!list) cells.set(key, (list = []))
       list.push(s)
+    }
+    if (this.woods && this.flora) {
+      for (const [key, list] of cells) made.push(this.plantHosted(this.woods, this.flora, key, list, standSize))
+      this.shadowsStale = true
+      return made
     }
     for (const [key, list] of cells) {
       for (const kind of TREE_KINDS) {
@@ -314,11 +327,45 @@ export class Foliage {
     return made
   }
 
+  /** The scanned trees for one stand. They live in `woods`, so the stand itself holds no meshes and needs no culling. */
+  private plantHosted(woods: Woods, flora: LakeFlora, key: string, list: readonly { x: number; y: number; z: number; kind: TreeKind; scale: number; yaw: number }[], standSize: number): Stand {
+    const batches = new Map<string, typeof this.lakeTrees[number]>()
+    for (const t of list) {
+      const cx = Math.round(t.x * 10) / 10
+      const cz = Math.round(t.z * 10) / 10
+      const model = LAKE_TREES[t.kind][Math.floor(hash(cx, cz, 70) * LAKE_TREES[t.kind].length)]
+      let batch = batches.get(model)
+      if (!batch) batches.set(model, (batch = { model, matrices: new FloatBatch(1024), trunk: new FloatBatch(256), crown: new FloatBatch(256) }))
+      const at = batch.matrices.reserve(16)
+      composeInstance(batch.matrices.data, at, t.x, t.y - 0.15, t.z, t.yaw, t.scale, t.scale * (0.9 + hash(cx, cz, 9) * 0.25), t.scale, (hash(cx, cz, 7) - 0.5) * 0.06, (hash(cx, cz, 8) - 0.5) * 0.06)
+      const phase = hash(cx, cz, 50)
+      const trunkAt = batch.trunk.reserve(4)
+      writeTint(batch.trunk.data, trunkAt, WHITE, cx, cz, 31, 0.14, phase)
+      const crownAt = batch.crown.reserve(4)
+      writeTint(batch.crown.data, crownAt, leafTint(speciesOf(model), cx, cz), cx, cz, 41, t.kind === 'pine' ? 0.16 : 0.12, phase)
+    }
+    const [ci, cj] = key.split(',').map(Number)
+    const stand: Stand = { node: new TransformNode(`hosted_${ci}_${cj}`, this.ctx.scene), center: new Vector3((ci + 0.5) * standSize, 0, (cj + 0.5) * standSize), half: standSize / 2, casters: [], meshes: [] }
+    const groups: Group[] = []
+    for (const batch of batches.values()) {
+      const group = woods.add(this.treePlanting(flora, batch))
+      if (group) groups.push(group)
+    }
+    this.hosted.set(stand, groups)
+    this.shading.lightProbe ??= woods.casters[0] ?? null
+    this.stands.push(stand)
+    this.onStand?.(stand)
+    return stand
+  }
+
   /** Takes down stands `plantTrees` made (a host world dropping woods far behind the player); their meshes leave the scene. */
   removeTrees(stands: readonly Stand[]): void {
+    const gone = new Set<Group>()
     for (const stand of stands) {
       const at = this.stands.indexOf(stand)
       if (at < 0) continue
+      for (const group of this.hosted.get(stand) ?? []) gone.add(group)
+      this.hosted.delete(stand)
       this.stands.splice(at, 1)
       this.shadowStands.delete(stand)
       for (const mesh of stand.meshes) {
@@ -327,6 +374,7 @@ export class Foliage {
       }
       stand.node.dispose()
     }
+    this.woods?.remove(gone)
     this.shadowsStale = true
   }
 
@@ -334,6 +382,7 @@ export class Foliage {
   setTreeDistances(low: number, out: number): void {
     this.treeLow = low
     this.treeOut = out
+    if (this.woods) this.setTreeSteps([low * 0.37, low, out])
     for (const stand of this.stands) {
       for (const mesh of stand.casters) {
         const levels = mesh.getLODLevels()

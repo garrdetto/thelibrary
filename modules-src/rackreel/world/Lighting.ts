@@ -147,8 +147,10 @@ export class Lighting {
     this.lake?.setSky(s, useSun ? this.sunVec : this.moonVec, this.fogColor)
     if (this.lake) ctx.scene.ambientColor.set(0, 0, 0)
     ctx.scene.clearColor = new Color4(this.fogColor.r, this.fogColor.g, this.fogColor.b, 1)
-    ctx.pipeline.imageProcessing.exposure = (1.08 + (1.42 * 1.05 - 1.08) * n) * (1 + ((this.look.nightBrightness ?? 1) - 1) * n)
-    if (this.lake) ctx.pipeline.imageProcessing.exposure = LAKE_EXPOSURE.day + (LAKE_EXPOSURE.night - LAKE_EXPOSURE.day) * n
+    // Set once: every new value makes the engine check all materials again.
+    ctx.pipeline.imageProcessing.exposure = this.lake
+      ? LAKE_EXPOSURE.day + (LAKE_EXPOSURE.night - LAKE_EXPOSURE.day) * n
+      : (1.08 + (1.42 * 1.05 - 1.08) * n) * (1 + ((this.look.nightBrightness ?? 1) - 1) * n)
     ctx.pipeline.bloomThreshold = 0.92 - n * 0.22
     for (const mat of [this.skyMat, this.waterMat]) {
       mat.setVector3('sunDir', this.sunVec)

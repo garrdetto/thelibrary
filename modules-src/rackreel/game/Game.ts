@@ -69,6 +69,7 @@ import { LakeFlora } from '../world/LakeFlora'
 import type { Stone } from '../world/Lakefront'
 import { LakeLook } from '../world/LakeLook'
 import { LAKE_TIERS } from '../world/LakeTier'
+import type { LakeQuality, LakeTier } from '../world/LakeTier'
 import { LobbyBrowser, PauseMenu, RESOLUTION_CAPS, qualityOverride, loadGraphics, loadSensitivity, saveGraphics, saveSensitivity } from '../ui/PauseMenu'
 import type { DetailSwitch } from '../ui/PauseMenu'
 import { formatValue as fmtValue } from '../systems/LootTableManager'
@@ -136,6 +137,8 @@ export interface GameHost {
   /** Adds a mesh to the sun's moving shadow casters near the player. */
   addCaster(mesh: AbstractMesh): void
   removeCaster(mesh: AbstractMesh): void
+  /** The texture sizes, tree distances and mirror of the scanned look (`GameOptions.scanned`); nothing without it. Set tree distances after it. */
+  setScanDetail(detail: LakeQuality): void
 }
 
 /** A host world built around the Rack & Reel map. Every hook is optional except `build`. */
@@ -230,6 +233,19 @@ export interface GameOptions {
    * the player's own clothes are painted at the sharper size (Life Sim).
    */
   tailored?: boolean
+  /**
+   * Parts of the standalone lake country's look a host world takes over. Left out, the host keeps the plain look. The host picks the
+   * detail (`GameHost.setScanDetail`); its terrain, resolution, shadows and characters stay its own.
+   */
+  scanned?: ScannedParts
+}
+
+export interface ScannedParts {
+  /** The scanned sky, the lake shader, and linear light from the sky on every standard material. One switch: they share a haze colour and a light model. */
+  picture: boolean
+  /** The scanned trees, rocks and undergrowth, also for `Foliage.plantTrees`. Lit by `picture`, so it only counts with it. */
+  trees?: boolean
+  detail?: LakeQuality
 }
 
 const TWO_SIDED = new Set(['grass', 'fern', 'cattail'])
@@ -473,12 +489,16 @@ export class Game {
         const i = game.hostCasters.indexOf(mesh)
         if (i >= 0) game.hostCasters.splice(i, 1)
       },
+      setScanDetail: (detail) => game.setScanDetail(LAKE_TIERS[detail]),
     }
   }
 
   async start(): Promise<void> {
     const lakeLook = !this.options.terrain && !this.options.site
-    const tier = LAKE_TIERS[qualityOverride() ?? loadGraphics().quality]
+    const { scanned } = this.options
+    const picture = lakeLook || scanned?.picture === true
+    const scannedTrees = lakeLook || (picture && scanned?.trees === true)
+    const tier = LAKE_TIERS[lakeLook ? qualityOverride() ?? loadGraphics().quality : scanned?.detail ?? 'low']
     this.ctx = lakeLook
       ? await createEngineSetup(this.canvas, tier.shadowMap, true, true, { reach: tier.shadowReach, cascades: 3 })
       : await createEngineSetup(this.canvas, this.options.shadowMapSize, this.options.reverseDepth === true && (this.options.shadows === false || this.options.cascadedShadows === true), this.options.cascadedShadows === true)
@@ -493,10 +513,10 @@ export class Game {
     await nextFrame()
     this.terrain = this.options.terrain ?? new Terrain()
     this.ground = buildGround(this.ctx, this.terrain, lakeLook)
-    const sky = buildSky(this.ctx, lakeLook)
+    const sky = buildSky(this.ctx, picture)
     this.skyMat = sky.material
-    this.waterMat = buildWater(this.ctx, this.terrain, lakeLook).material
-    if (lakeLook) this.lake = new LakeLook(this.ctx, this.skyMat, this.waterMat, sky.mesh, tier)
+    this.waterMat = buildWater(this.ctx, this.terrain, picture).material
+    if (picture) this.lake = new LakeLook(this.ctx, this.skyMat, this.waterMat, sky.mesh, tier)
     this.lighting = new Lighting(this.ctx, this.skyMat, this.waterMat, this.clock, this.options.look ?? (lakeLook ? {
       shadowDarkness: 0, matteCharacters: true, characterDiffuse: 0.98, characterLift: 0,
     } : undefined), this.lake)
@@ -506,12 +526,12 @@ export class Game {
     this.shading.useWear(this.wear.texture, this.wear.area)
     const terrainMat = this.ground.material as StandardMaterial
     terrainMat.unfreeze()
-    const lakeReady = this.lake?.load(terrainMat, this.wear)
-    if (!lakeReady) new WearPlugin(terrainMat, this.wear)
+    const lakeReady = this.lake?.load(lakeLook ? terrainMat : null, this.wear)
+    if (!lakeLook) new WearPlugin(terrainMat, this.wear)
     terrainMat.freeze()
     this.weeds = new Weeds(this.ctx, this.terrain, this.shading)
     let loaded = 0
-    const flora = lakeLook ? LakeFlora.load(scene, this.shading, tier) : null
+    const flora = scannedTrees ? LakeFlora.load(scene, this.shading, tier) : null
     const hunter = loadSkinned(scene, 'hunter', (tag) => texturedMaterial(scene, tag.slice(4), this.materials))
     const cabinLayout = this.options.outfitters ? FOX_OUTFITTERS : CABIN
     const names: ModelName[] = MODEL_NAMES.filter((name) => name !== 'cabin')
@@ -548,7 +568,7 @@ export class Game {
     if (!this.stands.length) this.stands = findStandSites(this.terrain, own.spawn, [this.cabin.root])
     this.stand = this.stands[0]
     this.foliage = new Foliage(this.ctx, this.terrain, this.models, [landmarks.dock.start, landmarks.spawn, landmarks.utv, ...this.stands.map((st) => st.tree), this.cabin.root, this.cabin.toWorld(new Vector3(-cabinLayout.halfW - 5, 0, 1.5)), ...this.garageApproach(), ...this.jumpLane(landmarks.dock)], this.shading, this.flora)
-    if (lakeLook) this.foliage.setTier(tier)
+    if (scannedTrees) this.foliage.setTier(tier)
     this.foliage.grassHoles.push({ x: this.cabin.root.x, z: this.cabin.root.z, r: cabinLayout.clearRadius })
     if (lakeLook) {
       fitStandingSeams(this.ground, this.cabin)
@@ -578,11 +598,13 @@ export class Game {
       const stones: Stone[] = []
       this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root, stones)
       this.foliage.layStones(this.flora!, stones)
-      this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
-      this.waterMat.setFloat('pierHalf', length / 2)
       this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
-      this.lake!.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
     }
+    if (this.lake) {
+      this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
+      this.waterMat.setFloat('pierHalf', Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z) / 2)
+    }
+    this.lake?.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
     this.headlights = new Headlights(scene, this.utvVehicle.root)
     const side = new Vector3(Math.cos(landmarks.utvHeading), 0, -Math.sin(landmarks.utvHeading))
     this.quadSpot.copyFrom(landmarks.utv).addInPlace(side.scale(4.5))
@@ -871,6 +893,13 @@ export class Game {
     return [4, 9, 14].map((d) => this.cabin.toWorld(new Vector3(x, 0, g.z1 + d)))
   }
 
+  private setScanDetail(tier: LakeTier): void {
+    this.lake?.setTier(tier)
+    if (!this.flora) return
+    this.foliage?.setTier(tier)
+    void this.flora.dress(tier).catch((error) => console.warn('Rack & Reel: a texture size could not be loaded', error))
+  }
+
   private applyGear(): void {
     const fx = this.progress.effects
     const l = this.progress.profile.loadout
@@ -1026,10 +1055,7 @@ export class Game {
         if (!this.options.terrain && !this.options.site && g.quality !== loadGraphics().quality) {
           this.ctx.resolution.setCap(RESOLUTION_CAPS[qualityOverride() ?? g.quality])
           this.setVegetationDetail(qualityOverride() ?? g.quality)
-          const next = LAKE_TIERS[qualityOverride() ?? g.quality]
-          this.lake?.setTier(next)
-          this.foliage.setTier(next)
-          void this.flora?.dress(next).catch((error) => console.warn('Rack & Reel: a texture size could not be loaded', error))
+          this.setScanDetail(LAKE_TIERS[qualityOverride() ?? g.quality])
         }
         this.ctx.shadowLayers.setEnabled(g.shadows)
         this.foliage.forceShadowRefresh()

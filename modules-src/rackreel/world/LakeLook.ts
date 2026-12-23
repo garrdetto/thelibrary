@@ -1,7 +1,7 @@
 /**
  * The standalone lake country's picture as a whole: the scanned sky, the shading every surface shares (`LakeShading.ts`), the scanned
  * ground, the cube that paint and metal mirror, the lake's mirror picture and what each Graphics preset turns on (`LakeTier.ts`).
- * Host worlds don't create one.
+ * A host world creates one only when it asks for the scanned picture (`GameOptions.scanned`), and keeps its own ground.
  */
 import { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
@@ -58,9 +58,9 @@ export class LakeLook {
   }
 
   /** Puts the scans on the ground and the sky up. Resolves once both can be drawn. */
-  async load(groundMaterial: StandardMaterial, wear: GroundWear): Promise<void> {
-    this.ground = new ScannedGround(groundMaterial, wear)
-    await Promise.all([this.loadSky(), this.ground.load(this.ctx.scene, this.tier)])
+  async load(groundMaterial: StandardMaterial | null, wear: GroundWear): Promise<void> {
+    if (groundMaterial) this.ground = new ScannedGround(groundMaterial, wear)
+    await Promise.all([this.loadSky(), this.ground?.load(this.ctx.scene, this.tier)])
     this.buildCube()
   }
 
