@@ -4,7 +4,7 @@ import { CalendarDays } from 'lucide-react'
 import { callAt, completions, type AssistContext, type Completion } from '@/lib/excel/assist'
 import { dateSerial, formatDateText, parseDateText, type DateOrder } from '@/lib/excel/cells'
 
-export type EditorMove = 'down' | 'up' | 'left' | 'right' | 'enter' | 'stay'
+export type EditorMove = 'down' | 'up' | 'left' | 'right' | 'enter' | 'stay' | 'leave'
 export type EditorHandle = { canPoint: () => boolean; point: (ref: string, replace: boolean) => void; commit: () => boolean }
 type Props = {
   handle: Ref<EditorHandle>
@@ -131,7 +131,7 @@ export function CellEditor({ handle, label, initial, typed, style, below, toLeft
 
   const dateValue = (() => { const read = parseDateText(draft.trim(), dateOrder); if (!read) return ''; const [month, day, year] = formatDateText(read.serial, 'mdy').split('/'); return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` })()
   return <div ref={box} className={`xw-editor${below ? '' : ' is-above'}${toLeft ? ' is-left' : ''}`} style={style} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}
-    onBlur={event => { if (!box.current?.contains(event.relatedTarget as globalThis.Node | null)) finish(input.current?.value ?? draft, 'stay') }}>
+    onBlur={event => { if (!box.current?.contains(event.relatedTarget as globalThis.Node | null)) finish(input.current?.value ?? draft, 'leave') }}>
     <textarea ref={input} className={formula ? 'is-formula' : ''} value={draft} rows={1} spellCheck={false} aria-label={label} aria-invalid={Boolean(problem)} aria-autocomplete="list" aria-expanded={list > 0}
       onChange={event => { pointed.current = null; setDraft(event.target.value); setCaret(event.target.selectionStart); setPick(-1); setHidden(false); setProblem(null) }}
       onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} onPaste={event => event.stopPropagation()} onCopy={event => event.stopPropagation()} onCut={event => event.stopPropagation()}/>

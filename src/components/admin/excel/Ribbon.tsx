@@ -55,11 +55,12 @@ export function CommandItem({ ctx, id }: { ctx: Context; id: string }) {
 
 function Colors({ ctx, of }: { ctx: Context; of: 'fill' | 'color' }) {
   const current = activeLook(ctx)?.[of === 'fill' ? 'fill' : 'font'] ?? null
+  const [custom, setCustom] = useState(current && /^#[0-9a-f]{6}$/i.test(current) ? current.toLowerCase() : '#4472c4')
   const set = (color: string | null) => formatSelection(ctx.bench, of === 'fill' ? color ? 'Coloured the cells' : 'Removed the fill' : 'Coloured the text', { [of]: color } as FormatPatch)
   return <div className="xw-colors">
     <div className="xw-colorgrid">{palette.map(color => <button key={color} type="button" style={{ background: color }} aria-label={color} title={color} aria-pressed={current?.toUpperCase() === color} onClick={() => set(color)}/>)}</div>
     <button type="button" className="xw-item" onClick={() => set(null)}><i aria-hidden/><span>{of === 'fill' ? 'No fill' : 'Automatic'}</span></button>
-    <label className="xw-check xw-custom">Any colour <input type="color" defaultValue={current && /^#[0-9a-f]{6}$/i.test(current) ? current : '#4472c4'} onBlur={event => { if (event.target.dataset.touched) { set(event.target.value.toUpperCase()); delete event.target.dataset.touched } }} onChange={event => { event.target.dataset.touched = '1' }}/></label>
+    <div className="xw-row xw-custom"><label className="xw-check">Any colour <input type="color" value={custom} onChange={event => setCustom(event.target.value)}/></label><button type="button" className="adm-btn xw-btn-sm" onClick={() => set(custom.toUpperCase())}>Use</button></div>
   </div>
 }
 

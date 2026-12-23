@@ -35,7 +35,7 @@ export function SheetTabs({ ctx, side }: { ctx: Context; side: boolean }) {
   const at = chosen ? sheets.indexOf(chosen) : -1
   const act = (run: () => void) => { setMenu(null); run() }
   return <div className={side ? 'xw-sheetside' : 'xw-sheetbar'}>
-    {side && <input className="xw-input" type="search" placeholder={`Search ${sheets.length} sheets`} aria-label="Search sheets" value={query} onChange={event => setQuery(event.target.value)}/>}
+    {side && <input className="xw-input" type="search" placeholder="Search sheets" aria-label="Search sheets" value={query} onChange={event => setQuery(event.target.value)}/>}
     <div className="xw-sheets" role="group" aria-label="Sheets">
       {shown.map(sheet => renaming === sheet.name
         ? <input key={sheet.name} className="xw-input xw-sheetname" autoFocus defaultValue={sheet.name} maxLength={31} aria-label={`New name for ${sheet.name}`} onFocus={event => event.target.select()} onBlur={event => rename(sheet.name, event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = sheet.name; setRenaming(null) } }}/>

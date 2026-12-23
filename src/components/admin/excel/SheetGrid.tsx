@@ -225,6 +225,7 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onShortcut, on
     const failure = onCommit(edit.row, edit.col, text, fill)
     if (failure) return failure
     setEdit(null)
+    if (move === 'leave') return null
     box.current?.focus({ preventScroll: true })
     if (move === 'enter') afterEnter(edit)
     else if (move !== 'stay') {
