@@ -302,6 +302,7 @@ try {
     await page.screenshot({ path: join(outDir, `07-house-${view.toLowerCase()}.png`) })
   }
   await page.click('#btn-roof')
+  await page.locator('#style-popout button', { hasText: /^Gable/ }).first().click()
   await waitFor((st) => st.objectCount === 8, 5000, 'roof')
   triangles.Roof = await steadyTriangles()
   await page.screenshot({ path: join(outDir, '08-house-roof.png') })
@@ -577,7 +578,8 @@ try {
   check('Items on the floor above are hidden and unpickable from the ground floor', plantHit.id !== plant.id, `picked ${plantHit.id}`)
 
   // Phase 1 gate: an L-shaped room drawn wall by wall on floor 2, resized by dragging a wall, with a window, a picture and a
-  // chair; every wall view keeps them; a low wall does not block picking what is behind it.
+  // chair; every wall view keeps them; a low wall does not block picking what is behind it. The catalog would cover a corner.
+  if (await page.isVisible('#catalog')) await page.click('#catalog-close')
   await canvas.focus()
   await page.keyboard.press('PageUp')
   await page.keyboard.press('PageUp')
@@ -1112,6 +1114,8 @@ try {
   await canvas.focus()
   await page.keyboard.press('p')
   const chainStartCount = (await plan()).length
+  await page.evaluate(() => { window.__hb.engine.setCamera({ yaw: 0, pitch: 1.2, distance: 26, target: [8, 0, 6] }); window.__hb.engine.flush() })
+  await page.waitForTimeout(300)
   await clickWorld(8, 0, 10)
   await clickWorld(12, 0, 10)
   await waitFor((st) => st.objectCount === chainStartCount + 1, 3000, 'one segment')
