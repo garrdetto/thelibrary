@@ -41,6 +41,8 @@ const MATT: Finish = { metal: 0, rough: 1, shine: 0, skin: 0 }
 const FINISHES: readonly [RegExp, Finish][] = [
   [/^rr-(utv|quad|boat|bowboat|gloss)$/, { metal: 0, rough: 0.34, shine: 0.3, skin: 0 }],
   [/^rr-boat-metal$|sight-metal|seam-finish/, { metal: 0.45, rough: 0.5, shine: 0.32, skin: 0 }],
+  [/^rr-eye-/, { metal: 0, rough: 0.12, shine: 0.3, skin: 0 }],
+  [/^rr-glasses-/, { metal: 0, rough: 0.25, shine: 0.25, skin: 0 }],
   [/^rr-fish-/, { metal: 0, rough: 0.3, shine: 0.36, skin: 0 }],
   [/^rr-(hunter-(head|base)|head|wildman)/, { metal: 0, rough: 1, shine: 0, skin: 0.5 }],
 ]

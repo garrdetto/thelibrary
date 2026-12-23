@@ -4,6 +4,9 @@
  * steps of 0.1 with 0 as the model's own shape.
  */
 
+import { normalizePerson, packPerson, personFrom, samePerson, unpackPerson } from './PersonLook'
+import type { PersonLook } from './PersonLook'
+
 export interface HeadOption {
   id: string
   name: string
@@ -82,13 +85,19 @@ export interface Appearance extends Record<ShapeSlider | BodySlider, number> {
   beard: string
   /** One of `HAIRSTYLES`. */
   style: string
+  /** How the lake country draws this player; without it, the nearest match to the rest (`personOf`). */
+  person?: PersonLook
 }
+
+export const personOf = (a: Appearance): PersonLook => a.person ?? personFrom(a)
 
 /**
  * Bumped whenever the options change enough that everyone deserves one more look in the mirror: a profile whose
  * `fitted` is lower is offered the character screen once.
  */
 export const APPEARANCE_VERSION = 3
+/** The same for standalone Rack & Reel, whose people have looks of their own (`PersonLook`). */
+export const LAKE_APPEARANCE_VERSION = 4
 
 export const DEFAULT_APPEARANCE: Appearance = { face: 'base', hair: 'base', beard: 'base', style: 'painted', jaw: 0, chin: 0, nose: 0, brow: 0, cheeks: 0, height: 0, build: 0, shoulders: 0 }
 
@@ -105,25 +114,28 @@ export function normalizeAppearance(raw: unknown): Appearance {
   if (has(BEARDS, r.beard)) out.beard = r.beard
   if (has(HAIRSTYLES, r.style)) out.style = r.style
   for (const key of SLIDERS) out[key] = step(r[key]) + 0
+  if (r.person && typeof r.person === 'object') out.person = normalizePerson(r.person)
   return out
 }
 
 export function sameAppearance(a: Appearance, b: Appearance): boolean {
-  return a.face === b.face && a.hair === b.hair && a.beard === b.beard && a.style === b.style && SLIDERS.every((key) => a[key] === b[key])
+  return a.face === b.face && a.hair === b.hair && a.beard === b.beard && a.style === b.style && SLIDERS.every((key) => a[key] === b[key]) && samePerson(personOf(a), personOf(b))
 }
 
-/** A short string for the wire: the three picks, the eight sliders as tenths, then the hairstyle (older pages ignore it). */
+/** A short string for the wire: the three picks, the eight sliders as tenths, the hairstyle, then the lake country's own look when there is one. */
 export function packAppearance(a: Appearance): string {
-  return [a.face, a.hair, a.beard, ...SLIDERS.map((key) => Math.round(a[key] * 10)), a.style].join('.')
+  return [a.face, a.hair, a.beard, ...SLIDERS.map((key) => Math.round(a[key] * 10)), a.style, ...(a.person ? [packPerson(a.person)] : [])].join('.')
 }
 
 export function unpackAppearance(packed: unknown): Appearance {
-  if (typeof packed !== 'string' || packed.length > 80) return { ...DEFAULT_APPEARANCE }
+  if (typeof packed !== 'string' || packed.length > 140) return { ...DEFAULT_APPEARANCE }
   const parts = packed.split('.')
   const raw: Record<string, unknown> = { face: parts[0], hair: parts[1], beard: parts[2], style: parts[3 + SLIDERS.length] }
   SLIDERS.forEach((key, i) => {
     raw[key] = Number(parts[3 + i]) / 10
   })
+  const look = parts[4 + SLIDERS.length]
+  if (look) raw.person = unpackPerson(look)
   return normalizeAppearance(raw)
 }
 

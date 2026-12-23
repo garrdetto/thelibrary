@@ -16,6 +16,8 @@ import { perfModeFromSearch } from '../core/PerfTrend'
 import { MODEL_NAMES, disposeRig, instantiate, loadModel, partMesh } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
 import { instantiateSkinned, loadSkinned } from '../core/SkinnedModel'
+import { createPerson } from '../people/Person'
+import { PeopleStudio } from '../people/Studio'
 import { HERO_TEXTURE, Tailor, cleanThroat, refitBody, throatMask } from './Tailor'
 import { HEAD_TEXTURE } from './HeadPaint'
 import type { SkinnedTemplate } from '../core/SkinnedModel'
@@ -55,7 +57,7 @@ import type { CreatorMode, CreatorTab } from '../ui/CharacterCreator'
 import { packAppearance } from '../shared/Appearance'
 import type { Appearance } from '../shared/Appearance'
 import { HeadPaint } from './HeadPaint'
-import { lookOf, owedMakeover, setTailoredClothes } from '../shared/Economy'
+import { lookOf, owedMakeover, setLakeClothes, setTailoredClothes } from '../shared/Economy'
 import type { Look } from '../shared/Economy'
 import type { PanelTab } from '../ui/Panels'
 import { CABIN, Cabin, FOX_OUTFITTERS } from '../world/Cabin'
@@ -544,7 +546,13 @@ export class Game {
     this.hunter = await hunter
     await lakeReady
     this.flora = await flora
-    if (lakeLook) finishLakeModels(this.models, this.hunter)
+    if (lakeLook) {
+      finishLakeModels(this.models, this.hunter)
+      setLakeClothes(true)
+      const studio = await PeopleStudio.open(scene, this.hunter, tier.anisotropy)
+      studio.onChange = () => { if (this.rodRig) this.collectCasters() }
+      this.hunter.people = (register) => createPerson(studio, register, (mesh) => this.ctx.unregisterDynamic(mesh))
+    }
     let throat: Uint8Array | null = null
     if (this.options.tailored) {
       setTailoredClothes(true)
@@ -622,7 +630,7 @@ export class Game {
     this.anchorLine = createAnchorLine(scene, this.boat.root)
     this.dockEnd.copyFrom(landmarks.dock.end)
     this.avatar = new Avatar(instantiateSkinned(this.hunter, scene, reg))
-    if (this.avatar.rig.skin) this.avatar.rig.skin.clothSize = HERO_TEXTURE
+    if (this.avatar.rig.skin) this.avatar.rig.skin.clothSize = lakeLook && tier === LAKE_TIERS.low ? HERO_TEXTURE / 2 : HERO_TEXTURE
     this.avatar.groundAt = (x, z) => (this.mode === 'foot' && Math.abs(this.foot.y - this.terrain.heightAt(this.foot.x, this.foot.z)) < 0.05 ? this.terrain.heightAt(x, z) : -Infinity)
     this.buildGear(reg)
     this.bowfish = new Bowfishing({
@@ -972,6 +980,7 @@ export class Game {
     this.rodRig = instantiate(this.models.get('rod')!, null, scene, reg)
     this.rodRig.root.parent = this.avatar.rightHand
     placeRodInHand(this.rodRig.root, this.avatar)
+    this.avatar.onFit = () => placeRodInHand(this.rodRig.root, this.avatar)
     this.rodTip = new TransformNode('rod-tip', scene)
     this.rodTip.parent = this.rodRig.root
     this.rodTip.position.set(0, 0, 1.8)
@@ -982,7 +991,7 @@ export class Game {
   }
 
   private collectCasters(): void {
-    this.casters = [...this.avatar.meshes, ...this.rodRig.meshes, ...this.rifleRig.meshes, ...this.standRigs.flatMap((r) => r.meshes)]
+    this.casters = [...this.avatar.meshes.filter((m) => m.metadata?.castsShadow !== false), ...this.rodRig.meshes, ...this.rifleRig.meshes, ...this.standRigs.flatMap((r) => r.meshes)]
     for (const veh of this.vehicles.vehicles) this.casters.push(...veh.rig.meshes)
   }
 
@@ -996,7 +1005,7 @@ export class Game {
       if (!this.progress.profile.verified) {
         await this.makeCharacter('create')
         if (this.progress.signedIn) this.hud.toast('Character saved to your account. Welcome to the northwoods.', 'big')
-      } else if (owedMakeover(this.progress.profile)) {
+      } else if (owedMakeover(this.progress.profile, this.progress.looks)) {
         await this.makeCharacter('makeover')
         this.hud.toast('Looking sharp. Your new look is saved.', 'big')
       }
@@ -2348,12 +2357,16 @@ export class Game {
     if (this.mode !== 'bowfish') this.gearHands.apply(dt, this.avatar, this.handsNow, { rod: this.rodRig.root, rifle: this.rifleRig.root, crank: this.rodFx.crankPhase })
   }
 
+  private get closeUp(): boolean {
+    return this.creatorTab === 'face' || this.creatorTab === 'hair'
+  }
+
   /** Shows the character creator with a front view of the hunter; resolves once it is saved. */
   private makeCharacter(mode: CreatorMode): Promise<void> {
     return new Promise((resolve) => {
       this.creating = true
       const wear = (look: Look, appearance: Appearance) => {
-        this.avatar.setOutfit([look.jacket, look.vest, this.creatorTab === 'face' ? 'cap-none' : look.cap, look.pants, look.pack])
+        this.avatar.setOutfit([look.jacket, look.vest, this.closeUp ? 'cap-none' : look.cap, look.pants, look.pack])
         this.avatar.setAppearance(appearance, this.headPaint)
       }
       let shown: { look: Look; appearance: Appearance } | null = null
@@ -2373,7 +2386,7 @@ export class Game {
           this.ctx.camera.rotation.set(0.18, this.facing, 0)
           resolve()
         },
-      })
+      }, this.hunter.people !== undefined)
     })
   }
 
@@ -2387,7 +2400,7 @@ export class Game {
     if (this.creating) {
       const ahead = new Vector3(Math.sin(this.facing), 0, Math.cos(this.facing))
       const side = new Vector3(Math.cos(this.facing), 0, -Math.sin(this.facing))
-      const close = this.creatorTab === 'face'
+      const close = this.closeUp
       const head = this.avatar.joint('head')?.getAbsolutePosition().y ?? this.foot.y + 1.6
       const eye = close
         ? new Vector3(this.foot.x, head + 0.1, this.foot.z).addInPlace(ahead.scale(0.95)).addInPlace(side.scale(-0.2))
