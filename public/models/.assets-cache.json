@@ -1998,5 +1998,25 @@
   "matsBefore": 1,
   "matsAfter": 1,
   "preset": "rig"
+ },
+ "shorttrack/fans_kit.glb": {
+  "hash": "e9dc467304d5332408cb1e19fb5c7de210f6f853",
+  "before": 205504,
+  "after": 201832,
+  "primsBefore": 32,
+  "primsAfter": 32,
+  "matsBefore": 4,
+  "matsAfter": 1,
+  "preset": "venue"
+ },
+ "shorttrack/venue_kit.glb": {
+  "hash": "0d620d98193c8545df397194f955bbe9176081cc",
+  "before": 461436,
+  "after": 457736,
+  "primsBefore": 36,
+  "primsAfter": 36,
+  "matsBefore": 13,
+  "matsAfter": 13,
+  "preset": "venue"
  }
 }
