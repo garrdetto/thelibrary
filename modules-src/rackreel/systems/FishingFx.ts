@@ -47,7 +47,7 @@ void main() {
   float w = mix(0.07, 0.15, vColor.g);
   float outer = smoothstep(w, 0.0, abs(r - 0.84));
   float inner = smoothstep(w * 0.8, 0.0, abs(r - 0.58)) * 0.5 * vColor.b;
-  float a = (outer + inner) * vColor.a;
+  float a = (outer * outer + inner * inner * 2.0) * 0.42 * vColor.a;
   gl_FragColor = vec4(vec3(0.9, 0.95, 0.97), a);
 }`
 
@@ -106,7 +106,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let w = mix(0.07, 0.15, tone.g);
   let outer = 1.0 - smoothstep(0.0, w, abs(r - 0.84));
   let inner = (1.0 - smoothstep(0.0, w * 0.8, abs(r - 0.58))) * 0.5 * tone.b;
-  fragmentOutputs.color = vec4f(vec3f(0.9, 0.95, 0.97), (outer + inner) * tone.a);
+  fragmentOutputs.color = vec4f(vec3f(0.9, 0.95, 0.97), (outer * outer + inner * inner * 2.0) * 0.42 * tone.a);
 }`
 
 ShaderStore.ShadersStoreWGSL.rrSprayFragmentShader = /* wgsl */ `

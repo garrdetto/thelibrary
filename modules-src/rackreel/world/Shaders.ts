@@ -275,6 +275,9 @@ void main() {
   float lampDist = length(vWorld.xz - lampPos.xz);
   float lit = (1.0 - smoothstep(${FLOOD.bright.toFixed(2)}, ${FLOOD.reach.toFixed(2)}, lampDist)) * lampOn;
   vec3 murk = vec3(0.3, 0.29, 0.17) * lampColor * (0.75 + 0.25 * vnoise(vWorld.xz * 0.7 + time * 0.05));
+#ifdef RR_LAKE
+  murk *= mix(0.1, 0.55, lit * lit * lit);
+#endif
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   float f = 1.0 - exp(-pow(fogDensity * dist, 2.0));
@@ -574,7 +577,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let lampOn = step(0.001, uniforms.lampColor.r + uniforms.lampColor.g + uniforms.lampColor.b) * step(-0.5, uniforms.lampDir.y);
   let lampDist = length(at.xz - uniforms.lampPos.xz);
   let lit = (1.0 - smoothstep(${FLOOD.bright.toFixed(2)}, ${FLOOD.reach.toFixed(2)}, lampDist)) * lampOn;
-  let murk = vec3f(0.3, 0.29, 0.17) * uniforms.lampColor * (0.75 + 0.25 * vnoise(at.xz * 0.7 + uniforms.time * 0.05));
+  var murk = vec3f(0.3, 0.29, 0.17) * uniforms.lampColor * (0.75 + 0.25 * vnoise(at.xz * 0.7 + uniforms.time * 0.05));
+#ifdef RR_LAKE
+  murk = murk * mix(0.1, 0.55, lit * lit * lit);
+#endif
   col = mix(col, murk + refl * fres * 0.2, lit * 0.62);
   alpha = mix(alpha, 0.22 + fres * 0.18, lit);
   let f = 1.0 - exp(-pow(uniforms.fogDensity * dist, 2.0));

@@ -230,7 +230,7 @@ def outboard(m, joint, pivot, prop_z=-0.2, paint=BOAT_BLACK, stripe=BOAT_RED):
         mid.append([(px, cy + pz, z) for px, _, pz in superring(0, 0, w, hy, 0, 32, 2.4)])
     m.put(joint, 'coat', P(subdiv(loft(mid), 1)), dark, smooth=60)
     drop = prop_z - oz
-    m.put(joint, 'coat', P(prism([(-0.17, 0.0), (-0.19, 0.0), (-0.12, -0.5), (0.12, -0.5), (0.1, 0.0), (0.07, 0.02), (-0.07, 0.02)][1:] , 0.012, 'z', drop + 0.2, 0.004)) if False else P(prism([(-0.05, -0.02), (-0.115, -0.2), (-0.12, -0.52), (0.12, -0.52), (0.115, -0.2), (0.05, -0.02)], 0.012, 'z', drop + 0.21, 0.004)), dark)
+    m.put(joint, 'coat', P(prism([(-0.05, -0.02), (-0.115, -0.2), (-0.12, -0.52), (0.12, -0.52), (0.115, -0.2), (0.05, -0.02)], 0.012, 'z', drop + 0.21, 0.004)), dark)
     leg = []
     for z, w, y0, y1 in ((drop + 0.26, 0.05, -0.33, -0.06), (drop + 0.12, 0.036, -0.34, -0.06), (drop, 0.034, -0.36, -0.03), (drop - 0.1, 0.014, -0.33, -0.08), (drop - 0.24, 0.007, -0.33, -0.19)):
         cy, hy = (y0 + y1) / 2, (y1 - y0) / 2
@@ -366,7 +366,7 @@ def build_boat():
         a = k * math.pi + 0.5
         blade = lambda u, v, a=a: (0.3 - 0.27 + 0.05 * (v - 0.5) * math.sin(1.0), 3.44 + math.cos(a + (v - 0.5) * 0.7) * lerp(0.03, 0.14, u), DECK_Z + 0.27 + math.sin(a + (v - 0.5) * 0.7) * lerp(0.03, 0.14, u))
         m.put(t, 'plastic', sheet(blade, 10, 8, 0.005, up=(1, 0, 0)), RIDE_BLACK, smooth=60)
-    m.put(t, 'plastic', prism([(-0.13, 0.0), (-0.13, 0.03), (0.13, 0.085), (0.15, 0.08), (0.15, 0.0)], 0.2, 'x', 0, 0.012, 3) if False else xform(rbox((0.2, 0.3, 0.035), (0, 0, 0), 0.012, 3), Matrix.Translation((-0.32, 2.62, DECK_Z + 0.05)) @ Matrix.Rotation(0.16, 4, 'X')), RIDE_BLACK)
+    m.put(t, 'plastic', xform(rbox((0.2, 0.3, 0.035), (0, 0, 0), 0.012, 3), Matrix.Translation((-0.32, 2.62, DECK_Z + 0.05)) @ Matrix.Rotation(0.16, 4, 'X')), RIDE_BLACK)
     for k in range(6):
         m.put(t, 'rubber', xform(rbox((0.17, 0.012, 0.006), (0, -0.1 + 0.04 * k, 0.019), 0.002, 1), Matrix.Translation((-0.32, 2.62, DECK_Z + 0.05)) @ Matrix.Rotation(0.16, 4, 'X')), RUBBER_C)
     m.put(t, 'rubber', pipe([(-0.32, 2.77, DECK_Z + 0.03), (-0.3, 3.0, DECK_Z + 0.02), (0.05, 3.12, DECK_Z + 0.02), (0.24, 3.05, DECK_Z + 0.05)], 0.009, 0.1, 8), RUBBER_C)

@@ -76,6 +76,8 @@ const SPOTS = {
     return [new t.V(p.x + Math.cos(d.yaw) * 2.9 + Math.sin(d.yaw) * 1.2, p.y + 1.9, p.z - Math.sin(d.yaw) * 2.9 + Math.cos(d.yaw) * 1.2), new t.V(p.x + Math.sin(d.yaw) * 1.1, p.y + 1.35, p.z + Math.cos(d.yaw) * 1.1)]
   },
   tour: async (t) => { await t.tour(); return () => t.aboard(1.2, 1.9, -1.9, -0.7, 1.1, -0.55) },
+  tourwide: async (t) => { await t.tour(); return () => t.aboard(-11, 5.5, 9, 3, 0, 0) },
+  toureye: async (t) => { await t.tour(); return () => t.aboard(4.4, 2.3, 0, 12, 0, 6) },
   tourled: async (t) => { await t.tour(); return () => t.aboard(1.4, 1.25, 3.9, 1.0, 1.0, 2.2) },
   tourbow: async (t) => { await t.tour(); t.game.aimHeld = true; await t.frames(40); return () => t.aboard(5.4, 2.0, 1.1, 4.45, 1.75, -0.45) },
   bowboat: (t) => { const p = t.game.bowfish.launch.boat, y = t.game.bowfish.launch.boatHeading, at = new t.V(p.x, 0, p.z); return [t.off(at, 6.4, 2.6, -4.6, y), t.off(at, 0.6, 0.5, 0, y)] },
@@ -102,7 +104,7 @@ const SPOTS = {
   fish: (t) => t.fish(['fish-muskie', 'fish-pike', 'fish-walleye', 'fish-smallmouth', 'fish-perch', 'fish-carp']),
   fishbend: (t) => { const s = t.fish(Array(6).fill('fish-smallmouth')); t.fishRigs.forEach((r, i) => { r.root.rotation.z = -Math.PI / 2; t.bendFish(r, i < 3 ? 0 : (i - 2) * 0.12, i < 3 ? 0.13 : 0.03, i * 2) }); return s },
 }
-const names = Object.keys(SPOTS).filter((n) => !only.length || only.includes(n))
+const names = only.length ? only.filter((n) => n in SPOTS) : Object.keys(SPOTS)
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'] })
 const page = await browser.newPage({ viewport: { width: Number(process.env.WIDTH ?? 1600), height: Number(process.env.HEIGHT ?? 900) } })
