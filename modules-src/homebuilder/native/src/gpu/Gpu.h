@@ -23,7 +23,7 @@ wgpu::Sampler createSampler(const wgpu::Device& device, const char* label, wgpu:
   wgpu::CompareFunction compare = wgpu::CompareFunction::Undefined);
 
 struct LayoutEntry {
-  enum class Kind { Uniform, UniformDynamic, Storage, Texture, DepthTexture, UnfilterableTexture, Sampler, ComparisonSampler, StorageTexture };
+  enum class Kind { Uniform, UniformDynamic, Storage, Texture, DepthTexture, UnfilterableTexture, UintTexture, Sampler, ComparisonSampler, StorageTexture };
   Kind kind;
   wgpu::ShaderStage visibility;
   wgpu::TextureViewDimension dimension = wgpu::TextureViewDimension::e2D;

@@ -68,7 +68,11 @@ fn fs_prepass(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @locat
 /** Model parts with see-through texels (leaves, fringe) drop them in every pass, so depth, shadows and colour agree. */
 fn cutAway(material: Material, uv: vec2f, dx: vec2f, dy: vec2f) -> bool {
   if (material.baseColor.w < 1.5 || material.texture.w < 0.5) { return false; }
-  return textureSampleGrad(albedoMap, materialSampler, uv, dx, dy).a < 0.5;
+  // Smaller mips average leaves with the gaps between them; raising their alpha keeps a distant tree as full as a near one.
+  let size = vec2f(textureDimensions(albedoMap));
+  let span = max(dot(dx * size, dx * size), dot(dy * size, dy * size));
+  let lod = max(0.5 * log2(max(span, 1e-8)), 0.0);
+  return textureSampleGrad(albedoMap, materialSampler, uv, dx, dy).a * (1.0 + lod * 0.3) < 0.5;
 }
 
 @fragment
@@ -329,7 +333,7 @@ fn waterLight(in: VertexOut) -> WaterLight {
     let window = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
     glow += lamp.colour.rgb * window * window / d2;
   }
-  scatter += glow * frame.lampState.y * 0.06 * (vec3f(1.0) - through * 0.5);
+  scatter += glow * 0.06 * (vec3f(1.0) - through * 0.5);
 
   var out: WaterLight;
   out.transmit = (1.0 - fresnel) * through;
@@ -349,6 +353,35 @@ fn fs_water_transmit(in: VertexOut) -> @location(0) vec4f {
 @fragment
 fn fs_water_surface(in: VertexOut) -> @location(0) vec4f {
   return vec4f(max(waterLight(in).surface, vec3f(0.0)), 1.0);
+}
+
+/** A clear pane: what lies behind shows through, dimmed a little, under a reflection that grows at a slant. */
+@fragment
+fn fs_glass(in: VertexOut) -> @location(0) vec4f {
+  let n = normalize(in.normal);
+  let v = normalize(frame.cameraPos.xyz - in.world);
+  let nDotV = max(dot(n, v), 1e-3);
+  let single = 0.04 + 0.96 * pow(1.0 - nDotV, 5.0);
+  let share = 2.0 * single / (1.0 + single);
+  let r = reflect(-v, n);
+  let room = roomAt(in.world + n * 0.22);
+  var reflected = textureSampleLevel(prefilterMap, linearSampler, r, 0.0).rgb * frame.lighting.x;
+  if (room != 0u) {
+    reflected = roomRadiance(roomLight(in.world, n, room), r);
+  } else if (hdriActive(frame.sky)) {
+    reflected = hdriRadiance(panorama, panoramaSampler, r, frame.sky, 0.0);
+  }
+  let l = normalize(frame.sunDir.xyz);
+  let h = normalize(v + l);
+  let nDotL = max(dot(n, l), 0.0);
+  let glint = distributionGGX(max(dot(n, h), 0.0), 0.08) * visibilitySmithGGXCorrelated(nDotV, nDotL, 0.08) * single * nDotL * cascadeShadow(in.world, n, nDotL);
+  var color = reflected * share + sunRadiance() * glint;
+  var opacity = share + (1.0 - share) * 0.07;
+  if ((in.flags & FLAG_SELECTED) != 0u) {
+    color += vec3f(1.0, 0.55, 0.15) * 0.3;
+    opacity = max(opacity, 0.4);
+  }
+  return vec4f(color, opacity);
 }
 
 /** Grading aids drawn on the ground: contour lines every 25 cm (stronger each metre) and the brush's ring. */
@@ -416,12 +449,13 @@ fn fs_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @locatio
   return vec4f(shade(in, material, geometric, surface, v), coverage(in));
 }
 
-/** Deck lamps: small warm point lights with a smooth cut-off at their range (no shadows). */
-fn lampLight(world: vec3f, n: vec3f, v: vec3f, nDotV: f32, roughness: f32, f0: vec3f, f90: f32, diffuseColor: vec3f) -> vec3f {
+/** Lamps: small warm point lights with a smooth cut-off at their range (no shadows, but each keeps to its room). */
+fn lampLight(world: vec3f, room: u32, n: vec3f, v: vec3f, nDotV: f32, roughness: f32, f0: vec3f, f90: f32, diffuseColor: vec3f) -> vec3f {
   var total = vec3f(0.0);
   let count = min(u32(frame.lampState.x), 24u);
   for (var i = 0u; i < count; i++) {
     let lamp = frame.lamps[i];
+    if (u32(lamp.colour.w) != room) { continue; }
     let toLamp = lamp.position.xyz - world;
     let d2 = max(dot(toLamp, toLamp), 1e-3);
     let range = lamp.position.w;
@@ -435,7 +469,7 @@ fn lampLight(world: vec3f, n: vec3f, v: vec3f, nDotV: f32, roughness: f32, f0: v
     let specular = distributionGGX(max(dot(n, h), 0.0), roughness) * visibilitySmithGGXCorrelated(nDotV, nDotL, roughness) * fresnel;
     total += (diffuseColor / PI * (vec3f(1.0) - fresnel) + specular) * lamp.colour.rgb * nDotL * window * window / d2;
   }
-  return total * frame.lampState.y;
+  return total * select(1.0, frame.probeCell.w, room != 0u);
 }
 
 fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, v: vec3f) -> vec3f {
@@ -459,7 +493,10 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   let specular = distributionGGX(nDotH, roughness) * visibilitySmithGGXCorrelated(nDotV, nDotL, roughness) * fresnel;
   let diffuse = diffuseColor / PI * (vec3f(1.0) - fresnel);
   let geometricNDotL = max(dot(geometric, l), 0.0);
-  let shadow = cascadeShadow(in.world, geometric, geometricNDotL) * smoothstep(0.0, 0.08, geometricNDotL + 0.04);
+  let model = material.baseColor.w > 0.5 && material.baseColor.w < 2.5;
+  let leaf = model && material.texture.y > 0.5;
+  let sunlit = cascadeShadow(in.world, select(geometric, l, leaf), select(geometricNDotL, 1.0, leaf));
+  let shadow = sunlit * smoothstep(0.0, 0.08, geometricNDotL + 0.04);
   // Under a pool's water: sunlight is dimmed on its way down and focused into caustics, skylight dimmed as it comes down.
   var sunThrough = vec3f(1.0);
   var skyThrough = vec3f(1.0);
@@ -475,16 +512,31 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
       sunThrough *= mix(1.0, caustics(in.world.xz + drift, frame.lawn.x), smoothstep(0.0, 0.3, below));
     }
   }
-  let direct = (diffuse + specular) * sunRadiance() * nDotL * shadow * sunThrough + lampLight(in.world, n, v, nDotV, roughness, f0, f90, diffuseColor);
+  let room = roomAt(in.world + geometric * 0.14);
+  var direct = (diffuse + specular) * sunRadiance() * nDotL * shadow * sunThrough + lampLight(in.world, room, n, v, nDotV, roughness, f0, f90, diffuseColor);
 
-  let ssao = screenOcclusion(in.clip.xy);
+  var ssao = screenOcclusion(in.clip.xy);
+  if (leaf) {
+    // Leaves glow with the light that comes through them, and scatter it among themselves.
+    ssao = mix(1.0, ssao, 0.45);
+    let through = max(dot(-n, l), 0.0) * 0.65 + 0.12 + pow(max(dot(-v, l), 0.0), 4.0) * 0.5;
+    direct += base * vec3f(1.05, 1.25, 0.55) * through * sunRadiance() * sunlit / PI;
+  }
   let occlusion = surface.occlusion * ssao;
   let brdf = textureSampleLevel(brdfLut, linearSampler, vec2f(nDotV, roughness), 0.0).rg;
-  let irradiance = textureSampleLevel(irradianceMap, linearSampler, n, 0.0).rgb / PI;
   let r = reflect(-v, n);
+  var irradiance = textureSampleLevel(irradianceMap, linearSampler, select(n, normalize(n + vec3f(0.0, 0.8, 0.0)), leaf), 0.0).rgb / PI;
   var prefiltered = textureSampleLevel(prefilterMap, linearSampler, r, roughness * frame.shadowParams.z).rgb;
   if (material.surface > 1.5 && hdriActive(frame.sky) && roughness < 0.12) {
     prefiltered = hdriRadiance(panorama, panoramaSampler, r, frame.sky, 0.0);
+  }
+  if (room != 0u) {
+    let light = roomLight(in.world, geometric, room);
+    irradiance = roomIrradiance(light, n);
+    prefiltered = roomRadiance(light, r);
+  } else {
+    // Shade outdoors also gets light off sunlit things nearby, which the sky's map leaves out; it greys the lawn's green.
+    irradiance = mix(irradiance, vec3f(luminance(irradiance)), 0.35) * 1.5;
   }
   let specularColor = f0 * brdf.x + vec3f(f90) * brdf.y;
   let energy = 1.0 + f0 * (1.0 / max(brdf.x + brdf.y, 1e-3) - 1.0);
@@ -493,10 +545,11 @@ fn shade(in: VertexOut, material: Material, geometric: vec3f, surface: Surface, 
   if (material.surface > 1.5) { specularOcclusion = mix(1.0, specularOcclusion, 0.25); }
   let ambientSpecular = prefiltered * specularColor * energy * horizon * horizon * specularOcclusion;
   let ambientDiffuse = irradiance * diffuseColor * (vec3f(1.0) - specularColor) * multiBounce(occlusion, diffuseColor);
-  let ambient = (ambientDiffuse + ambientSpecular) * frame.lighting.x * skyThrough;
+  let ambient = (ambientDiffuse + ambientSpecular) * select(frame.lighting.x, 1.0, room != 0u) * skyThrough;
 
-  // Lamp lenses glow in their own colour once the dusk sensor turns the lamps on.
-  var color = direct + ambient + material.baseColor.rgb * material.tint.w * frame.lampState.y;
+  // Lamps glow in their own colour: outdoors once the dusk sensor turns them on, in rooms always.
+  let glow = select(material.baseColor.rgb, (base * 0.6 + 0.25) * vec3f(1.0, 0.82, 0.6), model) * material.tint.w;
+  var color = direct + ambient + glow * select(frame.lampState.y, 1.0, room != 0u);
   if ((in.flags & FLAG_SELECTED) != 0u) {
     let rim = pow(1.0 - nDotV, 2.0);
     let tint = vec3f(1.0, 0.55, 0.15) * max(luminance(color), 0.25) * (1.6 + 2.5 * rim);

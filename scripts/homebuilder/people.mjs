@@ -1,0 +1,92 @@
+// The people who can walk through a house: Microsoft Rocketbox adults (MIT licence) and their movements, converted by people.py in
+// Blender into one person file each (its layout is described there), with one albedo/detail AVIF pair per part and texture tier in
+// the layout the furniture uses. Blender is only needed when a person is built for the first time or changes; its path comes from
+// the BLENDER environment variable or the usual Windows install folder.
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
+
+const SOURCE = 'https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/Assets'
+const CLIPS = { idle_breathe_01: 'static', walk_neutral_01: 'xy', run_slow_01: 'xy', turn_left_90: 'xyz', turn_right_90: 'xyz', idle_look_around_01: 'static' }
+const PARTS = ['body', 'head', 'hair']
+const MAPS = ['body_color', 'body_normal', 'head_color', 'head_normal', 'opacity_color']
+
+function blenderPath() {
+  if (process.env.BLENDER) return process.env.BLENDER
+  const base = 'C:/Program Files/Blender Foundation'
+  const versions = existsSync(base) ? readdirSync(base).sort() : []
+  return versions.length ? join(base, versions.at(-1), 'blender.exe') : 'blender'
+}
+
+/** Downloads a person and the movements of their sex, and has Blender convert them. Returns the folder with the results. */
+async function convert(person, cacheDir, helpers) {
+  const folder = join(cacheDir, 'src', 'rocketbox')
+  const get = (path) => helpers.download(`${SOURCE}/${path}`, `rocketbox/${path.split('/').pop()}`)
+  await get(`Avatars/Adults/${person.id}/Export/${person.id}.fbx`)
+  for (const map of MAPS) if (map !== 'opacity_color' || !person.noHair) await get(`Avatars/Adults/${person.id}/Textures/${person.textures}_${map}.tga`)
+  for (const [clip, set] of Object.entries(CLIPS)) await get(`Animations/all_animations_max_motextr_${set}/${person.sex}_${clip}.max.fbx`)
+  const out = join(cacheDir, 'people', person.id)
+  if (existsSync(join(out, 'person.bin'))) return out
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'people.py')
+  const run = spawnSync(blenderPath(), ['-b', '--factory-startup', '-noaudio', '--python-exit-code', '1', '--python', script, '--', folder, `${person.id}.fbx`, person.sex, out], { encoding: 'utf8' })
+  if (run.status !== 0 || !existsSync(join(out, 'person.bin'))) helpers.fail(`Blender could not convert ${person.id} (set BLENDER to its path):\n${run.stderr ?? run.error}`)
+  return out
+}
+
+/** Which parts have a mesh, from the person file's own counts. */
+export function personParts(bytes) {
+  const [bones, parts, , roles] = [1, 2, 3, 4].map((i) => bytes.readUInt32LE(i * 4))
+  const at = 20 + roles * 4 + bones * 64
+  return PARTS.slice(0, parts).filter((_, i) => bytes.readUInt32LE(at + i * 8 + 4) > 0)
+}
+
+async function pixels(path, size) {
+  return sharp(path).resize(size, size, { fit: 'fill', kernel: 'lanczos3' }).ensureAlpha().toColourspace('srgb').raw().toBuffer()
+}
+
+export async function buildPerson(person, tiers, cacheDir, outDir, helpers) {
+  console.log(`person ${person.key} (rocketbox ${person.id})`)
+  const from = await convert(person, cacheDir, helpers)
+  const bytes = readFileSync(join(from, 'person.bin'))
+  const file = join(outDir, 'people', person.key, 'person.bin')
+  const local = (path) => relative(outDir, path).split(sep).join('/')
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, bytes)
+  const parts = []
+  for (const part of personParts(bytes)) {
+    const entry = { name: part, tiers: {} }
+    for (const size of tiers) {
+      const colour = await pixels(join(from, `${part}-color.png`), size)
+      const normalPath = join(from, `${part}-normal.png`)
+      const normal = existsSync(normalPath) ? await pixels(normalPath, size) : null
+      const detail = Buffer.alloc(size * size * 4)
+      for (let i = 0; i < detail.length; i += 4) {
+        detail[i] = normal ? normal[i] : 128
+        detail[i + 1] = normal ? normal[i + 1] : 128
+        detail[i + 2] = 255
+        detail[i + 3] = 255
+        if (part !== 'hair') colour[i + 3] = 255
+      }
+      const at = (name) => join(outDir, 'people', person.key, part, String(size), `${name}.avif`)
+      await helpers.writeAvif(colour, size, size, at('albedo'), 74)
+      await helpers.writeAvif(detail, size, size, at('detail'), 74)
+      entry.tiers[size] = { albedo: local(at('albedo')), detail: local(at('detail')) }
+    }
+    parts.push(entry)
+  }
+  return { key: person.key, label: person.label, group: person.sex === 'f' ? 'Women' : 'Men', source: person.id, mesh: local(file), parts }
+}
+
+/** The engine's list of people: src/walk/People.inc. */
+export function peopleSource(people) {
+  const lines = [
+    '// Generated by scripts/homebuilder-assets.mjs from modules-src/homebuilder/shared/assets.json; do not edit.',
+    '// clang-format off',
+    'constexpr PersonInfo kPeople[] = {',
+    ...people.map((person) => `  {"${person.key}", {${PARTS.map((part) => (person.parts.some((entry) => entry.name === part) ? `"${person.key}/${part}"` : 'nullptr')).join(', ')}}},`),
+    '};', '// clang-format on', '',
+  ]
+  return lines.join('\n')
+}

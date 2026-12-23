@@ -8,6 +8,9 @@ export type Quality = 'low' | 'high' | 'ultra'
 
 export type RoomLabel = { level: number; area: number; x: number; z: number }
 
+/** Someone walking the property: where they stand, how fast they go (m/s), and the index in rooms() of the room they are in. */
+export type WalkState = { position: [number, number, number]; heading: number; speed: number; person: number; ready: boolean; room: number | null; doorsOpen: number }
+
 const MAX_WIDTH = 3840
 const MAX_HEIGHT = 2160
 const qualityLevels: Record<Quality, number> = { low: 0, high: 1, ultra: 2 }
@@ -224,6 +227,13 @@ export class Engine {
     return height
   }
 
+  /** Which of `rooms()` the point lies in, or null outside every room of the level. */
+  roomAt(level: number, x: number, z: number): number | null {
+    const index = this.wasm._hb_room_at(level, x, z)
+    this.dispatch()
+    return index < 0 ? null : index
+  }
+
   /** Roofs that would cover `level`'s floor in `style`, split into rectangles that merge (nothing is added to the project). */
   autoRoof(level: number, style: number): ObjectRecord[] {
     const count = this.wasm._hb_auto_roof(level, style)
@@ -364,9 +374,9 @@ export class Engine {
 
   /** sun direction, sun irradiance, ground radiance, log low, log high (three each), lowest elevation in degrees. */
   defineSky(values: readonly number[]) {
-    const pointer = this.wasm._hb_alloc(16 * 4)
+    const pointer = this.wasm._hb_alloc(17 * 4)
     try {
-      new Float32Array(this.wasm.HEAPU8.buffer, pointer, 16).set(values.slice(0, 16))
+      new Float32Array(this.wasm.HEAPU8.buffer, pointer, 17).set(values.slice(0, 17))
       this.wasm._hb_sky_define(pointer)
     } finally {
       this.wasm._hb_free(pointer)
@@ -384,6 +394,56 @@ export class Engine {
   /** Places the orbit camera: yaw and pitch in radians, distance in metres from the target point. */
   setCamera(camera: { yaw: number; pitch: number; distance: number; target: readonly [number, number, number] }) {
     this.wasm._hb_set_camera(camera.yaw, camera.pitch, camera.distance, camera.target[0], camera.target[1], camera.target[2])
+  }
+
+  /** Sends a person out to walk the property, or changes who walks. False while an edit is open. */
+  walkStart(person: number): boolean {
+    const started = this.wasm._hb_walk_start(person) === 1
+    this.dispatch()
+    return started
+  }
+
+  walkStop() {
+    this.wasm._hb_walk_stop()
+  }
+
+  /** This frame's steering: `move` right and ahead (at most 1), `look` in radians right and up, `zoom` in or out. */
+  walkInput(move: { x: number; y: number }, look: { x: number; y: number }, zoom: number, how: { jog: boolean; eyes: boolean; steady: boolean }) {
+    this.wasm._hb_walk_input(move.x, move.y, look.x, look.y, zoom, (how.jog ? 1 : 0) | (how.eyes ? 2 : 0) | (how.steady ? 4 : 0))
+  }
+
+  /** Puts the walker down at a spot on a floor, facing `yaw` (0 is +z, a quarter turn is +x). */
+  walkPlace(x: number, y: number, z: number, yaw: number) {
+    this.wasm._hb_walk_place(x, y, z, yaw)
+  }
+
+  walkState(): WalkState | null {
+    if (this.wasm._hb_walk_state() !== 1) return null
+    const heap = this.wasm.HEAPU8
+    const data = new DataView(heap.buffer, heap.byteOffset + this.queryBase, 36)
+    const float = (at: number) => data.getFloat32(at, true)
+    const room = data.getInt32(28, true)
+    return {
+      position: [float(0), float(4), float(8)], heading: float(12), speed: float(16), person: data.getUint32(20, true),
+      ready: data.getUint32(24, true) === 1, room: room < 0 ? null : room, doorsOpen: data.getUint32(32, true),
+    }
+  }
+
+  /** The person whose file the walk needs and does not have, by index in assets.json. */
+  wantedPerson(): number | null {
+    const index = this.wasm._hb_person_wanted()
+    return index < 0 ? null : index
+  }
+
+  uploadPerson(index: number, bytes: Uint8Array): boolean {
+    const pointer = this.wasm._hb_alloc(bytes.length)
+    if (!pointer) return false
+    try {
+      this.wasm.HEAPU8.set(bytes, pointer)
+      return this.wasm._hb_person_upload(index, pointer, bytes.length) === 1
+    } finally {
+      this.wasm._hb_free(pointer)
+    }
   }
 
   private withBitmap<T>(bitmap: ImageBitmap, run: (id: number) => T): T {

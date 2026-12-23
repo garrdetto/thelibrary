@@ -28,6 +28,85 @@ struct Material {
 @group(1) @binding(6) var panorama: texture_2d<f32>;
 @group(1) @binding(7) var panoramaSampler: sampler;
 @group(1) @binding(8) var aoTexture: texture_2d<f32>;
+@group(1) @binding(9) var roomMap: texture_2d_array<u32>;
+@group(1) @binding(10) var probeRed: texture_3d<f32>;
+@group(1) @binding(11) var probeGreen: texture_3d<f32>;
+@group(1) @binding(12) var probeBlue: texture_3d<f32>;
+@group(1) @binding(13) var probeRooms: texture_3d<u32>;
+
+/** The number of the room a point is in, or 0 outdoors (as light::ProbeGrid::roomAt). */
+fn roomAt(p: vec3f) -> u32 {
+  if (frame.probeOrigin.w < 0.5) { return 0u; }
+  let local = (p.xz - frame.roomRect.xy) / frame.roomRect.z;
+  let size = vec2f(textureDimensions(roomMap));
+  if (any(local < vec2f(0.0)) || any(local >= size)) { return 0u; }
+  for (var level = 3; level >= 0; level--) {
+    let above = p.y - frame.roomFloors[level];
+    if (above < -0.05) { continue; }
+    let texel = textureLoad(roomMap, vec2i(local), level, 0).rg;
+    if (texel.x != 0u && above <= f32(texel.y) * frame.roomRect.w + 0.1) { return texel.x; }
+  }
+  return 0u;
+}
+
+/** Light at a point in a room, per colour: the mean from every side (x) and its lean toward each axis (yzw). */
+struct RoomLight {
+  r: vec4f,
+  g: vec4f,
+  b: vec4f,
+};
+
+/** Blends the points around, leaving out other rooms' so light never leaks through walls, and favouring those the surface faces. */
+fn roomLight(world: vec3f, n: vec3f, room: u32) -> RoomLight {
+  var out = RoomLight(vec4f(0.0), vec4f(0.0), vec4f(0.0));
+  var total = 0.0;
+  let last = vec3i(frame.probeSize.xyz) - vec3i(1);
+  let local = clamp((world + n * 0.12 - frame.probeOrigin.xyz) / frame.probeCell.xyz, vec3f(0.0), vec3f(last));
+  let base = vec3i(floor(local));
+  let f = local - vec3f(base);
+  for (var c = 0u; c < 8u; c++) {
+    let o = vec3i(vec3u(c, c >> 1u, c >> 2u) & vec3u(1u));
+    let q = min(base + o, last);
+    let share = mix(vec3f(1.0) - f, f, vec3f(o));
+    let toProbe = frame.probeOrigin.xyz + vec3f(q) * frame.probeCell.xyz - world;
+    let facing = dot(toProbe, n) * inverseSqrt(max(dot(toProbe, toProbe), 1e-4)) * 0.5 + 0.5;
+    let same = select(0.0, 1.0, textureLoad(probeRooms, q, 0).r == room);
+    let w = same * (share.x * share.y * share.z + 1e-4) * (facing * facing + 0.05);
+    out.r += textureLoad(probeRed, q, 0) * w;
+    out.g += textureLoad(probeGreen, q, 0) * w;
+    out.b += textureLoad(probeBlue, q, 0) * w;
+    total += w;
+  }
+  // A corner no point of its own room is near takes the building's mean.
+  if (total <= 0.0) {
+    let mean = vec4f(frame.probeSize.w * frame.probeCell.w, 0.0, 0.0, 0.0);
+    return RoomLight(mean, mean, mean);
+  }
+  let scale = frame.probeCell.w / total;
+  return RoomLight(out.r * scale, out.g * scale, out.b * scale);
+}
+
+/** One colour's irradiance over pi on a surface facing `n` (as light::Probe::facing). */
+fn facingLight(c: vec4f, n: vec3f) -> f32 {
+  let reach = length(c.yzw);
+  if (c.x < 1e-6 || reach < 1e-6) { return c.x; }
+  let ratio = min(reach / c.x, 1.0);
+  let q = 0.5 + 0.5 * dot(c.yzw, n) / reach;
+  let p = 1.0 + 2.0 * ratio;
+  let a = (1.0 - ratio) / (1.0 + ratio);
+  return c.x * (a + (1.0 - a) * (p + 1.0) * pow(max(q, 0.0), p));
+}
+
+/** Irradiance over pi on a surface facing `n`. */
+fn roomIrradiance(light: RoomLight, n: vec3f) -> vec3f {
+  return vec3f(facingLight(light.r, n), facingLight(light.g, n), facingLight(light.b, n));
+}
+
+/** Soft radiance arriving from a direction, for reflections in rooms. */
+fn roomRadiance(light: RoomLight, direction: vec3f) -> vec3f {
+  let mean = vec3f(light.r.x, light.g.x, light.b.x);
+  return max(mean + 3.0 * vec3f(dot(light.r.yzw, direction), dot(light.g.yzw, direction), dot(light.b.yzw, direction)), mean * 0.05);
+}
 
 fn cascadeShadow(world: vec3f, normal: vec3f, nDotL: f32) -> f32 {
   let cascadeCount = u32(frame.shadowParams.x);

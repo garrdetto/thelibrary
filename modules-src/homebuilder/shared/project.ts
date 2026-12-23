@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROJECT_SCHEMA_VERSION = 10
+export const PROJECT_SCHEMA_VERSION = 11
 // Mirrors native/src/doc/Document.h (kMaxDocumentBytes, kMaxObjects, kMaxNameBytes); a test checks parity.
 // Every valid document fits one D1 value as compact JSON; the engine tests serialise a worst case.
 export const MAX_PROJECT_BYTES = 1_900_000
@@ -52,13 +52,33 @@ const deckSide = z.enum(['front', 'left', 'right', 'back'])
 
 // Door and window styles (native kDoorStyles, kWindowStyles in Document.cpp).
 export const DOOR_STYLES = [
-  'flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'craftsman', 'shaker', 'sidelights', 'bifold', 'modern-slot', 'louvered',
-  'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed', 'garage-windows', 'garage-board', 'garage-plank',
+  'flush', 'panel', 'half-glass', 'full-glass', 'french', 'sliding', 'dutch', 'barn', 'craftsman',
+  'shaker', 'sidelights', 'bifold', 'modern-slot', 'louvered', 'arched', 'arched-panel', 'farmhouse', 'double-panel',
+  'pivot', 'transom-entry', 'sidelights-transom', 'pocket', 'barn-glass', 'steel-glass', 'slider-wide', 'folding-wall', 'screen',
+  'planks', 'porthole', 'garage-raised', 'garage-carriage', 'garage-flush', 'garage-glass', 'garage-ribbed', 'garage-windows', 'garage-board',
+  'garage-plank', 'garage-long', 'garage-slat', 'garage-crossbuck',
 ] as const
 export const WINDOW_STYLES = [
-  'standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning', 'single-hung', 'hopper', 'french-casement', 'craftsman',
-  'end-vent', 'glass-block',
+  'standard', 'picture', 'double-hung', 'colonial', 'casement', 'sliding', 'prairie', 'transom', 'awning',
+  'single-hung', 'hopper', 'french-casement', 'craftsman', 'end-vent', 'glass-block', 'arched', 'gothic', 'round',
+  'octagon', 'diamond', 'jalousie', 'bay', 'bow', 'greenhouse', 'steel-grid',
 ] as const
+// Schema 11: fences, rooms' own surfaces, stairs, planting beds, garden structures and rugs (native doc/Placed.cpp).
+export const FENCE_STYLES = [
+  'picket', 'privacy', 'shadowbox', 'horizontal', 'split-rail', 'ranch', 'iron', 'chain-link', 'lattice-top',
+  'vinyl', 'bamboo', 'stone-wall', 'brick-piers', 'hedge', 'cable', 'gabion',
+] as const
+export const STAIR_STYLES = ['straight', 'l-shape', 'u-shape', 'spiral'] as const
+export const BED_STYLES = ['rectangle', 'rounded', 'oval', 'kidney', 'corner'] as const
+export const RUG_STYLES = ['rectangle', 'round', 'oval', 'runner', 'octagon'] as const
+export const STRUCTURE_STYLES = [
+  'pergola', 'arbor', 'gazebo', 'pavilion', 'trellis', 'raised-planter', 'fire-pit', 'fireplace', 'outdoor-kitchen',
+  'pond', 'fountain', 'birdbath', 'swing-set', 'sandbox', 'hot-tub', 'shed', 'greenhouse', 'woodpile',
+  'mailbox', 'lamp-post', 'path-light', 'footbridge', 'hammock', 'hoop', 'clothesline',
+] as const
+export const PLANTINGS = ['bare', 'perennials', 'cottage', 'shrubs', 'evergreens', 'grasses', 'ferns', 'rockery', 'meadow'] as const
+const options = z.number().int().min(0).max(255)
+const placed = { id: objectId, position: vec2, yaw: finite, size: vec3, options, finish, edge: finish, accent: finish }
 const openingStyle = z.enum([...new Set<string>([...DOOR_STYLES, ...WINDOW_STYLES])] as [string, ...string[]])
 
 // One shape per kind, as the engine writes them (native/src/doc/Document.cpp toJson).
@@ -76,7 +96,7 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     inside: finish,
     wainscot: z.object({ finish, height: finite }).optional(),
   }),
-  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish, style: openingStyle.optional() }),
+  z.object({ id: objectId, kind: z.enum(['door', 'window']), host: objectId, offset: finite, sill: finite, width: finite, height: finite, finish, style: openingStyle.optional(), options: options.optional(), accent: finish.optional() }),
   z.object({
     id: objectId,
     kind: z.literal('roof'),
@@ -178,6 +198,33 @@ export const projectObjectSchema = z.discriminatedUnion('kind', [
     edge: finish,
     tile: finish,
   }),
+  z.object({
+    id: objectId,
+    kind: z.literal('fence'),
+    style: z.enum(FENCE_STYLES),
+    a: vec2,
+    b: vec2,
+    height: finite,
+    finish,
+    posts: finish,
+    // The gate's middle along the fence and its width.
+    gate: vec2.optional(),
+  }),
+  // The surfaces of the room the point lies in; whatever is left out keeps the house's own.
+  z.object({
+    id: objectId,
+    kind: z.literal('room'),
+    level,
+    at: vec2,
+    floor: finish.optional(),
+    ceiling: finish.optional(),
+    walls: finish.optional(),
+    vaulted: z.literal(true).optional(),
+  }),
+  z.object({ ...placed, kind: z.literal('stairs'), style: z.enum(STAIR_STYLES), level }),
+  z.object({ ...placed, kind: z.literal('rug'), style: z.enum(RUG_STYLES), level }),
+  z.object({ ...placed, kind: z.literal('bed'), style: z.enum(BED_STYLES), planting: z.enum(PLANTINGS) }),
+  z.object({ ...placed, kind: z.literal('structure'), style: z.enum(STRUCTURE_STYLES) }),
 ])
 
 export type ProjectObject = z.infer<typeof projectObjectSchema>

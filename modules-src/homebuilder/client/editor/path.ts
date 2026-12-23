@@ -26,6 +26,16 @@ export const pathPresets: readonly PathPreset[] = [
   { label: 'Driveway, grey pavers with a border', width: 3.6, finish: 'pavers-grey', edging: PathEdging.Border, edge: 'pavers-brick' },
   { label: 'Driveway, gravel', width: 3.0, finish: 'gravel', edging: PathEdging.Border, edge: 'concrete' },
   { label: 'Patio, sandstone pavers', width: 4.0, finish: 'pavers-sand', edging: PathEdging.Border, edge: 'pavers-brick' },
+  { label: 'Patio, bluestone', width: 4.0, finish: 'bluestone', edging: PathEdging.None, edge: 'concrete' },
+  { label: 'Patio, travertine', width: 4.0, finish: 'tile-travertine', edging: PathEdging.Border, edge: 'travertine' },
+  { label: 'Patio, hexagon pavers', width: 4.0, finish: 'hex-pavers', edging: PathEdging.Border, edge: 'concrete' },
+  { label: 'Patio, terracotta', width: 4.0, finish: 'terracotta', edging: PathEdging.Border, edge: 'pavers-brick' },
+  { label: 'Front walk, herringbone brick', width: 1.4, finish: 'brick-herringbone', edging: PathEdging.Border, edge: 'pavers-brick' },
+  { label: 'Driveway, cobblestones', width: 3.6, finish: 'cobbles', edging: PathEdging.Curb, edge: 'concrete-light' },
+  { label: 'Garden path, pea gravel', width: 1.0, finish: 'pea-gravel', edging: PathEdging.Border, edge: 'pavers-brick' },
+  { label: 'Garden path, bark mulch', width: 1.0, finish: 'mulch', edging: PathEdging.None, edge: 'concrete' },
+  { label: 'Dry creek, river stones', width: 0.9, finish: 'river-stones', edging: PathEdging.None, edge: 'concrete' },
+  { label: 'Boardwalk, weathered boards', width: 1.4, finish: 'grey-boards', edging: PathEdging.None, edge: 'concrete' },
 ]
 
 export const presetSettings = (preset: PathPreset): PathSettings => ({ width: preset.width, finish: finishAt(preset.finish), edging: preset.edging, edge: finishAt(preset.edge) })

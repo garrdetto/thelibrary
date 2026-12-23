@@ -164,7 +164,8 @@ namespace {
 const char* refusal(uint32_t kind) {
   if (kind == static_cast<uint32_t>(doc::ObjectKind::Item)) return "That does not fit there: wall pieces need a wall long and tall enough for them.";
   if (kind == static_cast<uint32_t>(doc::ObjectKind::Deck)) return "A deck's ledger goes on a wall.";
-  return "Doors and windows go in a wall.";
+  if (kind == static_cast<uint32_t>(doc::ObjectKind::Door) || kind == static_cast<uint32_t>(doc::ObjectKind::Window)) return "Doors and windows go in a wall.";
+  return "That does not fit there.";
 }
 
 }
@@ -423,6 +424,13 @@ uint32_t App::autoRoof(uint32_t level, uint32_t style) {
   return static_cast<uint32_t>(autoRoofData_.size());
 }
 
+int32_t App::roomAt(uint32_t level, float x, float z) {
+  flush();
+  const std::vector<arch::Room>& rooms = scene_.arch().rooms;
+  const arch::Room* room = arch::roomAt(rooms, level, glm::vec2(x, z));
+  return room ? static_cast<int32_t>(room - rooms.data()) : -1;
+}
+
 float App::ground(float x, float z) {
   flush();
   return doc::groundHeight(editor_.document().lot, glm::vec2(x, z));
@@ -508,6 +516,57 @@ void App::applyInput() {
   if (input.panX != 0.0f || input.panY != 0.0f) camera.pan(input.panX, input.panY);
   if (input.zoom != 0.0f) camera.zoom(input.zoom);
   std::memset(input_, 0, sizeof(InputBlock));
+}
+
+uint32_t App::startWalk(uint32_t person) {
+  flush();
+  if (editor_.inTransaction()) return 0;
+  const bool fresh = !scene_.walking();
+  scene_.setSelected(doc::kNoObject);
+  if (fresh) walkControls_ = {};
+  scene_.startWalk(editor_.document(), person, scene_.camera().target);
+  if (fresh) renderer_.resetHistory();
+  return 1;
+}
+
+void App::stopWalk() {
+  if (!scene_.walking()) return;
+  scene_.stopWalk();
+  renderer_.resetHistory();
+}
+
+void App::walkInput(float moveX, float moveY, float lookX, float lookY, float zoom, uint32_t flags) {
+  const auto safe = [](float v, float most) { return std::isfinite(v) ? std::clamp(v, -most, most) : 0.0f; };
+  walkControls_.move = {safe(moveX, 1.0f), safe(moveY, 1.0f)};
+  walkControls_.look += glm::vec2(safe(lookX, 3.0f), safe(lookY, 3.0f));
+  walkControls_.zoom += safe(zoom, 2.0f);
+  walkControls_.jog = flags & kWalkJog;
+  walkControls_.firstPerson = flags & kWalkFirstPerson;
+  walkControls_.steady = flags & kWalkSteady;
+}
+
+void App::placeWalker(float x, float y, float z, float yaw) {
+  if (!scene_.walking() || !std::isfinite(x + y + z + yaw)) return;
+  scene_.walker().place(scene_.walkWorld(), {x, y, z}, yaw);
+  renderer_.resetHistory();
+}
+
+uint32_t App::walkState() {
+  if (!scene_.walking()) return 0;
+  walk::Walker& walker = scene_.walker();
+  WalkState state{};
+  const glm::vec3 at = walker.position();
+  for (int i = 0; i < 3; ++i) state.position[i] = at[i];
+  state.heading = walker.heading();
+  state.speed = walker.speed();
+  state.person = scene_.walkPerson();
+  state.ready = scene_.wantedPerson() < 0 ? 1u : 0u;
+  state.room = scene_.walkWorld().roomAt(at);
+  for (const walk::Door& door : scene_.walkWorld().doors) {
+    if (door.open > 0.01f) state.doorsOpen++;
+  }
+  std::memcpy(query_, &state, sizeof(state));
+  return 1;
 }
 
 void App::finishCapture(bool ok, std::string_view message) {
@@ -602,7 +661,16 @@ void App::runCapture() {
 void App::frame(double timeMs) {
   const double started = emscripten_get_now();
   applyCommands();
-  applyInput();
+  const float elapsed = lastFrameMs_ > 0.0 ? static_cast<float>(std::clamp((timeMs - lastFrameMs_) * 0.001, 0.0, 0.1)) : 0.0f;
+  lastFrameMs_ = timeMs;
+  if (scene_.walking()) {
+    scene_.stepWalk(walkControls_, elapsed);
+    walkControls_.look = glm::vec2(0.0f);
+    walkControls_.zoom = 0.0f;
+    std::memset(input_, 0, sizeof(InputBlock));
+  } else {
+    applyInput();
+  }
   scene_.updateVisibility();
   if (!rendererReady_ || device_.state() != DeviceState::Ready) return;
   if (captureRequested_ && !captureBusy_) runCapture();

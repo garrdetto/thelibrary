@@ -1,21 +1,34 @@
 import manifest from '../../shared/assets.json'
 import type { Engine, Quality } from '../wasm/Engine'
 
-type SetEntry = (typeof manifest.sets)[number]
 type SkyEntry = (typeof manifest.skies)[number]
-type ModelEntry = (typeof manifest.models)[number]
 type Files = { albedo: string; detail: string }
 
-/** A texture set the engine knows by index: the finishes first, then every part of every catalog model, in manifest order. */
-type TextureSlot = { key: string; label: string; files: (tier: string) => Files; model: boolean }
+/** The files of the sharpest tier a set has at or below `tier` (some sets stop at 2048, one at 1024), else its smallest. */
+function filesAt(tiers: Record<string, Files | undefined>, tier: string): Files & { tier: string } {
+  const have = Object.keys(tiers).filter((key) => tiers[key]).sort((a, b) => Number(a) - Number(b))
+  const key = [...have].reverse().find((candidate) => Number(candidate) <= Number(tier)) ?? have[0]
+  return { ...(tiers[key] as Files), tier: key }
+}
+
+/** A texture set the engine knows by index: the finishes first, then every part of every catalog model and person, in manifest order. */
+type TextureSlot = { key: string; label: string; files: (tier: string) => Files & { tier: string }; model: boolean }
 
 const slots: TextureSlot[] = [
-  ...manifest.sets.map((set) => ({ key: set.key, label: set.label, files: (tier: string) => set.tiers[tier as keyof SetEntry['tiers']], model: false })),
+  ...manifest.sets.map((set) => ({ key: set.key, label: set.label, files: (tier: string) => filesAt(set.tiers, tier), model: false })),
   ...manifest.models.flatMap((model) =>
     model.parts.map((part, index) => ({
       key: `${model.key}/${index}`,
       label: `${model.label} (${part.name})`,
-      files: (tier: string) => part.tiers[tier as keyof ModelEntry['parts'][number]['tiers']],
+      files: (tier: string) => filesAt(part.tiers, tier),
+      model: true,
+    })),
+  ),
+  ...manifest.people.flatMap((person) =>
+    person.parts.map((part) => ({
+      key: `${person.key}/${part.name}`,
+      label: `${person.label} (${part.name})`,
+      files: (tier: string) => filesAt(part.tiers, tier),
       model: true,
     })),
   ),
@@ -72,6 +85,7 @@ export class AssetLoader {
   private readonly models = new Set<number>()
   private readonly modelsLoading = new Set<number>()
   private readonly modelsFailed = new Set<number>()
+  private readonly people = new Set<number>()
   private quality: Quality
   private sky: SkyKey = DEFAULT_SKY
   private skyRequest = 0
@@ -152,6 +166,8 @@ export class AssetLoader {
     for (const index of this.engine.wantedModels(manifest.models.length)) {
       if (!this.modelsLoading.has(index) && !this.modelsFailed.has(index)) void this.loadModel(index)
     }
+    const person = this.engine.wantedPerson()
+    if (person !== null && !this.people.has(person)) void this.loadPerson(person)
   }
 
   private async loadModel(index: number) {
@@ -173,6 +189,21 @@ export class AssetLoader {
     }
   }
 
+  /** `people` holds those asked for: the engine keeps their files through a device restart, and a failed one waits before another try. */
+  private async loadPerson(index: number) {
+    const person = manifest.people[index]
+    if (!person) return
+    this.people.add(index)
+    try {
+      const bytes = new Uint8Array(await (await this.fetchFile(person.mesh)).arrayBuffer())
+      if (this.stopped) return
+      if (!this.engine.uploadPerson(index, bytes)) throw new Error('The engine did not take the file.')
+    } catch (error) {
+      console.warn(`[homebuilder] could not load the ${person.label}`, error)
+      window.setTimeout(() => this.people.delete(index), 5000)
+    }
+  }
+
   private fetchFile(path: string): Promise<Blob> {
     let request = this.files.get(path)
     if (!request) {
@@ -190,15 +221,15 @@ export class AssetLoader {
     const set = slots[index]
     if (!set) return
     const tierOf = (quality: Quality) => (set.model ? modelTier(quality) : textureTier(quality))
-    const tier = tierOf(this.quality)
+    const files = set.files(tierOf(this.quality))
+    const tier = files.tier
     if (this.uploaded.get(index) === tier) return
-    const files = set.files(tier)
     this.loading.add(index)
     this.onProgress(this.pending())
     try {
       const [albedo, detail] = await Promise.all([this.fetchFile(files.albedo).then(decode), this.fetchFile(files.detail).then(decode)])
       try {
-        if (this.stopped || tierOf(this.quality) !== tier) return
+        if (this.stopped || set.files(tierOf(this.quality)).tier !== tier) return
         const ok = this.engine.uploadTexture(index, 0, albedo) && this.engine.uploadTexture(index, 1, detail)
         if (ok) this.uploaded.set(index, tier)
       } finally {
@@ -260,5 +291,6 @@ function skyValues(sky: SkyEntry): number[] {
     ...sky.logRange.map(([low]) => low + shift),
     ...sky.logRange.map(([, high]) => high + shift),
     sky.lowElevation,
+    sky.skyShare * TARGET_IRRADIANCE,
   ]
 }

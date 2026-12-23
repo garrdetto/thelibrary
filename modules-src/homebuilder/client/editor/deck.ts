@@ -49,6 +49,18 @@ export const deckPresets: readonly DeckPreset[] = [
   { label: 'Weathered grey, white railings', finish: 'deck-grey', railing: 'trim-white', boards: 0 },
   { label: 'Composite brown, black railings', finish: 'deck-composite', railing: 'metal-black', boards: 0 },
   { label: 'Walnut stain, cedar railings', finish: 'wood-walnut', railing: 'wood-cedar', boards: 0 },
+  { label: 'Redwood, black railings', finish: 'deck-redwood', railing: 'metal-black', boards: 0 },
+  { label: 'Sand composite, white railings', finish: 'deck-sand', railing: 'trim-white', boards: 0 },
+  { label: 'Charcoal composite, black railings', finish: 'deck-charcoal', railing: 'metal-black', boards: 90 },
+  { label: 'Treated lumber', finish: 'lumber-treated', railing: 'lumber-treated', boards: 0 },
+  { label: 'Painted porch, grey', finish: 'porch-grey', railing: 'trim-white', boards: 90 },
+  { label: 'Painted porch, green', finish: 'porch-green', railing: 'trim-white', boards: 90 },
+  { label: 'Painted porch, blue', finish: 'porch-blue', railing: 'trim-white', boards: 90 },
+  { label: 'Porch, painted checkerboard', finish: 'porch-checker', railing: 'trim-white', boards: 0 },
+  { label: 'Terrace, bluestone', finish: 'bluestone', railing: 'metal-black', boards: 0 },
+  { label: 'Terrace, slate tile', finish: 'slate-tile', railing: 'metal-black', boards: 0 },
+  { label: 'Terrace, terracotta tile', finish: 'terracotta', railing: 'metal-bronze', boards: 0 },
+  { label: 'Stoop, concrete', finish: 'concrete', railing: 'metal-black', boards: 0 },
 ]
 
 export const deckPresetSettings = (preset: DeckPreset): DeckSettings => ({ finish: finishIndex(preset.finish), finish2: finishIndex(preset.railing), pitch: preset.boards })
