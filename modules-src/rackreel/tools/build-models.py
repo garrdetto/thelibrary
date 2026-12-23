@@ -291,9 +291,11 @@ def write_model(model):
         chunk = bytearray()
         for (x, y, z) in pos:
             chunk += struct.pack('<3f', x, z, y)
+        fine = getattr(model, 'fine', False)
         for (x, y, z) in nor:
             l = math.sqrt(x * x + y * y + z * z) or 1.0
-            chunk += struct.pack('<3b', int(round(x / l * 127)), int(round(z / l * 127)), int(round(y / l * 127)))
+            k = (32767 if fine else 127) / l
+            chunk += struct.pack('<3h' if fine else '<3b', int(round(x * k)), int(round(z * k)), int(round(y * k)))
         while len(chunk) % 4:
             chunk += b'\0'
         for (r, g, b) in col:
@@ -305,7 +307,7 @@ def write_model(model):
             chunk += struct.pack('<3I' if wide else '<3H', a, c, b)
         while len(chunk) % 4:
             chunk += b'\0'
-        header['parts'].append({'name': name, 'pivot': [piv[0], piv[2], piv[1]], 'vertices': vcount, 'indices': len(idx) * 3, 'wide': wide, 'offset': offset, 'bytes': len(chunk), 'uv': has_uv, 'material': model.materials.get(name, ''), **({'parent': model.parents[name]} if name in model.parents else {})})
+        header['parts'].append({'name': name, 'pivot': [piv[0], piv[2], piv[1]], 'vertices': vcount, 'indices': len(idx) * 3, 'wide': wide, 'offset': offset, 'bytes': len(chunk), 'uv': has_uv, 'material': model.materials.get(name, ''), **({'fine': True} if fine else {}), **({'parent': model.parents[name]} if name in model.parents else {})})
         offset += len(chunk)
         blobs.append(bytes(chunk))
     for name, (source, material, piv, parent) in getattr(model, 'aliases', {}).items():
@@ -865,6 +867,9 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_mes
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_animals_rigged.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_meshy_vehicles.py'), encoding='utf8').read(), globals())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_bowfish.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_kit.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_gear.py'), encoding='utf8').read(), globals())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'builders_rides.py'), encoding='utf8').read(), globals())
 
 
 def build_pine_lo():

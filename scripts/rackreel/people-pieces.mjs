@@ -8,7 +8,8 @@ const SLEEVE = /^(upperArm|foreArm|hand|finger)/
 
 /** Metres up a leg from the knee, on whichever side the point is. */
 const aboveKnee = (by) => ({ p }, j) => p[1] - (p[0] > 0 ? j.shinL : j.shinR)[1] - by
-const sleeveless = ({ p, joint }, j) => { const s = p[0] > 0 ? j.upperArmL : j.upperArmR; return (Math.abs(s[0]) - 0.004 - Math.abs(p[0])) + (p[1] - s[1]) * 0.18 - (joint(SLEEVE) > 0.92 ? 0.05 : 0) }
+/** Open at the armhole, along the line where the arm takes over from the chest. */
+const sleeveless = (hold) => ({ joint }) => hold - joint(SLEEVE)
 
 export const PIECES = {
   'tee': { from: 'male_casualsuit06', keep: top, hides: 0.07 },
@@ -18,11 +19,11 @@ export const PIECES = {
   'shirt-fitted': { from: 'female_elegantsuit01', sex: 'f', keep: ({ low }) => low > 0, hides: 0.07 },
   'polo': { from: 'namuhekam_male_polo_shirt', hides: 0.07 },
   'sweater': { from: 'toigo_fisherman_sweater', hides: 0.07 },
-  'tank': { from: 'male_casualsuit06', keep: top, cut: sleeveless, hides: 0.07 },
+  'tank': { from: 'male_casualsuit06', keep: top, cut: sleeveless(0.3), hides: 0.07 },
   'tank-fitted': { from: 'toigo_camisole_top', sex: 'f', hides: 0.05 },
   'jacket': { from: 'male_casualsuit05', keep: ({ low, high, faces }) => faces > 1000 && low > -1 && high < 7.1, hides: 0.1 },
   'jacket-inner': { from: 'male_casualsuit05', keep: ({ faces }) => faces < 400, hides: 0.05 },
-  'vest': { from: 'male_casualsuit05', keep: ({ low, high, faces }) => faces > 1000 && low > -1 && high < 7.1, cut: sleeveless, hides: 0.1 },
+  'vest': { from: 'male_casualsuit05', keep: ({ low, high, faces }) => faces > 1000 && low > -1 && high < 7.1, cut: sleeveless(0.42), hides: 0.1 },
   'suit-jacket': { from: 'male_elegantsuit01', keep: ({ low }) => low > 0, hides: 0.1 },
   'jeans': { from: 'male_casualsuit03', keep: trousers, hides: 0.08 },
   'jeans-fitted': { from: 'female_casualsuit01', sex: 'f', keep: trousers, hides: 0.08 },

@@ -4,6 +4,8 @@
  *
  *   node scripts/rackreel-capture.mjs <outDir> [spot,spot] [quality] [extra query]
  *
+ * RACKREEL_EVAL runs a line of script in the page before the first picture (window.__rackreel, window.__t).
+ *
  * Run `node scripts/rackreel-dev.mjs` first (or set RACKREEL_URL to a built page).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -52,8 +54,20 @@ const SPOTS = {
   hunter: (t) => t.person(2.9, 1.05),
   face: (t) => t.person(0.75, 1.62),
   back: (t) => t.person(-2.6, 1.2),
+  side: (t) => t.person(0.9, 1.15, 2.6),
   utv: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.2, 1.7, 2.6, v.heading), t.off(v.root.position, 0, 0.7, 0, v.heading)] },
   quad: (t) => { const v = t.game.vehicles.vehicles.find((x) => x !== t.game.utvVehicle && x.kind === 'ATV') ?? t.game.utvVehicle; return [t.off(v.root.position, 2.4, 1.4, 1.9, v.heading), t.off(v.root.position, 0, 0.6, 0, v.heading)] },
+  utvfront: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 3.6, 1.25, -1.5, v.heading), t.off(v.root.position, 0, 0.75, 0, v.heading)] },
+  utvrear: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, -3.4, 1.7, 2.2, v.heading), t.off(v.root.position, 0, 0.85, 0, v.heading)] },
+  utvcab: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, -0.95, 1.75, -0.35, v.heading), t.off(v.root.position, 0.6, 1.05, -0.2, v.heading)] },
+  utvwheel: (t) => { const v = t.game.utvVehicle; return [t.off(v.root.position, 1.5, 0.7, 1.7, v.heading), t.off(v.root.position, 0.95, 0.45, 0.6, v.heading)] },
+  boatbow: (t) => { const v = t.game.boat; return [t.off(v.root.position, 5.6, 2, 1.6, v.heading), t.off(v.root.position, 1.2, 0.6, 0, v.heading)] },
+  boatstern: (t) => { const v = t.game.boat; return [t.off(v.root.position, -5.6, 1.9, 2.4, v.heading), t.off(v.root.position, -1.4, 0.6, 0, v.heading)] },
+  cockpit: (t) => { const v = t.game.boat; return [t.off(v.root.position, -1.9, 2.1, 0.5, v.heading), t.off(v.root.position, -0.4, 0.95, 0.45, v.heading)] },
+  reel: (t) => { t.game.pickTool('rod'); return t.near(0.62, 1.12, 0.5, 0.12, 1.06, 0.24) },
+  reelside: (t) => { t.game.pickTool('rod'); return t.near(0.3, 1.12, -0.35, 0.16, 1.05, 0.2) },
+  rifle: (t) => { t.game.pickTool('rifle'); return t.near(0.95, 1.3, 0.35, 0.2, 1.18, 0) },
+  butt: (t) => { t.game.pickTool('rifle'); return t.near(0.5, 1.15, 0.5, 0.2, 1.05, 0.1) },
   rodhold: (t) => { t.game.pickTool('rod'); return t.person(2.2, 1.15) },
   carry: (t) => { t.game.pickTool('rifle'); return t.person(2.2, 1.15) },
   aim: (t) => { t.game.pickTool('rifle'); t.game.scopeLock = true; const s = t.person(2.0, 1.35, 1.1); t.game.ctx.camera.rotation.x = 0; return s },
@@ -133,6 +147,12 @@ await page.evaluate(() => {
       const eye = t.off(at, dist, 0, dist * round, yaw)
       return [new V(eye.x, at.y + y + 0.1, eye.z), new V(at.x, at.y + y, at.z)]
     },
+    near: (f, y, s, tf, ty, ts) => {
+      t.person(2, 1)
+      const at = t.stage(), yaw = game.cabin.heading + 0.5
+      const g = ground(at.x, at.z), eye = t.off(at, f, 0, s, yaw), target = t.off(at, tf, 0, ts, yaw)
+      return [new V(eye.x, g + y, eye.z), new V(target.x, g + ty, target.z)]
+    },
     fish: (list) => {
       t.clear()
       const at = t.stage()
@@ -158,6 +178,7 @@ if (!process.env.RACKREEL_URL) {
   })
 }
 await page.evaluate(() => { const g = window.__rackreel; g.playing = true; g.wildlife.maintain = () => {} })
+if (process.env.RACKREEL_EVAL) await page.evaluate((code) => (0, eval)(code), process.env.RACKREEL_EVAL)
 const results = {}
 for (const name of names) {
   try {

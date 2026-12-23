@@ -18,6 +18,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
+import type { ModelRig, ModelTemplate } from '../core/ModelLibrary'
 
 /** Transparent effects draw after the lake surface (which uses alphaIndex 0), so rings and spray sit on top of it. */
 export const FX_ALPHA_INDEX = 10
@@ -514,14 +515,20 @@ export class BiteMarker {
 const ROD_BASE_Z = 0.25
 const ROD_TIP_Z = 1.8
 const ROD_MAX_DEFLECT = 0.62
+/** Turns of the bail for one of the handle, and how far the spool slides in and out to lay the line evenly (metres). */
+const REEL_GEAR = 5.2
+const SPOOL_STROKE = 0.005
+
+/** A part of the rod that reaches past the grip: its shape at rest and the bent copy that is drawn. */
+interface Blank { mesh: Mesh; rest: Float32Array; bent: Float32Array }
 
 /**
- * Bends the rod blank toward the line and spins the reel. The rod is one shared template mesh (only one angler
- * holds it), so the bend is written straight into its vertex buffer and the line's anchor follows the bent tip.
+ * Bends the rod toward the line and works the reel. The rod is one shared template (only one angler holds it), so the bend is
+ * written straight into its vertices (blank, guides and wraps alike) and the line's anchor follows the bent tip.
  */
 export class RodFx {
-  private readonly base: Float32Array
-  private readonly work: Float32Array
+  private readonly blanks: Blank[] = []
+  private readonly rodRoot: TransformNode
   private readonly inverse = new Matrix()
   private readonly dir = new Vector3(0, -1, 0)
   private readonly appliedDir = new Vector3(0, -1, 0)
@@ -530,45 +537,25 @@ export class RodFx {
   private crankAngle = 0
   private readonly crank: TransformNode
   private readonly rotor: TransformNode
+  private readonly spool: TransformNode
+  private readonly spoolZ: number
 
-  constructor(ctx: EngineContext, scene: Scene, private readonly rodMesh: Mesh, private readonly rodRoot: TransformNode, private readonly rodTip: TransformNode, rodInstances: AbstractMesh[]) {
-    const positions = rodMesh.getVerticesData(VertexBuffer.PositionKind)
-    this.base = positions ? Float32Array.from(positions) : new Float32Array(0)
-    this.work = Float32Array.from(this.base)
-    rodMesh.setVerticesData(VertexBuffer.PositionKind, this.work, true, 3)
-    for (const m of rodInstances) m.alwaysSelectAsActiveMesh = true
-
-    const metal = solid('reel-metal', scene, new Color3(0.62, 0.64, 0.68), new Color3(0.04, 0.04, 0.05), 0.7)
-    const dark = solid('reel-dark', scene, new Color3(0.08, 0.08, 0.09), new Color3(0, 0, 0), 0.5)
-    const knobMat = solid('reel-knob', scene, new Color3(0.85, 0.4, 0.08), new Color3(0.12, 0.05, 0.01), 0.4)
-    const part = (mesh: Mesh, mat: StandardMaterial, parent: TransformNode) => {
-      mesh.material = mat
-      mesh.parent = parent
-      mesh.isPickable = false
-      mesh.receiveShadows = false
-      ctx.registerDynamic(mesh)
-      return mesh
+  constructor(model: ModelTemplate, rig: ModelRig, private readonly rodTip: TransformNode) {
+    this.rodRoot = rig.root
+    for (const part of model.parts.values()) {
+      if (!part.name.startsWith('rod')) continue
+      const positions = part.mesh.getVerticesData(VertexBuffer.PositionKind)
+      if (!positions || !positions.some((v, i) => i % 3 === 2 && v > ROD_BASE_Z)) continue
+      const rest = Float32Array.from(positions)
+      const bent = Float32Array.from(rest)
+      part.mesh.setVerticesData(VertexBuffer.PositionKind, bent, true, 3)
+      this.blanks.push({ mesh: part.mesh, rest, bent })
     }
-    const hub = new TransformNode('reel-hub', scene)
-    hub.parent = rodRoot
-    hub.position.set(-0.05, -0.065, 0.06)
-    this.crank = new TransformNode('reel-crank', scene)
-    this.crank.parent = hub
-    const axle = part(CreateCylinder('reel-axle', { diameter: 0.012, height: 0.02, tessellation: 10 }, scene), metal, hub)
-    axle.rotation.z = Math.PI / 2
-    const arm = part(CreateCylinder('reel-arm', { diameter: 0.007, height: 0.055, tessellation: 6 }, scene), metal, this.crank)
-    arm.position.set(-0.01, -0.0275, 0)
-    const knob = part(CreateCylinder('reel-knob', { diameter: 0.014, height: 0.022, tessellation: 10 }, scene), knobMat, this.crank)
-    knob.rotation.z = Math.PI / 2
-    knob.position.set(-0.024, -0.055, 0)
-    this.rotor = new TransformNode('reel-rotor', scene)
-    this.rotor.parent = rodRoot
-    this.rotor.position.set(0, -0.065, 0.06)
-    const bail = part(CreateTorus('reel-bail', { diameter: 0.1, thickness: 0.004, tessellation: 20 }, scene), metal, this.rotor)
-    bail.rotation.x = Math.PI / 2
-    bail.scaling.set(1, 1, 0.55)
-    const roller = part(CreateSphere('reel-roller', { diameter: 0.012, segments: 6 }, scene), dark, this.rotor)
-    roller.position.set(0.05, 0, 0)
+    for (const m of rig.meshes) m.alwaysSelectAsActiveMesh = true
+    this.crank = rig.joints.get('crank')!
+    this.rotor = rig.joints.get('rotor')!
+    this.spool = rig.joints.get('spool')!
+    this.spoolZ = this.spool.position.z
   }
 
   /** Bend the blank by `amount` (0..1) toward world point `toward` (or let it sag if `taut` is false). */
@@ -576,7 +563,8 @@ export class RodFx {
     this.bendNow += (amount - this.bendNow) * Math.min(1, dt * (amount > this.bendNow ? 22 : 9))
     this.crankAngle += crankSpeed * dt
     this.crank.rotation.x = this.crankAngle
-    this.rotor.rotation.z = this.crankAngle * 1.4
+    this.rotor.rotation.z = this.crankAngle * REEL_GEAR
+    this.spool.position.z = this.spoolZ + Math.sin(this.crankAngle * 0.5) * SPOOL_STROKE
 
     this.rodRoot.computeWorldMatrix(true)
     this.rodRoot.getWorldMatrix().invertToRef(this.inverse)
@@ -600,17 +588,18 @@ export class RodFx {
     if (Math.abs(bend - this.applied) < 0.0005 && (bend < 0.005 || turned < 0.01)) return
     this.applied = bend
     this.appliedDir.copyFrom(this.dir)
-    const b = this.base
-    const w = this.work
-    for (let i = 0; i < b.length; i += 3) {
-      const z = b[i + 2]
-      const s = Math.max(0, Math.min(1, (z - ROD_BASE_Z) / (ROD_TIP_Z - ROD_BASE_Z)))
-      const k = Math.pow(s, 2.1) * bend * ROD_MAX_DEFLECT
-      w[i] = b[i] + this.dir.x * k
-      w[i + 1] = b[i + 1] + this.dir.y * k
-      w[i + 2] = z - s * s * s * bend * bend * 0.16
+    for (const { mesh, rest: b, bent: w } of this.blanks) {
+      for (let i = 0; i < b.length; i += 3) {
+        const z = b[i + 2]
+        const s = Math.max(0, Math.min(1, (z - ROD_BASE_Z) / (ROD_TIP_Z - ROD_BASE_Z)))
+        if (s === 0) continue
+        const k = Math.pow(s, 2.1) * bend * ROD_MAX_DEFLECT
+        w[i] = b[i] + this.dir.x * k
+        w[i + 1] = b[i + 1] + this.dir.y * k
+        w[i + 2] = z - s * s * s * bend * bend * 0.16
+      }
+      mesh.updateVerticesData(VertexBuffer.PositionKind, w)
     }
-    this.rodMesh.updateVerticesData(VertexBuffer.PositionKind, w)
   }
 
   get crankPhase(): number {

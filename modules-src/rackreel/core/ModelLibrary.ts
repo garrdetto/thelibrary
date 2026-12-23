@@ -46,6 +46,8 @@ interface PartHeader {
   offset: number
   bytes: number
   uv?: boolean
+  /** Normals in 16 bits, for paint that mirrors the sky. */
+  fine?: boolean
   material?: string
   parent?: string
   alias?: string
@@ -81,9 +83,8 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     let at = dataStart + part.offset
     const positions = new Float32Array(buffer.slice(at, at + part.vertices * 12))
     at += part.vertices * 12
-    const rawNormals = new Int8Array(buffer, at, part.vertices * 3)
-    at += part.vertices * 3
-    at = dataStart + part.offset + Math.ceil((part.vertices * 15) / 4) * 4
+    const rawNormals = part.fine ? new Int16Array(buffer.slice(at, at + part.vertices * 6)) : new Int8Array(buffer, at, part.vertices * 3)
+    at = dataStart + part.offset + Math.ceil((part.vertices * (part.fine ? 18 : 15)) / 4) * 4
     const rawColors = new Uint8Array(buffer, at, part.vertices * 4)
     at += part.vertices * 4
     let uvs: Float32Array | null = null
@@ -93,7 +94,7 @@ export async function loadModel(scene: Scene, name: ModelName, material: (model:
     }
     const indices = part.wide ? new Uint32Array(buffer.slice(at, at + part.indices * 4)) : new Uint16Array(buffer.slice(at, at + part.indices * 2))
     const normals = new Float32Array(part.vertices * 3)
-    for (let i = 0; i < normals.length; i++) normals[i] = rawNormals[i] / 127
+    for (let i = 0; i < normals.length; i++) normals[i] = rawNormals[i] / (part.fine ? 32767 : 127)
     const colors = new Float32Array(part.vertices * 4)
     for (let i = 0; i < colors.length; i++) {
       const c = rawColors[i] / 255

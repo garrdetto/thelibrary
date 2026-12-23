@@ -15,6 +15,22 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/bark_brown_02/bark_brown_02_nor_gl_4k.jpg",
   "md5": "348363653e78e5e6197de7e7e0e6868e"
  },
+ "black_walnut_veneer_02/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_walnut_veneer_02/black_walnut_veneer_02_diff_2k.jpg",
+  "md5": "e4ef13d171747d6c877bec563b67d389"
+ },
+ "black_walnut_veneer_02/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_walnut_veneer_02/black_walnut_veneer_02_disp_2k.jpg",
+  "md5": "89b7b4aac0ab35197871eaf2127c5224"
+ },
+ "black_walnut_veneer_02/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_walnut_veneer_02/black_walnut_veneer_02_arm_2k.jpg",
+  "md5": "5d47ded97177b71bf645516190421d06"
+ },
+ "black_walnut_veneer_02/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_walnut_veneer_02/black_walnut_veneer_02_nor_gl_2k.jpg",
+  "md5": "f2af23ce4886edcef6b1e7226183d445"
+ },
  "boulder_01/boulder_01.bin": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/boulder_01/boulder_01.bin",
   "md5": "27a19fa031d8b4c3a09261f19c444dc5"

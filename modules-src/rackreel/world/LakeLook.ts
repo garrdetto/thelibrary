@@ -44,7 +44,7 @@ export class LakeLook {
   private skySize = ''
   private probe: ReflectionProbe | null = null
   private mirror: MirrorTexture | null = null
-  private mirrorList: () => AbstractMesh[] = () => []
+  private mirrorList: (() => AbstractMesh[]) | null = null
   private mirrorTurn = 0
 
   constructor(private readonly ctx: EngineContext, private readonly skyMat: ShaderMaterial, private readonly waterMat: ShaderMaterial, private readonly skyMesh: AbstractMesh, private tier: LakeTier) {
@@ -84,7 +84,7 @@ export class LakeLook {
     this.buildMirror()
   }
 
-  /** What the lake mirrors: called whenever the mirror is drawn. */
+  /** What the lake mirrors, asked again every few frames. A world that never says so has the sky alone in its water. */
   reflect(list: () => AbstractMesh[]): void {
     this.mirrorList = list
     this.buildMirror()
@@ -96,13 +96,14 @@ export class LakeLook {
     this.mirror = null
     this.waterMat.setFloat('mirrorOn', 0)
     if (this.sky) this.waterMat.setTexture('mirrorMap', this.sky)
-    if (!this.tier.mirror) return
+    const list = this.mirrorList
+    if (!this.tier.mirror || !list) return
     const height = this.tier.mirror
     const mirror = new MirrorTexture('lake-mirror', { width: Math.round(height * 1.78), height }, scene, false, Constants.TEXTURETYPE_HALF_FLOAT, Texture.BILINEAR_SAMPLINGMODE, true)
     mirror.mirrorPlane = new Plane(0, -1, 0, 0.02)
     mirror.renderList = []
     mirror.onBeforeRenderObservable.add(() => {
-      if (this.mirrorTurn++ % 20 === 0) mirror.renderList = this.mirrorList()
+      if (this.mirrorTurn++ % 20 === 0) mirror.renderList = list()
     })
     this.mirror = mirror
     scene.customRenderTargets.push(mirror)

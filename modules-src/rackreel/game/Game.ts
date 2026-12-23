@@ -13,7 +13,7 @@ import { Scores } from '../../../engine/net/Scores'
 import { EYE_HEIGHT, SHADOW_EXTENT, createEngineSetup } from '../core/EngineSetup'
 import type { EngineContext } from '../core/EngineSetup'
 import { perfModeFromSearch } from '../core/PerfTrend'
-import { MODEL_NAMES, disposeRig, instantiate, loadModel, partMesh } from '../core/ModelLibrary'
+import { MODEL_NAMES, disposeRig, instantiate, loadModel } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
 import { animalTemplate, instantiateAnimal, wearCoats } from '../core/AnimalRig'
 import type { AnimalKind, AnimalTemplate } from '../core/AnimalRig'
@@ -31,7 +31,7 @@ import { RodFx } from '../systems/FishingFx'
 import { LootTableManager, SPECIES_BY_ID, formatValue } from '../systems/LootTableManager'
 import type { Specimen } from '../systems/LootTableManager'
 import { REEL_TUNING, SWAY_TUNING, SkillCheckManager } from '../systems/SkillCheckManager'
-import { ATV_TUNING, VehicleController } from '../systems/VehicleController'
+import { ATV_TUNING, VehicleController, steeringOf } from '../systems/VehicleController'
 import type { Vehicle } from '../systems/VehicleController'
 import { Wildlife } from '../systems/Wildlife'
 import type { Animal } from '../systems/Wildlife'
@@ -65,6 +65,7 @@ import type { Look } from '../shared/Economy'
 import type { PanelTab } from '../ui/Panels'
 import { CABIN, Cabin, FOX_OUTFITTERS } from '../world/Cabin'
 import { buildStoreSign } from '../world/StoreSign'
+import { isSurface, surfaceMaterial, type SurfaceKind } from '../world/SurfaceMaterials'
 import { CAR_WHEELS, GroundWear, QUAD_WHEELS, UTV_WHEELS, WearPlugin } from '../world/GroundWear'
 import { Minimap } from '../ui/Minimap'
 import type { MapMarker } from '../ui/Minimap'
@@ -624,8 +625,8 @@ export class Game {
       this.waterMat.setVector4('pierFrame', new Vector4(pier.position.x, pier.position.z, Math.sin(pier.rotation.y), Math.cos(pier.rotation.y)))
       this.waterMat.setFloat('pierHalf', Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z) / 2)
     }
-    this.lake?.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
-    this.headlights = new Headlights(scene, this.utvVehicle.root)
+    if (!site) this.lake?.reflect(() => scene.meshes.filter((m) => m.isEnabled() && m.isVisible && !UNMIRRORED.test(m.name)))
+    this.headlights = new Headlights(scene, this.utvVehicle.root, this.surface('headlamp'))
     const side = new Vector3(Math.cos(landmarks.utvHeading), 0, -Math.sin(landmarks.utvHeading))
     this.quadSpot.copyFrom(landmarks.utv).addInPlace(side.scale(4.5))
     this.quadSpotHeading = landmarks.utvHeading
@@ -818,6 +819,13 @@ export class Game {
     for (const animal of herd) animal.dispose()
   }
 
+  private surface(kind: SurfaceKind): StandardMaterial {
+    const key = `surf:${kind}`
+    let material = this.materials.get(key) as StandardMaterial | undefined
+    if (!material) this.materials.set(key, (material = surfaceMaterial(this.ctx.scene, kind)))
+    return material
+  }
+
   private materialFor(model: ModelName, part: string, tag: string): Material {
     if (tag === 'led') {
       if (!this.ledMaterial) {
@@ -839,6 +847,11 @@ export class Game {
       mat.backFaceCulling = false
       this.materials.set('boat-metal', mat)
       return mat
+    }
+    if (tag.startsWith('surf:')) {
+      const kind = tag.slice(5)
+      if (!isSurface(kind)) throw new Error(`Unknown surface ${kind}`)
+      return this.surface(kind)
     }
     if (tag.startsWith('tex:')) return texturedMaterial(this.ctx.scene, tag.slice(4), this.materials)
     if (tag === 'needles' || tag === 'leaves' || tag === 'birchleaves') return foliageMaterial(this.ctx.scene, tag as FoliageKind)
@@ -1008,7 +1021,7 @@ export class Game {
     this.rodTip = new TransformNode('rod-tip', scene)
     this.rodTip.parent = this.rodRig.root
     this.rodTip.position.set(0, 0, 1.8)
-    this.rodFx = new RodFx(this.ctx, scene, partMesh(this.models.get('rod')!, 'rod'), this.rodRig.root, this.rodTip, this.rodRig.meshes)
+    this.rodFx = new RodFx(this.models.get('rod')!, this.rodRig, this.rodTip)
     this.rifleRig = instantiate(this.models.get('rifle')!, null, scene, reg)
     this.rifleRig.root.parent = this.avatar.root
     this.rifleRig.root.setEnabled(false)
@@ -2395,7 +2408,8 @@ export class Game {
     this.rodRig.root.setEnabled(showRod)
     this.rifleRig.root.setEnabled(showRifle)
     if (showRifle) placeRifle(this.rifleRig.root, this.avatar, this.handsNow === 'aim', this.ctx.camera.rotation.x, this.recoil)
-    if (this.mode !== 'bowfish') this.gearHands.apply(dt, this.avatar, this.handsNow, { rod: this.rodRig.root, rifle: this.rifleRig.root, crank: this.rodFx.crankPhase })
+    const wheel = v ? steeringOf(v) : null
+    if (this.mode !== 'bowfish') this.gearHands.apply(dt, this.avatar, this.handsNow, { rod: this.rodRig.root, rifle: this.rifleRig.root, crank: this.rodFx.crankPhase, wheel: v && wheel ? { root: v.root, spec: wheel, steer: v.steer } : null })
   }
 
   private get closeUp(): boolean {
