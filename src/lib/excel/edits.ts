@@ -8,12 +8,12 @@ import { writeVbaProject, type VbaChange } from './vba'
 
 export type FormulaChange = { row: number; col: number; formula: string | null }
 
-const worksheetTail = ['dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst']
+export const worksheetTail = ['dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst']
 const workbookAfterNames = ['calcPr', 'oleSize', 'customWorkbookViews', 'pivotCaches', 'smartTagPr', 'smartTagTypes', 'webPublishing', 'fileRecoveryPr', 'webPublishObjects', 'extLst']
 const workbookAfterCalc = workbookAfterNames.slice(1)
 const stylesAfterDxfs = ['tableStyles', 'colors', 'extLst']
 
-function insertBefore(xml: string, root: XmlNode, followers: string[], text: string) {
+export function insertBefore(xml: string, root: XmlNode, followers: string[], text: string) {
   const follower = root.children.find(node => followers.includes(localName(node.name)))
   const at = follower ? follower.start : root.innerEnd
   return xml.slice(0, at) + text + xml.slice(at)
@@ -48,7 +48,7 @@ export function markRecalc(parts: Parts, workbook: Workbook) {
   parts.set('[Content_Types].xml', types.replace(new RegExp(`<Override\\b[^>]*PartName="/${chain.path.replace(/[.]/g, '\\.')}"[^>]*/>`), ''))
 }
 
-function cellXml(node: XmlNode | null, ref: string, formula: string, dynamic: number | null = null) {
+export function cellXml(node: XmlNode | null, ref: string, formula: string, dynamic: number | null = null) {
   const style = node?.attrs.s
   if (dynamic !== null && spills(formula)) return `<c r="${ref}"${style ? ` s="${escapeXml(style)}"` : ''} cm="${dynamic}"><f t="array" ref="${ref}">${escapeText(formula)}</f></c>`
   return `<c r="${ref}"${style ? ` s="${escapeXml(style)}"` : ''}><f>${escapeText(formula)}</f></c>`

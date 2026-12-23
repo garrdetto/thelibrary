@@ -1,6 +1,7 @@
 import { VOLATILE, functionsOf, nestingDepth, patternKey, refsOf, type FormulaRef } from './formula'
 import { MAX_COL, MAX_ROW, areaName, compressAreas, contains, overlaps, type Area } from './refs'
 import { planMerges } from './edits'
+import { resolveTableRef } from './tables'
 import type { Cell, Sheet, Workbook } from './workbook'
 
 export type Severity = 'high' | 'medium' | 'low' | 'info'
@@ -25,7 +26,7 @@ export function nameMap(workbook: Workbook) {
   return map
 }
 
-export function resolveRefs(workbook: Workbook, hostSheet: string, refs: FormulaRef[], names = nameMap(workbook), depth = 0): Resolved[] {
+export function resolveRefs(workbook: Workbook, hostSheet: string, refs: FormulaRef[], names = nameMap(workbook), depth = 0, hostRow = 0): Resolved[] {
   const out: Resolved[] = []
   for (const ref of refs) {
     if (ref.broken) continue
@@ -33,7 +34,8 @@ export function resolveRefs(workbook: Workbook, hostSheet: string, refs: Formula
       if (depth > 4) continue
       const scoped = ref.sheets[0] ?? hostSheet
       const target = names.get(`${scoped.toLowerCase()}|${ref.name.toLowerCase()}`) ?? names.get(`|${ref.name.toLowerCase()}`)
-      if (target) out.push(...resolveRefs(workbook, hostSheet, refsOf(target), names, depth + 1))
+      if (target) out.push(...resolveRefs(workbook, hostSheet, refsOf(target), names, depth + 1, hostRow))
+      else { const table = resolveTableRef(workbook, ref.name, ref.struct ?? null, hostRow); if (table) out.push({ ...table, external: false }) }
       continue
     }
     if (!ref.area) continue
@@ -50,21 +52,34 @@ export function resolveRefs(workbook: Workbook, hostSheet: string, refs: Formula
   return out
 }
 
-const indexes = new WeakMap<Workbook, Map<string, { cell: Cell; sheet: string; area: Area }[]>>()
+type IndexEntry = { cell: Cell; sheet: string; order: number }
+type SheetIndex = { exact: Map<string, IndexEntry[]>; ranges: Map<string, { area: Area; entries: IndexEntry[] }> }
+const indexes = new WeakMap<Workbook, Map<string, SheetIndex>>()
 
+/** Which formulas read which cells: single cells by address, ranges grouped by their area so formulas sharing one are checked once. */
 function refIndex(workbook: Workbook) {
   const cached = indexes.get(workbook)
   if (cached) return cached
   const names = nameMap(workbook)
-  const index = new Map<string, { cell: Cell; sheet: string; area: Area }[]>()
+  const index = new Map<string, SheetIndex>()
+  let order = 0
   for (const sheet of workbook.sheets) for (const cell of sheet.formulaCells) {
     if (!cell.formula) continue
-    for (const ref of resolveRefs(workbook, sheet.name, refsOf(cell.formula), names)) {
+    const entry: IndexEntry = { cell, sheet: sheet.name, order: order++ }
+    for (const ref of resolveRefs(workbook, sheet.name, refsOf(cell.formula), names, 0, cell.row)) {
       if (ref.external) continue
       const key = ref.sheet.toLowerCase()
-      const list = index.get(key) ?? []
-      list.push({ cell, sheet: sheet.name, area: ref.area })
-      index.set(key, list)
+      let target = index.get(key)
+      if (!target) { target = { exact: new Map(), ranges: new Map() }; index.set(key, target) }
+      const { area } = ref
+      if (area.r1 === area.r2 && area.c1 === area.c2) {
+        const list = target.exact.get(`${area.r1}:${area.c1}`)
+        if (list) list.push(entry); else target.exact.set(`${area.r1}:${area.c1}`, [entry])
+      } else {
+        const areaKey = `${area.r1}:${area.c1}:${area.r2}:${area.c2}`
+        const group = target.ranges.get(areaKey)
+        if (group) group.entries.push(entry); else target.ranges.set(areaKey, { area, entries: [entry] })
+      }
     }
   }
   indexes.set(workbook, index)
@@ -72,13 +87,31 @@ function refIndex(workbook: Workbook) {
 }
 
 export function precedents(workbook: Workbook, sheet: Sheet, cell: Cell) {
-  return cell.formula ? resolveRefs(workbook, sheet.name, refsOf(cell.formula)) : []
+  return cell.formula ? resolveRefs(workbook, sheet.name, refsOf(cell.formula), undefined, 0, cell.row) : []
 }
 
+const inOrder = (found: Set<IndexEntry>) => [...found].sort((a, b) => a.order - b.order).map(item => ({ sheet: item.sheet, cell: item.cell }))
+
 export function dependents(workbook: Workbook, sheet: Sheet, row: number, col: number) {
-  const list = refIndex(workbook).get(sheet.name.toLowerCase()) ?? []
-  const seen = new Set<Cell>()
-  return list.filter(item => contains(item.area, row, col) && !seen.has(item.cell) && seen.add(item.cell)).map(item => ({ sheet: item.sheet, cell: item.cell }))
+  const index = refIndex(workbook).get(sheet.name.toLowerCase())
+  if (!index) return []
+  const found = new Set<IndexEntry>(index.exact.get(`${row}:${col}`))
+  for (const group of index.ranges.values()) if (contains(group.area, row, col)) for (const entry of group.entries) found.add(entry)
+  return inOrder(found)
+}
+
+/** Every formula that reads any cell of the areas directly. */
+export function areaDependents(workbook: Workbook, sheet: Sheet, areas: Area[]) {
+  const index = refIndex(workbook).get(sheet.name.toLowerCase())
+  if (!index) return []
+  const found = new Set<IndexEntry>()
+  for (const [key, entries] of index.exact) {
+    const colon = key.indexOf(':')
+    const row = Number(key.slice(0, colon)), col = Number(key.slice(colon + 1))
+    if (areas.some(area => contains(area, row, col))) for (const entry of entries) found.add(entry)
+  }
+  for (const group of index.ranges.values()) if (areas.some(area => overlaps(area, group.area))) for (const entry of group.entries) found.add(entry)
+  return inOrder(found)
 }
 
 export function traceChain(workbook: Workbook, sheet: Sheet, cell: Cell, direction: 'up' | 'down', limit = 200) {

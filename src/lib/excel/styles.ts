@@ -20,6 +20,7 @@ export type CellXf = {
   indent: number
   rotation: number
   border: CellBorders
+  checkbox: boolean
 }
 
 const noBorders: CellBorders = { left: null, right: null, top: null, bottom: null }
@@ -131,6 +132,7 @@ export function readCellXfs(xml: string | null, theme: string[]): CellXf[] {
       numFmt: formats.get(id) ?? builtinFormats[id] ?? 'General', align: alignment.horizontal ?? null, vertical: alignment.vertical ?? null,
       wrap: alignment.wrapText === '1' || alignment.wrapText === 'true', indent: Number(alignment.indent ?? 0) || 0, rotation: Number(alignment.textRotation ?? 0) || 0,
       border: borders[Number(xf.attrs.borderId ?? 0)] ?? noBorders,
+      checkbox: Boolean(child(xf, 'extLst')?.children.some(ext => child(ext, 'xfComplement'))),
     }
   })
 }

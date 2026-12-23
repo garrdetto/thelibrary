@@ -212,6 +212,7 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const grass = new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, metalness: 0 });
+    grass.userData.surface = { kind: 'grass', u: 2800, v: 2800 };
     add(faceUp(g), grass);
   }
 
@@ -407,6 +408,8 @@ export function buildDellsRaceway({ scene: host, center, ribbon, wallTop, P, L, 
   {
     const Pt = layout.pits, plain = new THREE.MeshStandardMaterial({ map: TEX.asphaltPlain || TEX.asphalt, color: 0xd0d0d0, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const gravel = new THREE.MeshStandardMaterial({ map: TEX.concrete || null, color: TEX.concrete ? 0xc9b99a : 0xa39678, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    plain.userData.surface = { kind: 'asphalt', u: 10, v: 10 };
+    gravel.userData.surface = { kind: 'dirt', u: 10, v: 10 };
     const l0 = quarterS(Pt.lot[0], b), l1 = quarterS(Pt.lot[1], b);
     const x0 = quarterS(Pt.exit[0], b), x1 = quarterS(Pt.exit[1], b);
     const ramp = pitRamp(layout, b, wallTop(quarterS(1.5, b))), e0 = ramp.s0, hw = ramp.width / 2 - 0.3;
