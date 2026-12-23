@@ -44,7 +44,7 @@ const FINISHES: readonly [RegExp, Finish][] = [
   [/^rr-surf-(plastic|vinyl)$/, { metal: 0, rough: 0.62, shine: 0.16, skin: 0 }],
   [/^rr-surf-metal$/, { metal: 0.6, rough: 0.36, shine: 0.8, skin: 0 }],
   [/^rr-surf-mirror$/, { metal: 0.75, rough: 0, shine: 0.95, skin: 0 }],
-  [/^rr-surf-(glass|lens|lamp|headlamp|screen)$/, { metal: 0, rough: 0.04, shine: 0.9, skin: 0 }],
+  [/^rr-surf-(glass|tint|lens|lamp|headlamp|screen)$/, { metal: 0, rough: 0.04, shine: 0.9, skin: 0 }],
   [/^rr-boat-metal$|sight-metal|seam-finish/, { metal: 0.45, rough: 0.5, shine: 0.32, skin: 0 }],
   [/^rr-eye-/, { metal: 0, rough: 0.12, shine: 0.3, skin: 0 }],
   [/^rr-glasses-/, { metal: 0, rough: 0.25, shine: 0.25, skin: 0 }],
@@ -203,7 +203,7 @@ class LakePlugin extends MaterialPluginBase {
   override prepareDefines(defines: Record<string, unknown>) {
     defines.LAKESHADE = this.lit
     defines.LAKESHINE = this.lit && this.shines
-    defines.LAKEGLASS = this.lit && this._material.name === 'rr-surf-glass'
+    defines.LAKEGLASS = this.lit && this._material.name === 'rr-surf-glass' || this.lit && this._material.name === 'rr-surf-tint'
     defines.LAKESKIN = this.lit && this.finish.skin > 0
     // Nothing outdoors is darker than about two percent, however black its paint; only pupils are.
     defines.LAKEDUST = this.lit && !this._material.name.startsWith('rr-eye-')

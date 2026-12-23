@@ -33,6 +33,7 @@ export const SURFACES = {
   metal: { tile: 0.12, color: true, relief: 0.18, highlight: 0.08 },
   mirror: { highlight: 0.1 },
   glass: { highlight: 0.3, alpha: 0.1 },
+  tint: { highlight: 0.3, alpha: 0.5 },
   lens: { highlight: 0.3 },
   lamp: { highlight: 0.1, glow: 0.06 },
   headlamp: { highlight: 0.1, glow: 0.06 },

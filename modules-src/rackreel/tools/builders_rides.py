@@ -471,3 +471,159 @@ def build_utv():
         for y, end in ((1.0, 'F'), (-1.0, 'B')):
             ride_wheel(m, 'wheel%s%s' % (end, side), (sx * 0.655, y, 0.36), sx, 0.362, 0.27, 0.185)
     write_model(m)
+
+
+QUAD_PAINT = (0.09, 0.2, 0.36)
+
+
+def build_quad():
+    m = Kit('quad', ao_dist=0.45, ao_strength=0.72)
+    b = 'body'
+    blue = muddy(shade(QUAD_PAINT, 0.03, 4.0, 0.07), 0.45, 0.8, 0.35)
+    plastic = grimy(RIDE_PLASTIC, 0.5)
+    frame = shade((0.15, 0.15, 0.155), 0.03, 5.0, 0.15)
+
+    def wing(cy, y0, y1, r, inner):
+        def make(sx):
+            def fn(u, v):
+                y = lerp(y0, y1, u)
+                top = inner(y)
+                za = 0.37 + math.sqrt(max(0.006, r * r - (y - cy) ** 2))
+                crest = max(za + 0.05, top - 0.075 * v)
+                z = lerp(lerp(top, crest, smooth01(0, 0.6, v)), za, smooth01(0.62, 1.0, v) ** 1.5)
+                return (sx * lerp(0.1, 0.57 - 0.05 * abs((y - cy) / 0.5) ** 3, v ** 0.92), y, z)
+            return fn
+        return make
+    front_top = lambda y: curve([(0.18, 0.99), (0.4, 1.0), (0.7, 0.985), (0.95, 0.93), (1.12, 0.86)], y)
+    rear_top = lambda y: curve([(-1.12, 0.93), (-0.9, 0.955), (-0.6, 0.945), (-0.3, 0.9)], y)
+    for sx in (1, -1):
+        for cy, y0, y1, top in ((0.74, 0.27, 1.12, front_top), (-0.71, -1.12, -0.28, rear_top)):
+            fn = wing(cy, y0, y1, 0.455, top)(sx)
+            m.put(b, 'coat', sheet(fn, 26, 22, 0.006, up=(sx * 0.4, 0, 1)), blue)
+            lip = []
+            for i in range(31):
+                x, y, z = fn(i / 30, 1.0)
+                d = Vector((0, y - cy, z - 0.37)).normalized()
+                lip.append([(x + sx * px, y + d.y * pr, z + d.z * pr) for px, pr in ((-0.012, -0.003), (-0.006, 0.014), (0.018, 0.012), (0.04, 0.0), (0.043, -0.012), (0.036, -0.018), (0.01, -0.01))])
+            m.put(b, 'plastic', loft(lip), plastic, smooth=60)
+            m.put(b, 'plastic', sheet(lambda u, v, cy=cy, y0=y0, y1=y1, sx=sx: (sx * lerp(0.17, 0.55, v), lerp(y0, y1, u), 0.362 + math.sqrt(max(0.006, 0.445 ** 2 - (lerp(y0, y1, u) - cy) ** 2))), 20, 4, 0.004), grimy((0.13, 0.13, 0.135), 0.9))
+        well = lambda u, v, sx=sx: (sx * lerp(0.17, 0.56, v), lerp(-0.32, 0.32, u), 0.34 + 0.2 * smooth01(0.8, 1.0, abs(u * 2 - 1)) ** 1.4 + 0.012 * (0.5 + 0.5 * math.sin(u * 90)))
+        m.put(b, 'plastic', sheet(well, 60, 6, 0.012), grimy(RIDE_PLASTIC, 0.8), smooth=60)
+        m.put(b, 'metal', rbox((0.17, 0.09, 0.02), (sx * 0.4, 0.05, 0.372), 0.006), grimy((0.5, 0.5, 0.5), 0.6))
+        for k in range(5):
+            m.put(b, 'metal', prism([(sx * (0.33 + 0.035 * k) - 0.006, 0.38), (sx * (0.33 + 0.035 * k) + 0.006, 0.38), (sx * (0.33 + 0.035 * k), 0.392)], 0.08, 'y', 0.05, 0), (0.6, 0.6, 0.6))
+        m.put(b, 'coat', pipe([(sx * 0.17, 0.42, 0.33), (sx * 0.56, 0.36, 0.32), (sx * 0.57, -0.36, 0.32), (sx * 0.17, -0.42, 0.33)], 0.014, 0.08, 10), frame)
+        side = [(-0.34, 0.6), (-0.3, 0.86), (0.05, 0.9), (0.26, 0.955), (0.36, 0.84), (0.3, 0.68), (0.1, 0.6)]
+        m.put(b, 'coat', prism(side, 0.02, 'x', sx * 0.17, 0.008, 3), blue, dense=0.1)
+        m.put(b, 'plastic', prism([(-0.28, 0.64), (-0.25, 0.79), (0.05, 0.81), (0.22, 0.78), (0.2, 0.7), (0.06, 0.65)], 0.016, 'x', sx * 0.178, 0.006, 3), plastic, dense=0.1)
+        for y0, y1, z0, z1 in ((-1.0, 1.0, 0.26, 0.26), (-0.9, 0.95, 0.72, 0.78)):
+            m.put(b, 'coat', pipe([(sx * 0.12, y0 - 0.06, z0 + 0.06), (sx * 0.13, y0 + 0.1, z0), (sx * 0.13, y1 - 0.1, z1), (sx * 0.12, y1 + 0.06, z1 + 0.05)], 0.015, 0.08, 10), frame)
+        for y in (0.42, -0.38, 0.92):
+            m.put(b, 'coat', tube([(sx * 0.13, y, 0.26), (sx * 0.13, y - 0.03, 0.76)], [0.014, 0.014], 10), frame)
+        corner(m, b, sx, 0.74, 0.366, 0.43, 0.15, (sx * 0.2, 0.76, 0.8), (0.82, 0.62, 0.1), True)
+        corner(m, b, sx, -0.71, 0.366, 0.43, 0.15, (sx * 0.2, -0.68, 0.8), (0.82, 0.62, 0.1))
+        socket = Matrix.Translation((sx * 0.235, 1.105, 0.79)) @ Matrix.Rotation(-sx * 0.28, 4, 'Z') @ Matrix.Rotation(0.1, 4, 'X')
+        shape = [(-0.075, -0.03), (-0.05, -0.052), (0.06, -0.045), (0.09, 0.018), (0.08, 0.042), (-0.065, 0.035)]
+        shape = [(sx * u, v) for u, v in shape][::sx]
+        m.put(b, 'plastic', xform(prism([(u * 1.13, v * 1.2) for u, v in shape], 0.05, 'y', 0.0, 0.008), socket), RIDE_BLACK)
+        m.put(b, 'mirror', xform(prism([(u * 0.96, v * 0.92) for u, v in shape], 0.005, 'y', 0.026, 0.001), socket), (0.34, 0.35, 0.37))
+        for k in (-1, 1):
+            m.put(b, 'mirror', xform(lathe([(0.009, 0.026), (0.022, 0.029), (0.031, 0.04), (0.033, 0.04)], 'y', (k * 0.036, 0, -0.004), 28), socket), (0.86, 0.87, 0.88))
+            m.put(b, 'headlamp', xform(lathe([(0, 0.039), (0.01, 0.037), (0.014, 0.03), (0, 0.029)], 'y', (k * 0.036, 0, -0.004), 18), socket), (1.0, 0.97, 0.9))
+        m.put(b, 'glass', xform(prism(shape, 0.005, 'y', 0.048, 0.002), socket), (0.75, 0.8, 0.84))
+        m.put(b, 'lamp', rbox((0.12, 0.018, 0.035), (sx * 0.33, -1.142, 0.83), 0.006), (0.75, 0.05, 0.04))
+        m.put(b, 'plastic', rbox((0.14, 0.02, 0.055), (sx * 0.33, -1.132, 0.83), 0.006), RIDE_BLACK)
+
+    def nose(u, v):
+        s = v * 2 - 1
+        y = lerp(0.55, 1.14, u)
+        z = front_top(min(1.12, y)) + 0.015 - 0.05 * s * s - 0.05 * smooth01(0.86, 1.0, u) ** 2
+        return (s * lerp(0.2, 0.15, u), y, z + 0.012 * math.exp(-(s / 0.12) ** 2))
+    m.put(b, 'coat', sheet(nose, 26, 26, 0.006), blue)
+    m.put(b, 'plastic', sheet(lambda u, v: ((v * 2 - 1) * lerp(0.17, 0.13, u), 1.125 - 0.03 * u + 0.02 * math.sin(u * 3), lerp(0.81, 0.45, u)), 14, 14, 0.012, up=(0, 1, 0)), plastic)
+    for k in range(5):
+        m.put(b, 'plastic', rbox((0.22, 0.016, 0.012), (0, 1.142, 0.58 + 0.033 * k), 0.004, rot=Matrix.Rotation(0.3, 4, 'X')), RIDE_BLACK)
+    tank = []
+    for y, w, zt, zb in ((-0.12, 0.13, 0.93, 0.7), (0.0, 0.16, 0.99, 0.7), (0.15, 0.17, 1.045, 0.72), (0.32, 0.165, 1.06, 0.76), (0.46, 0.17, 1.03, 0.8), (0.6, 0.18, 0.99, 0.84)):
+        tank.append(superring(0, (zt + zb) / 2, w, (zt - zb) / 2, y, 36, 2.8))
+    m.put(b, 'coat', subdiv(loft(tank), 1), blue, smooth=60)
+    m.put(b, 'plastic', lathe([(0, 1.066), (0.03, 1.064), (0.036, 1.056), (0.036, 1.04), (0, 1.04)], 'z', (0, 0.12, -0.004), 24), RIDE_BLACK)
+    vinyl = shade((0.16, 0.16, 0.165), 0.03, 8.0, 0.08)
+    seat = []
+    for i in range(41):
+        f = i / 40
+        y = lerp(-0.98, 0.02, f)
+        end = min(1.0, min(f, 1 - f) / 0.06)
+        w = curve([(-0.98, 0.155), (-0.7, 0.17), (-0.35, 0.16), (-0.1, 0.11), (0.02, 0.085)], y) * (0.8 + 0.2 * math.sqrt(1 - (1 - end) ** 2))
+        zt = curve([(-0.98, 1.075), (-0.72, 1.07), (-0.36, 1.03), (-0.15, 1.02), (0.02, 1.03)], y) - 0.05 * (1 - math.sqrt(1 - (1 - end) ** 2))
+        ring = []
+        for x, yy, z in superring(0, (zt + 0.87) / 2, w, (zt - 0.87) / 2, y, 40, 3.0):
+            if z > zt - 0.06:
+                z -= 0.007 * sum(math.exp(-((y - c) / 0.006) ** 2) for c in (-0.86, -0.74, -0.62, -0.5, -0.38, -0.26)) + 0.007 * math.exp(-((abs(x) - w * 0.74) / 0.006) ** 2)
+            ring.append((x, yy, z))
+        seat.append(ring)
+    m.put(b, 'vinyl', loft(seat), vinyl, smooth=60)
+
+    m.put(b, 'plastic', rbox((0.36, 0.76, 0.24), (0, -0.7, 0.8), 0.03, 3), plastic, dense=0.12)
+    m.put(b, 'plastic', rbox((0.36, 0.56, 0.24), (0, 0.8, 0.79), 0.03, 3), plastic, dense=0.12)
+    m.put(b, 'plastic', rbox((0.9, 0.02, 0.13), (0, -1.115, 0.83), 0.008, 3), plastic, dense=0.12)
+    m.put(b, 'metal', rbox((0.2, 0.42, 0.2), (0, 0.0, 0.36), 0.03), grimy((0.45, 0.45, 0.45), 0.7))
+    for y, lean in ((0.12, -0.25), (-0.08, 0.35)):
+        turn = Matrix.Translation((0, y, 0.45)) @ Matrix.Rotation(lean, 4, 'X')
+        for k in range(8):
+            m.put(b, 'metal', xform(rbox((0.17, 0.15, 0.007), (0, 0, 0.02 + 0.022 * k), 0.002, 1), turn), grimy((0.52, 0.52, 0.52), 0.4))
+        m.put(b, 'metal', xform(lathe([(0, 0), (0.055, 0), (0.055, 0.19), (0.07, 0.19), (0.07, 0.24), (0.05, 0.255), (0, 0.255)], 'z', seg=24), turn), grimy((0.4, 0.4, 0.4), 0.4))
+    for sx in (1, -1):
+        m.put(b, 'metal', lathe([(0, 0), (0.085, 0), (0.1, sx * 0.012), (0.1, sx * 0.03), (0.08, sx * 0.042), (0, sx * 0.042)], 'x', (sx * 0.1, -0.04, 0.37), 30), grimy((0.5, 0.5, 0.5), 0.5))
+        for k in range(6):
+            a = k / 6 * math.tau
+            m.put(b, 'metal', bolt((sx * 0.14, -0.04 + math.cos(a) * 0.088, 0.37 + math.sin(a) * 0.088), 'x', 0.0055, 0.008, sx), (0.75, 0.74, 0.72))
+    m.put(b, 'metal', pipe([(0.06, 0.2, 0.6), (0.14, 0.24, 0.52), (0.15, 0.1, 0.42), (0.15, -0.45, 0.5), (0.2, -0.72, 0.62)], 0.019, 0.08, 14), (0.55, 0.48, 0.42))
+    m.put(b, 'metal', lathe([(0, -1.1), (0.012, -1.1), (0.03, -1.09), (0.05, -1.07), (0.056, -1.05), (0.056, -0.74), (0.04, -0.71), (0, -0.71)], 'y', (0.2, 0, 0.66), 28), grimy((0.6, 0.59, 0.57), 0.3))
+    m.put(b, 'metal', sheet(lambda u, v: (lerp(-0.17, 0.17, v), lerp(-0.95, 1.12, u), 0.215 + 0.2 * smooth01(0.84, 1.0, u)), 22, 6, 0.005), grimy((0.45, 0.45, 0.45), 0.9))
+
+    def rack(y0, y1, z, w, w1):
+        m.put(b, 'coat', pipe([(-w, y0, z), (-w1, y1, z), (w1, y1, z), (w, y0, z), (-w * 0.9, y0, z)], 0.0125, 0.07, 12), frame)
+        for k in range(1, 6):
+            y = lerp(y0, y1, k / 6)
+            half = lerp(w, w1, k / 6)
+            m.put(b, 'coat', tube([(-half, y, z), (half, y, z)], [0.0085, 0.0085], 10), frame)
+        for x in (-0.14, 0.14):
+            m.put(b, 'coat', tube([(x, y0, z), (x, y1, z)], [0.0085, 0.0085], 10), frame)
+        for x in (-0.3, 0.3):
+            for y in (lerp(y0, y1, 0.2), lerp(y0, y1, 0.8)):
+                m.put(b, 'coat', tube([(x, y, z), (x * 0.9, y, z - 0.1)], [0.01, 0.011], 10), frame)
+    rack(0.62, 1.12, 1.045, 0.42, 0.33)
+    rack(-0.66, -1.16, 1.02, 0.44, 0.4)
+    m.put(b, 'coat', pipe([(-0.16, 1.02, 0.36), (-0.19, 1.2, 0.42), (-0.21, 1.235, 0.62), (-0.17, 1.2, 0.86), (0.17, 1.2, 0.86), (0.21, 1.235, 0.62), (0.19, 1.2, 0.42), (0.16, 1.02, 0.36)], 0.016, 0.07, 14), frame)
+    m.put(b, 'coat', tube([(-0.208, 1.236, 0.6), (0.208, 1.236, 0.6)], [0.013, 0.013], 12), frame)
+    for x in (-0.07, 0.07):
+        m.put(b, 'coat', tube([(x, 1.236, 0.6), (x, 1.2, 0.86)], [0.01, 0.01], 10), frame)
+    m.put(b, 'metal', lathe([(0, -0.05), (0.034, -0.05), (0.034, -0.045), (0.02, -0.043), (0.02, 0.043), (0.034, 0.045), (0.034, 0.05), (0, 0.05)], 'x', (0, 1.17, 0.45), 26), (0.4, 0.4, 0.41))
+    m.put(b, 'metal', lathe([(0.02, -0.042)] + [(0.028 + (0.003 if k % 2 else 0), -0.042 + 0.084 * k / 26) for k in range(27)] + [(0.02, 0.042)], 'x', (0, 1.17, 0.45), 22), (0.74, 0.74, 0.74), smooth=20)
+    m.put(b, 'coat', lathe([(0, 0.05), (0.036, 0.05), (0.038, 0.055), (0.038, 0.115), (0.03, 0.125), (0, 0.125)], 'x', (0, 1.17, 0.45), 26), RIDE_BLACK)
+    m.put(b, 'metal', lathe([(0, 0.4), (0.012, 0.4), (0.012, 0.42), (0.022, 0.436), (0.024, 0.448), (0.018, 0.462), (0, 0.467)], 'z', (0, -1.13, 0), 22), (0.9, 0.9, 0.9))
+    m.put(b, 'coat', rbox((0.05, 0.2, 0.012), (0, -1.06, 0.4), 0.003), frame)
+
+    m.joint('steering', (0, 0.27, 1.15), 'body')
+    s = 'steering'
+    m.put(b, 'plastic', tube([(0, 0.44, 0.86), (0, 0.29, 1.12)], [0.03, 0.026], 18), RIDE_BLACK)
+    m.put(s, 'coat', pipe([(-0.42, 0.045, 1.225), (-0.2, 0.12, 1.265), (-0.09, 0.26, 1.18), (0.09, 0.26, 1.18), (0.2, 0.12, 1.265), (0.42, 0.045, 1.225)], 0.0115, 0.06, 14), frame)
+    m.put(s, 'coat', tube([(-0.15, 0.185, 1.23), (0.15, 0.185, 1.23)], [0.008, 0.008], 10), frame)
+    pod = [superring(0, 0, w, h, y, 30, 2.8) for y, w, h in ((-0.055, 0.03, 0.02), (-0.05, 0.07, 0.05), (0.0, 0.085, 0.062), (0.07, 0.08, 0.055), (0.11, 0.055, 0.035), (0.118, 0.02, 0.012))]
+    lean = Matrix.Translation((0, 0.27, 1.235)) @ Matrix.Rotation(-0.7, 4, 'X')
+    m.put(s, 'plastic', xform(subdiv(loft(pod), 1), lean), RIDE_BLACK, smooth=60)
+    m.put(s, 'screen', xform(sheet(lambda u, v: ((v - 0.5) * 0.09, -0.057, (u - 0.5) * 0.055), 22, 36, 0, up=(0, -1, 0)), lean), trail_map)
+    for sx in (1, -1):
+        a, c = Vector((sx * 0.285, 0.0915, 1.2495)), Vector((sx * 0.425, 0.0433, 1.2241))
+        m.put(s, 'rubber', along(lambda L: lathe([(0, 0), (0.024, 0), (0.024, 0.005)] + [(0.0165 + (0.0015 if k % 2 else 0), 0.006 + (L - 0.014) * k / 30) for k in range(31)] + [(0.022, L - 0.006), (0.022, L), (0, L)], 'z', seg=20), a, c), RUBBER_C, smooth=50)
+        m.put(s, 'plastic', rbox((0.05, 0.05, 0.045), (sx * 0.25, 0.11, 1.255), 0.01, rot=Matrix.Rotation(-sx * 0.33, 4, 'Z')), RIDE_BLACK)
+        m.put(s, 'coat', rbox((0.012, 0.01, 0.006), (sx * 0.25, 0.09, 1.28), 0.002), (0.8, 0.12, 0.08) if sx > 0 else (0.85, 0.75, 0.2))
+        m.put(s, 'metal', pipe([(sx * 0.25, 0.135, 1.25), (sx * 0.3, 0.16, 1.243), (sx * 0.42, 0.115, 1.215)], 0.005, 0.03, 10), (0.7, 0.7, 0.7))
+        guard = lambda u, v, sx=sx: (sx * lerp(0.235, 0.46, u), 0.2 - 0.09 * u ** 2.2 + 0.02 * math.cos((v - 0.5) * 2.4), 1.245 - 0.02 * u + (v - 0.5) * 0.13 * (1 - 0.35 * abs(u * 2 - 1) ** 2))
+        m.put(s, 'plastic', sheet(guard, 16, 10, 0.005, up=(0, 1, 0)), shade(QUAD_PAINT, 0.03, 4.0, 0.07))
+        m.put(s, 'rubber', pipe([(sx * 0.24, 0.13, 1.25), (sx * 0.16, 0.24, 1.2), (sx * 0.05, 0.34, 1.05), (sx * 0.03, 0.44, 0.92)], 0.0045, 0.06, 8), RUBBER_C)
+    for sx, side in ((1, 'L'), (-1, 'R')):
+        for y, end in ((0.74, 'F'), (-0.71, 'B')):
+            ride_wheel(m, 'wheel%s%s' % (end, side), (sx * 0.5, y, 0.366), sx, 0.352, 0.24, 0.16, spokes=5, pitch=15)
+    write_model(m)

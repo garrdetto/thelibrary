@@ -617,7 +617,7 @@ export class Game {
       this.contact = new ContactShade(scene, (x, z) => this.terrain.heightAt(x, z))
       const length = Math.hypot(landmarks.dock.end.x - landmarks.dock.start.x, landmarks.dock.end.z - landmarks.dock.start.z)
       const stones: Stone[] = []
-      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, this.boat.root, stones)
+      this.lakefront = dressLakefront(this.ctx, this.terrain, this.cabin, pier, length, stones)
       this.foliage.layStones(this.flora!, stones)
       this.setVegetationDetail(qualityOverride() ?? loadGraphics().quality)
     }
@@ -969,9 +969,9 @@ export class Game {
     this.ensureQuad()
   }
 
-  private ensureQuad(): void {
+  private ensureQuad(anyway = false): void {
     const owned = this.options.ridesBought ? this.rides.quad : this.progress.profile.owned.includes('quad')
-    if (this.quadAdded || !owned || !this.models.has('quad')) return
+    if (this.quadAdded || (!owned && !anyway) || !this.models.has('quad')) return
     this.quadAdded = true
     const spot = this.options.ridesBought ? { position: this.quadSpot.clone(), heading: this.quadSpotHeading } : this.cabin.parking(0)
     spot.position.y = this.terrain.heightAt(spot.position.x, spot.position.z)
@@ -2375,7 +2375,7 @@ export class Game {
     const st = this.fishing.state
     let hands: AvatarHands = 'free'
     if (stance === 'climb' || this.mode === 'thrown') hands = 'free'
-    else if (this.mode === 'vehicle' && v && this.deckSeat === null && (v.kind === 'ATV' || !this.fishing.busy && (Math.abs(v.speed) > 1.2 || this.tool !== 'rod'))) hands = 'wheel'
+    else if (this.mode === 'vehicle' && v && this.deckSeat === null && (v.kind === 'ATV' || !this.fishing.busy)) hands = 'wheel'
     else if (this.mode === 'crew' && !this.fishing.busy && (this.crewBoat?.speed ?? 0) > 1.2) hands = 'free'
     else if (this.tool === 'rifle') hands = this.aimHeld && document.pointerLockElement === this.canvas ? 'aim' : 'rifle'
     else if (this.tool === 'none') hands = 'free'
@@ -2403,7 +2403,7 @@ export class Game {
     const v = this.vehicles.active
     const inStand = this.mode === 'stand' || this.mode === 'climb'
     const crewSlow = this.mode !== 'crew' || this.fishing.busy || (this.crewBoat?.speed ?? 0) < 1.2
-    const showRod = this.mode !== 'bowfish' && this.mode !== 'thrown' && this.tool === 'rod' && !inStand && crewSlow && (!v || (v.kind === 'BOAT' && (this.fishing.busy || Math.abs(v.speed) < 1.2)))
+    const showRod = this.mode !== 'bowfish' && this.mode !== 'thrown' && this.tool === 'rod' && !inStand && crewSlow && (!v || (v.kind === 'BOAT' && (this.fishing.busy || this.deckSeat !== null)))
     const showRifle = this.tool === 'rifle' && this.mode !== 'bowfish' && this.mode !== 'thrown' && this.mode !== 'vehicle' && this.mode !== 'crew' && this.mode !== 'climb' && this.ads < 0.55 && !(this.mode === 'stand' && this.layout.firstPerson)
     this.rodRig.root.setEnabled(showRod)
     this.rifleRig.root.setEnabled(showRifle)

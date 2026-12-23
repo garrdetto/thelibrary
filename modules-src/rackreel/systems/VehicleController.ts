@@ -159,7 +159,7 @@ export class VehicleController {
     root.rotationQuaternion = new Quaternion()
     const vehicle: Vehicle = {
       kind, rig, root, position: position.clone(), heading, speed: 0, steer: 0, pitch: 0, roll: 0, vy: 0, slopeAngle: 0, wheelSpin: 0,
-      seat: kind === 'ATV' ? new Vector3(-0.35, 0.96, -0.28) : new Vector3(0.6, 1.16, -1.14),
+      seat: kind === 'ATV' ? new Vector3(-0.35, 0.96, -0.28) : new Vector3(0.6, 0.92, -1.14),
       exitSide: kind === 'ATV' ? new Vector3(-1.6, 0, 0) : new Vector3(2.1, 0, 0),
       clock: Math.random() * 10,
       occupied: false,

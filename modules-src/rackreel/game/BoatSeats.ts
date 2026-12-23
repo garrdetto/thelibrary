@@ -8,8 +8,8 @@ import type { Scene } from '@babylonjs/core/scene'
 
 export type DeckSeat = 0 | 1 | 2 | 3
 
-export const CONSOLE_SEAT = new Vector3(0.6, 1.16, -1.14)
-export const PASSENGER_SEAT = new Vector3(-0.6, 1.16, -1.14)
+export const CONSOLE_SEAT = new Vector3(0.6, 0.92, -1.14)
+export const PASSENGER_SEAT = new Vector3(-0.6, 0.92, -1.14)
 /** The four pedestal fishing seats: two on the front deck, two on the rear deck (the console and passenger seats are separate). */
 export const DECK_SEATS: readonly Vector3[] = [new Vector3(-0.41, 1.28, 2.0), new Vector3(0.41, 1.28, 2.0), new Vector3(-0.5, 1.25, -2.07), new Vector3(0.5, 1.25, -2.07)]
 export const DECK_SEAT_NAMES = ['front left', 'front right', 'rear left', 'rear right'] as const

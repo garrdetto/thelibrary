@@ -194,48 +194,6 @@ function pier(ctx: EngineContext, dock: Mesh, length: number): Mesh {
   return batch.mount(ctx, 'pier-hardware', 59, dock)
 }
 
-function rigging(ctx: EngineContext, boat: TransformNode): Mesh {
-  const b = new Batch()
-  for (const side of [-1, 1]) {
-    const x = 1.01 * side
-    for (let i = 0; i < 3; i++) {
-      const z = -2.32 + i * 0.55
-      b.pole(v(x, 0.68, z), v(x, 0.81, z), 0.018, 0x999e9f)
-    }
-    b.pole(v(x, 0.81, -2.32), v(x, 0.81, -1.22), 0.019, 0xb9bcba)
-    for (const z of [-2.51, -0.65, 0.66]) {
-      b.pole(v(x, 0.7, z), v(x, 0.73, z), 0.052, 0x777d7d, 0.052, 12)
-      b.pole(v(x, 0.73, z), v(x, 0.734, z), 0.041, 0x191c21, 0.041, 12)
-    }
-    // Stitched seat piping and curved grab handles behind the consoles.
-    for (const dx of [-0.16, 0.16]) {
-      const sx = side * 0.55 + dx
-      b.pole(v(sx, 0.68, -1.13), v(sx, 1.03, -1.195), 0.01, 0x671d1d)
-      b.pole(v(sx, 0.68, -1.01), v(sx, 0.66, -0.76), 0.009, 0x671d1d)
-    }
-    const mid = side * 0.55
-    for (const dx of [-0.12, 0.12]) b.pole(v(mid + dx, 0.83, -1.22), v(mid + dx, 0.925, -1.29), 0.012, 0x666c70)
-    b.pole(v(mid - 0.12, 0.925, -1.29), v(mid + 0.12, 0.925, -1.29), 0.017, 0x28292a)
-  }
-  // Two stowed spinning rods with cork handles, reels and tapered blanks.
-  for (let i = 0; i < 2; i++) {
-    const x = -0.54 + i * 0.16
-    const butt = v(x, 0.74, 0.56)
-    const grip = v(x, 0.75, 0.93)
-    const tip = v(x * 0.46, 0.81, 2.36)
-    b.pole(butt, grip, 0.022, 0xbe9251, 0.018)
-    b.pole(grip, tip, 0.012, 0x192221, 0.003)
-    b.pole(v(x, 0.74, 0.78), v(x, 0.81, 0.78), 0.013, 0x25272a)
-    b.pole(v(x, 0.81, 0.74), v(x, 0.81, 0.82), 0.044, 0xaaa79a)
-    b.pole(v(x, 0.81, 0.814), v(x, 0.81, 0.831), 0.047, 0x94662d)
-    for (let j = 1; j <= 5; j++) {
-      const guide = Vector3.Lerp(grip, tip, j / 5)
-      b.pole(guide, guide.add(v(0, 0.022, 0)), 0.006, 0xa6a6a3)
-    }
-  }
-  return b.mount(ctx, 'boat-rigging', 48, boat)
-}
-
 function clearing(ctx: EngineContext, terrain: Terrain, cabin: Cabin): Mesh {
   const b = new Batch()
   const ground = (x: number, z: number) => {
@@ -267,6 +225,6 @@ function clearing(ctx: EngineContext, terrain: Terrain, cabin: Cabin): Mesh {
 }
 
 /** `stones` collects where the shore's cobbles lie, for the scanned rocks to fill. */
-export function dressLakefront(ctx: EngineContext, terrain: Terrain, cabin: Cabin, dock: Mesh, length: number, boat: TransformNode, stones: Stone[]): Mesh[] {
-  return [...shore(ctx, terrain, dock, length, stones), pier(ctx, dock, length), rigging(ctx, boat), clearing(ctx, terrain, cabin)]
+export function dressLakefront(ctx: EngineContext, terrain: Terrain, cabin: Cabin, dock: Mesh, length: number, stones: Stone[]): Mesh[] {
+  return [...shore(ctx, terrain, dock, length, stones), pier(ctx, dock, length), clearing(ctx, terrain, cabin)]
 }
