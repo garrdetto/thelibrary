@@ -1,5 +1,4 @@
 import { Camera } from '@babylonjs/core/Cameras/camera'
-import { Viewport } from '@babylonjs/core/Maths/math.viewport'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -60,7 +59,6 @@ const MAX_PIXEL_RATIO = 2
  * night): three's ACES pre-scales exposure by 1/0.6; its lights and image-based light land at the factors below of
  * Babylon's for the same intensity; car paint reflects the night environment at `nightPaint`.
  */
-const LOOK = () => (window as unknown as { __stLook?: Record<string, number> }).__stLook ?? {}
 /** How far the sky's light on surfaces is pulled to grey: bounce from the ground and stands, which no probe sees. */
 const SKY_GREY = 0.4
 /** Share of the sun that glints off paint and metal (the gloss rule: about 15 % of the usual shine). */
@@ -266,7 +264,7 @@ export class Presenter {
     this.mirror.onAfterRenderObservable.add(() => {
       this.mirrorDrawn = this.status.frames
     })
-    this.mirrorQuad = this.makeMirrorQuad()
+    this.mirrorQuad = this.makeQuad('mirror-quad', this.mirror, true)
     this.sparks = new SparkStreaks(scene, materialIp, SCENE_LAYER)
   }
 
@@ -274,17 +272,17 @@ export class Presenter {
    * The rear-view mirror is a quad in the main view, just inside the near plane and sized to the mirror frame, so its
    * linear HDR image goes through the same pipeline (tone mapping, TAA) as the rest of the frame.
    */
-  private makeMirrorQuad(): Mesh {
-    const quad = new Mesh('mirror-quad', this.scene)
+  private makeQuad(name: string, texture: RenderTargetTexture, flip: boolean): Mesh {
+    const quad = new Mesh(name, this.scene)
     const data = new VertexData()
     data.positions = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]
     data.normals = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]
-    data.uvs = [1, 0, 0, 0, 0, 1, 1, 1]
+    data.uvs = flip ? [1, 0, 0, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 1, 1, 0, 1]
     data.indices = [0, 1, 2, 0, 2, 3]
     data.applyToMesh(quad)
-    const mat = new PBRMaterial('mirror-quad', this.scene)
+    const mat = new PBRMaterial(name, this.scene)
     mat.unlit = true
-    mat.albedoTexture = this.mirror
+    mat.albedoTexture = texture
     mat.albedoColor = new Color3(1, 1, 1)
     mat.imageProcessingConfiguration = this.materialIp
     mat.backFaceCulling = false
@@ -573,7 +571,7 @@ export class Presenter {
     t.scene.updateMatrixWorld()
     t.camera.updateMatrixWorld()
     t.mirrorCam.updateMatrixWorld()
-    const look: Look = { ...LOOKS[o.night ? 'night' : 'day'], ...LOOK() }
+    const look: Look = LOOKS[o.night ? 'night' : 'day']
     this.envIntensity = look.ambient
     this.envScale = look.paint
     if (o.night !== this.night) {
@@ -615,7 +613,7 @@ export class Presenter {
     this.pipeline.bloomThreshold = o.bloom.threshold
     this.pipeline.bloomWeight = o.bloom.strength
     this.syncMirror(t, o)
-    this.syncViews(o)
+    this.syncViews(t, o)
     this.engine.beginFrame()
     this.scene.render()
     this.engine.endFrame()
@@ -687,16 +685,16 @@ export class Presenter {
 
   private mirrorPlanes: Plane[] = []
 
-  /** Visible meshes inside the mirror camera's view (a render list is drawn without the scene's culling). */
-  private inMirrorView(): Mesh[] {
-    this.mirrorPlanes = Frustum.GetPlanes(this.mirrorCamera.getTransformationMatrix())
+  /** Visible meshes inside a camera's view (a render list is drawn without the scene's culling). */
+  private inView(camera: ThreeCamera, detail: number): Mesh[] {
+    this.mirrorPlanes = Frustum.GetPlanes(camera.getTransformationMatrix())
     const out: Mesh[] = []
     for (const m of this.scene.meshes) {
-      if (!(m.layerMask & SCENE_LAYER) || !m.isVisible || !m.isEnabled() || m === this.mirrorQuad || m === this.backdrop) continue
+      if (!(m.layerMask & SCENE_LAYER) || !m.isVisible || !m.isEnabled() || m === this.mirrorQuad || m === this.backdrop || this.tiles.some((tile) => tile.quad === m)) continue
       if (m.alwaysSelectAsActiveMesh || m.infiniteDistance) out.push(m as Mesh)
       else if (m.isInFrustum(this.mirrorPlanes)) {
         const sphere = m.getBoundingInfo().boundingSphere
-        if (sphere.radiusWorld >= MIRROR_DETAIL * Vector3.Distance(sphere.centerWorld, this.mirrorCamera.position)) out.push(m as Mesh)
+        if (sphere.radiusWorld >= detail * Vector3.Distance(sphere.centerWorld, camera.position)) out.push(m as Mesh)
       }
     }
     return out
@@ -714,26 +712,52 @@ export class Presenter {
     this.scene.fogColor.set(...look.fog)
   }
 
-  private readonly viewCams: ThreeCamera[] = []
+  private readonly tiles: { camera: ThreeCamera; target: RenderTargetTexture; quad: Mesh; on: boolean }[] = []
 
-  /** Extra cameras with their own viewports, drawn after the main view (without its post effects). */
-  private syncViews(o: FrameOptions): void {
-    const list = o.views ?? []
-    while (this.viewCams.length < list.length) {
-      const cam = new ThreeCamera(`view${this.viewCams.length}`, Vector3.Zero(), this.scene)
-      cam.layerMask = SCENE_LAYER
-      this.viewCams.push(cam)
+  /** Extra cameras (the Garage preview, replay angles), each drawn into a picture that hangs in the main view like the mirror, so it gets the same exposure and grade. */
+  private syncViews(t: ThreeInputs, o: FrameOptions): void {
+    const list = o.views ?? [], canvas = this.engine.getRenderingCanvas()!
+    const scale = this.engine.getRenderWidth() / (canvas.clientWidth || 1)
+    while (this.tiles.length < list.length) {
+      const n = this.tiles.length, camera = new ThreeCamera(`view${n}`, Vector3.Zero(), this.scene)
+      camera.layerMask = SCENE_LAYER
+      const target = new RenderTargetTexture(`view${n}`, { width: 16, height: 16 }, this.scene, false, true, Constants.TEXTURETYPE_HALF_FLOAT)
+      target.activeCamera = camera
+      target.samples = 4
+      target.gammaSpace = false
+      this.tiles.push({ camera, target, quad: this.makeQuad(`view${n}`, target, false), on: false })
     }
-    const canvas = this.engine.getRenderingCanvas()!, cw = canvas.clientWidth || 1, ch = canvas.clientHeight || 1
-    list.forEach((v, i) => {
-      const cam = this.viewCams[i]
-      v.camera.updateMatrixWorld()
-      cam.copyFrom(v.camera)
-      cam.viewport = new Viewport(v.x / cw, 1 - (v.y + v.h) / ch, v.w / cw, v.h / ch)
+    this.tiles.forEach((tile, i) => {
+      const view = list[i], on = !!view && view.w > 0 && view.h > 0, targets = this.scene.customRenderTargets
+      if (on !== tile.on) {
+        tile.on = on
+        tile.quad.isVisible = on
+        if (on) targets.push(tile.target)
+        else targets.splice(targets.indexOf(tile.target), 1)
+      }
+      if (!on) return
+      const width = Math.max(16, Math.round(view.w * scale)), height = Math.max(16, Math.round(view.h * scale)), size = tile.target.getSize()
+      if (size.width !== width || size.height !== height) {
+        tile.target.resize({ width, height })
+        tile.target.gammaSpace = false
+      }
+      view.camera.updateMatrixWorld()
+      tile.camera.copyFrom(view.camera)
+      tile.camera.maxZ = SKY_FAR
+      setRenderList(tile.target, this.inView(tile.camera, VIEW_DETAIL))
+      this.hang(tile.quad, view, t.camera)
     })
-    const want = [this.camera, ...this.viewCams.slice(0, list.length)]
-    const now = this.scene.activeCameras ?? []
-    if (now.length !== want.length || now.some((c, i) => c !== want[i])) this.scene.activeCameras = want
+  }
+
+  /** Hangs a quad just inside the near plane over a rectangle of the page (CSS pixels from the top left). */
+  private hang(q: Mesh, r: { x: number; y: number; w: number; h: number }, cam: THREE.PerspectiveCamera): void {
+    const canvas = this.engine.getRenderingCanvas()!, cw = canvas.clientWidth || 1, ch = canvas.clientHeight || 1
+    const e = cam.matrixWorld.elements, d = cam.near * 2
+    const hh = d * Math.tan((cam.fov * Math.PI) / 360), hw = hh * (cw / ch)
+    const nx = ((r.x + r.w / 2) / cw) * 2 - 1, ny = 1 - ((r.y + r.h / 2) / ch) * 2
+    q.position.set(e[12] - e[8] * d + e[0] * nx * hw + e[4] * ny * hh, e[13] - e[9] * d + e[1] * nx * hw + e[5] * ny * hh, e[14] - e[10] * d + e[2] * nx * hw + e[6] * ny * hh)
+    q.rotationQuaternion!.set(cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w)
+    q.scaling.set((r.w / cw) * 2 * hw, (r.h / ch) * 2 * hh, 1)
   }
 
   private syncMirror(t: ThreeInputs, o: FrameOptions): void {
@@ -749,16 +773,9 @@ export class Presenter {
     if (this.status.frames - this.mirrorDrawn !== 1) {
       this.mirrorCamera.copyFrom(t.mirrorCam)
       this.mirrorCamera.maxZ = SKY_FAR
-      setRenderList(this.mirror, this.inMirrorView())
+      setRenderList(this.mirror, this.inView(this.mirrorCamera, MIRROR_DETAIL))
     }
-    const canvas = this.engine.getRenderingCanvas()!, cw = canvas.clientWidth || 1, ch = canvas.clientHeight || 1
-    const r = o.mirror, cam = t.camera, e = cam.matrixWorld.elements, d = cam.near * 2
-    const hh = d * Math.tan((cam.fov * Math.PI) / 360), hw = hh * (cw / ch)
-    const nx = ((r.x + r.w / 2) / cw) * 2 - 1, ny = 1 - ((r.y + r.h / 2) / ch) * 2
-    const q = this.mirrorQuad
-    q.position.set(e[12] - e[8] * d + e[0] * nx * hw + e[4] * ny * hh, e[13] - e[9] * d + e[1] * nx * hw + e[5] * ny * hh, e[14] - e[10] * d + e[2] * nx * hw + e[6] * ny * hh)
-    q.rotationQuaternion!.set(cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w)
-    q.scaling.set((r.w / cw) * 2 * hw, (r.h / ch) * 2 * hh, 1)
+    this.hang(this.mirrorQuad, o.mirror, t.camera)
   }
 
   /** Which three.js meshes the bridge could not draw (custom shaders), for the console. */

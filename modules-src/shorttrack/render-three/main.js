@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { FAN_NEAR, createHorizon, createPlacer, createStands, loadVenue } from '../venue.js';
+import { createHorizon, createPlacer, createStands, loadVenue } from '../venue.js';
 import { contactField, floodlights, lightRoad, panelFinish, plume, spruce, surfaceHistory, wallFinish } from './race-detail.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -802,7 +802,7 @@ TEX.wall=canvasTex(1024,128,(g,w,h)=>{
   for(let i=0;i<120;i++){g.fillStyle=`rgba(${Math.random()<0.5?'20,20,20':'200,60,40'},${0.05+Math.random()*0.12})`;g.fillRect(Math.random()*w,20+Math.random()*(h-30),20+Math.random()*120,1+Math.random()*3);}
   wallFinish(g,w,h);
 },true);
-TEX.fence=canvasTex(64,64,(g,w,h)=>{g.strokeStyle='rgba(200,205,210,.95)';g.lineWidth=2.6;g.beginPath();g.moveTo(0,0);g.lineTo(w,h);g.moveTo(w,0);g.lineTo(0,h);g.stroke();},true);
+TEX.fence=canvasTex(64,64,(g,w,h)=>{g.fillStyle='rgba(200,205,210,.03)';g.fillRect(0,0,w,h);g.strokeStyle='rgba(200,205,210,.95)';g.lineWidth=2.6;g.beginPath();g.moveTo(0,0);g.lineTo(w,h);g.moveTo(w,0);g.lineTo(0,h);g.stroke();},true);
 TEX.fence.repeat.set(3,15);
 TEX.checker=canvasTex(256,32,(g)=>{for(let i=0;i<16;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#111':'#f4f4f4';g.fillRect(i*16,j*16,16,16);}});
 const smokeTex=canvasTex(128,128,plume);
@@ -1004,7 +1004,7 @@ function buildFans(n){
     people.push({matrix:_o.matrix.clone(),pose:mood<0.46?'sit':mood<0.74?'lean':mood<0.9?'cheer':'stand',s:clamp((s-STAND0)/(STAND1-STAND0),0,0.9999),
       colours:[pick(shirts),pick(FAN_COLOURS.skins),pick(legs),r()<capChance?pick(PRISON?PRISON_CROWD.caps:shirts):pick(FAN_COLOURS.hair)]});}
   standsMat??=crowdMat(true);
-  STANDS=createStands(scene,VENUE,people,standsMat,FAN_NEAR[quality]);crowdParts.push(...STANDS.meshes);
+  STANDS=createStands(scene,VENUE,people,standsMat,quality);crowdParts.push(...STANDS.meshes);
 }
 function buildCrowd(n){
   crowdParts.forEach(m=>{scene.remove(m);if(!VENUE){m.geometry.dispose();m.material.dispose();}});crowdParts.length=0;
@@ -1185,7 +1185,7 @@ const flagMat=new THREE.MeshBasicMaterial({color:0xffcc00,side:DS});
 details?.finish();
 const BATCH=new URLSearchParams(location.search).get('batch')!=='0';
 if(BATCH)batchStatic(scene,[sky,skyDay,clouds,roadMesh,...(horizon?[horizon.mesh]:[]),...HILLS]);
-const updateContacts=LAB?null:contactField(scene,canvasTex);
+const updateContacts=LAB?null:contactField(scene,canvasTex,quality==='low'?(()=>{const lean=new THREE.Vector3();return ()=>lean.copy(SUN_OFF).setY(0).multiplyScalar(-0.52/SUN_OFF.y);})():null);
 if(!LAB&&!dellsRace){
   const low=quality==='low';
   const map=canvasTex(low?256:512,low?2048:4096,(g,w,h)=>surfaceHistory(g,w,h,W,P,grooveLat,DIRT));
@@ -1848,7 +1848,7 @@ function buildCar(lv,o={}){
   body.scale.setScalar(TRUCK_SCALE);
   const {group:g,materials:M}=TM.buildTruck(THREE,{grilleTexture:TM_GRILLE});
   g.rotation.y=-Math.PI/2;g.scale.setScalar(TM_S);body.add(g);
-  if(dellsRace)Object.assign(M.paint,{roughness:0.62,metalness:0.05,clearcoat:0.15,clearcoatRoughness:0.45});
+  if(dellsRace||LAB)Object.assign(M.paint,{roughness:0.62,metalness:0.05,clearcoat:0.15,clearcoatRoughness:0.45});
   M.paint.color.set(lv.primary);M.bed.color.set(new THREE.Color(lv.primary).multiplyScalar(0.55));
   M.tail.emissive.set(0xff1a26);M.tail.emissiveIntensity=0.2;
   const bodyMesh=g.getObjectByName('Body'),bodyPaint=M.paint.clone();bodyPaint.vertexColors=true;bodyMesh.material=[bodyPaint,M.carbon];
@@ -1857,7 +1857,7 @@ function buildCar(lv,o={}){
   if(!LAB&&!dellsRace)for(const finish of [bodyPaint,M.paint]){
     finish.roughness=DIRT?.52:.39;finish.metalness=.15;finish.clearcoat=.15;finish.clearcoatRoughness=.24;
   }
-  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:LAB?.3:dellsRace?.62:DIRT?.52:.39,metalness:LAB?.2:dellsRace?.05:.15,clearcoat:LAB?1:.15,clearcoatRoughness:LAB?.08:dellsRace?.45:.24,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+  const decalMat=map=>new THREE.MeshPhysicalMaterial({map,transparent:true,depthWrite:false,roughness:LAB||dellsRace?.62:DIRT?.52:.39,metalness:LAB||dellsRace?.05:.15,clearcoat:.15,clearcoatRoughness:LAB||dellsRace?.45:.24,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   const decals=[];
   for(const s of [-1,1]){const left=s<0;
     const geo=tmGrid(84,18,(a,b)=>{const x=TM_X1-a*TM_L;let y=TM_Y0+b*(TM_Y1-TM_Y0);const st=TM.station(x);y=Math.min(y,st.yt-0.012);y=Math.max(y,st.yb+0.012);
@@ -2410,7 +2410,7 @@ if(LAB){
 carAssetReady.then(ok=>{if(ok&&myLv.veh==='car'&&!player)rebuildMenuCar();});
 // The track is up: the lobby hears it, and whatever was started while it loaded starts now.
 bootShow();
-if(new URLSearchParams(location.search).get('record')==='1'){window.__stsRecord=recordRace;window.__stsEye=(p,l,f)=>{LAB_EYE=p?{p,l:l||[0,0,0],f:f||50}:null;};window.__stsAt=(s,lat,up)=>{const c=center(((s%P)+P)%P);return [c.x+c.nx*lat,heightAt(((s%P)+P)%P,Math.min(lat,HW))+up,c.z+c.nz*lat];};window.__stsCar=()=>({x:player.x,z:player.z,h:player.h,s:player.tp.s,lat:player.tp.lat,P,HW,L});}
+if(new URLSearchParams(location.search).get('record')==='1'){window.__stsRecord=recordRace;window.__stsScene=scene;window.__stsEye=(p,l,f)=>{LAB_EYE=p?{p,l:l||[0,0,0],f:f||50}:null;};window.__stsAt=(s,lat,up)=>{const c=center(((s%P)+P)%P);return [c.x+c.nx*lat,heightAt(((s%P)+P)%P,Math.min(lat,HW))+up,c.z+c.nz*lat];};window.__stsCar=()=>({x:player.x,z:player.z,h:player.h,s:player.tp.s,lat:player.tp.lat,P,HW,L});}
 {const me=NET.players.get(NET.myId);if(me)me.rd=true;
   if(NET.online&&!NET.host)sendHost({t:'rd'});else if(NET.host&&mode==='lobby'){broadcastLobby();autoStart();}
   for(const fn of READY_WAIT.splice(0))fn();}

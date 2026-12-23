@@ -14,8 +14,11 @@ const HORIZON = { radius: 780, low: -1, high: 10.25, eye: 3 }
 export const FAN_POSES = ['sit', 'lean', 'cheer', 'stand']
 export const FAN_SLOTS = ['shirt', 'skin', 'legs', 'cap']
 /** Spectators within this many metres of the camera are drawn in full, the rest as a light stand-in. */
-export const FAN_NEAR = { low: 0, med: 34, high: 55 }
-const SECTORS = 20
+const FAN_NEAR = { low: 0, med: 34, high: 55 }
+/** How many sections the stands are split into: only those in view are drawn. */
+const SECTORS = { low: 8, med: 12, high: 16 }
+/** Stand-ins need two poses, seated and arms up: the rest can't be told apart at that distance. */
+const FAR_POSE = { sit: 'sit', lean: 'sit', cheer: 'cheer', stand: 'cheer' }
 
 function plain(mesh, root) {
   const source = mesh.geometry, geometry = new THREE.BufferGeometry()
@@ -92,17 +95,20 @@ export function createPlacer(scene, venue, shared) {
 }
 
 /**
- * The spectators. Seats go into sectors round the track; each sector holds every pose twice, in full and as a light
- * stand-in, and `update(camera)` shows the one that suits its distance. `people`: { matrix, pose, colours (one per
+ * The spectators. Seats go into sectors round the track; each sector holds its people twice, in full and as light
+ * stand-ins, and `update(camera)` shows the one that suits its distance. `people`: { matrix, pose, colours (one per
  * slot), s (0–1 round the lap) }.
  */
-export function createStands(scene, venue, people, material, near) {
-  const sectors = Array.from({ length: SECTORS }, () => ({ poses: new Map(), centre: new THREE.Vector3(), count: 0, full: [], light: [] })), at = new THREE.Vector3(), meshes = []
+export function createStands(scene, venue, people, material, quality) {
+  const near = FAN_NEAR[quality], split = SECTORS[quality]
+  const sectors = Array.from({ length: split }, () => ({ poses: new Map(), centre: new THREE.Vector3(), count: 0, full: [], light: [] })), at = new THREE.Vector3(), meshes = []
   for (const person of people) {
-    const sector = sectors[Math.min(SECTORS - 1, Math.floor(person.s * SECTORS))]
-    let list = sector.poses.get(person.pose)
-    if (!list) sector.poses.set(person.pose, (list = []))
-    list.push(person)
+    const sector = sectors[Math.min(split - 1, Math.floor(person.s * split))]
+    for (const key of near > 0 ? [`${person.pose}0`, `${FAR_POSE[person.pose]}1`] : [`${FAR_POSE[person.pose]}1`]) {
+      let list = sector.poses.get(key)
+      if (!list) sector.poses.set(key, (list = []))
+      list.push(person)
+    }
     sector.centre.add(at.setFromMatrixPosition(person.matrix))
     sector.count++
   }
@@ -110,23 +116,21 @@ export function createStands(scene, venue, people, material, near) {
   for (const sector of live) {
     sector.centre.divideScalar(sector.count)
     sector.reach = 0
-    for (const [pose, list] of sector.poses) {
+    for (const [key, list] of sector.poses) {
+      const full = key.endsWith('0')
       for (const p of list) sector.reach = Math.max(sector.reach, at.setFromMatrixPosition(p.matrix).distanceTo(sector.centre))
-      for (const lod of near > 0 ? [0, 1] : [1]) {
-        venue.people.get(`${pose}${lod}`).forEach((geometry, slot) => {
-          const mesh = new THREE.InstancedMesh(geometry, material, list.length)
-          list.forEach((p, i) => { mesh.setMatrixAt(i, p.matrix); mesh.setColorAt(i, p.colours[slot]) })
-          mesh.frustumCulled = true
-          mesh.computeBoundingSphere()
-          mesh.receiveShadow = lod === 0
-          mesh.userData.cull = true
-          mesh.visible = lod === 1
-          mesh.name = `fans-${pose}${lod}-${FAN_SLOTS[slot]}`
-          scene.add(mesh)
-          meshes.push(mesh)
-          sector[lod === 0 ? 'full' : 'light'].push(mesh)
-        })
-      }
+      venue.people.get(key).forEach((geometry, slot) => {
+        const mesh = new THREE.InstancedMesh(geometry, material, list.length)
+        list.forEach((p, i) => { mesh.setMatrixAt(i, p.matrix); mesh.setColorAt(i, p.colours[slot]) })
+        mesh.computeBoundingSphere()
+        mesh.receiveShadow = full
+        mesh.userData.cull = true
+        mesh.visible = !full
+        mesh.name = `fans-${key}-${FAN_SLOTS[slot]}`
+        scene.add(mesh)
+        meshes.push(mesh)
+        sector[full ? 'full' : 'light'].push(mesh)
+      })
     }
   }
   return {

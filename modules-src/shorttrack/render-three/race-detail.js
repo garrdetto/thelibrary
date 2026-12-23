@@ -165,14 +165,15 @@ export function spruce(g,w,h) {
 
 // One draw for the entire field, including vehicles whose shadow maps are off.
 // Root orientation follows the banking, independently of suspension/body roll.
-export function contactField(scene, canvasTex) {
+export function contactField(scene, canvasTex, cast = null) {
   const map = canvasTex(128,256,(g,w,h)=>{
     const data = g.createImageData(w,h)
     for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
-      const x = Math.abs((i+.5)/w-.5)*3.4
-      const z = Math.abs((j+.5)/h-.5)*6.2
-      const d = Math.hypot(Math.max(0,x-.58),Math.max(0,z-1.77))
-      const body = .76*Math.exp(-3.6*d*d)
+      const x = Math.abs((i+.5)/w-.5)*4.6
+      const z = Math.abs((j+.5)/h-.5)*7.4
+      const d = Math.hypot(Math.max(0,x-.62),Math.max(0,z-1.85))
+      const rim = Math.min(1,Math.max(0,(2.3-x)*2.5))*Math.min(1,Math.max(0,(3.7-z)*2.5))
+      const body = (cast ? .8*Math.exp(-3.4*d*d*d) : .78*Math.exp(-2*d*d))*rim
       const tyre = Math.exp(-17*((x-.87)**2+(z-1.4)**2))
       data.data[4*(j*w+i)+3] = Math.min(250,255*(body+.52*tyre))
     }
@@ -180,19 +181,28 @@ export function contactField(scene, canvasTex) {
   })
   const mat = new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4,6.2).rotateX(-Math.PI/2),mat,128)
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(4.6,7.4).rotateX(-Math.PI/2),mat,128)
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mesh.frustumCulled = false
   mesh.renderOrder = 2
   mesh.count = 0
   scene.add(mesh)
   const matrix = new THREE.Matrix4(), local = new THREE.Matrix4()
+  // With no shadow map the blob leans away from the sun, along the road's own slope.
+  const along = new THREE.Vector3(), up = new THREE.Vector3()
+  function shift(root,lean) {
+    up.set(0,1,0).applyQuaternion(root.quaternion)
+    along.copy(lean).addScaledVector(up,-lean.dot(up))
+    matrix.elements[12] += along.x; matrix.elements[13] += along.y; matrix.elements[14] += along.z
+  }
   function add(c) {
     if (!c?.m.root.visible || mesh.count >= mesh.instanceMatrix.count) return
     const k = c.m.tm ? .9 : c.m.size || 1
     local.makeScale(k,1,k).setPosition(0,.028,0)
     // Car model metres are independent of the simulation's root scale.
     matrix.makeRotationFromQuaternion(c.m.root.quaternion).setPosition(c.m.root.position)
+    const lean = cast?.()
+    if (lean) shift(c.m.root,lean)
     mesh.setMatrixAt(mesh.count++,matrix.multiply(local))
   }
   return (cars,preview)=>{

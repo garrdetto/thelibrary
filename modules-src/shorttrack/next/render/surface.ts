@@ -83,7 +83,7 @@ export class SurfaceDetail {
     }
     mat.sheen.isEnabled = false
     const matte = !paint && (p.metalness ?? 0) < 0.2 && (p.roughness ?? 1) >= MATTE_FROM
-    mat.metallicF0Factor = matte ? 0 : p.transparent ? 1 : PAINT_F0
+    mat.metallicF0Factor = matte ? 0 : p.transparent && !p.map ? 1 : PAINT_F0
     mat.detailMap.isEnabled = !!tag
     if (tag) {
       const d = DETAIL[tag.kind], k = tag.k ?? 1
