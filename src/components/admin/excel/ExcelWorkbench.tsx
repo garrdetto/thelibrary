@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, Search, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
+import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Plus, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
 import { dependents, precedents, formulaPatterns } from '@/lib/excel/analyze'
 import { patternKey } from '@/lib/excel/formula'
 import { areaName, cellName } from '@/lib/excel/refs'
 import { findSheet, getCell } from '@/lib/excel/workbook'
+import { cellScalar, writeCells } from '@/lib/excel/cells'
+import type { Clip } from '@/lib/excel/fill'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import { useWorkbench } from './useWorkbench'
-import { SheetGrid, type GridCommand } from './SheetGrid'
-import { FindBar, SelectionBar, copySelection, fillSelection } from './SelectionTools'
+import { SheetGrid, type EditRequest } from './SheetGrid'
+import { FindBar, SelectionBar } from './SelectionTools'
+import { usePreferences } from './preferences'
+import { commitEntry, copyCells, dragFill, fillWithin, focusGrid, pasteText, resize, type Context, type ToolId } from './actions'
+import { commandById, commandFor, keyText } from './commands'
+import { CommandButton, Ribbon } from './Ribbon'
+import { CommandPalette, CustomizePanel } from './Palette'
+import { ContextMenu, FilterMenu } from './Menus'
+import { SheetTabs } from './SheetTabs'
+import { ToolCard } from './ToolCards'
 import { CellDetails, FormulaBar, selectionArea } from './CellPanel'
 import { FormulaMapPanel, InsightsPanel, LinksPanel, goRef } from './OverviewPanels'
 import { RulesPanel } from './RulesPanel'
 import { NamesPanel, ReplacePanel } from './ToolsPanels'
 import { MacrosPanel } from './MacrosPanel'
 import { AiPanel, type AskRequest } from './AiPanel'
-import { ImpactDialog, StructureBar, useImpact } from './StructureBar'
+import { ImpactDialog, useImpact } from './StructureBar'
 import { ComparePanel } from './ComparePanel'
 import { downloadText } from './MacrosPanel'
 import { workbookDocument } from '@/lib/excel/document'
@@ -45,17 +55,26 @@ export default function ExcelWorkbench() {
   const [showRules, setShowRules] = useState(true)
   const [showAi, setShowAi] = useState(true)
   const [over, setOver] = useState(false)
-  const [editRequest, setEditRequest] = useState(0)
+  const [editRequest, setEditRequest] = useState<EditRequest | null>(null)
+  const { prefs, setPrefs } = usePreferences()
+  const [clip, setClip] = useState<Clip | null>(null)
+  const [painter, setPainter] = useState<Clip | null>(null)
+  const [tool, setTool] = useState<ToolId | null>(null)
+  const [dialog, setDialog] = useState<'palette' | 'customize' | null>(null)
+  const [cellMenu, setCellMenu] = useState<{ x: number; y: number } | null>(null)
+  const [filterMenu, setFilterMenu] = useState<{ col: number; x: number; y: number } | null>(null)
+  const plainPaste = useRef(false)
   const [ask, setAsk] = useState<AskRequest | null>(null)
   const [find, setFind] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const impact = useImpact(bench)
+  const mayReplace = () => !bench.dirty || window.confirm('Open another file without saving your changes?')
 
   const open = useCallback(async () => {
     const picker = (window as PickerWindow).showOpenFilePicker
     if (!picker) { fileInput.current?.click(); return }
     try {
-      const [handle] = await picker({ types: [{ description: 'Excel workbooks', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx', '.xltx'], 'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm', '.xltm'] } }], multiple: false })
+      const [handle] = await picker({ types: [{ description: 'Workbooks and data files', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx', '.xltx'], 'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm', '.xltm'], 'text/csv': ['.csv'], 'text/tab-separated-values': ['.tsv', '.tab'], 'text/plain': ['.txt'] } }], multiple: false })
       if (handle) await bench.load(await handle.getFile(), handle)
     } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) fileInput.current?.click() }
   }, [bench])
@@ -64,23 +83,57 @@ export default function ExcelWorkbench() {
     event.preventDefault()
     setOver(false)
     const file = event.dataTransfer.files[0]
-    if (file) void bench.load(file)
+    if (file && mayReplace()) void bench.load(file)
   }
 
+  const ctx: Context = {
+    bench, prefs, setPrefs, clip, setClip, painter, setPainter, tool, confirm: impact.confirm,
+    openTool: next => { setTab('sheet'); setTool(next) },
+    openPalette: () => setDialog('palette'),
+    openCustomize: () => setDialog('customize'),
+    openFind: () => { setTab('sheet'); setFind(Date.now()) },
+    edit: request => setEditRequest({ nonce: Date.now(), ...request }),
+    view: { formulas: showFormulas, styles: showStyles, rules: showRules },
+    setView: patch => { if (patch.formulas !== undefined) setShowFormulas(patch.formulas); if (patch.styles !== undefined) setShowStyles(patch.styles); if (patch.rules !== undefined) setShowRules(patch.rules) },
+    zoomGrid: step => setPrefs({ zoom: step === null ? 100 : Math.max(40, Math.min(250, prefs.zoom + step)) }),
+  }
+  const latest = useRef({ ctx, tab })
+  latest.current = { ctx, tab }
+
+  const onShortcut = useCallback((event: KeyboardEvent) => {
+    const keys = keyText(event)
+    plainPaste.current = keys === 'Ctrl+Shift+V'
+    if (keys === 'Ctrl+Shift+Z') { latest.current.ctx.bench.redo(); return true }
+    if (keys === 'Esc' && (latest.current.ctx.clip || latest.current.ctx.painter)) { latest.current.ctx.setClip(null); latest.current.ctx.setPainter(null); return false }
+    const command = commandFor(keys, latest.current.ctx.prefs.keys)
+    command?.run(latest.current.ctx)
+    return Boolean(command)
+  }, [])
+
   useEffect(() => {
+    const typing = (event: Event) => { const element = event.target as HTMLElement | null; return Boolean(element?.closest?.('textarea,input,select,dialog[open],[contenteditable="true"]')) }
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT')) return
-      if (!(event.ctrlKey || event.metaKey)) return
-      const key = event.key.toLowerCase()
-      if (key === 'z' && !event.shiftKey) { event.preventDefault(); bench.undo() }
-      else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); bench.redo() }
-      else if (key === 's' && bench.workbook) { event.preventDefault(); bench.download() }
-      else if (key === 'f' && bench.workbook) { event.preventDefault(); setTab('sheet'); setFind(Date.now()) }
+      if (event.defaultPrevented || typing(event) || !latest.current.ctx.bench.workbook || document.querySelector('dialog[open]')) return
+      const command = commandFor(keyText(event), latest.current.ctx.prefs.keys)
+      if (!command || command.id === 'clear') return
+      if (latest.current.tab !== 'sheet' && !['undo', 'redo', 'save', 'find', 'palette'].includes(command.id)) return
+      if (command.id === 'copy' && window.getSelection()?.toString()) return
+      event.preventDefault()
+      command.run(latest.current.ctx)
+    }
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || typing(event) || latest.current.tab !== 'sheet' || !latest.current.ctx.bench.workbook || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      pasteText(latest.current.ctx, event.clipboardData?.getData('text/plain') ?? '', plainPaste.current)
+      plainPaste.current = false
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [bench])
+    window.addEventListener('paste', onPaste)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
+  }, [])
+  useEffect(() => { setClip(current => current?.cut ? null : current); setFilterMenu(null) }, [workbook])
+  const opened = workbook?.fileName
+  useEffect(() => { setClip(null); setPainter(null); setTool(null) }, [opened])
 
   const sheet = workbook && selection ? findSheet(workbook, selection.sheet) ?? workbook.sheets[0] ?? null : workbook?.sheets[0] ?? null
   const needsAnalysis = tab === 'insights' || tab === 'formulas' || tab === 'links'
@@ -123,12 +176,13 @@ export default function ExcelWorkbench() {
     setShowAi(true)
     setAsk({ task, focus, instruction, nonce: Date.now() })
   }, [])
-  const onCommand = useCallback((command: GridCommand) => {
-    if (command === 'copy') void copySelection(bench, 'values')
-    else if (command === 'copy-formulas') void copySelection(bench, 'formulas')
-    else if (command === 'fill-down') fillSelection(bench, 'down')
-    else fillSelection(bench, 'right')
-  }, [bench])
+  const onCommit = (row: number, col: number, text: string, fill: boolean) => commitEntry(bench, prefs, row, col, text, fill)
+  const onToggle = (row: number, col: number) => {
+    if (!workbook || !sheet) return
+    if (getCell(sheet, row, col)?.formula) { bench.setMessage({ tone: 'error', text: 'A formula decides this checkbox. Change the formula instead.' }); return }
+    const next = cellScalar(workbook, sheet, row, col) !== true
+    bench.apply(`${next ? 'Ticked' : 'Unticked'} ${sheet.name}!${cellName(row, col)}`, current => writeCells(current, sheet.name, [{ row, col, value: next }]))
+  }
   const onGo = useCallback((sheetName: string, ref: string) => { if (goRef(bench, sheetName, ref)) setTab('sheet') }, [bench])
   const exportDocument = (format: 'html' | 'md') => {
     const current = bench.workbook
@@ -149,10 +203,10 @@ export default function ExcelWorkbench() {
     return <div className="xw">
       <div className={`xw-drop${over ? ' is-over' : ''}`} onDragOver={event => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
         <FileSpreadsheet size={44} aria-hidden/>
-        <h2>Open an Excel workbook</h2>
-        <p>Drop an .xlsx or .xlsm file here or choose one. It opens in this browser tab only and is never uploaded. Edit formulas, conditional formats, names and macros, see how sheets link together, find problems, and ask the AI for fixes and ideas.</p>
-        <button type="button" className="adm-btn adm-btn-primary" onClick={() => void open()}><FolderOpen size={17}/> Choose a workbook</button>
-        <input ref={fileInput} type="file" hidden accept=".xlsx,.xlsm,.xltx,.xltm" onChange={event => { const file = event.target.files?.[0]; if (file) void bench.load(file); event.target.value = '' }}/>
+        <h2>Open or start a workbook</h2>
+        <p>Drop an .xlsx, .xlsm or .csv file here, choose one, or start empty. It opens in this browser tab only and is never uploaded. Type, format, sort, filter and clean up your data, edit formulas, rules and macros, find problems, and ask the AI for fixes and ideas.</p>
+        <div className="xw-row" style={{ justifyContent: 'center' }}><button type="button" className="adm-btn adm-btn-primary" onClick={() => void open()}><FolderOpen size={17}/> Choose a file</button><button type="button" className="adm-btn" onClick={bench.create}><Plus size={17}/> New workbook</button></div>
+        <input ref={fileInput} type="file" hidden accept=".xlsx,.xlsm,.xltx,.xltm,.csv,.tsv,.tab,.txt" onChange={event => { const file = event.target.files?.[0]; if (file) void bench.load(file); event.target.value = '' }}/>
         {bench.busy && <span className="xw-busy"><LoaderCircle className="spin" size={16}/> {bench.busy}</span>}
         {bench.message?.tone === 'error' && <p className="xw-error" role="alert">{bench.message.text}</p>}
       </div>
@@ -194,23 +248,21 @@ export default function ExcelWorkbench() {
     <div className={`xw-layout${showAi ? '' : ' no-ai'}`}>
       <div className="xw-main">
         {tab === 'sheet' && sheet && <>
-          <FormulaBar bench={bench} editRequest={editRequest} onAsk={onAsk}/>
-          <div className="xw-row" style={{ justifyContent: 'space-between' }}>
-            <div className="xw-sheets" role="group" aria-label="Sheets">
-              {workbook.sheets.map(item => <button key={item.name} type="button" aria-pressed={item.name === sheet.name} className={item.state !== 'visible' ? 'is-hidden' : ''} title={item.state !== 'visible' ? 'Hidden sheet' : undefined}
-                onClick={() => bench.setSelection({ sheet: item.name, row: 1, col: 1, endRow: 1, endCol: 1 })}>{item.name}</button>)}
-            </div>
-            <span className="xw-row">
-              <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setFind(Date.now())} title="Find in cells and formulas (Ctrl+F)"><Search size={15}/> Find</button>
-              <label className="xw-check"><input type="checkbox" checked={showStyles} onChange={event => setShowStyles(event.target.checked)}/> Cell formatting</label>
-              <label className="xw-check"><input type="checkbox" checked={showRules} onChange={event => setShowRules(event.target.checked)}/> Conditional formats</label>
-              <label className="xw-check"><input type="checkbox" checked={showFormulas} onChange={event => setShowFormulas(event.target.checked)}/> Show formulas</label>
-            </span>
-          </div>
+          <Ribbon ctx={ctx}/>
+          <FormulaBar bench={bench} prefs={prefs} onAsk={onAsk}/>
           {find > 0 && <FindBar bench={bench} open={find} onClose={() => setFind(0)}/>}
-          <StructureBar bench={bench} confirm={impact.confirm}/>
-          <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} onCommand={onCommand} showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
-          <SelectionBar bench={bench}/>
+          {tool && <ToolCard ctx={ctx} tool={tool}/>}
+          <div className={`xw-sheetarea${prefs.sheetList === 'side' ? ' has-side' : ''}`}>
+            {prefs.sheetList === 'side' && <SheetTabs ctx={ctx} side/>}
+            <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onShortcut={onShortcut} onCommit={onCommit} onToggle={onToggle} onFill={(source, into, copy) => dragFill(bench, source, into, copy)} onResize={(axis, indexes, pixels) => resize(bench, axis, indexes, pixels)}
+              onMenu={(x, y) => setCellMenu({ x, y })} onFilterMenu={(col, x, y) => setFilterMenu({ col, x, y })} editRequest={editRequest} marked={clip?.sheet === sheet.name ? clip.area : null} zoom={prefs.zoom} dark={prefs.dark} focusCell={prefs.focus} dateOrder={prefs.dates} enterMove={prefs.enter}
+              showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
+          </div>
+          <div className="xw-under">
+            {prefs.sheetList === 'tabs' && <SheetTabs ctx={ctx} side={false}/>}
+            <span className="xw-row xw-zoom" role="group" aria-label="Zoom"><CommandButton ctx={ctx} id="zoom-out"/><button type="button" className="xw-rbtn" onClick={() => ctx.zoomGrid(null)} title="Back to 100%">{prefs.zoom}%</button><CommandButton ctx={ctx} id="zoom-in"/></span>
+          </div>
+          <SelectionBar bench={bench} onFill={direction => fillWithin(bench, direction)} onCopy={mode => void copyCells(ctx, false, mode)}/>
           <div className="xw-legend">
             <span><i style={{ background: showStyles ? 'linear-gradient(45deg,color-mix(in srgb,var(--lib-accent) 75%,transparent) 30%,transparent 30%)' : 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3c9cff' }}/> Used by the selected cell</span>
@@ -220,12 +272,13 @@ export default function ExcelWorkbench() {
             <span><i style={{ borderBottom: '2px dotted var(--lib-accent)' }}/> <em>Recalculated here</em> after your edits</span>
           </div>
           <details className="xw-keys">
-            <summary>Selecting ranges and shortcuts</summary>
+            <summary>How to edit, select and use shortcuts</summary>
             <ul>
-              <li>Drag across cells to select a range; Shift+click extends it. Click a column letter or row number to select it, drag along the headers for several, and click the top-left corner (or Ctrl+A) for the whole used area.</li>
-              <li>Shift+arrows extend the selection; Ctrl+arrows jump to the edge of the data (add Shift to select up to it); Ctrl+Home and Ctrl+End go to the first and last used cell; Page Up/Down move a screen.</li>
-              <li>Shift+Space selects the rows, Ctrl+Space the columns. Type a cell, range, Sheet!A1 or a name in the address box and press Enter to go there.</li>
-              <li>Ctrl+C copies the shown values (Ctrl+Shift+C with formulas) so they paste straight into Excel; Ctrl+D fills down and Ctrl+R fills right; Ctrl+Enter fills the typed formula into the whole selection; Ctrl+F finds.</li>
+              <li>Type to replace a cell, F2 or double-click to edit it (tap twice on a phone). Enter moves on, Alt+Enter adds a line, Esc cancels, Ctrl+Enter fills every selected cell. While typing a formula, click or drag cells to put them in it.</li>
+              <li>Drag the small square at the corner of the selection to continue a series; hold Ctrl to copy instead. Drag the edge of a column letter or row number to resize, double-click it to fit.</li>
+              <li>Drag across cells to select; Shift+click or Shift+arrows extend; Ctrl+arrows jump to the edge of the data; Ctrl+A selects everything used; Shift+Space takes the rows, Ctrl+Space the columns. Type a cell, range or name in the address box to go there.</li>
+              <li>Paste keeps leading zeros and long numbers and never turns codes into dates. While a filter is on, copying, clearing and pasting skip the hidden rows.</li>
+              <li>{commandById.get('palette')!.label}: {prefs.keys.palette ?? commandById.get('palette')!.keys}. Every shortcut and toolbar button can be changed under Customize.</li>
             </ul>
           </details>
           <CellDetails bench={bench} onGo={onGo}/>
@@ -241,6 +294,10 @@ export default function ExcelWorkbench() {
       </div>
       {showAi && <AiPanel bench={bench} focus={contextFocus} request={ask}/>}
     </div>
+    {cellMenu && <ContextMenu ctx={ctx} x={cellMenu.x} y={cellMenu.y} onClose={() => { setCellMenu(null); focusGrid() }}/>}
+    {filterMenu && <FilterMenu key={filterMenu.col} ctx={ctx} col={filterMenu.col} x={filterMenu.x} y={filterMenu.y} onClose={() => { setFilterMenu(null); focusGrid() }}/>}
+    {dialog === 'palette' && <CommandPalette ctx={ctx} onClose={() => { setDialog(null); focusGrid() }}/>}
+    {dialog === 'customize' && <CustomizePanel prefs={prefs} setPrefs={setPrefs} onClose={() => { setDialog(null); focusGrid() }}/>}
     <ImpactDialog pending={impact.pending} onClose={impact.close} onGo={onGo}/>
   </div>
 }

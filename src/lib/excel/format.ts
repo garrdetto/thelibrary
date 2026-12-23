@@ -1,5 +1,4 @@
 import { MAX_EDIT_CELLS, writeCells, type CellPatch } from './cells'
-
 import { styleIndexAt } from './layout'
 import { areaCells, type Area } from './refs'
 import { applySplices, child, childrenOf, documentElement, escapeXml, localName, openTag, setAttr, type Splice, type XmlNode } from './xml'
@@ -244,3 +243,12 @@ export function bandedLook(area: Area, color: string) {
     : { fill: (row - area.r1) % 2 ? null : mix(0.12), border: { bottom: line } }
 }
 
+
+/** A number format with one decimal place more or fewer. */
+export function shiftDecimals(code: string, step: 1 | -1) {
+  if (code === 'General' || code === '@') return step > 0 ? '0.0' : '0'
+  return code.split(';').map(part => part.replace(/([0#])(\.([0#?]+))?(?![0#,.?])/, (_, digit: string, _dot: string | undefined, decimals = '') => {
+    const next = step > 0 ? `${decimals}0` : decimals.slice(0, -1)
+    return `${digit}${next ? `.${next}` : ''}`
+  })).join(';')
+}

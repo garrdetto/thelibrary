@@ -207,6 +207,13 @@ export class Engine {
     return this.scalar(this.evaluate(this.ast(formula), { sheet, row, col, dRow, dCol, locals: null }), row, col)
   }
 
+  /** Every value of a formula that gives a range or an array, or the range itself. */
+  list(formula: string, sheet: string, row: number, col: number, dRow = 0, dCol = 0): RefValue | Scalar[] {
+    const value = this.evaluate(this.ast(formula), { sheet, row, col, dRow, dCol, locals: null })
+    if (isRef(value)) return value
+    return Array.isArray(value) ? value.flat() : [value as Scalar]
+  }
+
   private scalar(value: Value, row: number, col: number): Scalar {
     if (isRef(value)) {
       const { area } = value

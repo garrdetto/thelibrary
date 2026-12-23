@@ -1,27 +1,44 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
+import { ChevronDown, Filter } from 'lucide-react'
 import { ruleCoverage } from '@/lib/excel/analyze'
 import { engineFor, isError, showScalar } from '@/lib/excel/calc'
-import { conditionalLooks } from '@/lib/excel/cf-render'
-import { columnPixels, defaultRowPoints, fontStack, mergeAt, mergesIn, pointsToPixels, rowTops, styleAt } from '@/lib/excel/layout'
-import { MAX_COL, MAX_ROW, cellName, indexToCol, type Area } from '@/lib/excel/refs'
+import { conditionalLooks, type Look } from '@/lib/excel/cf-render'
+import { editText, type DateOrder } from '@/lib/excel/cells'
+import { listOptions, validationAt } from '@/lib/excel/choices'
+import { columnPixels, defaultRowPoints, fontStack, mergeAt, mergesIn, pointsToPixels, rowTops, styleAt, styleIndexAt } from '@/lib/excel/layout'
+import { MAX_COL, MAX_ROW, areaName, cellName, indexToCol, type Area } from '@/lib/excel/refs'
 import { numberColor, type BorderSide, type CellXf } from '@/lib/excel/styles'
 import { displayValue, formatValue, type Sheet, type Workbook } from '@/lib/excel/workbook'
 import type { Selection } from './useWorkbench'
+import { assistContext } from './CellPanel'
+import { CellEditor, type EditorHandle, type EditorMove } from './CellEditor'
 
 const HEAD_H = 22
 const HEAD_W = 52
 const GRIDLINE = '1px solid #dadcdf'
 
-export type GridCommand = 'copy' | 'copy-formulas' | 'fill-down' | 'fill-right'
+export type EditRequest = { nonce: number; text?: string; list?: boolean }
 
 type Props = {
   workbook: Workbook
   sheet: Sheet
   selection: Selection | null
   onSelect: (selection: Selection) => void
-  onEdit: () => void
-  onCommand: (command: GridCommand) => void
+  onShortcut: (event: globalThis.KeyboardEvent) => boolean
+  onCommit: (row: number, col: number, text: string, fill: boolean) => string | null
+  onToggle: (row: number, col: number) => void
+  onFill: (source: Area, target: Area, copy: boolean) => void
+  onResize: (axis: 'rows' | 'cols', indexes: number[], pixels: number | null) => void
+  onMenu: (x: number, y: number) => void
+  onFilterMenu: (col: number, x: number, y: number) => void
+  editRequest: EditRequest | null
+  marked: Area | null
+  zoom: number
+  dark: boolean
+  focusCell: boolean
+  dateOrder: DateOrder
+  enterMove: 'down' | 'right' | 'stay'
   showFormulas: boolean
   showStyles: boolean
   showRules: boolean
@@ -63,22 +80,34 @@ function horizontal(xf: CellXf | undefined, kind: 'number' | 'text' | 'center'):
   return kind === 'number' ? 'right' : kind === 'center' ? 'center' : 'left'
 }
 
-export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onCommand, showFormulas, showStyles, showRules, precedents, dependents, odd }: Props) {
+export function SheetGrid({ workbook, sheet, selection, onSelect, onShortcut, onCommit, onToggle, onFill, onResize, onMenu, onFilterMenu, editRequest, marked, zoom, dark, focusCell, dateOrder, enterMove, showFormulas, showStyles, showRules, precedents, dependents, odd }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ top: 0, left: 0, width: 800, height: 600 })
   const paper = showStyles
+  const scale = zoom / 100
+  const [edit, setEdit] = useState<{ row: number; col: number; text: string; typed: boolean; list: boolean } | null>(null)
+  const editor = useRef<EditorHandle>(null)
+  const [sizing, setSizing] = useState<{ axis: 'rows' | 'cols'; index: number; pixels: number } | null>(null)
+  const [filling, setFilling] = useState<Area | null>(null)
+  const pointer = useRef('mouse')
+  const tabStart = useRef<number | null>(null)
+  const context = useMemo(() => assistContext(workbook), [workbook])
   const rows = Math.min(MAX_ROW, Math.max(sheet.maxRow + 30, 60))
   const cols = Math.min(MAX_COL, Math.max(sheet.maxCol + 6, 16))
   const offsets = useMemo(() => {
     const widths = columnPixels(workbook, sheet, cols)
     const list = [HEAD_W]
-    for (let col = 1; col <= cols; col++) list.push(list[col - 1] + widths[col])
+    for (let col = 1; col <= cols; col++) list.push(list[col - 1] + Math.round(widths[col] * scale))
     return list
-  }, [workbook, sheet, cols])
-  const tops = useMemo(() => rowTops(workbook, sheet, rows, HEAD_H), [workbook, sheet, rows])
+  }, [workbook, sheet, cols, scale])
+  const tops = useMemo(() => {
+    const edges = rowTops(workbook, sheet, rows, HEAD_H)
+    if (scale !== 1) for (let row = 1, plain = edges[0]; row <= rows; row++) { const bottom = edges[row]; edges[row] = edges[row - 1] + Math.round((bottom - plain) * scale); plain = bottom }
+    return edges
+  }, [workbook, sheet, rows, scale])
   const rowHeight = (row: number) => tops[row] - tops[row - 1]
   const colWidth = (col: number) => offsets[col] - offsets[col - 1]
-  const typicalRow = Math.max(16, pointsToPixels(defaultRowPoints(sheet, workbook.baseFont)))
+  const typicalRow = Math.max(16, pointsToPixels(defaultRowPoints(sheet, workbook.baseFont)) * scale)
 
   useEffect(() => {
     const element = box.current
@@ -90,6 +119,10 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     return () => observer.disconnect()
   }, [])
 
+  const wantRows = Math.min(sheet.layout.frozenRows, rows - 1), wantCols = Math.min(sheet.layout.frozenCols, cols - 1)
+  const fr = tops[wantRows] - HEAD_H < (view.height - HEAD_H) * 0.7 ? wantRows : 0, fc = offsets[wantCols] - HEAD_W < (view.width - HEAD_W) * 0.7 ? wantCols : 0
+  const edgeTop = tops[fr], edgeLeft = offsets[fc]
+
   const follow = useRef<{ row: number; col: number } | 'none' | null>(null)
   useEffect(() => {
     const element = box.current
@@ -99,21 +132,31 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     const spot = target ?? { row: selection.row, col: selection.col }
     const row = Math.max(1, Math.min(spot.row, rows)), col = Math.max(1, Math.min(spot.col, cols))
     const top = tops[row - 1], bottom = tops[row], left = offsets[col - 1], right = offsets[col]
-    if (top < element.scrollTop + HEAD_H) element.scrollTop = Math.max(0, top - HEAD_H - 20)
-    else if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight + 40
-    if (left < element.scrollLeft + HEAD_W) element.scrollLeft = Math.max(0, left - HEAD_W - 20)
-    else if (right > element.scrollLeft + element.clientWidth) element.scrollLeft = right - element.clientWidth + 40
-  }, [selection, sheet.name, offsets, tops, rows, cols])
+    if (row > fr) {
+      if (top < element.scrollTop + edgeTop) element.scrollTop = Math.max(0, top - edgeTop)
+      else if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight + 40
+    }
+    if (col > fc) {
+      if (left < element.scrollLeft + edgeLeft) element.scrollLeft = Math.max(0, left - edgeLeft)
+      else if (right > element.scrollLeft + element.clientWidth) element.scrollLeft = right - element.clientWidth + 40
+    }
+  }, [selection, sheet.name, offsets, tops, rows, cols, fr, fc, edgeTop, edgeLeft])
 
-  const firstRow = locate(tops, rows, view.top + HEAD_H)
+  const firstRow = Math.max(fr + 1, locate(tops, rows, view.top + edgeTop))
   const lastRow = Math.min(rows, locate(tops, rows, view.top + view.height) + 1)
-  const firstCol = locate(offsets, cols, view.left + HEAD_W)
+  const firstCol = Math.max(fc + 1, locate(offsets, cols, view.left + edgeLeft))
   const lastCol = Math.min(cols, locate(offsets, cols, view.left + view.width) + 1)
-  const coverage = useMemo(() => showRules ? new Map<string, number>() : ruleCoverage(sheet, { r1: firstRow, c1: firstCol, r2: lastRow, c2: lastCol }), [sheet, firstRow, firstCol, lastRow, lastCol, showRules])
+  const regions = useMemo((): Area[] => [
+    { r1: firstRow, r2: lastRow, c1: firstCol, c2: lastCol },
+    ...(fr ? [{ r1: 1, r2: fr, c1: firstCol, c2: lastCol }] : []), ...(fc ? [{ r1: firstRow, r2: lastRow, c1: 1, c2: fc }] : []), ...(fr && fc ? [{ r1: 1, r2: fr, c1: 1, c2: fc }] : []),
+  ], [firstRow, lastRow, firstCol, lastCol, fr, fc])
+  const coverage = useMemo(() => new Set(showRules ? [] : regions.flatMap(region => [...ruleCoverage(sheet, region).keys()])), [sheet, regions, showRules])
   const looks = useMemo(() => {
     if (!showRules) return null
-    try { return conditionalLooks(workbook, sheet, { r1: firstRow, c1: firstCol, r2: lastRow, c2: lastCol }) } catch { return null }
-  }, [workbook, sheet, firstRow, firstCol, lastRow, lastCol, showRules])
+    const all = new Map<string, Look>()
+    try { for (const region of regions) for (const [key, look] of conditionalLooks(workbook, sheet, region)) all.set(key, look) } catch { return all }
+    return all
+  }, [workbook, sheet, regions, showRules])
   const engine = engineFor(workbook)
 
   const active = selection && selection.sheet === sheet.name ? selection : null
@@ -150,96 +193,174 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     return { row: r, col: c }
   }
 
+  const openEditor = (row: number, col: number, options: { text?: string; list?: boolean } = {}) => {
+    const merge = mergeAt(sheet, row, col)
+    const spot = merge ? { row: merge.r1, col: merge.c1 } : { row, col }
+    setEdit({ ...spot, text: options.text ?? editText(workbook, sheet, spot.row, spot.col, dateOrder), typed: options.text !== undefined, list: Boolean(options.list) })
+  }
+  const handled = useRef(editRequest?.nonce ?? 0)
+  useEffect(() => {
+    if (!editRequest || handled.current === editRequest.nonce || !active) return
+    handled.current = editRequest.nonce
+    openEditor(active.row, active.col, editRequest)
+  })
+  useEffect(() => { setEdit(null) }, [sheet.name])
+
+  const stepFrom = (base: { row: number; col: number }, dRow: number, dCol: number) => {
+    let row = Math.max(1, Math.min(rows, base.row + dRow)), col = Math.max(1, Math.min(cols, base.col + dCol))
+    while (dRow && rowHeight(row) === 0 && row + Math.sign(dRow) >= 1 && row + Math.sign(dRow) <= rows) row += Math.sign(dRow)
+    while (dCol && colWidth(col) === 0 && col + Math.sign(dCol) >= 1 && col + Math.sign(dCol) <= cols) col += Math.sign(dCol)
+    return { row, col }
+  }
+  const afterEnter = (from: { row: number; col: number }, back = false) => {
+    const start = tabStart.current
+    tabStart.current = null
+    const base = start !== null && enterMove === 'down' ? { ...from, col: start } : from
+    const way = back ? -1 : 1
+    const next = enterMove === 'stay' ? from : enterMove === 'right' ? stepFrom(base, 0, way) : stepFrom(base, way, 0)
+    pick(next.row, next.col, false)
+  }
+  const commitEdit = (text: string, move: EditorMove, fill: boolean) => {
+    if (!edit) return null
+    const failure = onCommit(edit.row, edit.col, text, fill)
+    if (failure) return failure
+    setEdit(null)
+    box.current?.focus({ preventScroll: true })
+    if (move === 'enter') afterEnter(edit)
+    else if (move !== 'stay') {
+      if ((move === 'right' || move === 'left') && tabStart.current === null) tabStart.current = edit.col
+      const next = stepFrom(edit, move === 'down' ? 1 : move === 'up' ? -1 : 0, move === 'right' ? 1 : move === 'left' ? -1 : 0)
+      pick(next.row, next.col, false)
+    }
+    return null
+  }
+
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!active) return
+    if (!active || event.target !== box.current) return
+    if (onShortcut(event.nativeEvent)) { event.preventDefault(); return }
     const ctrl = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
     if (ctrl && !event.altKey) {
       if (key === 'a') { event.preventDefault(); selectAll(); return }
-      if (key === 'c') { event.preventDefault(); onCommand(event.shiftKey ? 'copy-formulas' : 'copy'); return }
-      if (key === 'd') { event.preventDefault(); onCommand('fill-down'); return }
-      if (key === 'r') { event.preventDefault(); onCommand('fill-right'); return }
       if (event.key === ' ') { event.preventDefault(); selectColumns(Math.min(active.col, active.endCol), Math.max(active.col, active.endCol)); return }
       if (event.key === 'Home') { event.preventDefault(); pick(1, 1, event.shiftKey); return }
       if (event.key === 'End') { event.preventDefault(); pick(lastDataRow, lastDataCol, event.shiftKey); return }
     }
     if (event.shiftKey && event.key === ' ') { event.preventDefault(); selectRows(Math.min(active.row, active.endRow), Math.max(active.row, active.endRow)); return }
     if (event.key === 'Escape') { event.preventDefault(); pick(active.row, active.col, false); return }
-    if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); onEdit(); return }
+    if (event.key === 'F2') { event.preventDefault(); openEditor(active.row, active.col); return }
+    if (event.key === 'Enter') { event.preventDefault(); afterEnter(active, event.shiftKey); return }
+    if (event.key === 'Backspace') { event.preventDefault(); openEditor(active.row, active.col, { text: '' }); return }
+    if (event.altKey && event.key === 'ArrowDown') { event.preventDefault(); openEditor(active.row, active.col, { list: true }); return }
+    if (event.key === ' ' && !ctrl && styleAt(workbook, sheet, active.row, active.col)?.checkbox) { event.preventDefault(); onToggle(active.row, active.col); return }
+    if (event.key.length === 1 && !ctrl && !event.altKey) { event.preventDefault(); openEditor(active.row, active.col, { text: event.key }); return }
     const page = Math.max(1, Math.floor(view.height / typicalRow) - 2)
     const moves: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], Tab: [0, event.shiftKey ? -1 : 1], PageUp: [-page, 0], PageDown: [page, 0] }
     const extend = event.shiftKey && event.key !== 'Tab'
     const base = extend ? { row: active.endRow, col: active.endCol } : { row: active.row, col: active.col }
     if (event.key === 'Home') { event.preventDefault(); pick(base.row, 1, extend); return }
     const move = moves[event.key]
-    if (!move) return
+    if (!move || event.altKey) return
     event.preventDefault()
+    if (event.key === 'Tab') tabStart.current ??= active.col
+    else tabStart.current = null
     if (ctrl && event.key.startsWith('Arrow')) {
       const target = edge(base.row, base.col, Math.sign(move[0]), Math.sign(move[1]))
       pick(target.row, target.col, extend)
       return
     }
-    let row = Math.max(1, Math.min(rows, base.row + move[0])), col = Math.max(1, Math.min(cols, base.col + move[1]))
     const merge = !extend && mergeAt(sheet, base.row, base.col)
-    if (merge && move[0] > 0) row = Math.min(rows, merge.r2 + move[0])
-    if (merge && move[1] > 0) col = Math.min(cols, merge.c2 + move[1])
-    const dRow = Math.sign(move[0]), dCol = Math.sign(move[1])
-    while (dRow && rowHeight(row) === 0 && row + dRow >= 1 && row + dRow <= rows) row += dRow
-    while (dCol && colWidth(col) === 0 && col + dCol >= 1 && col + dCol <= cols) col += dCol
-    pick(row, col, extend)
+    const from = { row: merge && move[0] > 0 ? merge.r2 : base.row, col: merge && move[1] > 0 ? merge.c2 : base.col }
+    const next = stepFrom(from, move[0], move[1])
+    pick(next.row, next.col, extend)
   }
 
-  const drag = useRef<{ kind: 'cell' | 'row' | 'col'; anchorRow: number; anchorCol: number; x: number; y: number; last?: string } | null>(null)
+  type Drag = { kind: 'cell' | 'row' | 'col' | 'fill' | 'extend' | 'point' | 'size'; anchorRow: number; anchorCol: number; x: number; y: number; last?: string; axis?: 'rows' | 'cols' }
+  const drag = useRef<Drag | null>(null)
   const hit = (clientX: number, clientY: number) => {
     const element = box.current!
     const rect = element.getBoundingClientRect()
     const localX = clientX - rect.left - element.clientLeft, localY = clientY - rect.top - element.clientTop
-    const x = localX + element.scrollLeft, y = localY + element.scrollTop
-    return { row: locate(tops, rows, y), col: locate(offsets, cols, x), rowHead: localX < HEAD_W, colHead: localY < HEAD_H, localX, localY }
+    const x = localX < edgeLeft ? localX : localX + element.scrollLeft, y = localY < edgeTop ? localY : localY + element.scrollTop
+    return { row: locate(tops, rows, y), col: locate(offsets, cols, x), rowHead: localX < HEAD_W, colHead: localY < HEAD_H, x, y }
   }
-  const followNone = () => { follow.current = 'none' }
-  const latest = useRef({ onSelect, followNone, sheetName: sheet.name, lastDataRow, lastDataCol, hit })
-  latest.current = { onSelect, followNone, sheetName: sheet.name, lastDataRow, lastDataCol, hit }
+  const fillTarget = (spot: { row: number; col: number }): Area | null => {
+    if (!range) return null
+    const down = spot.row > range.r2 ? spot.row - range.r2 : spot.row < range.r1 ? range.r1 - spot.row : 0
+    const across = spot.col > range.c2 ? spot.col - range.c2 : spot.col < range.c1 ? range.c1 - spot.col : 0
+    if (!down && !across) return null
+    return down >= across ? { ...range, r1: Math.min(range.r1, spot.row), r2: Math.max(range.r2, spot.row) } : { ...range, c1: Math.min(range.c1, spot.col), c2: Math.max(range.c2, spot.col) }
+  }
+  const onDrag = (state: Drag, clientX: number, clientY: number) => {
+    const spot = hit(clientX, clientY)
+    if (state.kind === 'size') {
+      const start = state.axis === 'cols' ? offsets[state.anchorCol - 1] : tops[state.anchorRow - 1]
+      setSizing({ axis: state.axis!, index: state.axis === 'cols' ? state.anchorCol : state.anchorRow, pixels: Math.max(0, Math.round((state.axis === 'cols' ? spot.x : spot.y) - start)) })
+      return
+    }
+    const mark = `${spot.row}:${spot.col}`
+    if (state.last === mark) return
+    state.last = mark
+    follow.current = 'none'
+    if (state.kind === 'fill') setFilling(fillTarget(spot))
+    else if (state.kind === 'point') editor.current?.point(areaName({ r1: Math.min(state.anchorRow, spot.row), r2: Math.max(state.anchorRow, spot.row), c1: Math.min(state.anchorCol, spot.col), c2: Math.max(state.anchorCol, spot.col) }), true)
+    else if (state.kind === 'col') onSelect({ sheet: sheet.name, row: 1, col: state.anchorCol, endRow: lastDataRow, endCol: spot.col })
+    else if (state.kind === 'row') onSelect({ sheet: sheet.name, row: state.anchorRow, col: 1, endRow: spot.row, endCol: lastDataCol })
+    else onSelect({ sheet: sheet.name, row: state.anchorRow, col: state.anchorCol, endRow: spot.row, endCol: spot.col })
+  }
+  const onDrop = (state: Drag, copy: boolean) => {
+    if (state.kind === 'fill' && filling && range) {
+      onFill(range, filling, copy)
+      follow.current = 'none'
+      onSelect({ sheet: sheet.name, row: filling.r1, col: filling.c1, endRow: filling.r2, endCol: filling.c2 })
+    }
+    if (state.kind === 'size' && sizing) {
+      const whole = range && (sizing.axis === 'cols' ? range.r1 === 1 && range.r2 >= lastDataRow && sizing.index >= range.c1 && sizing.index <= range.c2 : range.c1 === 1 && range.c2 >= lastDataCol && sizing.index >= range.r1 && sizing.index <= range.r2)
+      const [from, to] = whole ? sizing.axis === 'cols' ? [range.c1, range.c2] : [range.r1, range.r2] : [sizing.index, sizing.index]
+      onResize(sizing.axis, Array.from({ length: to - from + 1 }, (_, index) => from + index), sizing.pixels / scale)
+    }
+    setFilling(null)
+    setSizing(null)
+  }
+  const latest = useRef({ onDrag, onDrop })
+  latest.current = { onDrag, onDrop }
 
   useEffect(() => {
     let frame = 0
-    const extendTo = (clientX: number, clientY: number) => {
-      const state = drag.current
-      if (!state || !box.current) return
-      latest.current.followNone()
-      const { onSelect: select, sheetName, lastDataRow: lastRow, lastDataCol: lastCol, hit: spotAt } = latest.current
-      const spot = spotAt(clientX, clientY)
-      const mark = `${spot.row}:${spot.col}`
-      if (state.last === mark) return
-      state.last = mark
-      if (state.kind === 'col') select({ sheet: sheetName, row: 1, col: state.anchorCol, endRow: lastRow, endCol: spot.col })
-      else if (state.kind === 'row') select({ sheet: sheetName, row: state.anchorRow, col: 1, endRow: spot.row, endCol: lastCol })
-      else select({ sheet: sheetName, row: state.anchorRow, col: state.anchorCol, endRow: spot.row, endCol: spot.col })
-    }
     const scrollTick = () => {
       frame = 0
       const state = drag.current, element = box.current
-      if (!state || !element) return
+      if (!state || !element || state.kind === 'size') return
       const rect = element.getBoundingClientRect()
       const dx = state.x < rect.left + HEAD_W ? -1 : state.x > rect.right - 12 ? 1 : 0
       const dy = state.y < rect.top + HEAD_H ? -1 : state.y > rect.bottom - 12 ? 1 : 0
       if (!dx && !dy) return
       element.scrollLeft += dx * 24
       element.scrollTop += dy * 20
-      extendTo(state.x, state.y)
+      latest.current.onDrag(state, state.x, state.y)
       frame = requestAnimationFrame(scrollTick)
     }
-    const onMove = (event: globalThis.MouseEvent) => {
-      if (!drag.current) return
-      drag.current.x = event.clientX
-      drag.current.y = event.clientY
-      extendTo(event.clientX, event.clientY)
+    const onMove = (event: globalThis.PointerEvent) => {
+      const state = drag.current
+      if (!state) return
+      state.x = event.clientX
+      state.y = event.clientY
+      latest.current.onDrag(state, event.clientX, event.clientY)
       if (!frame) frame = requestAnimationFrame(scrollTick)
     }
-    const onUp = () => { drag.current = null; if (frame) cancelAnimationFrame(frame); frame = 0 }
-    window.addEventListener('mousemove', onMove)
+    const onUp = (event: globalThis.MouseEvent) => {
+      const state = drag.current
+      drag.current = null
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      if (state) latest.current.onDrop(state, event.ctrlKey || event.metaKey)
+    }
+    const onCancel = () => { drag.current = null; setFilling(null); setSizing(null) }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
     window.addEventListener('mouseup', onUp)
-    return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); if (frame) cancelAnimationFrame(frame) }
+    window.addEventListener('pointercancel', onCancel)
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('mouseup', onUp); window.removeEventListener('pointercancel', onCancel); if (frame) cancelAnimationFrame(frame) }
   }, [])
 
   const onMouseDown = (event: MouseEvent<HTMLDivElement>) => {
@@ -247,8 +368,16 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     const element = box.current
     if (event.clientX - element.getBoundingClientRect().left > element.clientLeft + element.clientWidth || event.clientY - element.getBoundingClientRect().top > element.clientTop + element.clientHeight) return
     event.preventDefault()
-    element.focus({ preventScroll: true })
     const spot = hit(event.clientX, event.clientY)
+    const inCells = !spot.rowHead && !spot.colHead
+    if (edit && inCells && editor.current?.canPoint()) {
+      editor.current.point(cellName(spot.row, spot.col), true)
+      drag.current = { kind: 'point', anchorRow: spot.row, anchorCol: spot.col, x: event.clientX, y: event.clientY }
+      return
+    }
+    if (edit && editor.current && !editor.current.commit()) return
+    element.focus({ preventScroll: true })
+    tabStart.current = null
     if (spot.rowHead && spot.colHead) { selectAll(); return }
     if (spot.colHead) {
       const anchor = event.shiftKey && active ? active.col : spot.col
@@ -262,19 +391,39 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
       drag.current = { kind: 'row', anchorRow: anchor, anchorCol: 1, x: event.clientX, y: event.clientY }
       return
     }
+    const again = pointer.current === 'touch' && active && range && range.r1 === range.r2 && range.c1 === range.c2 && active.row === spot.row && active.col === spot.col
+    if (again) { openEditor(spot.row, spot.col); return }
     pick(spot.row, spot.col, event.shiftKey)
     follow.current = 'none'
+    if (pointer.current === 'touch') return
     drag.current = { kind: 'cell', anchorRow: event.shiftKey && active ? active.row : spot.row, anchorCol: event.shiftKey && active ? active.col : spot.col, x: event.clientX, y: event.clientY }
   }
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const spot = hit(event.clientX, event.clientY)
+    const inside = range && (spot.colHead || (spot.row >= range.r1 && spot.row <= range.r2)) && (spot.rowHead || (spot.col >= range.c1 && spot.col <= range.c2))
+    if (!inside) { if (spot.colHead) selectColumns(spot.col, spot.col); else if (spot.rowHead) selectRows(spot.row, spot.row); else pick(spot.row, spot.col, false) }
+    onMenu(event.clientX, event.clientY)
+  }
+  const startSize = (event: PointerEvent, axis: 'rows' | 'cols', index: number) => {
+    event.preventDefault()
+    event.stopPropagation()
+    drag.current = { kind: 'size', axis, anchorRow: index, anchorCol: index, x: event.clientX, y: event.clientY }
+  }
+  const startHandle = (event: PointerEvent) => {
+    if (!range || !active) return
+    event.preventDefault()
+    event.stopPropagation()
+    drag.current = event.pointerType === 'touch' ? { kind: 'extend', anchorRow: active.row, anchorCol: active.col, x: event.clientX, y: event.clientY } : { kind: 'fill', anchorRow: range.r1, anchorCol: range.c1, x: event.clientX, y: event.clientY }
+  }
 
-  const merges = mergesIn(sheet, { r1: firstRow, c1: firstCol, r2: lastRow, c2: lastCol })
   const covered = new Set<string>()
-  for (const area of merges) {
-    for (let row = Math.max(area.r1, firstRow); row <= Math.min(area.r2, lastRow); row++) {
-      for (let col = Math.max(area.c1, firstCol); col <= Math.min(area.c2, lastCol); col++) covered.add(`${row}:${col}`)
+  for (const region of regions) for (const area of mergesIn(sheet, region)) {
+    for (let row = Math.max(area.r1, region.r1); row <= Math.min(area.r2, region.r2); row++) {
+      for (let col = Math.max(area.c1, region.c1); col <= Math.min(area.c2, region.c2); col++) covered.add(`${row}:${col}`)
     }
   }
-  const baseSize = Math.round(workbook.baseFont.size * 4 / 3 * 10) / 10
+  const baseSize = Math.round(workbook.baseFont.size * 4 / 3 * 10 * scale) / 10
   const baseFamily = fontStack(workbook.baseFont.name)
   const noGrid = new Set<string>()
 
@@ -290,11 +439,13 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     return { text, value, recalc, numeric: typeof value === 'number' && !(showFormulas && cell?.formula) }
   }
   const fontOf = (xf: CellXf | undefined, bold: boolean, italic: boolean) => {
-    const size = xf?.fontSize ? Math.round(xf.fontSize * 4 / 3 * 10) / 10 : baseSize
+    const size = xf?.fontSize ? Math.round(xf.fontSize * 4 / 3 * 10 * scale) / 10 : baseSize
     return { size, family: xf?.fontName ? fontStack(xf.fontName) : baseFamily, css: `${italic ? 'italic ' : ''}${bold ? '700 ' : ''}${size}px ${xf?.fontName ? fontStack(xf.fontName) : baseFamily}` }
   }
 
-  const renderCell = (row: number, col: number, area: Area | null): { node: ReactNode; spillTo: number } => {
+  const filter = sheet.filter
+  type Origin = { x: number; y: number }
+  const renderCell = (row: number, col: number, area: Area | null, origin: Origin): { node: ReactNode; spillTo: number } => {
     const key = `${row}:${col}`
     const cell = sheet.cells.get(key)
     const name = cellName(row, col)
@@ -316,8 +467,11 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     if (precedents.has(name)) classes.push('is-prec')
     if (dependents.has(name)) classes.push('is-dep')
     if (active && active.row >= row && active.row <= r2 && active.col >= col && active.col <= c2) classes.push('is-active')
-    const xf = paper ? styleAt(workbook, sheet, row, col) : undefined
-    const style: CSSProperties = { top: tops[row - 1], left: offsets[col - 1], width, height }
+    const own = styleAt(workbook, sheet, row, col)
+    const xf = paper ? own : undefined
+    const checkbox = own?.checkbox && !showFormulas && (typeof shown.value === 'boolean' || shown.value === null)
+    const filtered = filter && row === filter.area.r1 && col >= filter.area.c1 && col <= filter.area.c2
+    const style: CSSProperties = { top: tops[row - 1] - origin.y, left: offsets[col - 1] - origin.x, width, height }
     const textStyle: CSSProperties = {}
     const fill = look?.fill ?? xf?.fill ?? null
     if (fill) style.background = fill
@@ -367,52 +521,93 @@ export function SheetGrid({ workbook, sheet, selection, onSelect, onEdit, onComm
     const title = cell?.formula ? `${name}: =${cell.formula}${recalc ? '\nCalculated here after your edits; Excel recalculates when it opens the file.' : ''}` : undefined
     return {
       spillTo,
-      node: <div key={key} className={classes.join(' ')} style={style} title={title} onDoubleClick={() => onEdit()}>
-        <span className="xw-v" style={textStyle}>{icon && <span className="xw-icon" style={{ color: iconColor ?? undefined }}>{icon}</span>}{text}</span>
+      node: <div key={key} className={classes.join(' ')} style={style} title={title} data-cell={name} onDoubleClick={() => { if (!checkbox) openEditor(row, col) }}>
+        {checkbox ? <span className="xw-v xw-checkcell" style={textStyle}><span role="checkbox" aria-checked={shown.value === true} aria-label={name} className={shown.value === true ? 'is-on' : ''} onClick={() => onToggle(row, col)}>{shown.value === true ? '✓' : ''}</span></span>
+          : <span className="xw-v" style={textStyle}>{icon && <span className="xw-icon" style={{ color: iconColor ?? undefined }}>{icon}</span>}{text}</span>}
+        {filtered && <button type="button" tabIndex={-1} className={`xw-filter${filter.columns.some(item => item.col === col) ? ' is-on' : ''}`} aria-label={`Filter ${text || indexToCol(col)}`} onMouseDown={event => event.stopPropagation()} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); onFilterMenu(col, rect.left, rect.bottom) }}>{filter.columns.some(item => item.col === col) ? <Filter size={11}/> : <ChevronDown size={12}/>}</button>}
       </div>,
     }
   }
 
-  const cells: ReactNode[] = []
-  for (let row = firstRow; row <= lastRow; row++) {
-    if (rowHeight(row) === 0) continue
-    if (paper) {
-      for (let col = firstCol - 1; col >= Math.max(1, firstCol - 12); col--) {
-        if (!filled(row, col)) continue
-        if (colWidth(col) > 0 && !covered.has(`${row}:${col}`)) {
-          const source = renderCell(row, col, null)
-          if (source.spillTo >= firstCol) cells.push(source.node)
+  const renderRegion = (region: Area, origin: Origin) => {
+    const cells: ReactNode[] = []
+    for (let row = region.r1; row <= region.r2; row++) {
+      if (rowHeight(row) === 0) continue
+      if (paper) {
+        const floor = region.c1 > fc + 1 ? fc + 1 : region.c1
+        for (let col = region.c1 - 1; col >= Math.max(floor, region.c1 - 12); col--) {
+          if (!filled(row, col)) continue
+          if (colWidth(col) > 0 && !covered.has(`${row}:${col}`)) {
+            const source = renderCell(row, col, null, origin)
+            if (source.spillTo >= region.c1) cells.push(source.node)
+          }
+          break
         }
-        break
+      }
+      for (let col = region.c1; col <= region.c2; col++) {
+        if (colWidth(col) === 0 || covered.has(`${row}:${col}`)) continue
+        cells.push(renderCell(row, col, null, origin).node)
       }
     }
-    for (let col = firstCol; col <= lastCol; col++) {
-      if (colWidth(col) === 0 || covered.has(`${row}:${col}`)) continue
-      cells.push(renderCell(row, col, null).node)
+    for (const area of mergesIn(sheet, region)) cells.push(renderCell(area.r1, area.c1, area, origin).node)
+    const boxStyle = (area: Area): CSSProperties => ({ top: tops[Math.min(area.r1, rows) - 1] - origin.y, left: offsets[Math.min(area.c1, cols) - 1] - origin.x, width: offsets[Math.min(area.c2, cols)] - offsets[Math.min(area.c1, cols) - 1], height: tops[Math.min(area.r2, rows)] - tops[Math.min(area.r1, rows) - 1] })
+    if (range && active) {
+      const merge = mergeAt(sheet, range.r1, range.c1)
+      const isMerge = merge && merge.r1 === range.r1 && merge.c1 === range.c1 && merge.r2 === range.r2 && merge.c2 === range.c2
+      const single = (range.r1 === range.r2 && range.c1 === range.c2) || isMerge
+      if (focusCell) cells.push(<div key="focus-row" className="xw-cross" style={boxStyle({ r1: active.row, r2: active.row, c1: 1, c2: cols })} aria-hidden/>, <div key="focus-col" className="xw-cross" style={boxStyle({ r1: 1, r2: rows, c1: active.col, c2: active.col })} aria-hidden/>)
+      if (!single && range.r1 <= rows && range.c1 <= cols) cells.push(<div key="sel" className="xw-sel" style={boxStyle(range)} aria-hidden/>)
+      if (!edit && !filling && range.r2 <= rows && range.c2 <= cols) cells.push(<div key="handle" className="xw-handle" title="Drag to fill (Ctrl copies instead of continuing the series)" style={{ top: tops[range.r2] - origin.y, left: offsets[range.c2] - origin.x }} onPointerDown={startHandle} onMouseDown={event => { event.stopPropagation(); event.preventDefault() }} onDoubleClick={event => { event.stopPropagation(); fillToNeighbour() }} aria-hidden/>)
+      if (!edit && single && validationAt(sheet, active.row, active.col)?.type === 'list') { const at = boxStyle(merge ?? range); cells.push(<button key="list" type="button" tabIndex={-1} className="xw-listbtn" style={{ top: Number(at.top) + Number(at.height) - 20, left: Number(at.left) + Number(at.width) }} aria-label="Show the choices" onMouseDown={event => { event.stopPropagation(); event.preventDefault() }} onClick={() => openEditor(active.row, active.col, { list: true })}><ChevronDown size={13}/></button>) }
     }
+    if (filling) cells.push(<div key="fill" className="xw-filling" style={boxStyle(filling)} aria-hidden/>)
+    if (marked) cells.push(<div key="marked" className="xw-marked" style={boxStyle(marked)} aria-hidden/>)
+    return cells
   }
-  for (const area of merges) cells.push(renderCell(area.r1, area.c1, area).node)
-
-  let overlay: ReactNode = null
-  if (range && (range.r1 !== range.r2 || range.c1 !== range.c2)) {
-    const merge = mergeAt(sheet, range.r1, range.c1)
-    const isMerge = merge && merge.r1 === range.r1 && merge.c1 === range.c1 && merge.r2 === range.r2 && merge.c2 === range.c2
-    const r2 = Math.min(range.r2, rows), c2 = Math.min(range.c2, cols)
-    if (!isMerge && range.r1 <= rows && range.c1 <= cols) overlay = <div className="xw-sel" style={{ top: tops[range.r1 - 1], left: offsets[range.c1 - 1], width: offsets[c2] - offsets[range.c1 - 1], height: tops[r2] - tops[range.r1 - 1] }} aria-hidden/>
+  const fillToNeighbour = () => {
+    if (!range) return
+    const beside = [range.c1 - 1, range.c2 + 1].find(col => col >= 1 && filled(range.r2, col) && filled(range.r2 + 1, col))
+    if (beside === undefined) return
+    let last = range.r2
+    while (last < lastDataRow && filled(last + 1, beside)) last++
+    onFill(range, { ...range, r2: last }, false)
+    follow.current = 'none'
+    onSelect({ sheet: sheet.name, row: range.r1, col: range.c1, endRow: last, endCol: range.c2 })
   }
 
-  const heads = []
-  for (let col = firstCol; col <= lastCol; col++) if (colWidth(col) > 0) heads.push(<div key={`c${col}`} className={`xw-head is-col${range && col >= range.c1 && col <= range.c2 ? ' is-sel' : ''}`} style={{ top: view.top, left: offsets[col - 1], width: colWidth(col), height: HEAD_H }}>{indexToCol(col)}</div>)
-  for (let row = firstRow; row <= lastRow; row++) if (rowHeight(row) > 0) heads.push(<div key={`r${row}`} className={`xw-head is-row${range && row >= range.r1 && row <= range.r2 ? ' is-sel' : ''}`} style={{ top: tops[row - 1], left: view.left, width: HEAD_W, height: rowHeight(row) }}>{row}</div>)
+  const main = renderRegion(regions[0], { x: 0, y: 0 })
+  const top = fr ? renderRegion({ r1: 1, r2: fr, c1: firstCol, c2: lastCol }, { x: view.left + edgeLeft, y: HEAD_H }) : null
+  const left = fc ? renderRegion({ r1: firstRow, r2: lastRow, c1: 1, c2: fc }, { x: HEAD_W, y: view.top + edgeTop }) : null
+  const corner = fr && fc ? renderRegion({ r1: 1, r2: fr, c1: 1, c2: fc }, { x: HEAD_W, y: HEAD_H }) : null
 
-  return <div ref={box} className={`xw-grid${paper ? ' is-paper' : ''}`} tabIndex={0} role="grid" aria-label={`${sheet.name} cells`} aria-rowcount={rows} aria-colcount={cols} aria-multiselectable="true"
-    onMouseDown={onMouseDown}
+  const colHead = (col: number, frozen: boolean) => <div key={`c${col}`} className={`xw-head is-col${frozen ? ' is-frozen' : ''}${range && col >= range.c1 && col <= range.c2 ? ' is-sel' : ''}`} style={{ top: view.top, left: offsets[col - 1] + (frozen ? view.left : 0), width: colWidth(col), height: HEAD_H }}>{indexToCol(col)}<span className="xw-grip" title="Drag to resize, double-click to fit" onPointerDown={event => startSize(event, 'cols', col)} onMouseDown={event => { event.stopPropagation(); event.preventDefault() }} onDoubleClick={event => { event.stopPropagation(); onResize('cols', range && range.r1 === 1 && range.r2 >= lastDataRow && col >= range.c1 && col <= range.c2 ? Array.from({ length: range.c2 - range.c1 + 1 }, (_, index) => range.c1 + index) : [col], null) }}/></div>
+  const rowHead = (row: number, frozen: boolean) => <div key={`r${row}`} className={`xw-head is-row${frozen ? ' is-frozen' : ''}${range && row >= range.r1 && row <= range.r2 ? ' is-sel' : ''}`} style={{ top: tops[row - 1] + (frozen ? view.top : 0), left: view.left, width: HEAD_W, height: rowHeight(row) }}>{row}<span className="xw-grip" title="Drag to resize, double-click to reset" onPointerDown={event => startSize(event, 'rows', row)} onMouseDown={event => { event.stopPropagation(); event.preventDefault() }} onDoubleClick={event => { event.stopPropagation(); onResize('rows', [row], null) }}/></div>
+  const heads: ReactNode[] = []
+  for (let col = firstCol; col <= lastCol; col++) if (colWidth(col) > 0) heads.push(colHead(col, false))
+  for (let row = firstRow; row <= lastRow; row++) if (rowHeight(row) > 0) heads.push(rowHead(row, false))
+  for (let col = 1; col <= fc; col++) if (colWidth(col) > 0) heads.push(colHead(col, true))
+  for (let row = 1; row <= fr; row++) if (rowHeight(row) > 0) heads.push(rowHead(row, true))
+
+  const editArea = edit ? mergeAt(sheet, edit.row, edit.col) ?? { r1: edit.row, r2: edit.row, c1: edit.col, c2: edit.col } : null
+  const editTop = edit ? tops[Math.min(edit.row, rows) - 1] + (edit.row <= fr ? view.top : 0) : 0
+  const editLeft = edit ? offsets[Math.min(edit.col, cols) - 1] + (edit.col <= fc ? view.left : 0) : 0
+  const layer = (style: CSSProperties, name: string, children: ReactNode) => <div className={`xw-frozen ${name}`} style={style}>{children}</div>
+
+  return <div ref={box} className={`xw-grid${paper ? ' is-paper' : ''}${dark && paper ? ' is-dark' : ''}`} style={paper ? undefined : { fontSize: 13 * scale }} tabIndex={0} role="grid" aria-label={`${sheet.name} cells`} aria-rowcount={rows} aria-colcount={cols} aria-multiselectable="true"
+    onPointerDown={event => { pointer.current = event.pointerType }} onMouseDown={onMouseDown} onContextMenu={onContextMenu}
     onScroll={event => { const element = event.currentTarget; setView(current => ({ ...current, top: element.scrollTop, left: element.scrollLeft })) }} onKeyDown={onKey}>
     <div className="xw-grid-inner" style={{ width: offsets[cols], height: tops[rows] }}>
-      {cells}
-      {overlay}
+      {main}
+      {top && layer({ top: view.top + HEAD_H, left: view.left + edgeLeft, width: Math.max(0, view.width - edgeLeft), height: edgeTop - HEAD_H }, 'is-top', top)}
+      {left && layer({ top: view.top + edgeTop, left: view.left + HEAD_W, width: edgeLeft - HEAD_W, height: Math.max(0, view.height - edgeTop) }, 'is-left', left)}
+      {corner && layer({ top: view.top + HEAD_H, left: view.left + HEAD_W, width: edgeLeft - HEAD_W, height: edgeTop - HEAD_H }, 'is-top is-left is-corner', corner)}
       {heads}
       <div className="xw-head xw-corner" style={{ top: view.top, left: view.left, width: HEAD_W, height: HEAD_H, position: 'absolute' }} title="Select all" aria-hidden/>
+      {sizing && <div className="xw-sizing" style={sizing.axis === 'cols' ? { top: view.top, left: offsets[sizing.index - 1] + (sizing.index <= fc ? view.left : 0) + sizing.pixels, width: 2, height: view.height } : { left: view.left, top: tops[sizing.index - 1] + (sizing.index <= fr ? view.top : 0) + sizing.pixels, height: 2, width: view.width }} aria-hidden/>}
+      {edit && editArea && <CellEditor key={`${edit.row}:${edit.col}`} handle={editor} label={`Edit ${cellName(edit.row, edit.col)}`} initial={edit.text} typed={edit.typed} openList={edit.list} context={context} dateOrder={dateOrder}
+        options={listOptions(workbook, sheet, edit.row, edit.col)} date={validationAt(sheet, edit.row, edit.col)?.type === 'date' || workbook.dateStyles.has(styleIndexAt(sheet, edit.row, edit.col))}
+        below={editTop - view.top < view.height * 0.6} style={{ top: editTop, left: editLeft, minWidth: Math.max(60, offsets[Math.min(editArea.c2, cols)] - offsets[Math.min(editArea.c1, cols) - 1]), minHeight: Math.max(20, tops[Math.min(editArea.r2, rows)] - tops[Math.min(editArea.r1, rows) - 1]) }}
+        onCommit={commitEdit} onCancel={() => { setEdit(null); box.current?.focus({ preventScroll: true }) }}/>}
     </div>
   </div>
 }

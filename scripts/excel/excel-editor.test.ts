@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { cellScalar, cellText, editText, parseEntry, writeCells, type CellPatch } from '../../src/lib/excel/cells'
 import { staleCells } from '../../src/lib/excel/calc'
 import { saveWorkbook, readWorkbookFrom } from '../../src/lib/excel/edits'
-import { fillArea, makeClip, pasteClip, seriesValue } from '../../src/lib/excel/fill'
-import { applyFormat, bandedLook, borderPreset } from '../../src/lib/excel/format'
+import { autoSum, fillArea, makeClip, pasteClip, pasteGrid, seriesValue } from '../../src/lib/excel/fill'
+import { applyFormat, bandedLook, borderPreset, shiftDecimals } from '../../src/lib/excel/format'
 import { styleAt } from '../../src/lib/excel/layout'
 import { blankWorkbook, parseDelimited, workbookFromDelimited } from '../../src/lib/excel/new-book'
 import { cellsOfKind, findDuplicateRows, moveCells, removeRowsInRange, deleteSheetRows, blankRows, sortRange } from '../../src/lib/excel/rearrange'
@@ -356,4 +356,23 @@ test('table headers and array formulas are protected from partial edits', () => 
     const book = fixture(name)
     for (const sheet of book.sheets) for (const table of sheet.tableInfo) if (table.headerRows) assert.throws(() => writeCells(book, sheet.name, [{ row: table.area.r1, col: table.area.c1, value: 'x' }]), /header/)
   }
+})
+
+test('copying and pasting on a filtered sheet leaves the hidden rows alone', () => {
+  const book = make([['k', 'v'], ['a', 1], ['b', 2], ['a', 3], ['b', 4], ['a', 5]])
+  const filtered = readWorkbookFrom(setFilter(book, 'Data', area('A1:B6'), new Map([[1, new Set(['a'])]])), book)
+  const clip = makeClip(filtered, filtered.sheets[0], area('B2:B6'), '')
+  assert.deepEqual(clip.cells.map(row => row[0].value), [1, 3, 5])
+  const pasted = readWorkbookFrom(pasteGrid(filtered, 'Data', area('B2'), [['10'], ['30'], ['050']], { order: 'mdy', asText: false }), filtered)
+  assert.deepEqual(column(pasted, 'B', 2, 6), [10, 2, 30, 4, '050'])
+  assert.throws(() => makeClip(filtered, filtered.sheets[0], area('B2:B6'), '', true), /filter/)
+})
+
+test('AutoSum finds the numbers, and decimals can be stepped', () => {
+  const book = make([[1, 2], [3, 4], [null, null]])
+  assert.deepEqual(autoSum(book, 'Data', area('A3')), [{ row: 3, col: 1, formula: '=SUM(A1:A2)' }])
+  assert.deepEqual(autoSum(book, 'Data', area('A1:B3')).map(cell => cell.formula), ['=SUM(A1:A2)', '=SUM(B1:B2)'])
+  assert.deepEqual(autoSum(book, 'Data', area('A1:B1')), [{ row: 1, col: 3, formula: '=SUM(A1:B1)' }])
+  assert.deepEqual(['General', '$#,##0.00', '0.0%', '#,##0_);(#,##0)'].map(code => shiftDecimals(code, 1)), ['0.0', '$#,##0.000', '0.00%', '#,##0.0_);(#,##0.0)'])
+  assert.deepEqual(['$#,##0.00', '0.0%', '0'].map(code => shiftDecimals(code, -1)), ['$#,##0.0', '0%', '0'])
 })
