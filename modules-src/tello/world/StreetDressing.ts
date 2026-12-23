@@ -15,6 +15,7 @@ import type { Mats } from '../../foxlake/fp/core/Tex'
 import { DOWNTOWN_BOX, DOWNTOWN_STREETS } from '../data/Downtown'
 import { CURB, halfAt, isMainLeg, townProfiles } from '../data/Streets'
 import type { TelloLand } from '../region'
+import { facing, type V3 } from './Buildings'
 import { lightCut } from './EditedFeatures'
 import type { StaticSink } from './Sink'
 import { SignAtlas } from './SignAtlas'
@@ -161,11 +162,27 @@ function banner(sign: MeshBuilder, iron: MeshBuilder, x: number, y: number, z: n
 /** A hanging basket of petunias: dark pot, trailing green and magenta. */
 function basket(leaves: MeshBuilder, iron: MeshBuilder, x: number, y: number, z: number, k: number): void {
   iron.cylinder(x, y + 0.1, z, 0.006, 0.006, 0.45, 4, false)
-  leaves.blob(x, y, z, 0.38, 0.3, 0.38, 3 + k, 0.22, hexRGB(0x3f6b2f), 3)
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + k
-    const r = 0.3 + (i % 3) * 0.04
-    leaves.blob(x + Math.cos(a) * r, y - 0.05 + (i % 2) * 0.12, z + Math.sin(a) * r, 0.14, 0.12, 0.14, k * 13 + i, 0.3, hexRGB(i % 4 === 0 ? 0xf2a7d2 : 0xc22a8a), 2)
+  leaves.blob(x, y - 0.03, z, 0.27, 0.23, 0.27, 3 + k, 0.12, hexRGB(0x243d1c), 2)
+  const LEAF = [0x3f6b2f, 0x4d7d38, 0x335a28], BLOOM = [0xc22a8a, 0xd1469c, 0xa81f78, 0xf2a7d2, 0xf6e9f2]
+  const total = 190
+  for (let i = 0; i < total; i++) {
+    // Evenly round the ball from the crown to well under the rim, where the stems trail.
+    const up = 1 - (1.72 * (i + 0.5)) / total, around = i * 2.39996 + k, wide = Math.sqrt(Math.max(0, 1 - up * up))
+    const jitter = ((i * 37 + k * 11) % 17) / 17
+    const n: V3 = [Math.cos(around) * wide, up, Math.sin(around) * wide]
+    const r = 0.31 + 0.06 * jitter, trail = up < 0 ? up * 0.14 * jitter : 0
+    const at: V3 = [x + n[0] * r, y + up * 0.27 + trail, z + n[2] * r]
+    const s: V3 = [-Math.sin(around), 0, Math.cos(around)]
+    const t: V3 = [n[1] * s[2], n[2] * s[0] - n[0] * s[2], -n[1] * s[0]]
+    const bloom = i % 5 < 2 && up > -0.55
+    const color = hexRGB(bloom ? BLOOM[(i * 7 + k) % BLOOM.length] : LEAF[i % LEAF.length])
+    const size = bloom ? 0.036 + 0.012 * jitter : 0.05 + 0.02 * jitter
+    for (let turn = 0; turn < (bloom ? 2 : 1); turn++) {
+      const c = Math.cos(turn * 0.785 + jitter * 3), q = Math.sin(turn * 0.785 + jitter * 3), lift = (bloom ? 0.03 : 0) + turn * 0.003
+      const tip = (a: number, b: number): V3 => [0, 1, 2].map((d) => at[d] + n[d] * (lift + (Math.abs(a) + Math.abs(b)) * (bloom ? 0.35 : -0.25)) + s[d] * a + t[d] * b) as V3
+      const narrow = bloom ? 1 : 0.55
+      facing(leaves, [tip(c * size, q * size), tip(-q * size * narrow, c * size * narrow), tip(-c * size, -q * size), tip(q * size * narrow, -c * size * narrow)], n, [[0, 0], [1, 0], [1, 1], [0, 1]], color)
+    }
   }
 }
 

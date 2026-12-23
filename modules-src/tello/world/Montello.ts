@@ -23,6 +23,8 @@ import { GroundStream, VergeStrips } from './Ground'
 import { Turf } from './Turf'
 import { Water, WATER_CHUNK } from './Water'
 import { Floor } from './Floor'
+import { buildContactShade } from './ContactShade'
+import { LawnGrass } from './LawnGrass'
 import { bridgeSolids, buildBridges, buildRoads, type LawnQuad, releaseVertices } from './Roads'
 import { buildStreetPaint } from './StreetPaint'
 import { BUILDING_CELL, buildBuildings, type ApartBuilding } from './Buildings'
@@ -76,6 +78,8 @@ export class Montello {
   private forest: Forest | null = null
   private ground: GroundStream | null = null
   private readonly horizon: Horizon
+  private lawns: LawnGrass | null = null
+  private lawnReach = 0
   private readonly nameIndex: Map<number, number[]>
   private lotHouses = new Map<number, ApartBuilding>()
   private readonly cleared = new Set<number>()
@@ -140,11 +144,13 @@ export class Montello {
     buildCurbs(this.root, s.mats, land, lawn, floor)
     buildIsland(this.root, s.mats, land, lawn, floor)
     await pace('buildCurbs')
+    const grassy = new Floor(land)
     const strips: [Parameters<LawnQuad>[0], number[]][] = []
     await turf.lay(floor, (c, ys) => strips.push([c, ys]), () => pace())
     for (const [c, ys] of strips) {
       verges.quad(c, ys)
       floor.quad(c, ys)
+      grassy.quad(c, ys)
     }
     await pace('turf')
     await floor.finish(this.sink, () => pace())
@@ -153,10 +159,13 @@ export class Montello {
     await pace('buildCurbs')
     const bridges = buildBridges(scene, land, (mesh) => s.gfx.addCaster(mesh))
     for (const b of bridgeSolids(land)) this.sink.addStaticBox({ cx: b.x, cy: b.y, cz: -b.z, hx: b.across, hy: b.up, hz: b.along, rotY: Math.atan2(Math.sin(b.heading), -Math.cos(b.heading)) })
+    this.lawns = new LawnGrass(scene, land, floor, grassy, this.lawnReach)
     progress(0.4, 'Raising the town…')
     await pace('buildBridges')
     this.lotHouses = (await buildBuildings(this.root, s.mats, this.sink, land, s.lotHouses, () => pace())).apart
     for (const index of this.cleared) this.clearHouse(index)
+    roads.push(...(await buildContactShade(scene, land, floor, () => pace())))
+    await pace('contactShade')
     const [downtownKit, quarryKit] = await kits
     await pace('kits')
     buildBarricades(this.root, s.mats, this.sink, land, s.openExit)
@@ -200,6 +209,12 @@ export class Montello {
     this.horizon.setReach(Math.min(full, woods) - 25, far)
   }
 
+  /** How far out lawns stand in real blades, metres. */
+  setLawns(reach: number): void {
+    this.lawnReach = reach
+    this.lawns?.setReach(reach)
+  }
+
   /** Hands the town's static meshes to the culler (call once the builders have frozen them). */
   ready(): void {
     const still = this.root.getChildMeshes(false).filter((m) => m.isWorldMatrixFrozen)
@@ -212,6 +227,8 @@ export class Montello {
     const at = focus ?? this.s.host.driving?.position ?? this.s.host.player
     this.forest?.update(dt, at.x, at.z)
     this.ground?.update(dt, at.x, at.z)
+    const eye = this.s.host.ctx.camera.globalPosition
+    this.lawns?.update(this.land.toMapX(eye.x), this.land.toMapZ(eye.z))
     if (this.ground) this.horizon.update(dt, at.x, at.z)
     this.water?.update(dt, this.s.host.lighting)
     this.junction?.update(dt)

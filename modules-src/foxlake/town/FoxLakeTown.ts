@@ -291,6 +291,7 @@ export class FoxLakeTown implements GameExtension {
     this.surfaces?.setTier(d.surfaces, d.anisotropy)
     this.culler.setReach(d.cullReach)
     this.montello.setReach(d.cullReach, d.treeOut, d.horizon)
+    this.montello.setLawns(d.lawns)
     host.ctx.camera.maxZ = d.horizon + 800
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)

@@ -23,6 +23,7 @@ import { GroundPlugin, type GroundLook } from './GroundShader';
 import { toLinear } from './Geo';
 import { photoSurfaces, type PhotoKey, type PhotoSurfaces } from '../../surfaces/PhotoSurfaces';
 import { PhotoWallPlugin } from '../../surfaces/PhotoWallPlugin';
+import { WindowGlass, streetLight } from '../../surfaces/WindowGlass';
 
 // ---------------------------------------------------------------- noise
 
@@ -343,6 +344,8 @@ interface DirtyFlag { _blockDirtyMechanism: boolean }
 
 /** The outside walls that windows, frames and signs are laid on. */
 const WALLS = new Set(['h-siding', 'h-brick', 'h-boards', 't-metal-wall', 'tello-stucco', 'tello-stone', 'tello-logs']);
+/** The town's flat window panes: rooms behind, the street reflected in front. */
+const PANES = new Set(['tello-window', 't-window-lit']);
 /** How brightly a lit window glows at full night: a room behind glass, not a lamp. */
 export const LIT_WINDOW = 0.42;
 
@@ -414,6 +417,9 @@ const PHOTO: Record<string, { key: PhotoKey; bump: number; contrast: number; rep
   grass: { key: 'lawn', bump: 1, contrast: 1, repeat: 2 },
 };
 
+/** Wall finishes whose vertex colours are the wall's real colour, not a tint on the finish. */
+const OWN_COLOR = new Set(['brick', 'siding', 'stucco', 'stone', 'boards']);
+
 export class Mats {
   private surfaces = new Map<string, Surface>();
   private macroTex: RawTexture | null = null;
@@ -481,7 +487,8 @@ export class Mats {
     const photo = PHOTO[kind], recipe = R[kind]();
     const m = pbr(name, this.scene);
     const flat = (n: string, px: number[], srgb: boolean) => view(texture(this.scene, `${kind}-${n}`, Uint8Array.from(px), 1, 1, srgb, 1), 1, `${name}-${n}`);
-    const mean = meanOf(recipe);
+    // A wall coloured building by building shows the colour it was given; anything else keeps its finish's own.
+    const mean = o.vcolor && OWN_COLOR.has(kind) ? [255, 255, 255] : meanOf(recipe);
     m.albedoTexture = flat('a', [mean[0], mean[1], mean[2], 255], true);
     m.bumpTexture = flat('n', [128, 128, 255, 255], false);
     m.metallic = 0;
@@ -528,6 +535,12 @@ export class Mats {
     const m = pbr(name, this.scene);
     m.metallic = o.metal ?? 0;
     m.roughness = ruledRoughness(o.gloss ?? 0.35, o.keepGloss);
+    if (PANES.has(name)) {
+      // Two sheets of glass send back about twice what one does.
+      m.roughness = 0.02;
+      m.indexOfRefraction = 1.85;
+      new WindowGlass(m, name === 't-window-lit' ? 8 : 3.8);
+    }
     this.tint(m, o);
     this.setBack(m, name);
     this.mats.set(name, m);
@@ -600,6 +613,7 @@ export class Mats {
     if (Math.abs(night - this.lastNight) < 0.005 && this.nightGlow.length === this.lit) return;
     this.lastNight = night;
     this.lit = this.nightGlow.length;
+    streetLight.day = 1 - night;
     // The glow is a uniform, read every frame: setting the field directly skips Babylon's look through every mesh in the
     // scene for each glowing material, which ran every few frames through dusk and dawn. Leaving or reaching zero still
     // goes through the setter, so the shaders re-check once.

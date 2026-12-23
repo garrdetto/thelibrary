@@ -14,7 +14,7 @@
  */
 import type { Material } from '@babylonjs/core/Materials/material'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { ChunkedBuilders, hexRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
+import { ChunkedBuilders, hexRGB, photoRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
 import { LIT_WINDOW, type Mats } from '../../foxlake/fp/core/Tex'
 import type { StaticSink } from './Sink'
 import { ROOF, type BuildingData } from '../data/MapData'
@@ -188,7 +188,7 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
     if (known) {
       const finish = { brick: M.brick, stucco: M.stucco, paint: M.paint, stone: M.stone, siding: M.siding, boards: M.boards }[known.upper]
       wall = get(finish, true)
-      color = hexRGB(known.wall)
+      color = photoRGB(known.wall)
     } else if (facade) {
       wall = get(b.k === 'store' ? M.store : M.civic, true)
       color = hexRGB(wallTone(b))
@@ -472,7 +472,7 @@ function openings(b: BuildingData, edges: Edge[], floor: number, roofs: Roof[], 
     const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len
     const ox = e.nx * out, oz = e.nz * out
     facing(m, [[e.ax + dx * t0 + ox, y0, e.az + dz * t0 + oz], [e.ax + dx * t1 + ox, y0, e.az + dz * t1 + oz], [e.ax + dx * t1 + ox, y1, e.az + dz * t1 + oz], [e.ax + dx * t0 + ox, y1, e.az + dz * t0 + oz]],
-      [e.nx, 0, e.nz], [[0, 0], [t1 - t0, 0], [t1 - t0, y1 - y0], [0, y1 - y0]], color)
+      [e.nx, 0, e.nz], [[t0, y0 - floor], [t1, y0 - floor], [t1, y1 - floor], [t0, y1 - floor]], color)
   }
   if (b.k === 'garage' || b.k === 'shed') {
     if (front < 0) return

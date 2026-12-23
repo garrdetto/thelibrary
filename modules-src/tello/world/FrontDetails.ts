@@ -5,8 +5,9 @@
  * and a little iron balcony. Each is laid out in the front's own frame (x along the front, y up from the floor, z out
  * toward the street) and uses the Blender kit's part when it loads, a simpler shape when it doesn't.
  */
-import { hexRGB, type RGB } from '../../foxlake/fp/core/Geo'
+import { photoRGB, type RGB } from '../../foxlake/fp/core/Geo'
 import type { FrontStyle } from '../data/Downtown'
+import { facing, type V3 } from './Buildings'
 import { darker, type FrontKit, kitPut, ovalFace, panel, type Mat } from './FrontKit'
 import { place } from './Kit'
 import type { SignRect } from './SignAtlas'
@@ -22,7 +23,7 @@ export function orielTurret(kit: FrontKit, M: Mat, end: number, g: number, H: nu
   const cx = end + side * 0.35, cz = 0.55
   const bottom = g - 0.15
   const top = H + 0.75
-  const skin = hexRGB(s.turretColor ?? s.wall)
+  const skin = photoRGB(s.turretColor ?? s.wall)
   const t = kit.get(M.paint)
   const glass = kit.get(M.lit, false)
   t.cylinder(cx, bottom - 0.3, cz, r + 0.06, r + 0.1, 0.3, 8, true, trim)
@@ -108,7 +109,7 @@ export function shutters(kit: FrontKit, M: Mat, cx: number, w: number, sill: num
 /** Concrete steps down from a door at `cx`, `w` wide, to the walk below the floor. */
 export function stoop(kit: FrontKit, M: Mat, cx: number, w: number): void {
   const st = kit.get(M.stone)
-  const c = hexRGB(0xb9b4aa)
+  const c = photoRGB(0xb9b4aa)
   for (let i = 0; i < 3; i++) st.box(cx - w / 2 - 0.15, -0.55, 0, cx + w / 2 + 0.15, -0.17 * i, 0.32 * (i + 1), { color: darker(c, 1 - i * 0.04) })
 }
 
@@ -117,7 +118,7 @@ export function stoop(kit: FrontKit, M: Mat, cx: number, w: number): void {
  * the oval sign, and brick piers at both ends rising over a corbelled brick band, each under a corbelled cap.
  */
 export function theatreUpper(kit: FrontKit, M: Mat, L: number, g: number, H: number, s: FrontStyle, trim: RGB): void {
-  const brick = hexRGB(s.brick ?? s.wall)
+  const brick = photoRGB(s.brick ?? s.wall)
   const br = kit.get(M.brick)
   const pw = Math.min(1.1, L * 0.11)
   const pierTop = H + 1.15
@@ -132,7 +133,7 @@ export function theatreUpper(kit: FrontKit, M: Mat, L: number, g: number, H: num
   for (let x = pw + 0.15; x < L - pw - 0.1; x += 0.3) br.box(x, H - 0.42, 0.28, x + 0.14, H - 0.24, 0.36, { color: darker(brick, 0.9) })
   if (s.mansardRoof !== undefined) {
     const sh = kit.get(M.shingles)
-    const c = hexRGB(s.mansardRoof)
+    const c = photoRGB(s.mansardRoof)
     const low = g - 0.05, top = g + 1.9, out = 1.35
     sh.face([pw, low, out], [L - pw, low, out], [L - pw, top, 0.1], [pw, top, 0.1], [[0, 0], [L, 0], [L, 2.3], [0, 2.3]], c)
     sh.face([L - pw, low, out], [pw, low, out], [pw, low, 0.05], [L - pw, low, 0.05], [[0, 0], [L, 0], [L, 1.3], [0, 1.3]], darker(c, 0.6))
@@ -140,7 +141,7 @@ export function theatreUpper(kit: FrontKit, M: Mat, L: number, g: number, H: num
     const dw = L * 0.36, dx0 = (L - dw) / 2
     const t = kit.get(M.paint)
     const glass = kit.get(M.lit, false)
-    const white = hexRGB(0xe2e0d9)
+    const white = photoRGB(0xe2e0d9)
     const yb = g + 0.55, yt = g + 1.45
     const zf = out - (out - 0.1) * ((yb - low) / (top - low)) + 0.05
     t.box(dx0, yb, 0.1, dx0 + dw, yt, zf, { color: white })
@@ -173,15 +174,21 @@ export function ovalPlaque(kit: FrontKit, M: Mat, r: SignRect, cx: number, cy: n
 }
 
 /** A round sign hung from an iron bracket out over the sidewalk, lettered on both faces. */
-export function roundBlade(kit: FrontKit, M: Mat, r: SignRect, x: number, y: number, rim: RGB): void {
+export function roundBlade(kit: FrontKit, M: Mat, r: SignRect, x: number, y: number, rim: RGB, out = 1.05): void {
   const t = kit.get(M.paint)
-  const iron = hexRGB(0x1e1f22)
+  const iron = photoRGB(0x1e1f22)
   const R = 0.62
-  const zc = 1.05, yc = y - 0.2 - R
+  const zc = out, yc = y - 0.2 - R
   t.box(x - 0.03, y - 0.03, 0.05, x + 0.03, y + 0.03, zc + R + 0.15, { color: iron })
   t.box(x - 0.03, y - 0.5, 0.05, x + 0.03, y, 0.12, { color: iron })
   for (const dz of [-0.35, 0.35]) t.box(x - 0.012, yc + R, zc + dz - 0.012, x + 0.012, y, zc + dz + 0.012, { color: iron })
-  t.cylinder(x - 0.05, yc, zc, R + 0.05, R + 0.05, 0.1, 24, true, rim)
+  const RIM = 28
+  for (let i = 0; i < RIM; i++) {
+    const at = (k: number, rad: number, side: number): V3 => [x + side * 0.05, yc + Math.sin((k / RIM) * Math.PI * 2) * rad, zc + Math.cos((k / RIM) * Math.PI * 2) * rad]
+    const mid = ((i + 0.5) / RIM) * Math.PI * 2, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]
+    facing(t, [at(i, R + 0.05, -1), at(i + 1, R + 0.05, -1), at(i + 1, R + 0.05, 1), at(i, R + 0.05, 1)], [0, Math.sin(mid), Math.cos(mid)], uv, rim)
+    for (const side of [-1, 1]) facing(t, [at(i, R - 0.01, side), at(i + 1, R - 0.01, side), at(i + 1, R + 0.05, side), at(i, R + 0.05, side)], [side, 0, 0], uv, rim)
+  }
   const s = kit.get(M.signs!, false)
   const seg = 28
   const uv = (a: number, k: number): [number, number] => [r.u0 + (r.u1 - r.u0) * (0.5 + Math.cos(a) * k / 2), r.v1 + (r.v0 - r.v1) * (0.5 + Math.sin(a) * k / 2)]
@@ -192,7 +199,7 @@ export function roundBlade(kit: FrontKit, M: Mat, r: SignRect, x: number, y: num
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2
       const dz = Math.cos(a) * R * side, dy = Math.sin(a) * R
-      ring.push(s.vertex(px, yc + dy, zc - dz, side, 0, 0, ...uv(a, 1)))
+      ring.push(s.vertex(px, yc + dy, zc - dz, side, 0, 0, ...uv(Math.PI - a, 1)))
     }
     for (let i = 0; i < seg; i++) s.tri(c, ring[i + 1], ring[i])
   }
@@ -210,7 +217,7 @@ export function houseFront(kit: FrontKit, M: Mat, L: number, g: number, s: Front
   panel(kit.get(wallMat), 0.16, 0, L - 0.16, top, 0.05, wall)
   const [p0, p1] = (s.porch ?? [0, 1]).map((v) => v * L)
   const doorX = p0 + Math.min(1.6, (p1 - p0) * 0.3)
-  panel(t, doorX - 0.46, 0.55, doorX + 0.46, 2.6, 0.07, hexRGB(0x4a3326))
+  panel(t, doorX - 0.46, 0.55, doorX + 0.46, 2.6, 0.07, photoRGB(0x4a3326))
   panel(glass, doorX - 0.26, 1.7, doorX + 0.26, 2.4, 0.075)
   t.box(doorX - 0.58, 0.55, 0.03, doorX + 0.58, 2.72, 0.06, { color: trim })
   const windows: number[] = []
@@ -233,7 +240,7 @@ export function houseFront(kit: FrontKit, M: Mat, L: number, g: number, s: Front
       t.face([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [[0, 0], [1, 0], [1, 1], [0, 1]], trim)
     }
     const roof = kit.get(M.shingles)
-    const rc = hexRGB(0x8a3a2c)
+    const rc = photoRGB(0x8a3a2c)
     roof.face([x0 - 0.15, y1, 0.05], [x0 + 0.35, y1, d + 0.2], [x1 - 0.35, y1, d + 0.2], [x1 + 0.15, y1, 0.05], [[0, 0], [1, 0], [1, 1], [0, 1]], darker(rc, 0.6))
     roof.face([x0 + 0.35, y1, d + 0.2], [x1 - 0.35, y1, d + 0.2], [x1 - 0.35, y1 + 0.45, 0.05], [x0 + 0.35, y1 + 0.45, 0.05], [[0, 0], [w, 0], [w, 0.8], [0, 0.8]], rc)
     const iron = kit.get(M.iron, false)
@@ -245,8 +252,8 @@ export function houseFront(kit: FrontKit, M: Mat, L: number, g: number, s: Front
   }
   const deck = kit.get(M.boards)
   const d = 2.3, deckY = 0.55, roofLow = Math.min(top - 0.1, 2.75), roofHigh = Math.min(top + 0.35, roofLow + 0.4)
-  deck.box(p0 + 0.05, deckY - 0.18, 0.05, p1 - 0.05, deckY, d, { color: hexRGB(0x8c8174) })
-  deck.box(doorX - 0.7, 0, d, doorX + 0.7, deckY - 0.2, d + 0.6, { color: hexRGB(0x8c8174) })
+  deck.box(p0 + 0.05, deckY - 0.18, 0.05, p1 - 0.05, deckY, d, { color: photoRGB(0x8c8174) })
+  deck.box(doorX - 0.7, 0, d, doorX + 0.7, deckY - 0.2, d + 0.6, { color: photoRGB(0x8c8174) })
   const posts = Math.max(2, Math.round((p1 - p0 - 0.4) / 2.2) + 1)
   const colX = (i: number) => p0 + 0.25 + ((p1 - p0 - 0.5) * i) / (posts - 1)
   for (let i = 0; i < posts; i++) {
@@ -260,7 +267,7 @@ export function houseFront(kit: FrontKit, M: Mat, L: number, g: number, s: Front
     for (let x = x0 + 0.12; x < x1; x += 0.14) t.box(x - 0.018, deckY + 0.13, d - 0.15, x + 0.018, deckY + 0.88, d - 0.11, { color: trim })
   }
   const roof = kit.get(M.shingles)
-  const roofColor = hexRGB(0x4b4744)
+  const roofColor = photoRGB(0x4b4744)
   roof.face([p0 - 0.1, roofLow, d + 0.25], [p1 + 0.1, roofLow, d + 0.25], [p1 + 0.1, roofHigh, 0.05], [p0 - 0.1, roofHigh, 0.05], [[0, 0], [p1 - p0, 0], [p1 - p0, d], [0, d]], roofColor)
   roof.face([p1 + 0.1, roofLow, d + 0.25], [p0 - 0.1, roofLow, d + 0.25], [p0 - 0.1, roofHigh, 0.05], [p1 + 0.1, roofHigh, 0.05], [[0, 0], [p1 - p0, 0], [p1 - p0, d], [0, d]], darker(roofColor, 0.8))
   for (const x of [p0 - 0.1, p1 + 0.1]) {

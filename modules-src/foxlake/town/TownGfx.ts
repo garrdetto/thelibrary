@@ -15,7 +15,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { GfxHost } from '../fp/core/Geo'
 import { LakeLight } from '../../rackreel/world/LakeShading'
-import { skyPolynomial } from '../surfaces/SkyLight'
+import { skyPolynomial, streetBounce } from '../surfaces/SkyLight'
 import { bakeCarEnv, carEnvTexture, disposeCarEnv, lightCarEnv, refreshCarEnv } from '../fp/physics/CarEnv'
 import { sceneToTown } from '../region'
 
@@ -111,6 +111,7 @@ export class TownGfx implements GfxHost {
     this.toward.x = x / l
     this.toward.z = z / l
     this.light.set(night, glow, x, z)
+    streetBounce(this.light, 1 - night)
     lightCarEnv(skyPolynomial(this.light))
   }
 

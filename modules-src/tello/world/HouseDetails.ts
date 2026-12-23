@@ -93,6 +93,9 @@ function laid(kit: ModelKit, hb: HouseBuilders, name: string, m: Matrix, over: P
 }
 
 /** A double-hung window on a side or back wall in a handful of quads (casing, sill, two sashes, a blind), so a whole town of windows stays cheap. */
+/** Height of a house window over its own floor, for the room seen through it (`WindowGlass.ts`). */
+const SILL = 0.9
+
 function flatWindow(hb: HouseBuilders, e: Edge, mid: number, y: number, half: number, tall: number, trim: RGB, lit: boolean, seed: number): void {
   const dx = (e.bx - e.ax) / e.len
   const dz = (e.bz - e.az) / e.len
@@ -101,7 +104,7 @@ function flatWindow(hb: HouseBuilders, e: Edge, mid: number, y: number, half: nu
     const oz = e.nz * out
     const a = [e.ax + dx * (at - w) + ox, e.az + dz * (at - w) + oz]
     const b = [e.ax + dx * (at + w) + ox, e.az + dz * (at + w) + oz]
-    facing(m, [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [e.nx, 0, e.nz], [[0, 0], [2 * w, 0], [2 * w, y1 - y0], [0, y1 - y0]], color)
+    facing(m, [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [e.nx, 0, e.nz], [[at - w, y0 - y + SILL], [at + w, y0 - y + SILL], [at + w, y1 - y + SILL], [at - w, y1 - y + SILL]], color)
   }
   quad(hb.paint, half + 0.08, y - 0.08, y + tall + 0.08, 0.03, trim)
   quad(hb.paint, half + 0.14, y - 0.13, y - 0.07, 0.09, trim)

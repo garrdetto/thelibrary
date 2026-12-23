@@ -21,6 +21,7 @@ import type { StandardMaterial } from '@babylonjs/core/Materials/standardMateria
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { PhotoSet } from './PhotoSurfaces'
+import { glslOf } from './ShaderWords'
 
 /** Repeats are rounded to sizes that divide 64 m both straight and turned (see `TURN`). */
 const REPEATS = [1, 1.6, 2, 4, 8]
@@ -39,11 +40,36 @@ export interface SurfaceLook {
   /** Metres one copy covers; the scan's real size by default. */
   repeat?: number
   road?: boolean
+  /** How far tyres and frost have chipped it off the road under it (paint), 0 to 1. */
+  worn?: number
 }
 
 export function repeatOf(metres: number): number {
   return REPEATS.reduce((best, r) => (Math.abs(Math.log(r / metres)) < Math.abs(Math.log(best / metres)) ? r : best))
 }
+
+/** Age on a street: wandering cracks filled with tar, hairline ones between them, drips of oil. Sidewalk slabs differ a little and carry spots. */
+const AGE = `
+fn phLine(n: f32, scale: f32, wide: f32) -> f32 {
+  let px: f32 = max(fwidth(n), 0.00001);
+  let d: f32 = abs(n - 0.5);
+  let half: f32 = wide * scale * 1.3;
+  return (1.0 - smoothstep(half, half + px * 1.4, d)) * clamp(half * 2.2 / px, 0.0, 1.0);
+}
+fn phAge(p: vec2f) -> f32 {
+  let bent: vec2f = p + (vec2f(phNoise(p * 1.9), phNoise(p * 1.9 + 17.0)) - 0.5) * 0.5 + (vec2f(phNoise(p * 9.0), phNoise(p * 9.0 + 31.0)) - 0.5) * 0.14;
+  let tar: f32 = phLine(phNoise(bent * 0.11), 0.11, 0.011) * smoothstep(0.56, 0.66, phNoise(p * 0.061 + 9.0));
+  let hair: f32 = phLine(phNoise(bent * 0.47 + 40.0), 0.47, 0.0028) * smoothstep(0.5, 0.68, phNoise(p * 0.093 + 3.0));
+  let oil: f32 = smoothstep(0.7, 0.86, phNoise(p * 1.35 + 5.0)) * smoothstep(0.5, 0.75, phNoise(p * 0.27 + 60.0));
+  return (1.0 - 0.3 * tar) * (1.0 - 0.3 * hair) * (1.0 - 0.17 * oil);
+}
+fn phSlabs(p: vec2f, along: f32) -> f32 {
+  let slab: f32 = phHash(vec2f(floor(along / 1.524 + 0.5), 7.0));
+  let spots: f32 = smoothstep(0.8, 0.88, phNoise(p * 7.3)) * step(0.5, phNoise(p * 0.7 + 20.0));
+  let hair: f32 = phLine(phNoise(p * 0.8 + 11.0), 0.8, 0.0022) * step(0.88, slab);
+  return (0.92 + 0.13 * slab) * (1.0 - 0.08 * spots) * (1.0 - 0.28 * hair);
+}
+`
 
 interface Words { v2: string; v3: string; v4: string; f: string; let: string; tex: (name: string, uv: string) => string; puv: string; world: string; eye: string; u: string; fn: (name: string, args: string, ret: string) => string; m2: string; splat: string }
 
@@ -66,6 +92,7 @@ ${w.fn('phNoise', `p: ${w.v2}`, w.f)} {
   ${val('v2', 'i', 'floor(p)')} ${val('v2', 'f', 'fract(p)')} ${val('v2', 's', 'f * f * (3.0 - 2.0 * f)')}
   return mix(mix(phHash(i), phHash(i + ${w.v2}(1.0, 0.0)), s.x), mix(phHash(i + ${w.v2}(0.0, 1.0)), phHash(i + ${w.v2}(1.0, 1.0)), s.x), s.y);
 }
+${road ? (wgsl ? AGE : glslOf(AGE)) : ''}
 `
   const read = (i: number) => `
   ${val('v2', `uvA${i}`, `${w.puv}.xy * ${w.u}phScale${i}.x`)}
@@ -85,9 +112,11 @@ ${w.fn('phNoise', `p: ${w.v2}`, w.f)} {
   phK = phK / max(phK.x + phK.y + phK.z, 0.0001);
   ${mut('v3', 'phRatio', 'r0 * phK.x + r1 * phK.y + r2 * phK.z')} ${val('v3', 'phDetail', 'n0 * phK.x + n1 * phK.y + n2 * phK.z')}`
   const lanes = `
+  ${val('f', 'phAged', `mix(phAge(${w.puv}.xy), phSlabs(${w.puv}.xy, ${w.puv}.z), step(${w.puv}.w, -0.5))`)}
   ${val('f', 'phSlab', `abs(fract(${w.puv}.z / 1.524 + 0.5) - 0.5) * 1.524`)}
   ${val('f', 'phSoft', `clamp(fwidth(${w.puv}.z), 0.002, 0.2)`)}
   if (${w.puv}.w < -0.5) {
+    phRatio = phRatio * phAged;
     phRatio = phRatio * (1.0 - 0.5 * (1.0 - smoothstep(0.007, 0.007 + phSoft, phSlab)) * clamp(0.012 / phSoft, 0.0, 1.0));
   }
   if (${w.puv}.w > 0.5) {
@@ -98,6 +127,7 @@ ${w.fn('phNoise', `p: ${w.v2}`, w.f)} {
     ${val('f', 'phPath', '1.0 - smoothstep(0.08, 0.52, phWheel + phWander)')}
     ${val('f', 'phOil', '1.0 - smoothstep(0.05, 0.62, abs(phA - phLane) + phWander)')}
     ${val('f', 'phGrit', 'smoothstep(phH - 0.75, phH - 0.05, phA + phDriftB * 0.3)')}
+    phRatio = phRatio * phAged;
     phRatio = phRatio * (1.0 - 0.07 * phPath * step(2.6, phH) - 0.05 * phOil * step(2.6, phH)) * mix(${w.v3}(1.0), ${w.v3}(1.2, 1.15, 1.04), phGrit * 0.6);
   }`
   const main = `
@@ -112,6 +142,8 @@ ${w.fn('phNoise', `p: ${w.v2}`, w.f)} {
   ${road ? lanes : ''}
   phRatio = phRatio * (1.0 + (phDriftB * 0.65 + phDriftA * 0.35 - 0.5) * ${w.u}phLook.x) * mix(1.0, phDetail.z, 0.85);
   ${wgsl ? 'baseColor = vec4f(baseColor.rgb * phRatio, baseColor.a);' : 'baseColor.rgb *= phRatio;'}
+  ${val('f', 'phChip', `smoothstep(1.02 - ${w.u}phLook.y * 0.62, 1.1 - ${w.u}phLook.y * 0.62, phNoise(${w.puv}.xy * 13.0) * 0.5 + phNoise(${w.puv}.xy * 37.0) * 0.35 + phDriftA * 0.3)`)}
+  ${wgsl ? 'baseColor = vec4f(mix(baseColor.rgb, vec3f(0.37, 0.37, 0.365), phChip * uniforms.phLook.z), baseColor.a);' : 'baseColor.rgb = mix(baseColor.rgb, vec3(0.37, 0.37, 0.365), phChip * phLook.z);'}
   normalW = normalize(normalW + ${w.v3}(phDetail.x, 0.0, phDetail.y));
 }
 `
@@ -145,7 +177,8 @@ export class SurfacePlugin extends MaterialPluginBase {
 
   /** `hardBind` runs even for frozen materials, so a scan that arrives late reaches them. */
   override hardBindForSubMesh(ubo: UniformBuffer): void {
-    ubo.updateFloat4('phLook', this.drift, 0, 0, 0)
+    const worn = this.layers[0].look.worn ?? 0
+    ubo.updateFloat4('phLook', this.drift, worn, worn ? 0.85 : 0, 0)
     this.layers.forEach(({ set, look }, i) => {
       ubo.updateFloat4(`phScale${i}`, 1 / (look.repeat ?? repeatOf(set.metres)), look.bump, look.contrast, 0)
       ubo.updateFloat4(`phMean${i}`, set.average[0], set.average[1], set.average[2], 1)

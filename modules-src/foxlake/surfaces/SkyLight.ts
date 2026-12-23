@@ -7,6 +7,17 @@ import type { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { LakeLight } from '../../rackreel/world/LakeShading'
 
 const AXES = ['x', 'y', 'z'] as const
+/** What sunlit pavement and the fronts across the street throw back onto a wall in the shade: warm, and strongest away from the sun. */
+const BOUNCE = { x: 0.62, y: 0.5, z: 0.3 }
+
+/** Adds the street's bounced light to the sky's, by how much day there is (0 to 1). */
+export function streetBounce(light: LakeLight, day: number): void {
+  for (const k of AXES) {
+    light.away[k] *= 1 + BOUNCE[k] * day
+    light.side[k] *= 1 + BOUNCE[k] * 0.8 * day
+    light.sun[k] *= 1 + BOUNCE[k] * 0.3 * day
+  }
+}
 
 /**
  * A smooth function of direction that equals the box straight up, straight down, toward the sun, away from it and across.

@@ -57,8 +57,13 @@ const GLSL_MAIN = `
     pwDetail.xy -= (pwLean.xy - 0.5) * pwLook.w;
   }
 #endif
-  surfaceAlbedo *= mix(vec3(1.0), pwColor / pwMean.rgb, pwLook.z) * mix(1.0, pwDetail.a, 0.8);
+  // Pale walls are painted: one even coat, with only the joints and dents showing through.
+  float pwCoat = smoothstep(0.5, 0.74, min(surfaceAlbedo.r, min(surfaceAlbedo.g, surfaceAlbedo.b)));
+  vec3 pwOver = pwColor / pwMean.rgb;
+  pwOver = mix(pwOver, vec3(mix(1.0, dot(pwOver, vec3(0.333)), 0.35)), pwCoat);
+  surfaceAlbedo *= mix(vec3(1.0), pwOver, pwLook.z) * mix(1.0, pwDetail.a, 0.8);
   surfaceAlbedo *= 0.93 + 0.14 * pwNoise(vPositionW * vec3(0.55, 0.32, 0.55));
+  surfaceAlbedo *= 0.94 + 0.1 * pwNoise(vPositionW * vec3(6.1, 0.42, 6.1));
   #if defined(BUMP) && !defined(PHOTO_ROCK)
     vec2 pwN = (pwDetail.xy * 2.0 - 1.0) * vec2(1.0, -1.0);
     normalW = perturbNormalBase(TBN, normalize(vec3(pwN, sqrt(max(0.05, 1.0 - dot(pwN, pwN))))), pwLook.y);
@@ -109,8 +114,12 @@ const WGSL_MAIN = `
     pwDetail = vec4f(pwDetail.xy - (pwLean.xy - 0.5) * uniforms.pwLook.w, pwDetail.zw);
   }
 #endif
-  surfaceAlbedo = surfaceAlbedo * mix(vec3f(1.0), pwColor / uniforms.pwMean.rgb, uniforms.pwLook.z) * mix(1.0, pwDetail.a, 0.8);
+  let pwCoat = smoothstep(0.5, 0.74, min(surfaceAlbedo.r, min(surfaceAlbedo.g, surfaceAlbedo.b)));
+  var pwOver = pwColor / uniforms.pwMean.rgb;
+  pwOver = mix(pwOver, vec3f(mix(1.0, dot(pwOver, vec3f(0.333)), 0.35)), pwCoat);
+  surfaceAlbedo = surfaceAlbedo * mix(vec3f(1.0), pwOver, uniforms.pwLook.z) * mix(1.0, pwDetail.a, 0.8);
   surfaceAlbedo = surfaceAlbedo * (0.93 + 0.14 * pwNoise(fragmentInputs.vPositionW * vec3f(0.55, 0.32, 0.55)));
+  surfaceAlbedo = surfaceAlbedo * (0.94 + 0.1 * pwNoise(fragmentInputs.vPositionW * vec3f(6.1, 0.42, 6.1)));
   #if defined(BUMP) && !defined(PHOTO_ROCK)
     let pwN = (pwDetail.xy * 2.0 - 1.0) * vec2f(1.0, -1.0);
     normalW = perturbNormalBase(TBN, normalize(vec3f(pwN, sqrt(max(0.05, 1.0 - dot(pwN, pwN))))), uniforms.pwLook.y);

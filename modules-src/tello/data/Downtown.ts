@@ -338,7 +338,7 @@ export const WEST_MONTELLO_DRIVE_FRONTS: readonly KnownFront[] = [
     at: [66.0, -13.7],
     street: 'West Montello Street',
     note: 'The Montello Candy Store: grey-painted brick with two arched windows, a brown bracketed cornice, a red-brown shingled awning over a slate shop front',
-    style: { wall: 0x878c8f, upper: 'brick', ground: 'glass', groundColor: 0x3b4d57, trim: 0x5e4334, hoods: 'arch', hoodColor: 0x7a7f82, cornice: 'brackets', windows: 2, windowWidth: 1.1, awning: { kind: 'mansard', color: 0x8a4a3a }, doors: [0.84], stairDoor: 'none', sign: { text: 'The Montello Candy Store', board: 0xf3e9d2, ink: 0x6a1f1a } },
+    style: { wall: 0xa0a5a8, upper: 'brick', ground: 'glass', groundColor: 0x3b4d57, trim: 0x5e4334, hoods: 'arch', hoodColor: 0x7a7f82, cornice: 'brackets', windows: 2, windowWidth: 1.1, awning: { kind: 'mansard', color: 0x8a4a3a }, doors: [0.84], stairDoor: 'none', sign: { text: 'The Montello Candy Store', board: 0xf3e9d2, ink: 0x6a1f1a } },
   },
   {
     at: [56.4, -10.0],
