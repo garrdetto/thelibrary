@@ -79,6 +79,7 @@ const NET_HZ = 15
 /** Camera near plane (metres) on foot (the rod and rifle are held close) and at the wheel. */
 const NEAR_ON_FOOT = 0.08
 const NEAR_DRIVING = 0.4
+const NEAR_WEBGL = 0.2
 /** Rack & Reel's cabin lights, in the sealed lake country. */
 const SEALED_LIGHTS = ['cabin-lamp', 'cabin-stove']
 /** Truck Simulator's driving and rig keys, which belong to the truck while you sit in its cab. */
@@ -285,14 +286,12 @@ export class FoxLakeTown implements GameExtension {
     if (!host) return
     const d = DETAIL[this.level]
     host.ctx.resolution.setCap(d.lines)
-    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned)
+    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned, () => this.townReady && this.surfaces?.settled !== false)
     this.supersample.set(d.supersample ? d.lines : 0)
     this.surfaces?.setTier(d.surfaces, d.anisotropy)
     this.culler.setReach(d.cullReach)
     this.montello.setReach(d.cullReach, d.treeOut, d.horizon)
     host.ctx.camera.maxZ = d.horizon + 800
-    // WebGL's depth buffer has no precision to spare for the first centimetres: distant windows sink into their walls.
-    if (host.ctx.backend !== 'webgpu') host.ctx.camera.minZ = 0.1
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)
     host.setScanDetail(d.scans)
@@ -610,7 +609,9 @@ export class FoxLakeTown implements GameExtension {
     this.culler.update(dt, this.host.ctx.camera.globalPosition)
     // The near plane sets how finely the depth buffer splits distance: pushed out while driving (nothing is that close to
     // the chase camera) so walls, trim and windows far down the street don't flicker against each other.
-    this.host.ctx.camera.minZ = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
+    // WebGL's depth buffer has no precision to spare for the first centimetres: distant windows sink into their walls.
+    const near = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
+    this.host.ctx.camera.minZ = this.host.ctx.backend === 'webgpu' ? near : Math.max(near, NEAR_WEBGL)
     if (this.casinoMounted) this.casino.update(dt)
     this.map?.update(dt)
     this.montello.update(dt, this.host.playing ? undefined : this.waitingFocus ?? undefined)

@@ -23,6 +23,7 @@ import { junctionFills } from './JunctionShapes'
 import { isPhotographed, layByMetres, surfaceMaterial, type SurfaceSpec } from './Surfaces'
 import { triangulate } from './Poly'
 import { stationsOf, type Station } from './Stations'
+import { reachPavement } from './WalkEnds'
 export { stationsOf, type Station } from './Stations'
 
 export const CELL = 512
@@ -137,6 +138,8 @@ const LAWN_SLOPE = 1.5
 /** A sidewalk's height over the ground at the foot of its ramp (a finger over a driveway's asphalt), and the ramp's length. */
 const WALK_LOW = 0.055
 const WALK_RAMP = 1.6
+/** A sidewalk's end laps this far over the pavement it meets, so an angled crossing leaves no gap. */
+const WALK_LAP = 0.35
 
 /** Whether another sidewalk passes through or ends at a sidewalk's end. */
 function walkJoins(land: TelloLand, road: RoadData, x: number, z: number): boolean {
@@ -173,18 +176,19 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
     const road = land.doc.roads[roadIndex]
     const prof = profiles.get(road)
     const town = !!prof || isMainLeg(road)
-    const stations = stationsOf(road, prof, town)
+    let stations = stationsOf(road, prof, town)
     if (road.k <= 3) lapEnds(stations)
-    const n = stations.length
     const halfAt = (i: number) => (prof ? prof.half[i] : road.w / 2)
     const kind: RoadKind = town ? 1 : road.k
     const lift = LIFT[road.k] + (roadIndex % LAYERS) * LAYER_GAP
     const walk = road.k >= 4
     // A station is left out where the ribbon would run into a wall, or (a walk or trail) across a street.
-    const drop = stations.map((st) => {
+    let drop = stations.map((st) => {
       if (road.k >= 2 && insideBuilding(land, st.x, st.z) > 0.3) return true
       return walk && (pavement.inside(st.x, st.z) > -0.15 || onLot(land, st.x, st.z))
     })
+    if (road.k === 4) ({ stations, drop } = reachPavement(stations, drop, (x, z) => pavement.inside(x, z) > WALK_LAP || onLot(land, x, z)))
+    const n = stations.length
     // A sidewalk ramps down where it ends or a street breaks it, unless another walk carries on from there.
     const ends: number[] = []
     if (road.k === 4) {
@@ -303,7 +307,13 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
         if (!land.seen(st.x, st.z, ROAD_SEEN)) continue
         if (pavement.inside(st.x, st.z) > -r - 0.1 || insideBuilding(land, st.x, st.z) > -r) continue
         const b = batchOf(batches, `${road.k}|${Math.floor(st.x / CELL)},${Math.floor(st.z / CELL)}`)
-        roundCap(b, land, h, st.x, st.z, r, liftAt(st.along) - 0.0005)
+        const top = liftAt(st.along) - 0.0005
+        roundCap(b, land, h, st.x, st.z, r, top)
+        // Two crossed squares stand for the round end, so turf keeps clear of it.
+        if (floor && road.k === 4) for (const turn of [0, Math.PI / 4]) {
+          const corner = (k: number): [number, number] => [st.x + Math.cos(turn + (k * Math.PI) / 2) * r, st.z + Math.sin(turn + (k * Math.PI) / 2) * r]
+          floor.quad([corner(0), corner(1), corner(2), corner(3)], [top, top, top, top])
+        }
       }
     }
   }

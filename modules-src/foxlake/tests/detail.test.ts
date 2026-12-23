@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LEAST_LINES, nextLines } from '../core/Supersample'
+import { nextLines, LEAST_LINES, SLOW_SAMPLES } from '../core/Supersample'
 import { sizeOf, sourceOf, type PhotoKey } from '../surfaces/PhotoSurfaces'
 import { DEFAULT_DETAIL, DETAIL, loadDetail } from '../core/Detail'
 
@@ -44,4 +44,11 @@ test('every photographed surface has a 4096-pixel scan, and a missing size falls
   for (const key of keys) assert.equal(sizeOf(sourceOf(key), 4096), 4096, key)
   const file = { albedo: '', detail: '' }
   assert.equal(sizeOf({ metres: 1, average: [1, 1, 1], tiers: { 1024: file, 2048: file } }, 4096), 2048)
+})
+
+test('4K shrinks only after a run of slow samples, and climbs back once frames are quick', () => {
+  assert.equal(nextLines(2160, 2160, 15, 1), 2160)
+  assert.ok(nextLines(2160, 2160, 15, SLOW_SAMPLES) < 2160)
+  assert.ok(nextLines(1500, 2160, 45, 0) > 1500)
+  assert.equal(nextLines(1500, 2160, 34, 0), 1500)
 })

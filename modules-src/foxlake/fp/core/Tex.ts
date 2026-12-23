@@ -341,6 +341,11 @@ interface Surface { painted: GlossOnly; map: RawTexture; normal: RawTexture; rec
 
 interface DirtyFlag { _blockDirtyMechanism: boolean }
 
+/** The outside walls that windows, frames and signs are laid on. */
+const WALLS = new Set(['h-siding', 'h-brick', 'h-boards', 't-metal-wall', 'tello-stucco', 'tello-stone', 'tello-logs']);
+/** How brightly a lit window glows at full night: a room behind glass, not a lamp. */
+export const LIT_WINDOW = 0.42;
+
 /**
  * A plain PBR material with the town's defaults (opaque, metallic-roughness, image processing in post).
  *
@@ -416,6 +421,8 @@ export class Mats {
   /** Materials whose emissive follows night (windows, lamp bulbs). */
   readonly nightGlow: { m: PBRMaterial; k: number }[] = [];
   private lastNight = -1;
+  /** How many glowing materials have had their night glow set. */
+  private lit = 0;
 
   constructor(readonly scene: Scene) {}
 
@@ -464,6 +471,7 @@ export class Mats {
     const m = pbr(name, this.scene);
     this.paintOnto(m, name, kind as string, o);
     this.tint(m, o);
+    this.setBack(m, name);
     this.mats.set(name, m);
     return m;
   }
@@ -485,8 +493,16 @@ export class Mats {
       this.paintOnto(m, name, kind, o);
     });
     this.tint(m, o);
+    this.setBack(m, name);
     this.mats.set(name, m);
     return m;
+  }
+
+  /** WebGL can't tell a window from the wall a centimetre behind it across the street, so there the walls stand back a touch. */
+  private setBack(m: PBRMaterial, name: string) {
+    if (this.scene.getEngine().isWebGPU || !WALLS.has(name)) return;
+    m.zOffset = 1;
+    m.zOffsetUnits = 10;
   }
 
   private paintOnto(m: PBRMaterial, name: string, kind: string, o: MatOpts) {
@@ -513,6 +529,7 @@ export class Mats {
     m.metallic = o.metal ?? 0;
     m.roughness = ruledRoughness(o.gloss ?? 0.35, o.keepGloss);
     this.tint(m, o);
+    this.setBack(m, name);
     this.mats.set(name, m);
     return m;
   }
@@ -544,7 +561,7 @@ export class Mats {
     m.emissiveTexture = tile(f.glow); m.emissiveColor = new Color3(1, 0.65, 0.3); m.emissiveIntensity = 0;
     m.transparencyMode = PBRMaterial.PBRMATERIAL_OPAQUE;
     this.mats.set(name, m);
-    this.nightGlow.push({ m, k: 1.6 });
+    this.nightGlow.push({ m, k: LIT_WINDOW });
     return m;
   }
 
@@ -579,8 +596,10 @@ export class Mats {
   }
 
   setNight(night: number) {
-    if (Math.abs(night - this.lastNight) < 0.005) return;
+    // The town's lamps and windows are made while it builds, after the first call: they still need tonight's glow.
+    if (Math.abs(night - this.lastNight) < 0.005 && this.nightGlow.length === this.lit) return;
     this.lastNight = night;
+    this.lit = this.nightGlow.length;
     // The glow is a uniform, read every frame: setting the field directly skips Babylon's look through every mesh in the
     // scene for each glowing material, which ran every few frames through dusk and dawn. Leaving or reaching zero still
     // goes through the setter, so the shaders re-check once.

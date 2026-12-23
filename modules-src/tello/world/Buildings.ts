@@ -15,7 +15,7 @@
 import type { Material } from '@babylonjs/core/Materials/material'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ChunkedBuilders, hexRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
-import type { Mats } from '../../foxlake/fp/core/Tex'
+import { LIT_WINDOW, type Mats } from '../../foxlake/fp/core/Tex'
 import type { StaticSink } from './Sink'
 import { ROOF, type BuildingData } from '../data/MapData'
 import type { TelloLand } from '../region'
@@ -146,7 +146,7 @@ export async function buildBuildings(root: TransformNode, mats: Mats, physics: S
     civic: mats.facade('brick'),
     post: mats.plain('t-post', { color: 0xe6e6e2, gloss: 0.45 }),
   }
-  if (!mats.nightGlow.some((g) => g.m === M.lit)) mats.nightGlow.push({ m: M.lit, k: 1.7 })
+  if (!mats.nightGlow.some((g) => g.m === M.lit)) mats.nightGlow.push({ m: M.lit, k: LIT_WINDOW })
   let colliders = 0
   const houseKit = await ModelKit.loadOnce(root.getScene(), KIT_URL.house)
   const blocked = blockedBuildings(land)

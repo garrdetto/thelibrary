@@ -8,13 +8,15 @@ import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 const SAMPLE_MS = 500
 const SETTLE_MS = 3000
 const LOW_FPS = 28
-const HIGH_FPS = 50
+const HIGH_FPS = 40
+/** Slow samples in a row before the picture shrinks: a hitch while the town streams in is not a slow graphics card. */
+export const SLOW_SAMPLES = 6
 const STEP = 1.12
 export const LEAST_LINES = 1080
 
-/** The lines to draw after a frame-rate sample. */
-export function nextLines(lines: number, target: number, fps: number): number {
-  if (fps < LOW_FPS) return Math.max(Math.min(LEAST_LINES, target), lines / STEP)
+/** The lines to draw after a frame-rate sample; `slow` counts the slow samples in a row up to this one. */
+export function nextLines(lines: number, target: number, fps: number, slow = SLOW_SAMPLES): number {
+  if (fps < LOW_FPS) return slow < SLOW_SAMPLES ? lines : Math.max(Math.min(LEAST_LINES, target), lines / STEP)
   if (fps > HIGH_FPS) return Math.min(target, lines * STEP)
   return lines
 }
@@ -24,8 +26,9 @@ export class Supersample {
   private lines = 0
   private sampled = 0
   private changed = 0
+  private slow = 0
 
-  constructor(private readonly engine: AbstractEngine, private readonly canvas: HTMLCanvasElement, private readonly pinned: boolean) {
+  constructor(private readonly engine: AbstractEngine, private readonly canvas: HTMLCanvasElement, private readonly pinned: boolean, private readonly ready: () => boolean = () => true) {
     // A new size waits for the start of a frame: changed in the middle of one, WebGPU drops that frame's work.
     engine.onBeginFrameObservable.add(() => this.apply())
   }
@@ -47,9 +50,14 @@ export class Supersample {
     const now = performance.now()
     if (now - this.sampled > SAMPLE_MS) {
       this.sampled = now
-      if (now - this.changed > SETTLE_MS && document.visibilityState === 'visible') {
-        const next = nextLines(this.lines, this.target, this.engine.getFps())
+      // While the town is being built the frame rate says nothing about the graphics card.
+      if (!this.ready()) this.changed = now
+      else if (now - this.changed > SETTLE_MS && document.visibilityState === 'visible') {
+        const fps = this.engine.getFps()
+        this.slow = fps < LOW_FPS ? this.slow + 1 : 0
+        const next = nextLines(this.lines, this.target, fps, this.slow)
         if (next !== this.lines) {
+          this.slow = 0
           this.lines = next
           this.changed = now
         }

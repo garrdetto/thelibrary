@@ -26,10 +26,11 @@ export interface SurfaceSpec {
 /**
  * How far a surface is pulled toward the eye so it wins over what it lies on. The pull grows with distance and slant, so
  * a big one shows roads through curbs and walls in front of them; a reversed depth buffer tells layers a millimetre
- * apart and needs hardly any.
+ * apart and needs hardly any. WebGL gets no finer depth from reversing it, so there the full pull stays.
  */
 export function layerPull(scene: Scene, offset: number): number {
-  return scene.getEngine().useReverseDepthBuffer ? offset * 0.04 : offset
+  const engine = scene.getEngine()
+  return engine.useReverseDepthBuffer && engine.isWebGPU ? offset * 0.04 : offset
 }
 
 export function surfaceMaterial(scene: Scene, name: string, spec: SurfaceSpec): StandardMaterial {
