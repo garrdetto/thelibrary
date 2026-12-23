@@ -78,6 +78,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'elmstead-village', name: 'Elmstead', kind: 'village', x: -60000, z: 70000, radius: 600, heading: 120, seed: 10818 },
   { id: 'pellow-village', name: 'Pellow', kind: 'village', x: -90000, z: 0, radius: 600, heading: 20, seed: 10919 },
   { id: 'ashcombe-village', name: 'Ashcombe', kind: 'village', x: -30000, z: 60000, radius: 600, heading: 170, seed: 11020 },
+  { id: 'avern-city', name: 'Avern', kind: 'city', x: -41000, z: 14000, radius: 2000, heading: 150, seed: 11121 },
+  { id: 'lakemere-town', name: 'Lakemere', kind: 'town', x: 17000, z: 56000, radius: 1300, heading: 75, seed: 11222 },
+  { id: 'brackwater-town', name: 'Brackwater', kind: 'town', x: 8200, z: 77200, radius: 1200, heading: 10, seed: 11323 },
 ]
 
 const BLOCK = 110

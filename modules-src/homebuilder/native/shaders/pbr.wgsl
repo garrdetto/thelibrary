@@ -12,6 +12,13 @@ const WATER_ABSORB: vec3f = vec3f(0.45, 0.075, 0.045);
 const WATER_SCATTER: vec3f = vec3f(0.006, 0.03, 0.036);
 const WATER_IOR: f32 = 1.333;
 
+const FLAG_GHOST: u32 = 16u;
+
+/** Placement previews draw half see-through; everything else is opaque. */
+fn coverage(in: VertexOut) -> f32 {
+  return select(1.0, 0.5, (in.flags & FLAG_GHOST) != 0u);
+}
+
 struct VertexIn {
   @location(0) position: vec3f,
   @location(1) normal: vec3f,
@@ -392,7 +399,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @location
   let dxMetres = dpdx(uvMetres);
   let dyMetres = dpdy(uvMetres);
   let surface = surfaceAt(in, material, basis, uvMetres, dxMetres, dyMetres, v);
-  return vec4f(groundOverlay(in, shade(in, material, geometric, surface, v)), 1.0);
+  return vec4f(groundOverlay(in, shade(in, material, geometric, surface, v)), coverage(in));
 }
 
 @fragment
@@ -406,7 +413,7 @@ fn fs_model(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> @locatio
   if (cutAway(material, in.uv, dx, dy)) { discard; }
   let v = normalize(frame.cameraPos.xyz - in.world);
   let surface = modelSurface(material, basis, in.uv, dx, dy);
-  return vec4f(shade(in, material, geometric, surface, v), 1.0);
+  return vec4f(shade(in, material, geometric, surface, v), coverage(in));
 }
 
 /** Deck lamps: small warm point lights with a smooth cut-off at their range (no shadows). */

@@ -22,6 +22,7 @@ enum class CommandType : uint16_t {
   Grade = 21,
   SetLawn = 22,
   SetGroundOverlay = 23,
+  SetGhost = 24,
   ShowLab = 30,
 };
 
@@ -91,6 +92,10 @@ struct ObjectRecord {
 };
 
 static_assert(sizeof(ObjectRecord) == 96);
+
+// CreateObject and UpdateObject may follow the record with a traced deck's outline: u32 count, then count × (f32 u, f32 w).
+// ObjectState events always carry it (count 0 for none) between the record and the name.
+constexpr uint32_t kMaxOutlineWire = 64;
 
 struct SetViewCommand {
   uint32_t view;
@@ -201,7 +206,7 @@ struct FrameStatsEvent {
 
 constexpr uint32_t kInputBlockBytes = 256;
 constexpr uint32_t kQueryBlockBytes = 256;
-constexpr uint32_t kProtocolVersion = 10;
+constexpr uint32_t kProtocolVersion = 12;
 constexpr uint32_t kCommandBytes = 64 * 1024;
 constexpr uint32_t kEventBytes = 64 * 1024;
 

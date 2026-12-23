@@ -246,6 +246,15 @@ function buildChunk(scene: Scene, land: TelloLand, material: StandardMaterial, c
   const used = indices.slice(0, t)
   const normals = new Float32Array(positions.length)
   VertexData.ComputeNormals(positions, used, normals, { useRightHandedSystem: false })
+  // The town frame turns z, so this winding gives downward normals: turn them up (as Roads.ts does), or the sun never
+  // lights the ground and nothing casts a shadow on it.
+  for (let i = 1; i < normals.length; i += 3) {
+    if (normals[i] < 0) {
+      normals[i - 1] = -normals[i - 1]
+      normals[i] = -normals[i]
+      normals[i + 1] = -normals[i + 1]
+    }
+  }
   const data = new VertexData()
   data.positions = positions
   data.indices = used

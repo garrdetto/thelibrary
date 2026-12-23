@@ -370,6 +370,20 @@ export function slope(roof: MeshBuilder, under: MeshBuilder, pts: V3[], toward: 
   facing(under, pts.map((p): V3 => [p[0], p[1] - 0.08, p[2]]), [-toward[0], -toward[1], -toward[2]], uv, TRIM)
 }
 
+/** Height of the fascia board along an eave and the rake board up a gable edge, metres. */
+export const FASCIA = 0.2
+const RAKE = 0.16
+
+/**
+ * A trim board hanging from a roof edge: the quad from `a` to `c` (the edge, slightly raised to cover the roof sheet's
+ * thickness) down by `height`, facing `toward`. It closes the open edge between the roof and its painted underside.
+ */
+export function edgeBoard(b: MeshBuilder, a: V3, c: V3, height: number, toward: V3): void {
+  const top = 0.03
+  const run = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])
+  facing(b, [[a[0], a[1] + top, a[2]], [c[0], c[1] + top, c[2]], [c[0], c[1] + top - height, c[2]], [a[0], a[1] + top - height, a[2]]], toward, [[0, 0], [run, 0], [run, height], [0, height]], TRIM)
+}
+
 /** A gable roof over one rectangle: the ridge along its first axis or its second, eave and ridge at their measured heights. */
 function gable(roof: MeshBuilder, wall: MeshBuilder, under: MeshBuilder, r: Roof, alongFirst: boolean, eave: number, ridge: number, over: number, tone: RGB, wallColor: RGB): void {
   const L = alongFirst ? r.hx : r.hz
@@ -380,9 +394,11 @@ function gable(roof: MeshBuilder, wall: MeshBuilder, under: MeshBuilder, r: Roof
   for (const side of [-1, 1]) {
     const out = p(0, side, 0)
     slope(roof, under, [p(-L - over, side * (W + over), low), p(L + over, side * (W + over), low), p(L + over, 0, ridge), p(-L - over, 0, ridge)], [out[0] - r.cx, 1.5, out[2] - r.cz], tone)
+    edgeBoard(under, p(-L - over, side * (W + over), low), p(L + over, side * (W + over), low), FASCIA, [out[0] - r.cx, 0, out[2] - r.cz])
   }
   for (const end of [-1, 1]) {
     const out = p(end, 0, 0)
+    for (const side of [-1, 1]) edgeBoard(under, p(end * (L + over), side * (W + over), low), p(end * (L + over), 0, ridge), RAKE, [out[0] - r.cx, 0, out[2] - r.cz])
     facing(wall, [p(end * L, -W, eave), p(end * L, W, eave), p(end * L, 0, ridge - 0.02)], [out[0] - r.cx, 0, out[2] - r.cz], [[0, 0], [2 * W, 0], [W, ridge - eave]], wallColor)
   }
 }
@@ -399,10 +415,12 @@ function hip(roof: MeshBuilder, under: MeshBuilder, r: Roof, eave: number, ridge
   for (const side of [-1, 1]) {
     const out = p(0, side, 0)
     slope(roof, under, [p(-L - over, side * (W + over), low), p(L + over, side * (W + over), low), p(k, 0, ridge), p(-k, 0, ridge)], [out[0] - r.cx, 1.5, out[2] - r.cz], tone)
+    edgeBoard(under, p(-L - over, side * (W + over), low), p(L + over, side * (W + over), low), FASCIA, [out[0] - r.cx, 0, out[2] - r.cz])
   }
   for (const end of [-1, 1]) {
     const out = p(end, 0, 0)
     slope(roof, under, [p(end * (L + over), -(W + over), low), p(end * (L + over), W + over, low), p(end * k, 0, ridge)], [out[0] - r.cx, 1.5, out[2] - r.cz], tone)
+    edgeBoard(under, p(end * (L + over), -(W + over), low), p(end * (L + over), W + over, low), FASCIA, [out[0] - r.cx, 0, out[2] - r.cz])
   }
 }
 

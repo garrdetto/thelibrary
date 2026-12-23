@@ -156,7 +156,7 @@ void Scene::applyObject(entt::entity entity, const doc::Object& object) {
   transform.scale = object.size;
   MeshRenderer& renderer = registry_.get<MeshRenderer>(entity);
   renderer.material = finishBase_ + std::min(object.finish, doc::finishCount() - 1);
-  renderer.flags = object.id == selected_ ? RenderHighlight : 0;
+  renderer.flags = flagsFor(object.id);
 }
 
 void Scene::removeItem(doc::ObjectId id) {
@@ -211,7 +211,7 @@ void Scene::setItemFlags(doc::ObjectId id) {
   if (it == items_.end()) return;
   for (const entt::entity entity : it->second.parts) {
     MeshRenderer& renderer = registry_.get<MeshRenderer>(entity);
-    renderer.flags = id == selected_ ? RenderHighlight : 0;
+    renderer.flags = flagsFor(id);
   }
 }
 
@@ -320,7 +320,7 @@ void Scene::applyArchHighlight() {
     const uint32_t surface = arch_.parts[i].surface;
     const uint32_t base = surface == static_cast<uint32_t>(pool::Surface::Water) ? RenderWater
       : surface == static_cast<uint32_t>(pool::Surface::Underwater) ? RenderUnderwater : 0u;
-    renderer.flags = base | (owner != doc::kNoObject && owner == selected_ ? RenderHighlight : 0u);
+    renderer.flags = base | flagsFor(owner);
   }
 }
 
@@ -403,15 +403,30 @@ void Scene::updateVisibility() {
   }
 }
 
+uint32_t Scene::flagsFor(doc::ObjectId id) const {
+  if (id == doc::kNoObject) return 0;
+  return (id == selected_ ? RenderHighlight : 0u) | (id == ghost_ ? RenderGhost : 0u);
+}
+
+void Scene::applyFlags() {
+  for (auto& [id, entity] : objects_) registry_.get<MeshRenderer>(entity).flags = flagsFor(id);
+  for (auto& [itemId, state] : items_) setItemFlags(itemId);
+  applyArchHighlight();
+}
+
 void Scene::setSelected(doc::ObjectId id) {
-  if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags &= ~RenderHighlight;
-  const bool changed = selected_ != id;
-  selected_ = id;
-  if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags |= RenderHighlight;
-  if (changed) {
-    for (auto& [itemId, state] : items_) setItemFlags(itemId);
-    applyArchHighlight();
+  if (selected_ == id) {
+    if (auto it = objects_.find(selected_); it != objects_.end()) registry_.get<MeshRenderer>(it->second).flags = flagsFor(id);
+    return;
   }
+  selected_ = id;
+  applyFlags();
+}
+
+void Scene::setGhost(doc::ObjectId id) {
+  if (ghost_ == id) return;
+  ghost_ = id;
+  applyFlags();
 }
 
 uint32_t Scene::addMaterial(const Material& material) {

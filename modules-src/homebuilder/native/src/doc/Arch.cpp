@@ -328,11 +328,117 @@ void buildDoor(const OpeningFrame& o, const Object& door, float L0, float L1, fl
       o.box(black, {mid - 0.02f, B + 0.85f, std::min(ext * t, ext * (t + 0.06f))}, {mid + 0.02f, B + 1.25f, std::max(ext * t, ext * (t + 0.06f))});
       break;
     }
+    case doc::DoorStyle::Craftsman: {
+      // Three upright lites over a dentil shelf, then three tall flat panels.
+      o.box(leaf, {L0, B, -t}, {L1, T, t});
+      const float g0 = T - std::max(0.35f, height * 0.26f);
+      const float m = 0.1f;
+      o.box(f.glass, {L0 + m, g0, -t - 0.002f}, {L1 - m, T - m, t + 0.002f});
+      o.muntins(leaf, L0 + m, L1 - m, g0, T - m, 3, 1, 0.0f, 0.03f);
+      o.frame(leaf, L0 + m - 0.02f, L1 - m + 0.02f, g0 - 0.02f, T - m + 0.02f, 0.02f, -t - 0.01f, t + 0.01f);
+      const float shelf = g0 - 0.05f;
+      o.box(leaf, {L0 + 0.04f, shelf - 0.04f, -t - 0.025f}, {L1 - 0.04f, shelf, t + 0.025f});
+      const int dentils = countFor(width - 0.12f, 0.06f, 6);
+      for (int i = 0; i < dentils; ++i) {
+        const float u = L0 + 0.06f + (width - 0.12f) * (static_cast<float>(i) + 0.25f) / static_cast<float>(dentils);
+        o.box(leaf, {u, shelf - 0.075f, -t - 0.015f}, {u + (width - 0.12f) * 0.5f / static_cast<float>(dentils), shelf - 0.04f, t + 0.015f});
+      }
+      const float pw = (width - 4.0f * m) / 3.0f;
+      for (int i = 0; i < 3; ++i) {
+        const float u = L0 + m + static_cast<float>(i) * (pw + m);
+        o.panel(leaf, u, u + pw, B + 0.2f, shelf - 0.15f, t, 0.006f);
+      }
+      knob(L1 - 0.1f);
+      break;
+    }
+    case doc::DoorStyle::Shaker: {
+      // Five flat panels stacked between wide stiles.
+      o.box(leaf, {L0, B, -t}, {L1, T, t});
+      const float m = 0.11f;
+      const float ph = (height - 6.0f * m * 0.8f) / 5.0f;
+      for (int r = 0; r < 5; ++r) {
+        const float y = B + m * 0.8f + static_cast<float>(r) * (ph + m * 0.8f);
+        o.panel(leaf, L0 + m, L1 - m, y, y + ph, t, 0.005f);
+      }
+      knob(L1 - 0.1f);
+      break;
+    }
+    case doc::DoorStyle::Sidelights: {
+      // An entry door between two tall glass sidelights, each framed and split by a mullion.
+      const float side = std::clamp(width * 0.2f, 0.18f, 0.4f);
+      const float d0 = L0 + side + 0.05f;
+      const float d1 = L1 - side - 0.05f;
+      for (const float u : {d0 - 0.05f, d1}) o.box(f.trim, {u, B, -0.04f}, {u + 0.05f, T, 0.04f});
+      for (const float u0 : {L0, d1 + 0.05f}) {
+        const float u1 = u0 + side;
+        o.frame(leaf, u0, u1, B, T, 0.06f, -t, t, 0.25f);
+        o.glass(u0 + 0.06f, u1 - 0.06f, B + 0.25f, T - 0.06f, 0.0f);
+        o.muntins(leaf, u0 + 0.06f, u1 - 0.06f, B + 0.25f, T - 0.06f, 1, countFor(height - 0.31f, 0.45f, 3), 0.0f);
+      }
+      o.box(leaf, {d0, B, -t}, {d1, T, t});
+      const float m = 0.1f;
+      const float cw = (d1 - d0 - 3.0f * m) * 0.5f;
+      const float avail = height - 3.0f * m;
+      o.panel(leaf, d0 + m, d0 + m + cw, B + m, B + m + avail * 0.62f, t);
+      o.panel(leaf, d1 - m - cw, d1 - m, B + m, B + m + avail * 0.62f, t);
+      o.panel(leaf, d0 + m, d1 - m, T - m - avail * 0.38f, T - m, t);
+      if (d1 - 0.1f > d0 + 0.02f) o.handle(d1 - 0.1f, B + 0.95f);
+      break;
+    }
+    case doc::DoorStyle::Bifold: {
+      // Four narrow folding leaves, two each side, each with two raised panels and a small knob where the pairs meet.
+      const float lw = width / 4.0f;
+      for (int i = 0; i < 4; ++i) {
+        const float u0 = L0 + lw * static_cast<float>(i) + 0.003f;
+        const float u1 = L0 + lw * static_cast<float>(i + 1) - 0.003f;
+        o.box(leaf, {u0, B, -0.018f}, {u1, T, 0.018f});
+        const float m = std::min(0.07f, lw * 0.2f);
+        o.panel(leaf, u0 + m, u1 - m, B + m, B + height * 0.42f, 0.018f, 0.006f);
+        o.panel(leaf, u0 + m, u1 - m, B + height * 0.42f + m, T - m, 0.018f, 0.006f);
+      }
+      o.box(f.metal, {L0 + lw * 2.0f - 0.06f, B + 0.95f, -0.05f}, {L0 + lw * 2.0f - 0.03f, B + 0.98f, 0.05f});
+      o.box(f.metal, {L0 + lw * 2.0f + 0.03f, B + 0.95f, -0.05f}, {L0 + lw * 2.0f + 0.06f, B + 0.98f, 0.05f});
+      o.box(f.metal, {L0, T - 0.02f, -0.03f}, {L1, T, 0.03f});
+      break;
+    }
+    case doc::DoorStyle::ModernSlot: {
+      // A flush slab with a narrow upright glass slot by the hinges and a tall bar pull.
+      o.box(leaf, {L0, B, -t}, {L1, T, t});
+      const float s0 = L0 + std::min(0.14f, width * 0.15f);
+      const float s1 = s0 + std::min(0.13f, width * 0.15f);
+      o.box(f.glass, {s0, B + 0.22f, -t - 0.002f}, {s1, T - 0.22f, t + 0.002f});
+      const uint32_t black = doc::defaultFinish("metal-black");
+      const float pu = L1 - 0.11f;
+      o.box(black, {pu, B + 0.6f, -0.07f}, {pu + 0.025f, B + 1.5f, -0.05f});
+      o.box(black, {pu, B + 0.6f, 0.05f}, {pu + 0.025f, B + 1.5f, 0.07f});
+      for (const float y : {B + 0.65f, B + 1.45f}) o.box(black, {pu + 0.005f, y, -0.05f}, {pu + 0.02f, y + 0.02f, 0.05f});
+      break;
+    }
+    case doc::DoorStyle::Louvered: {
+      // Stiles and rails around two fields of slanted slats, as on closet and shutter doors.
+      o.frame(leaf, L0, L1, B, T, 0.09f, -t, t, 0.18f);
+      const float mid0 = B + height * 0.45f;
+      o.box(leaf, {L0 + 0.09f, mid0, -t}, {L1 - 0.09f, mid0 + 0.1f, t});
+      for (const auto& [y0, y1] : {std::pair{B + 0.18f, mid0}, std::pair{mid0 + 0.1f, T - 0.09f}}) {
+        const int slats = countFor(y1 - y0, 0.04f, 4);
+        const float sh = (y1 - y0) / static_cast<float>(slats);
+        for (int i = 0; i < slats; ++i) {
+          const float y = y0 + sh * static_cast<float>(i);
+          o.box(leaf, {L0 + 0.09f, y, -t * 0.8f}, {L1 - 0.09f, y + sh * 0.45f, 0.0f});
+          o.box(leaf, {L0 + 0.09f, y + sh * 0.35f, 0.0f}, {L1 - 0.09f, y + sh * 0.8f, t * 0.8f});
+        }
+      }
+      knob(L1 - 0.1f);
+      break;
+    }
     case doc::DoorStyle::GarageRaised:
     case doc::DoorStyle::GarageFlush:
     case doc::DoorStyle::GarageRibbed:
     case doc::DoorStyle::GarageCarriage:
-    case doc::DoorStyle::GarageGlass: {
+    case doc::DoorStyle::GarageGlass:
+    case doc::DoorStyle::GarageWindows:
+    case doc::DoorStyle::GarageBoard:
+    case doc::DoorStyle::GaragePlank: {
       const int sections = countFor(height, 0.53f, 3);
       const float sh = height / static_cast<float>(sections);
       const auto style = static_cast<doc::DoorStyle>(door.style);
@@ -348,15 +454,47 @@ void buildDoor(const OpeningFrame& o, const Object& door, float L0, float L1, fl
         break;
       }
       o.box(leaf, {L0, B, -t}, {L1, T, t});
-      if (style == doc::DoorStyle::GarageRaised) {
+      if (style == doc::DoorStyle::GarageRaised || style == doc::DoorStyle::GarageWindows) {
         const int cols = countFor(width, 0.62f, 2);
         const float m = 0.07f;
         const float cw = (width - m * static_cast<float>(cols + 1)) / static_cast<float>(cols);
         for (int r = 0; r < sections; ++r) {
+          // The windows model swaps the top row of panels for lites.
+          const bool lites = style == doc::DoorStyle::GarageWindows && r == sections - 1;
           for (int c = 0; c < cols; ++c) {
             const float u = L0 + m + static_cast<float>(c) * (cw + m);
-            o.facePanel(leaf, u, u + cw, B + sh * r + m, B + sh * (r + 1) - m, t, ext, 0.012f);
+            const float y0 = B + sh * r + m;
+            const float y1 = B + sh * (r + 1) - m;
+            if (lites) {
+              o.box(f.glass, {u, y0, std::min(ext * t, ext * (t + 0.004f))}, {u + cw, y1, std::max(ext * t, ext * (t + 0.004f))});
+              o.facePanel(leaf, u - 0.02f, u, y0, y1, t, ext, 0.014f);
+              o.facePanel(leaf, u + cw, u + cw + 0.02f, y0, y1, t, ext, 0.014f);
+            } else {
+              o.facePanel(leaf, u, u + cw, y0, y1, t, ext, 0.012f);
+            }
           }
+        }
+        for (int r = 1; r < sections; ++r) o.facePanel(leaf, L0, L1, B + sh * r - 0.004f, B + sh * r + 0.004f, t, ext, 0.002f);
+      } else if (style == doc::DoorStyle::GarageBoard) {
+        // Board and batten: wide upright boards, a batten over each joint, and a Z of rails across.
+        const int boards = countFor(width, 0.3f, 6);
+        const float bw = width / static_cast<float>(boards);
+        for (int i = 0; i < boards; ++i) o.facePanel(leaf, L0 + bw * i + 0.004f, L0 + bw * (i + 1) - 0.004f, B, T, t, ext, 0.008f);
+        for (int i = 1; i < boards; ++i) o.facePanel(leaf, L0 + bw * i - 0.03f, L0 + bw * i + 0.03f, B, T, t, ext, 0.02f);
+        for (const float y : {B + 0.2f, T - 0.32f}) o.facePanel(leaf, L0 + 0.04f, L1 - 0.04f, y, y + 0.12f, t, ext, 0.03f);
+        const uint32_t black = doc::defaultFinish("metal-black");
+        for (const float u : {mid - 0.25f, mid + 0.17f}) o.facePanel(black, u, u + 0.08f, B + 0.95f, B + 1.0f, t, ext, 0.045f);
+      } else if (style == doc::DoorStyle::GaragePlank) {
+        // Modern horizontal planks with shadow gaps and an upright strip of frosted lites near one side.
+        const int planks = countFor(height, 0.15f, 10);
+        const float ph = height / static_cast<float>(planks);
+        for (int r = 0; r < planks; ++r) o.facePanel(leaf, L0, L1, B + ph * r + 0.006f, B + ph * (r + 1) - 0.006f, t, ext, 0.01f);
+        const float s0 = L1 - std::min(0.5f, width * 0.15f);
+        const float s1 = s0 + 0.16f;
+        if (s1 < L1 - 0.05f) {
+          o.box(f.glass, {s0, B + sh * 0.5f, std::min(ext * t, ext * (t + 0.012f))}, {s1, T - sh * 0.5f, std::max(ext * t, ext * (t + 0.012f))});
+          o.facePanel(f.metal, s0 - 0.02f, s1 + 0.02f, B + sh * 0.5f - 0.02f, B + sh * 0.5f, t, ext, 0.016f);
+          o.facePanel(f.metal, s0 - 0.02f, s1 + 0.02f, T - sh * 0.5f, T - sh * 0.5f + 0.02f, t, ext, 0.016f);
         }
       } else if (style == doc::DoorStyle::GarageFlush) {
         for (int r = 0; r < sections; ++r) o.facePanel(leaf, L0 + 0.03f, L1 - 0.03f, B + sh * r + 0.02f, B + sh * (r + 1) - 0.02f, t, ext, 0.006f);
@@ -471,6 +609,53 @@ void buildWindow(const OpeningFrame& o, const Object& window, float G0, float G1
         sashAt(G0, G1, y0 + (i > 0 ? 0.025f : 0.0f), y1, -0.02f, 0.02f);
         o.box(finishes().metal, {midU - 0.05f, y0 + 0.06f, -0.06f}, {midU + 0.05f, y0 + 0.08f, -0.02f});
       }
+      break;
+    }
+    case doc::WindowStyle::SingleHung: {
+      // A fixed upper pane in the frame and one sash below that slides up in front of it.
+      const float rail = midY + 0.02f;
+      o.glass(G0, G1, rail, T, 0.02f);
+      o.box(frame, {G0, rail - 0.03f, 0.0f}, {G1, rail + 0.03f, 0.04f});
+      sashAt(G0, G1, B, rail, -0.035f, -0.005f);
+      o.box(finishes().metal, {midU - 0.05f, B + 0.05f, -0.06f}, {midU + 0.05f, B + 0.07f, -0.035f});
+      break;
+    }
+    case doc::WindowStyle::Hopper: {
+      // One sash hinged at the bottom that tips in from the top, with its latch on the inside of the top rail.
+      sashAt(G0, G1, B, T, -0.02f, 0.02f);
+      o.box(finishes().metal, {midU - 0.05f, T - 0.08f, 0.02f}, {midU + 0.05f, T - 0.06f, 0.06f});
+      break;
+    }
+    case doc::WindowStyle::FrenchCasement: {
+      // A pair of casements that meet in the middle with no post between them, each with a lever handle.
+      sashAt(G0, midU - 0.002f, B, T, -0.02f, 0.02f);
+      sashAt(midU + 0.002f, G1, B, T, -0.02f, 0.02f);
+      for (const float u : {midU - 0.07f, midU + 0.04f}) o.box(finishes().metal, {u, midY - 0.06f, 0.02f}, {u + 0.03f, midY + 0.06f, 0.05f});
+      break;
+    }
+    case doc::WindowStyle::Craftsman: {
+      // A double-hung window with a shorter upper sash split into upright lites over a single-pane lower sash.
+      const float rail = B + height * 0.58f;
+      sashAt(G0, G1, B, rail + 0.02f, -0.035f, -0.005f);
+      sashAt(G0, G1, rail - 0.02f, T, 0.005f, 0.035f);
+      o.muntins(frame, G0 + sash, G1 - sash, rail - 0.02f + sash, T - sash, countFor(width, 0.25f, 3), 1, 0.02f, 0.022f);
+      break;
+    }
+    case doc::WindowStyle::EndVent: {
+      // A wide fixed pane in the middle with a sliding sash at each end.
+      const float end = width * 0.25f;
+      sashAt(G0, G0 + end + 0.03f, B, T, -0.035f, -0.005f);
+      sashAt(G1 - end - 0.03f, G1, B, T, -0.035f, -0.005f);
+      o.box(frame, {G0 + end, B, 0.0f}, {G0 + end + 0.04f, T, 0.03f});
+      o.box(frame, {G1 - end - 0.04f, B, 0.0f}, {G1 - end, T, 0.03f});
+      o.glass(G0 + end + 0.04f, G1 - end - 0.04f, B, T, 0.015f);
+      break;
+    }
+    case doc::WindowStyle::GlassBlock: {
+      // Square glass blocks laid in mortar joints.
+      o.glass(G0, G1, B, T, 0.0f);
+      const uint32_t mortar = doc::defaultFinish("concrete-light");
+      o.muntins(mortar, G0, G1, B, T, countFor(width, 0.19f, 2), countFor(height, 0.19f, 2), 0.0f, 0.012f);
       break;
     }
     case doc::WindowStyle::Standard:

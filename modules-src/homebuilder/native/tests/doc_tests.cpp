@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "doc/Arch.h"
@@ -156,7 +157,7 @@ TEST_CASE("a new document is an empty lot with a schema and metres") {
   CHECK(document.schema == kSchemaVersion);
   CHECK(document.objects.empty());
   const std::string json = toJson(document);
-  CHECK(json.find("\"schema\":9") != std::string::npos);
+  CHECK(json.find("\"schema\":10") != std::string::npos);
   CHECK(json.find("\"units\":\"m\"") != std::string::npos);
 }
 
@@ -2637,6 +2638,41 @@ TEST_CASE("walls keep a wainscot and openings keep their style through JSON, and
   CHECK(odd.style == 0);
 }
 
+TEST_CASE("every door, garage door and window style builds finite geometry and keeps its key through JSON") {
+  for (const ObjectKind kind : {ObjectKind::Door, ObjectKind::Window}) {
+    const uint32_t count = kind == ObjectKind::Door ? kDoorStyleCount : kWindowStyleCount;
+    for (uint32_t style = 0; style < count; ++style) {
+      Document document;
+      Object host = wall({0.0f, 0.0f}, {8.0f, 0.0f});
+      host.id = 1;
+      const bool garage = kind == ObjectKind::Door && style >= kFirstGarageStyle;
+      Object object = kind == ObjectKind::Door ? opening(kind, 1, 4.0f, garage ? 2.75f : 1.6f, garage ? 2.15f : 2.1f)
+                                               : opening(kind, 1, 4.0f, 1.4f, 1.3f, 0.9f);
+      object.id = 2;
+      object.style = style;
+      document.objects = {host, object};
+      document.nextId = 3;
+      REQUIRE(validate(document).clean());
+      Document loaded;
+      REQUIRE(fromJson(toJson(document), loaded).ok);
+      CHECK(loaded.objects[1].style == style);
+      const hb::arch::Model model = hb::arch::build(loaded);
+      size_t vertices = 0;
+      bool finite = true;
+      for (const auto& part : model.parts) {
+        if (part.owner != 2 || !(part.variants & hb::arch::VariantFull)) continue;
+        vertices += part.mesh.vertices.size();
+        for (const auto& vertex : part.mesh.vertices) {
+          for (int i = 0; i < 3; ++i) finite = finite && std::isfinite(vertex.position[i]);
+        }
+      }
+      INFO("kind " << static_cast<int>(kind) << " style " << style);
+      CHECK(vertices > 24);
+      CHECK(finite);
+    }
+  }
+}
+
 TEST_CASE("the history names the latest steps, newest first") {
   Editor editor;
   const ObjectId first = editor.create(wall({0.0f, 0.0f}, {4.0f, 0.0f}));
@@ -2683,6 +2719,27 @@ void meshBounds(const hb::MeshData& mesh, glm::vec3& lo, glm::vec3& hi) {
   }
 }
 
+/** A free deck traced as an L around a house corner: the house fills the (+u, -w) quarter. */
+Object lDeck() {
+  Object deck = freeDeck({2.0f, 1.0f}, 0.0f, 6.0f, 5.0f, 0.9f);
+  deck.outline = {{-3.0f, -2.5f}, {0.0f, -2.5f}, {0.0f, 0.0f}, {3.0f, 0.0f}, {3.0f, 2.5f}, {-3.0f, 2.5f}};
+  // Edges 1 (up the house's side) and 2 (along its front) lie against the walls.
+  deck.flags = (1u << 1) | (1u << 2);
+  deck.style = 1u | kDeckPostLights;
+  return deck;
+}
+
+bool insideOrOn(const std::vector<glm::vec2>& ring, glm::vec2 p, float margin) {
+  if (hb::geom::contains(ring, p)) return true;
+  for (size_t i = 0; i < ring.size(); ++i) {
+    const glm::vec2 a = ring[i];
+    const glm::vec2 b = ring[(i + 1) % ring.size()];
+    const float t = std::clamp(glm::dot(p - a, b - a) / glm::dot(b - a, b - a), 0.0f, 1.0f);
+    if (glm::distance(p, a + (b - a) * t) <= margin) return true;
+  }
+  return false;
+}
+
 }
 
 TEST_CASE("pools save and reload exactly in every shape, with their features and finishes") {
@@ -2705,6 +2762,29 @@ TEST_CASE("pools save and reload exactly in every shape, with their features and
   CHECK(json.find("\"features\":[\"steps\",\"lights\",\"ladder\"]") != std::string::npos);
   CHECK(json.find("\"tile\":\"tile-navy\"") != std::string::npos);
   CHECK(json.find("\"corner\":0.8") != std::string::npos);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(loaded.objects == document.objects);
+  CHECK(toJson(loaded) == json);
+}
+
+TEST_CASE("traced decks save and reload exactly with their outline, house edges, railings and stairs") {
+  Document document;
+  Object deck = lDeck();
+  deck.id = 1;
+  deck.model = 5;
+  deck.a = {0.5f, 1.2f};
+  document.objects.push_back(deck);
+  document.nextId = 2;
+  CHECK(validate(document).clean());
+  CHECK(document.objects[0].traced());
+  CHECK(document.objects[0].size.x == doctest::Approx(6.0f));
+  CHECK(document.objects[0].size.z == doctest::Approx(5.0f));
+  const std::string json = toJson(document);
+  CHECK(json.find("\"outline\":[[-3.0,-2.5],[0.0,-2.5],[0.0,0.0],[3.0,0.0],[3.0,2.5],[-3.0,2.5]]") != std::string::npos);
+  CHECK(json.find("\"house\":[1,2]") != std::string::npos);
+  CHECK(json.find("\"railings\":[\"open\"]") != std::string::npos);
+  CHECK(json.find("\"stairs\":{\"edge\":4,") != std::string::npos);
   Document loaded;
   REQUIRE(fromJson(json, loaded).ok);
   CHECK(loaded.objects == document.objects);
@@ -2878,4 +2958,205 @@ TEST_CASE("a pool is created, edited and undone like any other object") {
   CHECK(editor.document().find(id)->style == static_cast<uint32_t>(PoolShape::Rectangle));
   CHECK(editor.undo());
   CHECK(editor.document().find(id) == nullptr);
+}
+
+TEST_CASE("a traced outline is cleaned: wound counter-clockwise, straight corners dropped, and bad outlines become rectangles") {
+  Lot lot;
+  Object reversed = lDeck();
+  std::reverse(reversed.outline.begin(), reversed.outline.end());
+  // Reversed, edge i runs from corner i to i + 1 of the reversed list: the house edges are now 2 and 3.
+  reversed.flags = (1u << 2) | (1u << 3);
+  reversed.model = 1;
+  sanitize(reversed, lot);
+  REQUIRE(reversed.traced());
+  CHECK(hb::geom::signedArea(reversed.outline) > 0.0f);
+  uint32_t houseEdges = 0;
+  for (size_t i = 0; i < reversed.outline.size(); ++i) {
+    if (!(reversed.flags & (1u << i))) continue;
+    houseEdges++;
+    const glm::vec2 a = reversed.outline[i];
+    const glm::vec2 b = reversed.outline[(i + 1) % reversed.outline.size()];
+    // Both house edges touch the inner corner (0, 0).
+    CHECK(std::min(glm::length(a), glm::length(b)) < 1e-4f);
+  }
+  CHECK(houseEdges == 2);
+  // The winding turned, so the stairs' edge number no longer holds.
+  CHECK(reversed.model == kNoStairs);
+
+  Object straight = lDeck();
+  straight.outline.insert(straight.outline.begin() + 1, glm::vec2(-1.5f, -2.5f));
+  straight.outline.insert(straight.outline.begin() + 1, glm::vec2(-1.5f, -2.5f));
+  sanitize(straight, lot);
+  CHECK(straight.outline == lDeck().outline);
+
+  Object crossed = lDeck();
+  std::swap(crossed.outline[0], crossed.outline[1]);
+  crossed.model = 5;
+  sanitize(crossed, lot);
+  CHECK_FALSE(crossed.traced());
+  CHECK(crossed.flags == 0);
+  CHECK(crossed.model == kNoStairs);
+
+  Object huge = lDeck();
+  huge.outline[4] = {16.0f, 2.5f};
+  sanitize(huge, lot);
+  CHECK_FALSE(huge.traced());
+
+  Object attached = lDeck();
+  attached.host = 7;
+  sanitize(attached, lot);
+  CHECK_FALSE(attached.traced());
+
+  Object onHouse = lDeck();
+  onHouse.model = 2;
+  onHouse.a = {0.0f, 1.0f};
+  sanitize(onHouse, lot);
+  CHECK(onHouse.model == kNoStairs);
+
+  for (Object object : {reversed, straight, crossed, huge, attached, onHouse, lDeck()}) {
+    sanitize(object, lot);
+    const Object once = object;
+    sanitize(object, lot);
+    CHECK(object == once);
+  }
+}
+
+TEST_CASE("a traced deck's boards fill its outline and stay inside it, with railings only along its open edges") {
+  Document document;
+  Object deck = lDeck();
+  deck.id = 1;
+  deck.model = 5;
+  deck.a = {0.0f, 1.2f};
+  document.objects.push_back(deck);
+  document.nextId = 2;
+  REQUIRE(validate(document).clean());
+  const Object& kept = document.objects[0];
+  const hb::deck::Frame frame = hb::deck::frame(kept, nullptr);
+  std::vector<glm::vec2> world;
+  for (const glm::vec2& p : kept.outline) world.push_back(frame.world(p.x, p.y));
+  const hb::arch::Model model = hb::arch::build(document);
+  float boardArea = 0.0f;
+  bool railing = false, stairsBuilt = false;
+  for (const hb::arch::Part& part : model.parts) {
+    if (part.finish == kept.finish) {
+      for (size_t i = 0; i + 2 < part.mesh.indices.size(); i += 3) {
+        const glm::vec3 a = part.mesh.vertices[part.mesh.indices[i]].position;
+        const glm::vec3 b = part.mesh.vertices[part.mesh.indices[i + 1]].position;
+        const glm::vec3 c = part.mesh.vertices[part.mesh.indices[i + 2]].position;
+        const glm::vec3 n = glm::cross(b - a, c - a);
+        if (n.y > 0.0f && std::abs(a.y - 0.9f) < 1e-3f && std::abs(b.y - 0.9f) < 1e-3f && std::abs(c.y - 0.9f) < 1e-3f) {
+          const glm::vec2 centre = (glm::vec2(a.x, a.z) + glm::vec2(b.x, b.z) + glm::vec2(c.x, c.z)) / 3.0f;
+          if (insideOrOn(world, centre, 1e-3f)) boardArea += glm::length(n) * 0.5f;
+        }
+      }
+      for (const Vertex& v : part.mesh.vertices) {
+        if (v.position.y > 0.85f) CHECK(insideOrOn(world, {v.position.x, v.position.z}, 2e-3f));
+        else stairsBuilt = true;
+      }
+    }
+    if (part.finish == kept.finish2) {
+      for (const Vertex& v : part.mesh.vertices) {
+        if (v.position.y < 1.9f) continue;
+        railing = true;
+        // No guard runs along the house: rail tops stay off the two house edges by at least the post's half width.
+        const glm::vec2 local = glm::vec2(glm::dot(glm::vec2(v.position.x, v.position.z) - frame.centre, frame.x),
+                                          glm::dot(glm::vec2(v.position.x, v.position.z) - frame.centre, frame.z));
+        CHECK_FALSE((local.x > 0.06f && local.y < -0.06f));
+      }
+    }
+  }
+  // 22.5 m² of outline, less the 5 mm gaps between 140 mm boards.
+  CHECK(boardArea == doctest::Approx(22.5f * hb::deck::kBoardWidth / (hb::deck::kBoardWidth + hb::deck::kBoardGap)).epsilon(0.03));
+  CHECK(railing);
+  CHECK(stairsBuilt);
+  CHECK(hb::deck::stairs(kept, frame, document.lot).risers > 0);
+}
+
+TEST_CASE("traced corners are capped across the document, so a full document still fits") {
+  Document document;
+  const size_t traced = kMaxOutlinePoints / kMaxDeckOutline;
+  for (size_t i = 0; i < traced + 3; i++) {
+    Object deck = freeDeck({0.0f, 0.0f}, 0.0f, 4.0f, 4.0f, 0.5f);
+    deck.id = static_cast<ObjectId>(i + 1);
+    for (size_t k = 0; k < kMaxDeckOutline; k++) {
+      const float angle = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kMaxDeckOutline);
+      deck.outline.push_back({std::round(2000.0f * std::cos(angle)) / 1000.0f, std::round(2000.0f * std::sin(angle)) / 1000.0f});
+    }
+    document.objects.push_back(deck);
+  }
+  document.nextId = static_cast<ObjectId>(traced + 4);
+  validate(document);
+  size_t points = 0, outlines = 0;
+  for (const Object& object : document.objects) {
+    points += object.outline.size();
+    outlines += object.traced() ? 1 : 0;
+  }
+  CHECK(points <= kMaxOutlinePoints);
+  CHECK(outlines == traced);
+  CHECK_FALSE(document.objects.back().traced());
+
+  Editor editor;
+  editor.replace(document);
+  Object more = document.objects.front();
+  more.id = 0;
+  EditStatus status = EditStatus::Ok;
+  CHECK(editor.create(more, &status) == kNoObject);
+  CHECK(status == EditStatus::Rejected);
+}
+
+TEST_CASE("a full document of the largest traced decks fits the byte limit") {
+  Document document;
+  document.name = std::string(kMaxNameBytes, '"');
+  document.nextId = 4294967294u;
+  document.lot = {kMaxLot, kMaxLot};
+  uint32_t longestFinish = 0;
+  for (uint32_t f = 0; f < finishCount(); ++f) {
+    if (finishKey(f).size() > finishKey(longestFinish).size()) longestFinish = f;
+  }
+  const ObjectId hostId = 4294967293u;
+  for (size_t i = 0; i < kMaxObjects; i++) {
+    Object object;
+    if (i == 0) {
+      object = wall({-199.876543f, -199.876543f}, {199.123457f, 199.123457f}, 0.123457f, 7.876543f, kMaxLevel);
+      object.overhang = 6.876543f;
+      object.style = longestFinish;
+    } else if (i <= kMaxOutlinePoints / kMaxDeckOutline) {
+      object = freeDeck({-210.123457f, -210.123457f}, 359.876543f, 29.0f, 19.0f, 5.876543f);
+      for (size_t k = 0; k < kMaxDeckOutline; k++) {
+        const float angle = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kMaxDeckOutline);
+        object.outline.push_back({-14.123456f * std::cos(angle), -9.123456f * std::sin(angle) - 0.000321f});
+      }
+      object.flags = 0x7FFFFFFFu;
+      object.model = kMaxDeckOutline;
+      object.a = {-1.876543f, 3.876543f};
+      object.pitch = 179.876543f;
+      object.style = kDeckStyleMask;
+    } else {
+      object.kind = ObjectKind::Deck;
+      object.host = hostId;
+      object.position = {123.456789f, 5.876543f, -1.0f};
+      object.size = {29.876543f, 0.0f, 19.876543f};
+      object.pitch = 179.876543f;
+      object.style = kDeckStyleMask;
+      object.model = static_cast<uint32_t>(DeckSide::Right) + 1;
+      object.a = {-1.876543f, 3.876543f};
+    }
+    object.id = hostId - static_cast<ObjectId>(i);
+    object.name = std::string(kMaxNameBytes, '"');
+    object.finish = longestFinish;
+    object.finish2 = longestFinish;
+    document.objects.push_back(object);
+  }
+  fillTerrain(document.lot);
+  validate(document);
+  REQUIRE(document.objects.size() == kMaxObjects);
+  size_t traced = 0;
+  for (const Object& object : document.objects) traced += object.traced() && object.model == kMaxDeckOutline ? 1 : 0;
+  CHECK(traced == kMaxOutlinePoints / kMaxDeckOutline);
+  const std::string json = toJson(document);
+  MESSAGE("traced deck document: " << json.size() << " bytes");
+  CHECK(json.size() + 4096 <= kMaxDocumentBytes);
+  Document loaded;
+  REQUIRE(fromJson(json, loaded).ok);
+  CHECK(toJson(loaded) == json);
 }

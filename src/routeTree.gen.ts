@@ -11,11 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AxiomRadarRouteImport } from './routes/axiom-radar'
+import { Route as ExcelRouteImport } from './routes/excel'
 import { Route as GenealogyRouteImport } from './routes/genealogy'
 import { Route as GsproRouteImport } from './routes/gspro'
 import { Route as KalshiProAnalyzerRouteImport } from './routes/kalshi-pro-analyzer'
-import { Route as SportsDeskRouteImport } from './routes/sports-desk'
 import { Route as RailsetupRouteImport } from './routes/railsetup'
+import { Route as SportsDeskRouteImport } from './routes/sports-desk'
 import { Route as AdminAxiomRadarRouteImport } from './routes/admin.axiom-radar'
 import { Route as AdminGsproRouteImport } from './routes/admin.gspro'
 
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const AxiomRadarRoute = AxiomRadarRouteImport.update({
   id: '/axiom-radar',
   path: '/axiom-radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExcelRoute = ExcelRouteImport.update({
+  id: '/excel',
+  path: '/excel',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GenealogyRoute = GenealogyRouteImport.update({
@@ -44,14 +50,14 @@ const KalshiProAnalyzerRoute = KalshiProAnalyzerRouteImport.update({
   path: '/kalshi-pro-analyzer',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SportsDeskRoute = SportsDeskRouteImport.update({
-  id: '/sports-desk',
-  path: '/sports-desk',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const RailsetupRoute = RailsetupRouteImport.update({
   id: '/railsetup',
   path: '/railsetup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SportsDeskRoute = SportsDeskRouteImport.update({
+  id: '/sports-desk',
+  path: '/sports-desk',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminAxiomRadarRoute = AdminAxiomRadarRouteImport.update({
@@ -68,22 +74,24 @@ const AdminGsproRoute = AdminGsproRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
-  '/sports-desk': typeof SportsDeskRoute
   '/railsetup': typeof RailsetupRoute
+  '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
-  '/sports-desk': typeof SportsDeskRoute
   '/railsetup': typeof RailsetupRoute
+  '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
 }
@@ -91,11 +99,12 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/axiom-radar': typeof AxiomRadarRoute
+  '/excel': typeof ExcelRoute
   '/genealogy': typeof GenealogyRoute
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
-  '/sports-desk': typeof SportsDeskRoute
   '/railsetup': typeof RailsetupRoute
+  '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
 }
@@ -104,33 +113,36 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
-    | '/sports-desk'
     | '/railsetup'
+    | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
-    | '/sports-desk'
     | '/railsetup'
+    | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
   id:
     | '__root__'
     | '/'
     | '/axiom-radar'
+    | '/excel'
     | '/genealogy'
     | '/gspro'
     | '/kalshi-pro-analyzer'
-    | '/sports-desk'
     | '/railsetup'
+    | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
   fileRoutesById: FileRoutesById
@@ -138,11 +150,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AxiomRadarRoute: typeof AxiomRadarRoute
+  ExcelRoute: typeof ExcelRoute
   GenealogyRoute: typeof GenealogyRoute
   GsproRoute: typeof GsproRoute
   KalshiProAnalyzerRoute: typeof KalshiProAnalyzerRoute
-  SportsDeskRoute: typeof SportsDeskRoute
   RailsetupRoute: typeof RailsetupRoute
+  SportsDeskRoute: typeof SportsDeskRoute
   AdminAxiomRadarRoute: typeof AdminAxiomRadarRoute
   AdminGsproRoute: typeof AdminGsproRoute
 }
@@ -161,6 +174,13 @@ declare module '@tanstack/react-router' {
       path: '/axiom-radar'
       fullPath: '/axiom-radar'
       preLoaderRoute: typeof AxiomRadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/excel': {
+      id: '/excel'
+      path: '/excel'
+      fullPath: '/excel'
+      preLoaderRoute: typeof ExcelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/genealogy': {
@@ -184,18 +204,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof KalshiProAnalyzerRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sports-desk': {
-      id: '/sports-desk'
-      path: '/sports-desk'
-      fullPath: '/sports-desk'
-      preLoaderRoute: typeof SportsDeskRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/railsetup': {
       id: '/railsetup'
       path: '/railsetup'
       fullPath: '/railsetup'
       preLoaderRoute: typeof RailsetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sports-desk': {
+      id: '/sports-desk'
+      path: '/sports-desk'
+      fullPath: '/sports-desk'
+      preLoaderRoute: typeof SportsDeskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/axiom-radar': {
@@ -218,11 +238,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AxiomRadarRoute: AxiomRadarRoute,
+  ExcelRoute: ExcelRoute,
   GenealogyRoute: GenealogyRoute,
   GsproRoute: GsproRoute,
   KalshiProAnalyzerRoute: KalshiProAnalyzerRoute,
-  SportsDeskRoute: SportsDeskRoute,
   RailsetupRoute: RailsetupRoute,
+  SportsDeskRoute: SportsDeskRoute,
   AdminAxiomRadarRoute: AdminAxiomRadarRoute,
   AdminGsproRoute: AdminGsproRoute,
 }

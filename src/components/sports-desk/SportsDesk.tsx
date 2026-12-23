@@ -15,7 +15,7 @@ import type { Combo, ComboRequest, Leg, Matchup, SportId } from '@/lib/sports-de
 import { ComboCard } from './ComboCard'
 import { ControlRail, type SportCounts } from './ControlRail'
 import { RealBanner } from './RealBanner'
-import { DeskHeader } from './DeskHeader'
+import { DeskHeader, type ColourMode } from './DeskHeader'
 import { ExecutionBlotter, type Mark } from './ExecutionBlotter'
 import { ForensicL5Drawer, type DrawerTarget } from './ForensicL5Drawer'
 import { MarketScannerTable } from './MarketScannerTable'
@@ -24,12 +24,15 @@ import { StagingTray, contractsFor, type StagedSlip } from './StagingTray'
 import { count } from './format'
 import './sports-desk.css'
 
+const MODE_KEY = 'kpa-mode'
+const readMode = (): ColourMode => { try { const value = localStorage.getItem(MODE_KEY); return value === 'light' || value === 'dark' ? value : 'auto' } catch { return 'auto' } }
+
 type Tab = 'combos' | 'scoreboard' | 'scanner' | 'blotter'
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'combos', label: 'OPTIMIZED COMBO MATRIX' },
-  { id: 'scoreboard', label: 'SCOREBOARD' },
-  { id: 'scanner', label: 'MARKET ORDER BOOK SCANNER' },
-  { id: 'blotter', label: 'PAPER EXECUTION BLOTTER' },
+  { id: 'combos', label: 'Combos' },
+  { id: 'scoreboard', label: 'Scoreboard' },
+  { id: 'scanner', label: 'Order book scanner' },
+  { id: 'blotter', label: 'Paper blotter' },
 ]
 
 const sessionKey = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), byte => byte.toString(36).padStart(2, '0')).join('').slice(0, 6)
@@ -59,6 +62,13 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const seed = useMemo(() => Math.floor(Date.now() / 86_400_000), [])
   const session = useMemo(sessionKey, [])
   const board = 'real' as const
+  const [mode, setMode] = useState<ColourMode>('auto')
+  useEffect(() => { setMode(readMode()) }, [])
+  const nextMode = () => setMode(current => {
+    const next: ColourMode = current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto'
+    try { if (next === 'auto') localStorage.removeItem(MODE_KEY); else localStorage.setItem(MODE_KEY, next) } catch { /* storage unavailable */ }
+    return next
+  })
   const [real, setReal] = useState<Partial<Record<SportId, RealSport>>>({})
   const [realProgress, setRealProgress] = useState<{ sport: SportId; share: number } | null>(null)
   const [realErrors, setRealErrors] = useState<Partial<Record<SportId, string>>>({})
@@ -79,6 +89,7 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const [tab, setTab] = useState<Tab>('combos')
   const [target, setTarget] = useState<DrawerTarget | null>(null)
   const [scoreSport, setScoreSport] = useState<SportId | 'all'>('all')
+  const [extra, setExtra] = useState<string | null>(null)
   const [game, setGame] = useState<string | null>(null)
   const [staged, setStaged] = useState<StagedSlip[]>([])
   const [draft, setDraft] = useState<Leg[]>([])
@@ -338,7 +349,7 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const loadedReal = Object.values(real).filter((item): item is RealSport => Boolean(item))
   if (!loadedReal.length) {
     const failed = SPORT_IDS.every(sport => realErrors[sport])
-    return <div className={`sdk${standalone ? ' is-page' : ''}`} style={{ display: 'grid', gridTemplateRows: '1fr' }}>
+    return <div className={`sdk${standalone ? ' is-page' : ''}`} data-mode={mode === 'auto' ? undefined : mode} style={{ display: 'grid', gridTemplateRows: '1fr' }}>
       <div className="sdk-loading" role="status">
         {failed ? <><TriangleAlert size={20} className="sdk-down" aria-hidden/><strong>ESPN could not be read for any sport right now.</strong><span>Reload the page to try again.</span></> : <>
           <LoaderCircle size={20} className="spin" aria-hidden/>
@@ -355,12 +366,13 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
   const stagedKeys = new Set(staged.map(slip => slip.key))
   const feed = { source: 'real' as const, connected: loadedReal.length > 0, latency: realLatency, tick: desk.tick }
 
-  return <div ref={root} tabIndex={-1} className={`sdk${standalone ? ' is-page' : ''}${full ? ' is-full' : ''}`} onKeyDown={onKey} aria-label="Quant sports desk">
-    <DeskHeader standalone={standalone} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing}
+  return <div ref={root} tabIndex={-1} className={`sdk${standalone ? ' is-page' : ''}${full ? ' is-full' : ''}`} data-mode={mode === 'auto' ? undefined : mode} onKeyDown={onKey} aria-label="Quant sports desk">
+    <DeskHeader standalone={standalone} feed={feed} live={live} open={open} bankroll={bankroll} kelly={kelly} full={full} syncing={syncing} mode={mode} onMode={nextMode}
       onBankroll={setBankroll} onKelly={setKelly} onSync={() => void sync()} onFull={() => setFull(value => !value)}/>
     <div className="sdk-body">
       <ControlRail request={request} counts={counts} eligible={eligibleCount} running={running} progress={progress} note={note}
-        onChange={next => setRequest(current => ({ ...current, ...next }))} onGenerate={() => void generate()}/>
+        onChange={next => setRequest(current => ({ ...current, ...next }))} onGenerate={() => void generate()}
+        more={tab === 'scoreboard' ? extra : null} onMore={league => { setExtra(league); setGame(null); setTab('scoreboard') }}/>
       <div className="sdk-center">
         <div className="sdk-tabs" role="tablist" aria-label="Workspace">
           {TABS.map((item, position) => <button key={item.id} type="button" role="tab" id={`sdk-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="sdk-pane" onClick={() => setTab(item.id)}>{item.label}<kbd>{position + 1}</kbd></button>)}
@@ -368,18 +380,18 @@ export default function SportsDesk({ standalone = false }: { standalone?: boolea
         <div className="sdk-pane" id="sdk-pane" role="tabpanel" aria-labelledby={`sdk-tab-${tab}`}>
           <RealBanner real={real} errors={realErrors} progress={realProgress} desk={desk}/>
           {tab === 'combos' ? (combos.length ? <>
-            <p className="sdk-note" style={{ marginBottom: 8 }}>{combos.length} slip{combos.length === 1 ? '' : 's'} solved at tick {count(generatedAt ?? 0)}; prices and probabilities shown are from that moment. Press G or SYNC to re-solve.</p>
+            <p className="sdk-note" style={{ marginBottom: 8 }}>{combos.length} slip{combos.length === 1 ? '' : 's'} solved at tick {count(generatedAt ?? 0)}; prices and probabilities shown are from that moment. Press G or Sync to re-solve.</p>
             <div className="sdk-grid">
               {combos.map(combo => <ComboCard key={combo.id} combo={combo} matchups={matchups} now={desk.now} staged={stagedKeys.has(combo.id)} swapping={swapping === combo.id}
                 onStage={() => stage(combo)} onSwap={() => void swap(combo)} onAudit={matchupId => setTarget({ kind: 'matchups', ids: matchupId ? [matchupId] : combo.legs.map(leg => leg.matchupId) })}/>)}
             </div>
           </> : <div className="sdk-empty">
             <strong>No slips yet</strong>
-            <span>Set the filters on the left and press GENERATE QUANT COMBOS (or G).</span>
+            <span>Set the filters on the left and press Generate quant combos (or G).</span>
             <span className="sdk-dim">{eligibleCount} matchups have a leg that passes the filters and can fit a combo paying {request.payoutMin.toFixed(2)}x to {request.payoutMax.toFixed(2)}x.</span>
           </div>) : null}
           {tab === 'scoreboard' ? <Scoreboard board={board} matchups={desk.matchups} books={activeBooks} legs={legs} now={desk.now} sport={scoreSport} onSport={setScoreSport}
-            selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)}/> : null}
+            selected={game} onSelect={setGame} onAudit={id => setTarget({ kind: 'matchups', ids: [id] })} probabilityOf={matchup => homeProbability(desk, matchup)} extra={extra} onExtra={setExtra}/> : null}
           {tab === 'scanner' ? <MarketScannerTable legs={legs} matchups={matchups} now={desk.now} tick={desk.tick} selected={target?.kind === 'matchups' && target.ids.length === 1 ? target.ids[0] : null}
             draft={new Set(draft.map(leg => leg.id))} onSelect={id => setTarget({ kind: 'matchups', ids: [id] })}
             onAdd={leg => { setDraft(current => current.length >= 6 || current.some(item => item.matchupId === leg.matchupId) ? current : [...current, leg]); setTrayOpen(true) }}

@@ -513,8 +513,11 @@ void excWork(Machine& m, int who, float dt, bool curling) {
     }
 }
 
+bool simLocal(const Machine& m);
+
 // Every wheel / road wheel in ground contact presses its tread into soft ground.
 void stampImprints(Machine& m) {
+    const bool own = simLocal(m);
     static std::vector<phys::WheelContact> wc;
     phys::wheelContacts(m.phys, wc);
     float loadKg = m.massKg + m.payload * 1800.f;
@@ -535,19 +538,23 @@ void stampImprints(Machine& m) {
             }
             if (cnt < 2) { m.haveTrackRear[t] = false; continue; }
             glm::vec2 hd(fwd.x, fwd.z);
+            float pass = 1.f;
             if (m.haveTrackRear[t]) {
                 glm::vec3 dm = rear - m.trackRear[t];
                 float moved = glm::dot(dm, fwd);
                 float lat = glm::dot(dm, glm::normalize(glm::vec3(x[0])));
                 if (std::fabs(moved) < 0.004f && std::fabs(lat) < 0.004f) continue;
                 m.trackTravel[t] += moved;
+                // the whole track is swept every frame, so each sweep is only the share of a pass it rolled
+                pass = std::fabs(moved) / std::max(0.5f, fd - rd + 0.7f);
                 // pivot / counter-rotation: the track is dragged sideways and bulldozes its grousers into a smear
                 float skew = std::clamp(std::atan2(lat, std::fabs(moved) + 0.01f), -0.6f, 0.6f);
                 hd = glm::vec2(fwd.x * std::cos(skew) - fwd.z * std::sin(skew), fwd.x * std::sin(skew) + fwd.z * std::cos(skew));
             }
             m.trackRear[t] = rear; m.haveTrackRear[t] = true;
             // the sweep runs along the track; a skewed heading tells the stamp how hard it scrubbed
-            imprint::stamp(rear - fwd * 0.35f, front + fwd * 0.35f, width + 0.1f, depth, imprint::TRACK_GROUSER, m.trackTravel[t] - 0.35f, hd);
+            imprint::Pattern pat = m.kind == VK::Excavator ? imprint::TRACK_TRIPLE : imprint::TRACK_SINGLE;
+            imprint::stamp(rear - fwd * 0.35f, front + fwd * 0.35f, width + 0.1f, depth, pat, m.trackTravel[t] - 0.35f, hd, pass, own);
         }
     } else {
         // per-tyre load sets the rut depth: an empty 32 t truck (~5.3 t a tyre) cuts ~6.5 cm, loaded it bottoms out
@@ -560,9 +567,11 @@ void stampImprints(Machine& m) {
             if (!wc[i].contact) { last.contact = false; continue; }
             if (!last.contact) { last = wc[i]; continue; }       // touchdown: start a fresh print here
             float dist = glm::length(wc[i].pos - last.pos);
+            if (dist > 3.f) { last = wc[i]; continue; }         // teleported or restored: start a fresh print
             if (dist < 0.08f) continue;                          // let it roll a little: longer, smoother segments
             glm::vec3 hd = glm::normalize(last.fwd + wc[i].fwd);
-            imprint::stamp(last.pos, wc[i].pos, wc[i].width, depth, imprint::TYRE_CHEVRON, m.wheelTravel[i], glm::vec2(hd.x, hd.z));
+            imprint::Pattern pat = m.kind == VK::Loader ? imprint::LOADER_BLOCK : imprint::HAUL_CHEVRON;
+            imprint::stamp(last.pos, wc[i].pos, wc[i].width, depth, pat, m.wheelTravel[i], glm::vec2(hd.x, hd.z), 1.f, own);
             m.wheelTravel[i] += dist;
             last = wc[i];
         }
@@ -1909,7 +1918,7 @@ std::string jsonStr(const std::string& s) { return "\"" + escj(s) + "\""; }
 // ================================================================== public
 void init(Terrain* t, Renderer* r) {
     T = t; R = r;
-    Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}); cover::update(*T, lo, hi); };
+    Terrain::onEdit = [](glm::vec3 lo, glm::vec3 hi) { imprint::clear({lo.x, lo.z}, {hi.x, hi.z}, !g_remoteEdit); cover::update(*T, lo, hi); };
     loadTuningFromPage();
     R->setWorld(g_tune.sunStrength, g_tune.fog, g_tune.sunTint);
     g_prog.init();
@@ -2022,6 +2031,7 @@ void update(float dt, float time) {
         phys::teleportCharacter(g_player.ch, onGround(Terrain::site().valid ? g_kiosk + Terrain::site().dir * 3.5f : polar(35.f, 21.f)) + glm::vec3(0, 0.3f, 0));
         for (size_t i = 0; i < g_npc.size(); ++i) phys::teleportCharacter(g_npc[i].p.ch, onGround(polar(250.f + i * 6.f, 16.f)) + glm::vec3(0, 0.3f, 0));
         if (!g_brickBacklog.empty()) { applyBricks(g_brickBacklog.data(), (int)(g_brickBacklog.size() / (4 + Terrain::kBrickBytes))); g_brickBacklog.clear(); }
+        if (!g_imprintBacklog.empty()) { applyImprints(g_imprintBacklog.data(), (int)(g_imprintBacklog.size() / imprint::TILE_RECORD)); g_imprintBacklog.clear(); }
         T->record = g_net;
         if (!g_lineBacklog.empty()) { std::string b; b.swap(g_lineBacklog); qc_net_apply_text(b); }
         if (Terrain::kOpenLand) {
@@ -2666,16 +2676,21 @@ void command(const char* cmd) {
             std::printf("\n");
         }
     }
+    else if (!std::strcmp(cmd, "imprints") && imprint::texels.empty()) std::printf("imprints: no map (renderer not started)\n");
     else if (!std::strcmp(cmd, "imprints")) {   // how much of the map has been pressed, and the deepest rut
-        size_t n = 0; int mn = 255, mx = 0; double sx = 0, sz = 0;
+        size_t n = 0, packed = 0; int mn = 255, mx = 0, cmax = 0; double sx = 0, sz = 0;
         for (int y = 0; y < imprint::N; ++y)
             for (int x = 0; x < imprint::N; ++x) {
-                int v = imprint::height[(size_t)y * imprint::N + x];
+                int v = imprint::heightAt(x, y), c = imprint::compactionAt(x, y);
                 if (v != 128) { ++n; mn = std::min(mn, v); mx = std::max(mx, v); sx += x; sz += y; }
+                if (c > 128) ++packed;
+                cmax = std::max(cmax, c);
             }
-        std::printf("imprints: %zu texels pressed, min %d max %d (depth %.3f m, berm %.3f m), centroid (%.1f %.1f)\n", n, mn, mx,
-                    (128 - mn) / 127.f * imprint::RANGE, (mx - 128) / 127.f * imprint::RANGE,
-                    n ? imprint::ORIGIN + sx / n * imprint::TEXEL : 0.0, n ? imprint::ORIGIN + sz / n * imprint::TEXEL : 0.0);
+        std::printf("imprints: %zu texels pressed, min %d max %d (depth %.3f m of %.3f, berm %.3f m), centroid (%.1f %.1f), "
+                    "compaction max %d, %zu texels past half, %d tiles to send\n", n, mn, mx,
+                    (128 - mn) / 127.f * imprint::RANGE, imprint::maxDepth(), (mx - 128) / 127.f * imprint::RANGE,
+                    n ? imprint::ORIGIN + sx / n * imprint::TEXEL : 0.0, n ? imprint::ORIGIN + sz / n * imprint::TEXEL : 0.0,
+                    cmax, packed, imprint::pendingTiles());
     }
     else if (!std::strncmp(cmd, "wps", 3)) {   // waypoint table: index, xz, planned y, ground y, road flag, grade to next
         int a = 0, b = 0; std::sscanf(cmd + 3, "%d %d", &a, &b);
@@ -2743,7 +2758,7 @@ void command(const char* cmd) {
             std::printf("z%5d:%s\n", (int)z, row.c_str());
         }
     }
-    else if (!std::strcmp(cmd, "impmap")) {   // ASCII map of rut depth over the pit floor, 1.5 m cells
+    else if (!std::strcmp(cmd, "impmap") && !imprint::texels.empty()) {   // ASCII map of rut depth over the pit floor, 1.5 m cells
         glm::vec2 c = Terrain::pitCentre();
         const char* ramp = " .:-=+*#%@";
         for (float z = c.y - 30; z <= c.y + 30; z += 1.5f) {
@@ -2751,7 +2766,7 @@ void command(const char* cmd) {
             for (float x = c.x - 30; x <= c.x + 30; x += 1.5f) {
                 int mn = 128;
                 int x0 = (int)((x - imprint::ORIGIN) / imprint::TEXEL), z0 = (int)((z - imprint::ORIGIN) / imprint::TEXEL);
-                for (int dz = 0; dz < 24; ++dz) for (int dx = 0; dx < 24; ++dx) mn = std::min<int>(mn, imprint::height[(size_t)(z0 + dz) * imprint::N + x0 + dx]);
+                for (int dz = 0; dz < 24; ++dz) for (int dx = 0; dx < 24; ++dx) mn = std::min<int>(mn, imprint::heightAt(x0 + dx, z0 + dz));
                 int lvl = std::clamp((128 - mn) / 6, 0, 9);
                 row += ramp[lvl];
             }
@@ -3033,4 +3048,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* qc_bricks_buf() { return game::g_brickO
 extern "C" EMSCRIPTEN_KEEPALIVE void qc_bricks_put(const uint8_t* p, int count) {
     if (!game::g_started) { game::g_brickBacklog.insert(game::g_brickBacklog.end(), p, p + (size_t)count * (4 + Terrain::kBrickBytes)); return; }
     game::applyBricks(p, count);
+}
+// tyre and track imprints: 8 m tiles this client changed go out, the world's come in (see imprint.h)
+extern "C" EMSCRIPTEN_KEEPALIVE int qc_imprints_take(int maxTiles) {
+    game::g_imprintOut.resize((size_t)std::max(maxTiles, 1) * imprint::TILE_RECORD);
+    return imprint::takeTiles(game::g_imprintOut.data(), maxTiles);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* qc_imprints_buf() { return game::g_imprintOut.data(); }
+extern "C" EMSCRIPTEN_KEEPALIVE void qc_imprints_put(const uint8_t* p, int count) {
+    if (!game::g_started) { game::g_imprintBacklog.insert(game::g_imprintBacklog.end(), p, p + (size_t)count * imprint::TILE_RECORD); return; }
+    game::applyImprints(p, count);
 }

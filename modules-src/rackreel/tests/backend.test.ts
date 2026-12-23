@@ -23,3 +23,12 @@ test('the WebGL2 restart keeps the rest of the address', () => {
   assert.equal(wantsWebGpu(url.search), false)
   assert.equal(new URL(webGlAddress(next)).searchParams.getAll('gpu').length, 1)
 })
+
+test('a lost WebGPU device reloads on WebGPU once, then on WebGL2 if it is lost again soon', async () => {
+  const { afterDeviceLoss, DEVICE_LOSS_WINDOW_MS } = await import('../core/Backend')
+  assert.equal(afterDeviceLoss(null, 1_000_000), 'webgpu')
+  assert.equal(afterDeviceLoss(1_000_000, 1_000_000 + 30_000), 'webgl2')
+  assert.equal(afterDeviceLoss(1_000_000, 1_000_000 + DEVICE_LOSS_WINDOW_MS + 1), 'webgpu')
+  assert.equal(afterDeviceLoss(Number.NaN, 5), 'webgpu')
+  assert.equal(afterDeviceLoss(2_000_000, 1_000_000), 'webgpu')
+})

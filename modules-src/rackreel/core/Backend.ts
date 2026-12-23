@@ -19,3 +19,13 @@ export function webGlAddress(href: string): string {
   url.searchParams.set(BACKEND_PARAM, 'webgl')
   return url.href
 }
+
+/** A second lost device inside this window means the WebGPU driver is not holding up, so the restart goes to WebGL2. */
+export const DEVICE_LOSS_WINDOW_MS = 10 * 60 * 1000
+export const DEVICE_LOSS_KEY = 'rackreel:webgpu-lost-at'
+
+/** After a lost WebGPU device: reload on WebGPU the first time (losses are usually a passing GPU process restart), WebGL2 if it happened recently before. */
+export function afterDeviceLoss(previousLossAt: number | null, now: number): Backend {
+  if (previousLossAt !== null && Number.isFinite(previousLossAt) && now - previousLossAt >= 0 && now - previousLossAt < DEVICE_LOSS_WINDOW_MS) return 'webgl2'
+  return 'webgpu'
+}

@@ -28,7 +28,10 @@ const char* kHelperNames[kMaxHelpers] = {"Bubba", "Darlene", "Cletus"};
 const Look kHelperLooks[kMaxHelpers] = {{2, 2, 1}, {2, 4, 5}, {3, 2, 3}};
 
 enum KinState { K_HOME, K_TO_DIG, K_AT_DIG, K_TO_TRUCK, K_TIPPING, K_TO_DEPOSIT, K_RETURN };
-struct Kin { glm::vec3 pos{0}; uint8_t mat = M_DIRT; float yaw = 0, load = 0, t = 0; int state = K_HOME; glm::vec3 home{0}, dumpAt{0}; float homeYaw = 0; glm::mat4 prevM{1}; bool drawn = false; };
+struct Kin {
+    glm::vec3 pos{0}; uint8_t mat = M_DIRT; float yaw = 0, load = 0, t = 0; int state = K_HOME; glm::vec3 home{0}, dumpAt{0}; float homeYaw = 0; glm::mat4 prevM{1}; bool drawn = false;
+    glm::vec3 wheel[4]{}; float wheelTravel[4] = {}; bool wheelHave = false;   // last printed tyre positions
+};
 Kin g_skid, g_dumpTruck;
 
 // where the player is digging this frame (set by playerOnFoot)
@@ -122,6 +125,23 @@ bool kinDrive(Kin& k, glm::vec3 target, float speed, float dt, float arriveR = 0
     k.pos += glm::vec3(std::sin(k.yaw), 0, std::cos(k.yaw)) * std::min(speed * fwd * dt, L);
     k.pos = onGround(k.pos);
     return false;
+}
+
+// The crew's skid loader and dump truck drive kinematically, so their four tyres are printed from the pose. The skid
+// loader's tyres always point along the body: when it turns on the spot they scrub sideways, smear and churn the soil.
+void stampKin(Kin& k, imprint::Pattern pat, float halfTrack, float halfBase, float width, float depth) {
+    glm::vec3 fwd(std::sin(k.yaw), 0, std::cos(k.yaw)), right(std::cos(k.yaw), 0, -std::sin(k.yaw));
+    for (int i = 0; i < 4; ++i) {
+        glm::vec3 w = k.pos + right * ((i & 1) ? halfTrack : -halfTrack) + fwd * ((i & 2) ? halfBase : -halfBase);
+        if (!k.wheelHave) { k.wheel[i] = w; continue; }
+        float dist = glm::length(glm::vec2(w.x - k.wheel[i].x, w.z - k.wheel[i].z));
+        if (dist > 3.f) { k.wheel[i] = w; continue; }
+        if (dist < 0.08f) continue;
+        imprint::stamp(k.wheel[i], w, width, depth, pat, k.wheelTravel[i], glm::vec2(fwd.x, fwd.z), 1.f, true);
+        k.wheelTravel[i] += dist;
+        k.wheel[i] = w;
+    }
+    k.wheelHave = true;
 }
 
 void startHaulTrip(glm::vec3 dumpAt, bool dumpHere) {
@@ -342,6 +362,8 @@ void updateSkid(float dt) {
             break;
         default: s.state = K_RETURN;
     }
+    stampKin(s, imprint::SKID_BAR, 0.55f, 0.5f, 0.3f, 0.04f + 0.012f * s.load / kSkidCap);
+    stampKin(tr, imprint::HAUL_CHEVRON, 1.0f, 1.1f, 0.42f, 0.05f + 0.025f * std::min(tr.load / kTruckCap, 1.f));
 }
 
 void initHaul() {

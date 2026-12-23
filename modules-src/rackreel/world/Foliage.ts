@@ -41,6 +41,8 @@ const WHITE: Rgb = [1, 1, 1]
 export interface Stand {
   node: TransformNode
   center: Vector3
+  /** Half the stand's width: host worlds plant wider stands than the lake country's 128 m. */
+  half: number
   casters: Mesh[]
   meshes: Mesh[]
 }
@@ -66,9 +68,9 @@ export class Foliage {
   private readonly scatterMatrices: Record<Scatter, FloatBatch> = { fern: new FloatBatch(4096), rock: new FloatBatch(256), log: new FloatBatch(256), cattail: new FloatBatch(4096) }
   private readonly scatterTints: Record<Scatter, FloatBatch> = { fern: new FloatBatch(1024), rock: new FloatBatch(16), log: new FloatBatch(16), cattail: new FloatBatch(1024) }
 
-  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading) {
+  constructor(private readonly ctx: EngineContext, private readonly terrain: Terrain, private readonly models: Map<ModelName, ModelTemplate>, private readonly keepClear: Vector3[], private readonly shading: FoliageShading, private readonly lakeLook = false) {
     for (let sj = 0; sj < STANDS; sj++) for (let si = 0; si < STANDS; si++) this.buildStand(si, sj)
-    this.grass = new GrassField(ctx, terrain, this.models.get('grass')!.parts.get('blades')!.mesh, shading, this.grassHoles)
+    this.grass = new GrassField(ctx, terrain, this.models.get('grass')!.parts.get('blades')!.mesh, shading, this.grassHoles, lakeLook)
   }
 
   private clear(x: number, z: number, r: number): boolean {
@@ -88,7 +90,7 @@ export class Foliage {
 
   private crownMaterial(kind: TreeKind): FoliageMaterial {
     const source = this.models.get(kind)!.parts.get('crown')!.mesh.material as StandardMaterial
-    return this.shading.material(`${kind}-crown`, { ...TREE_SWAY[kind], flutter: 0.035, twoSided: true, translucency: 0.25, ambient: 0, texture: source.diffuseTexture ?? undefined })
+    return this.shading.material(`${kind}-crown`, { ...TREE_SWAY[kind], flutter: 0.035, twoSided: true, translucency: this.lakeLook ? 0.38 : 0.25, upward: this.lakeLook ? 0.22 : 0, ambient: this.lakeLook ? 0.26 : 0, texture: source.diffuseTexture ?? undefined })
   }
 
   private scatterMaterial(kind: Scatter, source: Mesh): Material {
@@ -135,6 +137,12 @@ export class Foliage {
         const crown = this.crownTints[kind]
         const crownAt = crown.reserve(4)
         writeTint(crown.data, crownAt, crownColor(kind, cx, cz), cx, cz, 41, kind === 'pine' ? 0.16 : 0.12, phase)
+        if (this.lakeLook) {
+          const warmth = hash(cx, cz, 65) - 0.5
+          crown.data[crownAt] *= 1 + warmth * 0.32
+          crown.data[crownAt + 1] *= 1 - warmth * 0.16
+          crown.data[crownAt + 2] *= 1 - warmth * 0.26
+        }
         const r = (kind === 'birch' ? 0.25 : kind === 'pine' ? 0.34 : 0.42) * scale + 0.25
         this.colliders.push({ x, z, r, min: new Vector3(x - r, h - 1, z - r), max: new Vector3(x + r, h + 12, z + r) })
       }
@@ -169,7 +177,7 @@ export class Foliage {
       }
     }
     const node = new TransformNode(`stand_${si}_${sj}`, this.ctx.scene)
-    const stand: Stand = { node, center: new Vector3(x0 + STAND_SIZE / 2, 0, z0 + STAND_SIZE / 2), casters: [], meshes: [] }
+    const stand: Stand = { node, center: new Vector3(x0 + STAND_SIZE / 2, 0, z0 + STAND_SIZE / 2), half: STAND_SIZE / 2, casters: [], meshes: [] }
     for (const kind of TREE_KINDS) {
       if (!this.treeMatrices[kind].length) continue
       const matrices = this.treeMatrices[kind].toArray()
@@ -227,7 +235,7 @@ export class Foliage {
       }
       const [ci, cj] = key.split(',').map(Number)
       const node = new TransformNode(`hosted_${ci}_${cj}`, this.ctx.scene)
-      const stand: Stand = { node, center: new Vector3((ci + 0.5) * standSize, 0, (cj + 0.5) * standSize), casters: [], meshes: [] }
+      const stand: Stand = { node, center: new Vector3((ci + 0.5) * standSize, 0, (cj + 0.5) * standSize), half: standSize / 2, casters: [], meshes: [] }
       for (const kind of TREE_KINDS) {
         if (!this.treeMatrices[kind].length) continue
         const matrices = this.treeMatrices[kind].toArray()
@@ -327,8 +335,8 @@ export class Foliage {
   }
 
   private nearFocus(stand: Stand, focus: Vector3): boolean {
-    const dx = Math.max(Math.abs(stand.center.x - focus.x) - STAND_SIZE / 2, 0)
-    const dz = Math.max(Math.abs(stand.center.z - focus.z) - STAND_SIZE / 2, 0)
+    const dx = Math.max(Math.abs(stand.center.x - focus.x) - stand.half, 0)
+    const dz = Math.max(Math.abs(stand.center.z - focus.z) - stand.half, 0)
     return dx * dx + dz * dz < SHADOW_STAND_RADIUS * SHADOW_STAND_RADIUS
   }
 

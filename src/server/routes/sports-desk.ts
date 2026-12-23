@@ -3,7 +3,9 @@ import type { Env } from '../env.js'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { requireUser } from '../auth.js'
 import { easternDay, espnPathUrl, espnUrl, injuriesUrl, parseInjuries, parseScoreboard, parseSummary, summaryUrl, type EspnScoreboard, type EspnSummary } from '../../lib/sports-desk/espn'
-import { EXTRA_ESPN_PATHS } from '../../lib/sports-desk/fair/leagues'
+import { EXTRA_ESPN_PATHS, LEAGUE_BY_KEY, leagueSeries, type ProLeague } from '../../lib/sports-desk/fair/leagues'
+import { readPolymarket } from '../../lib/sports-desk/fair/benchmarks'
+import { openMarkets, readKalshiLive, readMarket, readPriceHistory, readQuote, type KalshiMarket } from '../../lib/sports-desk/fair/kalshi-read'
 import { competitionOf, settledMatches, TENNIS_RESULT_SERIES, type KalshiResult, type SettledMarket } from '../../lib/sports-desk/fair/markets'
 import { parseTennisScoreboard, type TennisMatch } from '../../lib/sports-desk/fair/tennis'
 import { parseKalshiBook } from '../../lib/sports-desk/orderbook'
@@ -42,6 +44,36 @@ const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('remove'), id: z.string().max(40) }).strict(),
   z.object({ action: z.literal('clear') }).strict(),
 ])
+
+const scanFlag = z.object({
+  id: z.string().max(120), cardId: z.string().max(140), league: z.string().max(20), leagueLabel: z.string().max(20), event: z.string().max(160), market: z.string().max(120),
+  ticker: z.string().regex(tickerPattern), side: z.enum(['yes', 'no']),
+  ask: z.number().min(0).max(1), bid: z.number().min(0).max(1).nullable(), spread: z.number().min(-1).max(1).nullable(),
+  estimated_true_prob: z.number().min(0).max(1), benchmark_source: z.string().max(120),
+  benchmarks: z.array(z.object({ source: z.string().max(60), prob: z.number().min(0).max(1), url: z.string().url().max(300).nullable(), detail: z.string().max(300) }).strict()).max(4),
+  model_prob: z.number().min(0).max(1), edge: z.number().min(-1).max(1), ev_per_dollar: z.number().min(-1).max(1000), ev_per_contract: z.number().min(-1).max(1),
+  kelly_fraction: z.number().min(0).max(1), apy: z.number().min(-1e7).max(1e7).nullable(), expires: z.number().nullable(), bias: z.enum(['favourite', 'longshot']).nullable(),
+  is_underestimated: z.boolean(), last_scanned_at: z.number(),
+}).strict()
+
+const scanInput = z.object({ action: z.literal('save-scan'), scannedAt: z.number().int().positive(), flags: z.array(scanFlag).max(150) }).strict()
+
+async function ensureScans(env: Env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS sports_desk_scans (user_id TEXT PRIMARY KEY, scanned_at INTEGER NOT NULL, flags_json TEXT NOT NULL)').run()
+}
+
+/** The signed-in administrator's last odds scan: when it ran and the contracts it flagged. */
+async function lastScan(env: Env, userId: string) {
+  const row = await env.DB.prepare('SELECT scanned_at, flags_json FROM sports_desk_scans WHERE user_id = ?').bind(userId).first<{ scanned_at: number; flags_json: string }>()
+    .catch(error => { if (String(error).includes('no such table')) return null; throw error })
+  return row ? { scannedAt: row.scanned_at, flags: parseStored<unknown[]>(row.flags_json, []) } : null
+}
+
+async function saveScan(env: Env, userId: string, scannedAt: number, flags: z.infer<typeof scanFlag>[]) {
+  await ensureScans(env)
+  await env.DB.prepare('INSERT INTO sports_desk_scans (user_id, scanned_at, flags_json) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET scanned_at = excluded.scanned_at, flags_json = excluded.flags_json')
+    .bind(userId, scannedAt, JSON.stringify(flags)).run()
+}
 
 interface TicketRow {
   id: string
@@ -128,16 +160,9 @@ async function espnSummary(env: Env, sport: SportId, eventId: string) {
   return summary
 }
 
-const num = (value: unknown) => {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-const seriesPattern = /^KX[A-Z0-9]{2,40}$/
 const SNAPSHOT_EVERY = 5 * 60_000
 const SNAPSHOT_KEEP = 3 * 86_400_000
 
-/** Both sides' quotes, the strike and the 24-hour reference price, for the analyzer. */
 const RESULT_SERIES = new Set(Object.values(TENNIS_RESULT_SERIES).flat())
 
 /**
@@ -167,22 +192,19 @@ async function kalshiResults(env: Env, series: string, month: string): Promise<K
   return results
 }
 
-function readQuote(market: KalshiMarket, series: string) {
-  const base = readMarket(market)
-  const strike = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
-  return {
-    ...base,
-    series,
-    noBid: num(market.no_bid_dollars),
-    noAsk: num(market.no_ask_dollars),
-    previous: num(market.previous_price_dollars),
-    expires: typeof market.expected_expiration_time === 'string' ? market.expected_expiration_time.slice(0, 40) : null,
-    starts: typeof market.occurrence_datetime === 'string' ? market.occurrence_datetime.slice(0, 40) : null,
-    strikeType: typeof market.strike_type === 'string' ? market.strike_type.slice(0, 24) : null,
-    competition: competitionOf(market.rules_primary),
-    floor: strike(market.floor_strike),
-    cap: strike(market.cap_strike),
-  }
+async function leagueQuotes(env: Env, league: ProLeague) {
+  const started = Date.now()
+  const replies = await Promise.all(leagueSeries(league).map(async ({ ticker, kind }) => {
+    try {
+      const quotes = (await openMarkets(kalshi, ticker)).map(market => readQuote(market, ticker)).filter(quote => tickerPattern.test(quote.ticker))
+      const hourAgo = await snapshot(env, ticker, quotes)
+      return { quotes: quotes.map(quote => ({ ...quote, kind, hourAgo: hourAgo[quote.ticker] ?? null })), error: null }
+    } catch (error) {
+      return { quotes: [], error: error instanceof HttpError ? error.message : 'Kalshi market data is unavailable right now.' }
+    }
+  }))
+  const errors = [...new Set(replies.flatMap(reply => reply.error ? [reply.error] : []))]
+  return { league: league.key, quotes: replies.flatMap(reply => reply.quotes), error: errors[0] ?? null, latency: Date.now() - started, fetchedAt: new Date().toISOString() }
 }
 
 async function ensureSnapshots(env: Env) {
@@ -269,60 +291,16 @@ async function weather(city: string, region: string, at: number) {
   return { tempF: hourly.temperature_2m[best] ?? 60, windMph: hourly.wind_speed_10m[best] ?? 0, precipMm: hourly.precipitation[best] ?? 0, hour: hourly.time[best] }
 }
 
-interface KalshiMarket {
-  result?: string
-  occurrence_datetime?: string
-  expected_expiration_time?: string
-  rules_primary?: string
-  no_bid_dollars?: string
-  no_ask_dollars?: string
-  previous_price_dollars?: string
-  strike_type?: string
-  floor_strike?: number
-  cap_strike?: number
-  ticker?: string
-  event_ticker?: string
-  title?: string
-  yes_sub_title?: string
-  close_time?: string
-  status?: string
-  yes_bid_dollars?: string
-  yes_ask_dollars?: string
-  last_price_dollars?: string
-  volume_fp?: string
-  volume_24h_fp?: string
-  open_interest_fp?: string
-  yes_bid?: number
-  yes_ask?: number
-  last_price?: number
-  volume?: number
-}
-
-function readMarket(market: KalshiMarket) {
-  const cents = (dollars: string | undefined, legacy: number | undefined) => dollars !== undefined ? num(dollars) : legacy !== undefined ? legacy / 100 : null
-  return {
-    ticker: String(market.ticker ?? ''),
-    event: String(market.event_ticker ?? ''),
-    title: String(market.title ?? '').slice(0, 140),
-    side: String(market.yes_sub_title ?? '').slice(0, 80),
-    closes: market.close_time ?? null,
-    yesBid: cents(market.yes_bid_dollars, market.yes_bid),
-    yesAsk: cents(market.yes_ask_dollars, market.yes_ask),
-    last: cents(market.last_price_dollars, market.last_price),
-    volume: num(market.volume_fp) ?? market.volume ?? 0,
-    volume24h: num(market.volume_24h_fp) ?? 0,
-    openInterest: num(market.open_interest_fp) ?? 0,
-  }
-}
-
 /**
  * GET (admin) `?espn=<sport>&dates=YYYYMMDD,…` (up to 16 days) or `&weeks=1,2,…&seasontype=2` returns ESPN scoreboards, finished ones cached in KV;
  * `?injuries=<sport>` returns ESPN's league injury report; `?summary=<sport>&event=<ESPN id>` returns one matchup's box score, leaders and latest plays. `?tickets=1` lists the signed-in administrator's paper tickets; `?kalshi=<sport>` lists that sport's open Kalshi winner markets and
- * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. For the Kalshi Pro Analyzer: `?series=1` lists Kalshi's sports series,
- * `?markets=<series>` returns its open markets with both sides' quotes, strikes and the price about an hour ago (from D1 `sports_desk_snapshots`), `?pro=<league>&dates=…`
+ * `?book=<ticker>` returns one market's order book, both read from Kalshi's public market data with no key. For the Kalshi Pro Analyzer: `?quotes=<league>` returns the open
+ * markets of every series the league names, with both sides' quotes, strikes and the price about an hour ago (from D1 `sports_desk_snapshots`), in one request, `?live=<league>` returns Kalshi's live scoreboard for the league's matchups, `?history=<tickers>&range=6h|1d|1w|1m|all`
+ * returns Kalshi's price history for up to four markets, `?market=<ticker>` one market's settlement rules and times, `?polymarket=<slugs>` Polymarket's moneylines
+ * for those event slugs, `?scan=1` the administrator's last odds scan (saved with POST `save-scan`), `?pro=<league>&dates=…`
  * reads soccer or tennis scoreboards from ESPN, `?tennisdata=<source>&year=YYYY` passes through one tennis match file with serve statistics
  * (Jeff Sackmann's data or TennisMyLife's copy), and `?weather=<city>&region=…&at=<ISO time>` reads Open-Meteo. POST (admin, same origin) `add`, `settle`,
- * `remove` or `clear` paper tickets. No route here places, changes or cancels an order on Kalshi.
+ * `remove` or `clear` paper tickets, or `save-scan` the analyzer's odds scan. No route here places, changes or cancels an order on Kalshi.
  */
 export async function sportsDesk(request: Request, env: Env) {
   const user = await requireUser(request, env, 'Sign in as an administrator to use the sports desk.')
@@ -350,20 +328,47 @@ export async function sportsDesk(request: Request, env: Env) {
       const boards = await Promise.all(queries.map(async query => ({ ...query, board: await espnBoard(env, espnSport as SportId, query, today) })))
       return json({ sport: espnSport, today, boards, latency: Date.now() - started })
     }
-    if (url.searchParams.has('series')) {
-      const data = await kalshi('/series?category=Sports', 3600) as { series?: { ticker?: string; title?: string; tags?: unknown }[] }
-      const series = (data.series ?? []).map(item => ({ ticker: String(item.ticker ?? ''), title: String(item.title ?? '').slice(0, 120), tags: Array.isArray(item.tags) ? item.tags.map(String).slice(0, 8) : [] })).filter(item => seriesPattern.test(item.ticker))
-      return json({ series, fetchedAt: new Date().toISOString() })
+    const quoteLeague = url.searchParams.get('quotes')
+    if (quoteLeague) {
+      const league = LEAGUE_BY_KEY[quoteLeague]
+      if (!league) throw new HttpError(400, 'Choose a league.')
+      return json(await leagueQuotes(env, league))
     }
-    const seriesTicker = url.searchParams.get('markets')
-    if (seriesTicker) {
-      if (!seriesPattern.test(seriesTicker)) throw new HttpError(400, 'That series ticker is not valid.')
+    const liveLeague = url.searchParams.get('live')
+    if (liveLeague) {
+      const league = LEAGUE_BY_KEY[liveLeague]
+      if (!league) throw new HttpError(400, 'Choose a league.')
       const started = Date.now()
-      const data = await kalshi(`/markets?series_ticker=${seriesTicker}&status=open&limit=500`) as { markets?: KalshiMarket[] }
-      const quotes = (data.markets ?? []).map(market => readQuote(market, seriesTicker)).filter(quote => tickerPattern.test(quote.ticker))
-      const hourAgo = await snapshot(env, seriesTicker, quotes)
-      return json({ series: seriesTicker, quotes: quotes.map(quote => ({ ...quote, hourAgo: hourAgo[quote.ticker] ?? null })), latency: Date.now() - started, fetchedAt: new Date().toISOString() })
+      return json({ league: league.key, live: await readKalshiLive(kalshi, league), latency: Date.now() - started, fetchedAt: new Date().toISOString() })
     }
+    const historyTickers = url.searchParams.get('history')
+    if (historyTickers) {
+      const tickers = [...new Set(historyTickers.split(','))].filter(ticker => tickerPattern.test(ticker)).slice(0, 4)
+      if (!tickers.length) throw new HttpError(400, 'Give one to four market tickers.')
+      return json(await readPriceHistory(kalshi, tickers, url.searchParams.get('range') ?? '1d'))
+    }
+    const slugs = url.searchParams.get('polymarket')
+    if (slugs !== null) {
+      const list = [...new Set(slugs.split(','))].filter(slug => /^[a-z0-9-]{8,80}$/.test(slug)).slice(0, 40)
+      if (!list.length) return json({ lines: {}, fetchedAt: new Date().toISOString() })
+      const response = await fetch(`https://gamma-api.polymarket.com/events?${list.map(slug => `slug=${encodeURIComponent(slug)}`).join('&')}`, { headers: { Accept: 'application/json' }, cf: { cacheTtl: 30, cacheEverything: true } } as RequestInit).catch(() => null)
+      if (!response?.ok) return json({ lines: {}, error: 'Polymarket is unavailable right now.', fetchedAt: new Date().toISOString() })
+      return json({ lines: readPolymarket(await response.json().catch(() => [])), fetchedAt: new Date().toISOString() })
+    }
+    const marketTicker = url.searchParams.get('market')
+    if (marketTicker) {
+      if (!tickerPattern.test(marketTicker)) throw new HttpError(400, 'That market ticker is not valid.')
+      const data = await kalshi(`/markets/${encodeURIComponent(marketTicker)}`, 300) as { market?: KalshiMarket & { rules_secondary?: string; open_time?: string; latest_expiration_time?: string; early_close_condition?: string } }
+      const market = data.market ?? {}
+      return json({
+        ticker: marketTicker,
+        rules: String(market.rules_primary ?? '').slice(0, 1200),
+        rulesMore: String(market.rules_secondary ?? '').slice(0, 2000),
+        earlyClose: String(market.early_close_condition ?? '').slice(0, 300),
+        opens: market.open_time ?? null, closes: market.close_time ?? null, expires: market.expected_expiration_time ?? null, latest: market.latest_expiration_time ?? null,
+      })
+    }
+    if (url.searchParams.has('scan')) return json({ scan: await lastScan(env, user.id) })
     const resultSeries = url.searchParams.get('kalshiresults')
     if (resultSeries) {
       const month = url.searchParams.get('month') ?? ''
@@ -418,7 +423,13 @@ export async function sportsDesk(request: Request, env: Env) {
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
-  const body = input.parse(await readJson(request, 120_000))
+  const raw = await readJson(request, 400_000)
+  if (raw && typeof raw === 'object' && (raw as { action?: unknown }).action === 'save-scan') {
+    const scan = scanInput.parse(raw)
+    await saveScan(env, user.id, scan.scannedAt, scan.flags)
+    return json({ scan: await lastScan(env, user.id) })
+  }
+  const body = input.parse(raw)
   await ensureTable(env)
   if (body.action === 'add') {
     const now = Date.now()

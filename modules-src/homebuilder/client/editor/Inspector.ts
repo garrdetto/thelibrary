@@ -4,7 +4,8 @@ import { catalogModel } from './catalog'
 import { finishGroups, finishIndexOf, finishes } from './finishes'
 import type { FinishGroup, FinishKey } from './finishes'
 import { PATH_WIDTH, pathPresets, presetOf, presetSettings } from './path'
-import { round, wallLength } from './plan'
+import { deckPresetOf, deckPresetSettings, deckPresets, deckSettingsOf } from './deck'
+import { doorWidth, round, wallLength } from './plan'
 import { deepestFor, fitPool, poolMinimum, poolShapeNames } from './pool'
 
 type NumberField = {
@@ -158,16 +159,25 @@ const doorStyleLabels: Record<number, string> = {
   [DoorStyle.Sliding]: 'Sliding patio door',
   [DoorStyle.Dutch]: 'Dutch door',
   [DoorStyle.Barn]: 'Plank barn door',
+  [DoorStyle.Craftsman]: 'Craftsman (lites over panels)',
+  [DoorStyle.Shaker]: 'Shaker five-panel',
+  [DoorStyle.Sidelights]: 'Entry with sidelights',
+  [DoorStyle.Bifold]: 'Bi-fold closet doors',
+  [DoorStyle.ModernSlot]: 'Modern, glass slot',
+  [DoorStyle.Louvered]: 'Louvered',
   [DoorStyle.GarageRaised]: 'Garage, raised panel',
   [DoorStyle.GarageCarriage]: 'Garage, carriage house',
   [DoorStyle.GarageFlush]: 'Garage, flush panel',
   [DoorStyle.GarageGlass]: 'Garage, full-view glass',
   [DoorStyle.GarageRibbed]: 'Garage, ribbed steel',
+  [DoorStyle.GarageWindows]: 'Garage, raised panel with windows',
+  [DoorStyle.GarageBoard]: 'Garage, board and batten',
+  [DoorStyle.GaragePlank]: 'Garage, modern horizontal plank',
 }
 
-const doorStyleOptions = Object.entries(doorStyleLabels).map(([value, label]) => ({ value: Number(value), label }))
+export const doorStyleOptions = Object.entries(doorStyleLabels).map(([value, label]) => ({ value: Number(value), label }))
 
-const windowStyleOptions = [
+export const windowStyleOptions = [
   { value: 0, label: 'Standard' },
   { value: 1, label: 'Picture (one pane)' },
   { value: 2, label: 'Double-hung' },
@@ -177,6 +187,12 @@ const windowStyleOptions = [
   { value: 6, label: 'Prairie' },
   { value: 7, label: 'With transom' },
   { value: 8, label: 'Awning' },
+  { value: 9, label: 'Single-hung' },
+  { value: 10, label: 'Hopper' },
+  { value: 11, label: 'French casement (pair)' },
+  { value: 12, label: 'Craftsman (lites over one)' },
+  { value: 13, label: 'End-vent slider' },
+  { value: 14, label: 'Glass block' },
 ] as const
 
 const isGarage = (record: ObjectRecord) => record.kind === ObjectKind.Door && record.style >= FIRST_GARAGE_STYLE
@@ -195,10 +211,10 @@ const doorStyleField: ChoiceField = {
       record.size = [Math.max(record.size[0], 2.75), Math.max(record.size[1], 2.15), 0]
       record.finish = finishIndexOf('trim-white')
     } else if (!garage && wasGarage) {
-      record.size = [value === DoorStyle.French || value === DoorStyle.Sliding ? 1.8 : 0.9, 2.1, 0]
+      record.size = [doorWidth(value), 2.1, 0]
       record.finish = finishIndexOf('wood-oak')
-    } else if ((value === DoorStyle.French || value === DoorStyle.Sliding) && record.size[0] < 1.2) {
-      record.size = [1.8, record.size[1], 0]
+    } else if (!garage && doorWidth(value) > 1.2 && record.size[0] < 1.2) {
+      record.size = [doorWidth(value), record.size[1], 0]
     }
   },
 }
@@ -236,7 +252,23 @@ const roofFlag = (label: string, bit: number): ChoiceField => ({
   },
 })
 
+const deckPresetField: ChoiceField = {
+  type: 'choice',
+  label: 'Style',
+  options: [{ value: -1, label: 'Custom' }, ...deckPresets.map((preset, index) => ({ value: index, label: preset.label }))],
+  get: (record) => deckPresetOf(deckSettingsOf(record)),
+  set: (record, value) => {
+    const preset = deckPresets[value]
+    if (!preset) return
+    const settings = deckPresetSettings(preset)
+    record.finish = settings.finish
+    record.finish2 = settings.finish2
+    record.pitch = settings.pitch
+  },
+}
+
 const deckFields = (onWall: boolean): Field[] => [
+  deckPresetField,
   axis('Deck height (m)', 'position', 1, 0.05, 0.05, 6),
   axis('Width (m)', 'size', 0, 0.1, 0.6, 30),
   axis('Depth (m)', 'size', 2, 0.1, 0.6, 20),
@@ -265,6 +297,63 @@ const deckFields = (onWall: boolean): Field[] => [
       { value: DeckSide.Right + 1, label: 'Right' },
       ...(onWall ? [] : [{ value: DeckSide.Back + 1, label: 'Back' }]),
     ],
+    get: (record) => record.model,
+    set: (record, value) => {
+      record.model = value
+      if (value && record.a[1] < 0.6) record.a = [0, 1.2]
+    },
+  },
+  {
+    type: 'number',
+    label: 'Stair width (m)',
+    step: 0.1,
+    min: 0.6,
+    max: 4,
+    get: (record) => record.a[1],
+    set: (record, value) => {
+      record.a = [record.a[0], value]
+    },
+  },
+  {
+    type: 'number',
+    label: 'Stairs from middle (m)',
+    step: 0.1,
+    get: (record) => record.a[0],
+    set: (record, value) => {
+      record.a = [value, record.a[1]]
+    },
+  },
+  styleBit('Post-cap lights', DeckStyle.PostLights),
+  styleBit('Step lights', DeckStyle.StairLights),
+  finish('Decking', 'finish'),
+  finish('Railings and fascia', 'finish2'),
+]
+
+const TRACED_DECK = 'deck-traced-'
+
+/** A traced deck: its outline is drawn, not typed, so it has no width or depth; railings run along every edge off the house. */
+const tracedDeckFields = (edges: number): Field[] => [
+  axis('X (m)', 'position', 0, 0.05),
+  axis('Z (m)', 'position', 2, 0.05),
+  yaw,
+  deckPresetField,
+  axis('Deck height (m)', 'position', 1, 0.05, 0.05, 6),
+  {
+    type: 'number',
+    label: 'Board angle (°)',
+    step: 15,
+    min: 0,
+    max: 179,
+    get: (record) => record.pitch,
+    set: (record, value) => {
+      record.pitch = value
+    },
+  },
+  styleBit('Railings on the open sides', 1),
+  {
+    type: 'choice',
+    label: 'Stairs',
+    options: [{ value: 0, label: 'None' }, ...Array.from({ length: edges }, (_, index) => ({ value: index + 1, label: `Side ${index + 1}` }))],
     get: (record) => record.model,
     set: (record, value) => {
       record.model = value
@@ -633,7 +722,9 @@ const fieldsByKind: Record<string, Field[]> = {
 
 /** The selection panel: one field per property of the selected kind, applied to the engine on change. */
 const fieldKey = (record: ObjectRecord) =>
-  record.kind === ObjectKind.Item && record.host
+  record.kind === ObjectKind.Deck && record.outline?.length
+    ? `${TRACED_DECK}${record.outline.length}`
+    : record.kind === ObjectKind.Item && record.host
     ? ITEM_ON_WALL
     : record.kind === ObjectKind.Deck && record.host
       ? DECK_ON_WALL
@@ -681,7 +772,7 @@ export class Inspector {
     this.key = key
     this.controls = []
     this.container.replaceChildren()
-    const fields = fieldsByKind[key] ?? []
+    const fields = fieldsByKind[key] ?? (key.startsWith(TRACED_DECK) ? tracedDeckFields(Number(key.slice(TRACED_DECK.length))) : [])
     let row: HTMLDivElement | null = null
     let parent: HTMLElement = this.container
     for (const field of fields) {

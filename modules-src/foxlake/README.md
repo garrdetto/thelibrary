@@ -47,7 +47,7 @@ The administrator's World Editor (admin panel) changes Montello: terrain, water,
 
 - `fp/` is Fox Plains 2's Babylon code (it moved here when Fox Lake replaced Fox Plains 2): `world/Houses.ts` (every lot's house from the shared build data), `core/` (mesh building, procedural PBR surfaces, the ground material plugin, glTF assets), `physics/` (Rapier, the Fox Plains raycast cars with the same numbers, parking, vehicle views). Its builders draw through `setRenderer` (any `GfxHost`) and hang their roots under `setHostRoot`. The Fox Plains town builders (`world/Town.ts`, `Downtown.ts`) are no longer used here.
 - Montello itself is Tello's builder (`tello/world/Montello.ts`) with a zero shift: the ground, every road and bridge, the water, every building on its real footprint, the storefronts and the trees. Its solid ground, walls and the lakes' beds go up during loading (`buildSolids`); its buildings, ground mesh, water and trees go up 1.5 s after play starts, in slices of about 8 ms with a frame between them (`FoxLakeTown.startMontello`), so driving and turning stay smooth while it builds. Roads that leave the three-mile ring end at barricades (`tello/world/Barricades.ts`; Highway 23 leaves east).
-- Fox Lake has no sun or moon shadows at all, for everyone (`FOX_LAKE_SHADOWS` in `look.ts`, passed as `GameOptions.shadows: false`): Rack & Reel's shadow layers stay off, the town builds no shadow proxies (`setShadowProxies` in `fp/core/Geo.ts`) and the Esc menu has no Shadows switch (`PauseHooks.graphicsLocked`). Tello keeps its shadows.
+- Sun and moon shadows are drawn on High detail only (`FOX_LAKE_SHADOWS` in `look.ts`; `?shadows=off` leaves them out for one visit). They are Rack & Reel's cascaded maps (`rackreel/core/CascadedShadows.ts`: three cascades over the first 240 m, stabilised, kept to a box round the camera, unfiltered because Babylon's filtered modes draw nothing with the reversed depth buffer on WebGPU, with a 3x3 soft edge of our own from `rackreel/core/SoftCascades.ts`); grass and leaves read them too (`FoliageShader`). High swaps in the sunlit look (`FOX_LAKE_SHADOWED_LOOK`: stronger sun, less sky fill and ground lift) through `Lighting.setLook`; Standard keeps the soft even look and no shadow pass. The town still builds its shadow proxies (`setShadowProxies` in `fp/core/Geo.ts`) and the Esc menu has no separate Shadows switch (`PauseHooks.graphicsLocked`). They were off for everyone before because the cached layer's town shadows came and went by cell, cars' shadows jumped and shaded asphalt read as burnt. Ambient occlusion (SSAO2) was tried on High and taken out: with the reversed depth buffer it darkened the sky, and it cost about 7 ms a frame.
 - Fox Lake's own picture is `FOX_LAKE_LOOK` in `look.ts` (shared with Tello), passed to Rack & Reel as `GameOptions.look` (`LightingLook` in `rackreel/world/Lighting.ts`): a gentler sun, shaded sides lifted by a sky fill, a night about 32 % brighter and matte characters.
 - `town/TownGfx.ts` is the host inside Rack & Reel's renderer: static casters go to the shadow layer by 128 m cell near the player when shadows are on, moving ones (vehicles) through `host.addCaster`, and the town's PBR materials light from an environment cube baked from Rack & Reel's sky.
 - `town/Cars.ts`: your vehicles (the starter pickup and trailer, the riding mower, V for the next one you own) are Fox Plains Rapier cars driven through Rack & Reel's `VehicleController` as external vehicles (`addExternal`), so seats, camera, enter and exit, HUD and audio are Rack & Reel's. Montello's land is not level, so a parked car is set down on the ground (`Cars.ground`, `setDown`; `Parking.find` takes the ground height).
@@ -173,11 +173,44 @@ refitted and dressed by `rackreel/game/Tailor.ts`:
   `Avatar.plantFeet` lifts the hips each frame so the lower sole (toe or heel) meets the ground; for the player it
   samples the ground under each foot, so the uphill foot no longer sinks on a slope.
 
+## Life Sim HD (`hd/`, `?hd=1`)
+
+A second renderer for the same Montello, in C++20 compiled to WebAssembly and drawing with WebGPU. Open it with
+`/modules/foxlake.html?hd=1`; without WebGPU (or if the renderer fails to start) the page opens the regular view.
+For now it is a free camera over the whole map (WASD, mouse, Shift faster, Q/E down/up); walking, vehicles,
+neighbors, houses and the shops stay in the regular view.
+
+- **Data.** `hd/MontelloPack.ts` turns the same `foxLakeLand` the page loads (baked map plus published World Editor
+  edits) into one binary pack in the browser: the play area's ground, water and cover grids, every road as densified
+  points with heights, every building with its roof rectangles, and every lidar tree outside clearings and water
+  (`buildMontelloPack`, `serializePack` for files). `hd/Engine.ts` copies it into the WebAssembly heap in one go.
+- **Engine** (`hd/native/`, CMake). `src/montello/`: `MontelloMap` (the pack), `Ground` (terrain mesh with vertex
+  splat weights for lawn, dirt, paving and forest floor, pavement sunk under roads, water surfaces), `RoadMesh`
+  (Catmull-Rom roads with banked width, curbs and sidewalks, lane markings, bridge decks and railings),
+  `BuildingMesh` (walls per footprint edge with recessed windows, doors, shop fronts and garage doors, gabled, hipped,
+  shed and flat roofs with eaves and parapets, from `world/Architecture`), `MontelloWorld` (streaming: 512 m tiles at
+  the coarse level, each split into sixteen 128 m chunks at 8 m and 4 m detail near the camera; every tile is built
+  before any fine chunk, so the whole map is up in a few hundred milliseconds of work). `src/render/`: PBR
+  metallic-roughness WGSL with image-based light, cascaded shadows, height fog, SSAO, 4x MSAA, ACES and bloom; trees
+  are GPU-instanced props. Textures are KTX2 (Basis) in `public/modules/foxlake-hd/textures/`, drawn by
+  `native/tools/texgen.cpp`.
+- **Graphics.** Low (the default, 1x pixel ratio), High and Ultra (device pixel ratio up to 2, 4K cap), kept with the
+  shared quality setting.
+- **Build.** `pnpm lifesim:hd` (`scripts/lifesim-hd.mjs`, needs Emscripten in `EMSDK`) builds
+  `hd/wasm/lifesim_hd.wasm` and `.mjs`, which are committed; `--textures` redraws the textures, `--test` runs the C++
+  tests in Node, `--check` (in `pnpm test`) fails when the committed WebAssembly is older than its sources.
+  The same sources build natively against wgpu-native or Dawn (`-DFP_TARGET=native`): `lifesim_tests` and
+  `lifesim_headless <pack> <out.png> [x y z yaw pitch]`, which renders a frame to PNG.
+  `tools/hd-write-pack.ts` writes a pack file for them; `FP_MONTELLO_PACK=<pack>` adds the real map to the tests.
+- **Licences.** `public/modules/foxlake-hd/THIRD_PARTY_NOTICES.txt` (cgltf, meshoptimizer, Draco, Basis Universal,
+  Dawn's WebGPU headers).
+
 ## Detail levels (`core/Detail.ts`)
 
 Everyone loads on **Standard**: the frame is drawn at up to 1080 lines (High: 1440), town cells and woods are switched
-off past 700 m (High: 860 m), grass reaches 70 % as far as its usual 84 m (High: 140 %, about 118 m), trees swap to
-their low models at 80 m and are gone at 520 m (High: 160 m and 820 m), there is no bloom, edges are smoothed by the
+off past 700 m (High: 860 m), grass reaches 70 % as far as its usual 84 m (High: 140 %, about 118 m, with whole clumps drawn 60 % farther before
+they thin out, `GrassField.setFullness`), trees swap to their low models at 80 m and are gone at 520 m (High: 200 m
+and 820 m), High adds the sun shadows and sunlit look, there is no bloom, edges are smoothed by the
 FXAA blur filter (High: 4x multisampling, with FXAA off) and other people's clothes are painted at half size. The Esc menu's
 **High detail** switch changes it at once and the choice is kept on the device (`tl-lifesim-detail`; `?detail=high`
 or `?detail=standard` for one visit). The player's own character looks the same at both levels.

@@ -1,22 +1,27 @@
 import type { Engine, RoomLabel } from '../wasm/Engine'
-import { ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
+import { FIRST_GARAGE_STYLE, ObjectKind, PickFlags, PickKind, RoofFlag, RoofStyle, WallView, copyRecord, emptyRecord } from '../wasm/Protocol'
 import type { DocState, ObjectRecord, PickHit } from '../wasm/Protocol'
 import { CatalogPanel } from './CatalogPanel'
-import { deckOnWall, isDeck } from './deck'
+import { deckOnWall, deckPresetOf, deckPresetSettings, deckPresets, deckSettingsOf, isDeck } from './deck'
+import { isPath, pathChain, pathEndsAt, pathPresets, presetSettings, settingsOf, snapPathPoint } from './path'
+import { finishIndexOf } from './finishes'
+import { StylePopout } from './StylePopout'
+import type { StyleChoice } from './StylePopout'
 import { copingHeight, isPool } from './pool'
-import { isPath, pathChain, pathEndsAt, settingsOf, snapPathPoint } from './path'
 import { DrawTools } from './DrawTools'
 import type { Measure, ToolName } from './DrawTools'
-import { Inspector, recordName, roofStyleOptions } from './Inspector'
+import { Inspector, doorStyleOptions, recordName, roofStyleOptions, windowStyleOptions } from './Inspector'
 import { ItemPlacer } from './ItemPlacer'
 import { LotPanel } from './LotPanel'
 import {
   GRID,
   MAX_LEVEL,
   distance,
+  doorWidth,
   endsAt,
   fitOpeningOffset,
   levelElevation,
+  mergeOverlaps,
   parsePlan,
   projectOnWall,
   projectToScreen,
@@ -26,6 +31,14 @@ import {
   wallLength,
 } from './plan'
 import type { Plan, Point, WallEnd } from './plan'
+
+/** The icon at a snap point: a square on a wall's end or corner, a diamond on a wall's face, a ring on the first corner. */
+function snapIcon(kind: 'end' | 'wall' | 'close', x: number, y: number): string {
+  const at = (value: number) => value.toFixed(1)
+  if (kind === 'end') return `<g class="snap-icon"><rect x="${at(x - 7)}" y="${at(y - 7)}" width="14" height="14" rx="2" /><circle class="dot" cx="${at(x)}" cy="${at(y)}" r="2" /></g>`
+  if (kind === 'wall') return `<g class="snap-icon"><path d="M${at(x)} ${at(y - 8)}L${at(x + 8)} ${at(y)}L${at(x)} ${at(y + 8)}L${at(x - 8)} ${at(y)}Z" /><circle class="dot" cx="${at(x)}" cy="${at(y)}" r="2" /></g>`
+  return `<g class="snap-icon"><circle cx="${at(x)}" cy="${at(y)}" r="9" /><circle cx="${at(x)}" cy="${at(y)}" r="4" /></g>`
+}
 
 const DRAG_THRESHOLD = 4
 const NUDGE = 0.05
@@ -106,7 +119,9 @@ export class BuildEditor {
   private readonly buttons: Record<'undo' | 'redo' | 'delete' | 'duplicate' | 'rotate', HTMLButtonElement>
   private readonly toolButtons: Record<ToolName, HTMLButtonElement>
   private readonly levelSelect: HTMLSelectElement
-  private readonly roofStyleSelect: HTMLSelectElement
+  /** The style Add roof uses, chosen from its list. */
+  private roofStyle: number = RoofStyle.Gable
+  private readonly popout: StylePopout
   private readonly viewSelect: HTMLSelectElement
 
   constructor(private readonly engine: Engine, private readonly canvas: HTMLCanvasElement, private readonly hooks: EditorHooks) {
@@ -124,9 +139,7 @@ export class BuildEditor {
     this.applyFloorButton = button('btn-apply-floor')
     this.applyFloorButton.addEventListener('click', () => this.applyOutsideToFloor())
     this.levelSelect = document.getElementById('level') as HTMLSelectElement
-    this.roofStyleSelect = document.getElementById('roof-style') as HTMLSelectElement
-    for (const option of roofStyleOptions) this.roofStyleSelect.append(new Option(option.label, String(option.value)))
-    this.roofStyleSelect.value = String(RoofStyle.Gable)
+    this.popout = new StylePopout(document.getElementById('style-popout') as HTMLElement)
     this.viewSelect = document.getElementById('wall-view') as HTMLSelectElement
 
     this.tools = new DrawTools({
@@ -141,6 +154,7 @@ export class BuildEditor {
         this.measure = measure
       },
       inRoom: (level, point) => this.engine.ceiling(level, point[0], point[1]) !== null,
+      mergeWalls: (ids) => this.mergeWalls(ids),
     })
 
     this.placer = new ItemPlacer({
@@ -185,6 +199,11 @@ export class BuildEditor {
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerup', this.onPointerUp)
     canvas.addEventListener('pointercancel', this.onPointerCancel)
+    // The see-through door or window preview stays on the canvas: it goes when the pointer leaves or anything else is used.
+    canvas.addEventListener('pointerleave', () => this.tools.clearGhost())
+    document.addEventListener('pointerdown', (event) => {
+      if (event.target !== canvas) this.tools.clearGhost()
+    }, { capture: true })
     canvas.addEventListener('dblclick', () => this.tools.finish())
     canvas.addEventListener('keydown', this.onCanvasKey, { capture: true })
     window.addEventListener('keydown', this.onGlobalKey)
@@ -192,7 +211,17 @@ export class BuildEditor {
     button('btn-undo').addEventListener('click', () => this.undo())
     button('btn-redo').addEventListener('click', () => this.redo())
     button('btn-add').addEventListener('click', () => this.addBlock())
-    button('btn-roof').addEventListener('click', () => this.addRoof())
+    button('btn-roof').addEventListener('click', (event) => {
+      const roofButton = button('btn-roof')
+      if (this.popout.openFor(roofButton)) {
+        this.popout.hide()
+        return
+      }
+      this.popout.show(roofButton, 'Roof style', roofStyleOptions, this.roofStyle, (style) => {
+        this.roofStyle = style
+        this.addRoof()
+      }, event.detail === 0)
+    })
     button('btn-duplicate').addEventListener('click', () => this.duplicate())
     button('btn-delete').addEventListener('click', () => this.deleteSelection())
     button('btn-rotate').addEventListener('click', () => this.rotate(ROTATE_STEP))
@@ -210,7 +239,13 @@ export class BuildEditor {
       if (!this.historyList.contains(target) && !this.historyButton.contains(target)) this.toggleHistory(false)
     })
     button('btn-deselect').addEventListener('click', () => this.select(0))
-    for (const [name, element] of Object.entries(this.toolButtons)) element.addEventListener('click', () => this.setTool(name as ToolName))
+    for (const [name, element] of Object.entries(this.toolButtons)) {
+      element.addEventListener('click', (event) => {
+        const wasOpen = this.popout.openFor(element)
+        this.setTool(name as ToolName)
+        if (!wasOpen) this.openStyles(name as ToolName, element, event.detail === 0)
+      })
+    }
 
     for (let level = 0; level <= MAX_LEVEL; level++) this.levelSelect.append(new Option(level === 0 ? 'Ground floor' : `Floor ${level}`, String(level)))
     this.levelSelect.addEventListener('change', () => this.setLevel(Number(this.levelSelect.value)))
@@ -291,6 +326,12 @@ export class BuildEditor {
     if (isPool(object)) this.tools.poolShape = object.style
     // The next path drawn is made like the last one chosen.
     if (isPath(object)) this.tools.pathSettings = settingsOf(object)
+    if (isDeck(object)) this.tools.deckSettings = deckSettingsOf(object)
+    // The next door, garage door or window placed is made like this one.
+    if (isOpening(object)) {
+      const tool = object.kind === ObjectKind.Window ? 'window' : object.style >= FIRST_GARAGE_STYLE ? 'garage' : 'door'
+      this.tools.openings[tool] = { style: object.style, size: [object.size[0], object.size[1]], sill: object.position[1], finish: object.finish }
+    }
     this.buttons.rotate.disabled = !turns(object)
     this.buttons.rotate.textContent = onWall(object) && !isOpening(object) ? 'Other side' : 'Rotate 15°'
     this.buttons.rotate.hidden = !turns(object)
@@ -314,6 +355,24 @@ export class BuildEditor {
     this.planCache = parsePlan(this.engine.serialize()) ?? emptyPlan
     this.planRevision = this.doc.revision
     return this.planCache
+  }
+
+  /**
+   * Inside an open edit: every wall in `ids` that lies over another wall on the same line merges with it into one wall, so
+   * overlapping walls never stack. Returns how many walls were merged away.
+   */
+  mergeWalls(ids: number[]): number {
+    let merged = 0
+    for (const id of ids) {
+      const merge = mergeOverlaps(this.plan(), id)
+      if (!merge) continue
+      this.engine.update(merge.keep)
+      for (const record of merge.moved) this.engine.update(record)
+      for (const removed of merge.remove) this.engine.remove(removed)
+      this.engine.flush()
+      merged += merge.remove.length
+    }
+    return merged
   }
 
   private createNow(record: ObjectRecord): number {
@@ -386,10 +445,52 @@ export class BuildEditor {
       this.canvas.style.cursor = ''
       this.refreshHistory()
     }
+    this.popout.hide()
     this.tools.setTool(tool)
     for (const [name, element] of Object.entries(this.toolButtons)) element.setAttribute('aria-pressed', String(name === tool))
     this.canvas.style.cursor = tool === 'select' ? '' : 'crosshair'
     if (tool !== 'select' && this.doc.selected !== 0) this.select(0)
+  }
+
+  /** Opens the list of styles for a tool that has them, beside its button; the choice sets what the tool makes next. */
+  private openStyles(tool: ToolName, anchor: HTMLElement, focus: boolean) {
+    const show = (title: string, choices: readonly StyleChoice[], current: number, choose: (value: number) => void) => this.popout.show(anchor, title, choices, current, choose, focus)
+    const openings = this.tools.openings
+    if (tool === 'door' || tool === 'garage') {
+      const garage = tool === 'garage'
+      const choices = doorStyleOptions.filter((option) => (option.value >= FIRST_GARAGE_STYLE) === garage)
+      const template = openings[tool]
+      show(garage ? 'Garage door style' : 'Door style', choices, template?.style ?? choices[0].value, (style) => {
+        const label = choices.find((choice) => choice.value === style)?.label ?? ''
+        openings[tool] = garage
+          ? { style, size: template?.size ?? [2.75, 2.15], sill: 0, finish: template?.finish ?? finishIndexOf('trim-white') }
+          : { style, size: [doorWidth(style), template?.size[1] ?? 2.1], sill: 0, finish: template?.finish ?? finishIndexOf('wood-oak') }
+        this.hooks.announce(`Next ${garage ? 'garage door' : 'door'}: ${label}. Point at a wall to place it.`)
+      })
+    } else if (tool === 'window') {
+      const template = openings.window
+      show('Window style', windowStyleOptions, template?.style ?? 0, (style) => {
+        openings.window = { style, size: template?.size ?? [1.2, 1.2], sill: template?.sill ?? 0.9, finish: template?.finish ?? finishIndexOf('trim-white') }
+        this.hooks.announce(`Next window: ${windowStyleOptions.find((choice) => choice.value === style)?.label ?? ''}. Point at a wall to place it.`)
+      })
+    } else if (tool === 'deck') {
+      const choices = deckPresets.map((preset, index) => ({ value: index, label: preset.label }))
+      show('Deck style', choices, deckPresetOf(this.tools.deckSettings), (index) => {
+        this.tools.deckSettings = deckPresetSettings(deckPresets[index])
+        this.hooks.announce(`Next deck: ${deckPresets[index].label}. Click its corners to trace it.`)
+      })
+    } else if (tool === 'path') {
+      const choices = pathPresets.map((preset, index) => ({ value: index, label: preset.label }))
+      const settings = this.tools.pathSettings
+      const current = pathPresets.findIndex((preset) => {
+        const wanted = presetSettings(preset)
+        return Math.abs(wanted.width - settings.width) < 1e-3 && wanted.finish === settings.finish && wanted.edging === settings.edging && wanted.edge === settings.edge
+      })
+      show('Path style', choices, current, (index) => {
+        this.tools.pathSettings = presetSettings(pathPresets[index])
+        this.hooks.announce(`Next path: ${pathPresets[index].label}. Click to start it.`)
+      })
+    }
   }
 
   setLevel(level: number) {
@@ -435,6 +536,15 @@ export class BuildEditor {
         const end = measure.from ? screen([2 * measure.at[0] - measure.from[0], 2 * measure.at[1] - measure.from[1]]) : tip
         if (from && end) lines.push(`<line x1="${from[0].toFixed(1)}" y1="${from[1].toFixed(1)}" x2="${end[0].toFixed(1)}" y2="${end[1].toFixed(1)}" /><circle cx="${from[0].toFixed(1)}" cy="${from[1].toFixed(1)}" r="4" />`)
       }
+      if (measure.trace && measure.trace.length >= 2) {
+        const points = measure.trace.map(screen)
+        if (points.every((point) => point)) {
+          lines.push(`<polyline class="trace" points="${points.map((point) => `${point![0].toFixed(1)},${point![1].toFixed(1)}`).join(' ')}" />`)
+          for (const point of points.slice(0, -1)) lines.push(`<rect class="trace-corner" x="${(point![0] - 3).toFixed(1)}" y="${(point![1] - 3).toFixed(1)}" width="6" height="6" />`)
+        }
+      }
+      const mark = measure.snap ? screen(measure.snap.at) : null
+      if (mark && measure.snap) lines.push(snapIcon(measure.snap.kind, mark[0], mark[1]))
     }
     const markup = lines.join('')
     if (this.guideLayer.dataset.markup !== markup) {
@@ -552,7 +662,7 @@ export class BuildEditor {
     }
     // Touch keeps tap-to-place, so one finger still orbits and two still pinch while a drawing tool is on.
     if (this.tools.active && this.tools.draggable && !this.placer.active && event.pointerType !== 'touch') {
-      // Drawing tools take the left button for themselves: a drag draws instead of orbiting (Ctrl-drag or the middle button orbits).
+      // Drawing tools take the left button for themselves: a drag draws instead of orbiting (right-drag or Ctrl-drag orbits).
       event.stopImmediatePropagation()
       event.preventDefault()
       this.canvas.focus({ preventScroll: true })
@@ -761,6 +871,7 @@ export class BuildEditor {
       this.releasePointer(drag.pointerId)
       this.drag = null
       if (drag.active) {
+        if (drag.original.kind === ObjectKind.Wall) this.mergeWalls(drag.moves.map((move) => move.record.id))
         this.engine.commit()
         this.engine.flush()
         this.hooks.announce(drag.node ? 'Corner moved.' : 'Moved.')
@@ -886,6 +997,7 @@ export class BuildEditor {
   }
 
   private onGlobalKey = (event: KeyboardEvent) => {
+    this.tools.clearGhost()
     if (event.key === 'Escape' && this.placer.active) {
       // Placement may start from a catalog button, which keeps the focus; Escape stops it wherever the focus is.
       event.preventDefault()
@@ -991,7 +1103,7 @@ export class BuildEditor {
    */
   addRoof() {
     this.settle()
-    const style = Number(this.roofStyleSelect.value)
+    const style = this.roofStyle
     const roofs = this.engine.autoRoof(this.level, style)
     if (!roofs.length) {
       this.hooks.announce('Draw walls on this floor first: the roof covers them.')
@@ -1045,6 +1157,7 @@ export class BuildEditor {
 
   /** Applies an inspector change. A path's width, paving and edging apply to every path joined to it, as one step. */
   private applyInspector(record: ObjectRecord) {
+    this.tools.clearGhost()
     const before = this.selection
     if (!isPath(record) || !before || before.id !== record.id) {
       this.engine.update(record)

@@ -1,0 +1,9 @@
+{
+  "emscripten": "7.0.1",
+  "source": "6a323f4ca50a7a69740ee016c217ad862d34b427c2fa83de381ef0b366f4c07b",
+  "outputs": {
+    "lifesim_hd.mjs": "91906bce5f7676167ad8002d086ef77f5a1ac1dfcc1e4fb52bc547b5c61bf9b6",
+    "lifesim_hd.wasm": "e3f8dc0bc03c5c754b764dd8032ebd2a04ed9860ad441e54255eec63a539bf28"
+  },
+  "wasmBytes": 1443164
+}

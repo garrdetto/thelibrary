@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
+import { Activity, BookOpen, Braces, Code2, Download, FileDiff, FileSpreadsheet, FolderOpen, Highlighter, Search, LoaderCircle, Network, PanelRightClose, PanelRightOpen, Redo2, Replace, Save, ShieldCheck, Table2, Tags, Undo2, X } from 'lucide-react'
 import { dependents, precedents, formulaPatterns } from '@/lib/excel/analyze'
 import { patternKey } from '@/lib/excel/formula'
 import { areaName, cellName } from '@/lib/excel/refs'
 import { findSheet, getCell } from '@/lib/excel/workbook'
 import type { ExcelFocus, ExcelTask } from '@/lib/excel/ai'
 import { useWorkbench } from './useWorkbench'
-import { SheetGrid } from './SheetGrid'
+import { SheetGrid, type GridCommand } from './SheetGrid'
+import { FindBar, SelectionBar, copySelection, fillSelection } from './SelectionTools'
 import { CellDetails, FormulaBar, selectionArea } from './CellPanel'
 import { FormulaMapPanel, InsightsPanel, LinksPanel, goRef } from './OverviewPanels'
 import { RulesPanel } from './RulesPanel'
@@ -46,6 +47,7 @@ export default function ExcelWorkbench() {
   const [over, setOver] = useState(false)
   const [editRequest, setEditRequest] = useState(0)
   const [ask, setAsk] = useState<AskRequest | null>(null)
+  const [find, setFind] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const impact = useImpact(bench)
 
@@ -74,6 +76,7 @@ export default function ExcelWorkbench() {
       if (key === 'z' && !event.shiftKey) { event.preventDefault(); bench.undo() }
       else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); bench.redo() }
       else if (key === 's' && bench.workbook) { event.preventDefault(); bench.download() }
+      else if (key === 'f' && bench.workbook) { event.preventDefault(); setTab('sheet'); setFind(Date.now()) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -120,6 +123,12 @@ export default function ExcelWorkbench() {
     setShowAi(true)
     setAsk({ task, focus, instruction, nonce: Date.now() })
   }, [])
+  const onCommand = useCallback((command: GridCommand) => {
+    if (command === 'copy') void copySelection(bench, 'values')
+    else if (command === 'copy-formulas') void copySelection(bench, 'formulas')
+    else if (command === 'fill-down') fillSelection(bench, 'down')
+    else fillSelection(bench, 'right')
+  }, [bench])
   const onGo = useCallback((sheetName: string, ref: string) => { if (goRef(bench, sheetName, ref)) setTab('sheet') }, [bench])
   const exportDocument = (format: 'html' | 'md') => {
     const current = bench.workbook
@@ -192,21 +201,33 @@ export default function ExcelWorkbench() {
                 onClick={() => bench.setSelection({ sheet: item.name, row: 1, col: 1, endRow: 1, endCol: 1 })}>{item.name}</button>)}
             </div>
             <span className="xw-row">
+              <button type="button" className="adm-btn adm-btn-ghost xw-btn-sm" onClick={() => setFind(Date.now())} title="Find in cells and formulas (Ctrl+F)"><Search size={15}/> Find</button>
               <label className="xw-check"><input type="checkbox" checked={showStyles} onChange={event => setShowStyles(event.target.checked)}/> Cell formatting</label>
               <label className="xw-check"><input type="checkbox" checked={showRules} onChange={event => setShowRules(event.target.checked)}/> Conditional formats</label>
               <label className="xw-check"><input type="checkbox" checked={showFormulas} onChange={event => setShowFormulas(event.target.checked)}/> Show formulas</label>
             </span>
           </div>
+          {find > 0 && <FindBar bench={bench} open={find} onClose={() => setFind(0)}/>}
           <StructureBar bench={bench} confirm={impact.confirm}/>
-          <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
+          <SheetGrid workbook={workbook} sheet={sheet} selection={selection} onSelect={bench.setSelection} onEdit={() => setEditRequest(Date.now())} onCommand={onCommand} showFormulas={showFormulas} showStyles={showStyles} showRules={showRules} precedents={highlights.prec} dependents={highlights.dep} odd={highlights.odd}/>
+          <SelectionBar bench={bench}/>
           <div className="xw-legend">
-            <span><i style={{ background: 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
+            <span><i style={{ background: showStyles ? 'linear-gradient(45deg,color-mix(in srgb,var(--lib-accent) 75%,transparent) 30%,transparent 30%)' : 'color-mix(in srgb,var(--lib-accent) 14%,transparent)' }}/> Formula</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3c9cff' }}/> Used by the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #3ccf7a' }}/> Uses the selected cell</span>
             <span><i style={{ boxShadow: 'inset 0 0 0 2px #f5b942' }}/> Breaks the pattern</span>
             <span><i style={{ background: 'linear-gradient(225deg,#b27cff 30%,transparent 30%)' }}/> {showRules ? 'Rule the browser can’t evaluate' : 'Has conditional formats'}</span>
             <span><i style={{ borderBottom: '2px dotted var(--lib-accent)' }}/> <em>Recalculated here</em> after your edits</span>
           </div>
+          <details className="xw-keys">
+            <summary>Selecting ranges and shortcuts</summary>
+            <ul>
+              <li>Drag across cells to select a range; Shift+click extends it. Click a column letter or row number to select it, drag along the headers for several, and click the top-left corner (or Ctrl+A) for the whole used area.</li>
+              <li>Shift+arrows extend the selection; Ctrl+arrows jump to the edge of the data (add Shift to select up to it); Ctrl+Home and Ctrl+End go to the first and last used cell; Page Up/Down move a screen.</li>
+              <li>Shift+Space selects the rows, Ctrl+Space the columns. Type a cell, range, Sheet!A1 or a name in the address box and press Enter to go there.</li>
+              <li>Ctrl+C copies the shown values (Ctrl+Shift+C with formulas) so they paste straight into Excel; Ctrl+D fills down and Ctrl+R fills right; Ctrl+Enter fills the typed formula into the whole selection; Ctrl+F finds.</li>
+            </ul>
+          </details>
           <CellDetails bench={bench} onGo={onGo}/>
         </>}
         {tab === 'insights' && analysis && <InsightsPanel bench={bench} analysis={analysis} onGo={onGo} onAsk={onAsk}/>}

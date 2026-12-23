@@ -118,6 +118,16 @@ export class CameraRig {
     this.aim(tmpForward.normalize(), tmpUp)
   }
 
+  /** Puts the camera at a scene position looking at a scene target (the page's debug `look`). */
+  lookFrom(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
+    this.camera.position.set(x, y, z)
+    tmpTarget.set(tx, ty, tz)
+    tmpTarget.subtractToRef(this.camera.position, tmpForward)
+    tmpUp.set(0, 1, 0)
+    this.camera.fov = 1.0
+    this.aim(tmpForward.normalize(), tmpUp)
+  }
+
   private aim(forward: Vector3, up: Vector3): void {
     Vector3.CrossToRef(up, forward, tmpRight)
     if (tmpRight.lengthSquared() < 1e-8) tmpRight.set(1, 0, 0)

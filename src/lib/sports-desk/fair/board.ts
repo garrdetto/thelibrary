@@ -2,10 +2,11 @@ import type { EspnEvent, EspnInjury } from '../espn'
 import { clamp, hashSeed } from '../math'
 import { feePerContract } from '../orderbook'
 import type { ProLeague } from './leagues'
+import type { KalshiLive } from './live'
 import { eventFor, kalshiTennisMatches, resolvePlayer, spreadLine, tennisMatchFor, totalLine, winnerSide, type KalshiQuote, type MarketKind } from './markets'
 import { expectedScores, fitScoring, probabilityAwayBy, probabilityHomeBy, probabilityOver, simulateScores, type ScoreGame, type ScoringModel, type ScoreSimulation } from './scoring'
 import { rankResearch, researchTennis, type TennisResearch } from './research'
-import { nameKey, predictTennis, rateTennis, type Last10, type TennisMatch, type TennisPrediction } from './tennis'
+import { liveMatchWin, nameKey, predictTennis, rateTennis, scoreState, type Last10, type TennisMatch, type TennisPrediction } from './tennis'
 
 export interface WeatherReading { tempF: number; windMph: number; precipMm: number }
 
@@ -29,6 +30,8 @@ export interface TennisLeagueInput {
   quotes: { quote: KalshiQuote; kind: MarketKind }[]
   /** Where the serve statistics came from, for the page's credit line. */
   statsSource: string | null
+  /** Kalshi's live scoreboard: start times, tournaments and rounds, and set scores for matches ESPN does not carry. */
+  live?: KalshiLive[]
 }
 
 export interface BoardInput {
@@ -39,6 +42,9 @@ export interface BoardInput {
 }
 
 export type RowKind = MarketKind
+
+/** Which outcome of its matchup a winner market's YES names. */
+export type Outcome = 'home' | 'away' | 'draw' | 'p1' | 'p2'
 
 /** One buyable side of one Kalshi market, priced by the analyzer's own model. */
 export interface FairRow {
@@ -67,6 +73,29 @@ export interface FairRow {
   previous: number | null
   hourAgo: number | null
   underdog: boolean
+  /** Kalshi's event and series tickers, the outcome a winner market's YES names (on both of its rows), and contracts open. */
+  eventTicker: string
+  series: string
+  outcome: Outcome | null
+  openInterest: number
+  /** Kalshi's expected expiry (ms), when it gives one. */
+  expires: number | null
+  /** In play: the model's chance for this side from the pre-match projection, before any of the live score was known. */
+  preModelP?: number | null
+  /** Totals and spreads: the line, and what this market's YES side needs (over or under it; the home or away side to win by more). */
+  line?: { value: number; yes: 'over' | 'under' | 'home' | 'away' } | null
+}
+
+/** The matchup as the model saw it before the start: projected score, total and margin spread, and the win chances. */
+export interface PreMatch {
+  projHome: number
+  projAway: number
+  projTotal: number
+  totalSd: number
+  marginSd: number
+  pHome: number
+  pAway: number
+  pDraw: number
 }
 
 export interface FairEvent {
@@ -89,6 +118,12 @@ export interface FairEvent {
   simHome: number
   stackHome: number | null
   factors: string[]
+  /** Spread of the simulated final margin (home minus away). */
+  marginSd?: number
+  /** Share of regulation still to play (1 before the start). */
+  remaining?: number
+  /** In play only: the pre-match projection, for comparing with the live score and Kalshi's live price. */
+  pre?: PreMatch | null
 }
 
 export interface TennisCard {
@@ -108,6 +143,10 @@ export interface TennisCard {
   ask1: number | null
   ask2: number | null
   underdog: 1 | 2 | null
+  /** In play: player 1's chance from the current score through the same serve-point chain; null before the match. */
+  livePA: number | null
+  live: TennisMatch['live'] | null
+  sets: [number, number][]
 }
 
 export interface LeagueDiagnostics { league: string; games: number; teams: number; phi: number; average: number; homeEdge: number; note?: string }
@@ -120,6 +159,8 @@ export interface FairBoard {
   research: TennisResearch[]
   diagnostics: LeagueDiagnostics[]
   unmatched: number
+  /** Kalshi winner markets the analyzer could not price (no listed matchup to model), kept so the page can still show Kalshi's prices. */
+  orphans: { league: string; leagueLabel: string; kind: MarketKind; quote: KalshiQuote }[]
 }
 
 /** A Kalshi event ticker without its series: KXATPMATCH-26NOV22ZVEALC and KXATPGTOTAL-26NOV22ZVEALC are the same match. */
@@ -184,25 +225,39 @@ function restFactor(league: ProLeague, history: readonly EspnEvent[], team: stri
 
 const row = (input: Omit<FairRow, 'fair' | 'edge' | 'ev' | 'unit'>): FairRow => ({ ...input, fair: fairCents(input.modelP), ...pricing(input.modelP, input.ask) })
 
-type RowBase = Pick<FairRow, 'league' | 'leagueLabel' | 'eventId' | 'event' | 'startsAt' | 'state' | 'kind' | 'projection'>
+type RowBase = Pick<FairRow, 'league' | 'leagueLabel' | 'eventId' | 'event' | 'startsAt' | 'state' | 'kind' | 'projection'> & { outcome?: Outcome | null; line?: FairRow['line'] }
 
-function quoteRows(base: RowBase, quote: KalshiQuote, yesP: number, yesLabel: string, noLabel: string): FairRow[] {
+/** Both sides of one quote. An underdog flag (price under 40¢, model at least 7 points above) is only raised before the start. */
+function quoteRows(base: RowBase, quote: KalshiQuote, yesP: number, yesLabel: string, noLabel: string, preYesP: number | null = null): FairRow[] {
   const out: FairRow[] = []
-  const shared = { ...base, ticker: quote.ticker, volume24h: quote.volume24h, volume: quote.volume, last: quote.last, previous: quote.previous, hourAgo: quote.hourAgo ?? null }
-  if (quote.yesAsk !== null && quote.yesAsk > 0 && quote.yesAsk < 1) out.push(row({ ...shared, id: `${quote.ticker}:yes`, side: 'yes', ask: quote.yesAsk, bid: quote.yesBid, modelP: yesP, market: yesLabel, underdog: quote.yesAsk < 0.4 && yesP - quote.yesAsk >= 0.07 }))
+  const shared = { ...base, outcome: base.outcome ?? null, line: base.line ?? null, expires: Date.parse(quote.expires ?? '') || null, ticker: quote.ticker, eventTicker: quote.event, series: quote.series, openInterest: quote.openInterest, volume24h: quote.volume24h, volume: quote.volume, last: quote.last, previous: quote.previous, hourAgo: quote.hourAgo ?? null }
+  const pre = base.state === 'pre'
+  if (quote.yesAsk !== null && quote.yesAsk > 0 && quote.yesAsk < 1) out.push(row({ ...shared, id: `${quote.ticker}:yes`, side: 'yes', ask: quote.yesAsk, bid: quote.yesBid, modelP: yesP, preModelP: preYesP, market: yesLabel, underdog: pre && quote.yesAsk < 0.4 && yesP - quote.yesAsk >= 0.07 }))
   const noAsk = quote.noAsk ?? (quote.yesBid !== null && quote.yesBid > 0 ? 1 - quote.yesBid : null)
-  if (noAsk !== null && noAsk > 0 && noAsk < 1) out.push(row({ ...shared, id: `${quote.ticker}:no`, side: 'no', ask: noAsk, bid: quote.noBid ?? (quote.yesAsk !== null ? 1 - quote.yesAsk : null), modelP: 1 - yesP, market: noLabel, underdog: noAsk < 0.4 && 1 - yesP - noAsk >= 0.07 }))
+  if (noAsk !== null && noAsk > 0 && noAsk < 1) out.push(row({ ...shared, id: `${quote.ticker}:no`, side: 'no', ask: noAsk, bid: quote.noBid ?? (quote.yesAsk !== null ? 1 - quote.yesAsk : null), modelP: 1 - yesP, preModelP: preYesP === null ? null : 1 - preYesP, market: noLabel, underdog: pre && noAsk < 0.4 && 1 - yesP - noAsk >= 0.07 }))
   return out
 }
 
+const orphan = (board: FairBoard, league: ProLeague, kind: MarketKind, quote: KalshiQuote) => {
+  board.unmatched++
+  if (kind === 'winner' && board.orphans.length < 600) board.orphans.push({ league: league.key, leagueLabel: league.short, kind, quote })
+}
+
 const one = (value: number, digits = 1) => value.toFixed(digits)
+
+function marginSpread(sim: ScoreSimulation) {
+  const mean = sim.marginMean
+  let squares = 0
+  for (const margin of sim.margins) squares += (margin - mean) ** 2
+  return Math.sqrt(squares / Math.max(sim.margins.length, 1))
+}
 
 function priceTeamLeague(input: TeamLeagueInput, now: number, trials: number, board: FairBoard) {
   const { league } = input
   const finished = input.history.filter(event => event.state === 'post' && event.completed !== false)
   const model: ScoringModel = fitScoring(finished.map(toGame), { now, halfLifeDays: league.draws ? 120 : 45, prior: league.draws ? 4 : 3 })
   board.diagnostics.push({ league: league.key, games: model.games, teams: model.teams, phi: model.phi, average: model.average, homeEdge: Math.exp(model.home) - 1, note: model.games < 40 ? 'Few results in the window, so ratings lean on the league average.' : undefined })
-  const sims = new Map<string, { event: EspnEvent; sim: ScoreSimulation; fair: FairEvent }>()
+  const sims = new Map<string, { event: EspnEvent; sim: ScoreSimulation; preSim: ScoreSimulation | null; fair: FairEvent }>()
   for (const event of input.events) {
     if (event.state === 'post') continue
     const at = Date.parse(event.date)
@@ -224,9 +279,16 @@ function priceTeamLeague(input: TeamLeagueInput, now: number, trials: number, bo
       offset: live ? { home: event.home.score, away: event.away.score } : undefined,
     })
     const stack = input.stack[event.id]
-    const stackHome = Number.isFinite(stack) ? stack : null
+    const stackHome = Number.isFinite(stack) && !live ? stack : null
     const simHome = league.draws ? sim.pHome : sim.pHome / Math.max(sim.pHome + sim.pAway, 1e-9)
     const pHome = league.draws ? sim.pHome : stackHome !== null ? 0.6 * stackHome + 0.4 * simHome : simHome
+    const preSim = live ? simulateScores(rates.home, rates.away, model.phi, { trials, seed: hashSeed(`fair:${event.id}`), draws: league.draws }) : null
+    let pre: PreMatch | null = null
+    if (preSim) {
+      const preSimHome = league.draws ? preSim.pHome : preSim.pHome / Math.max(preSim.pHome + preSim.pAway, 1e-9)
+      const preHome = league.draws ? preSim.pHome : Number.isFinite(stack) ? 0.6 * stack + 0.4 * preSimHome : preSimHome
+      pre = { projHome: preSim.homeMean, projAway: preSim.awayMean, projTotal: preSim.totalMean, totalSd: preSim.totalSd, marginSd: marginSpread(preSim), pHome: preHome, pAway: league.draws ? preSim.pAway : 1 - preHome, pDraw: league.draws ? preSim.pDraw : 0 }
+    }
     const factors = [
       homeInjury.out ? `${event.home.abbr}: ${homeInjury.out} out` : null,
       awayInjury.out ? `${event.away.abbr}: ${awayInjury.out} out` : null,
@@ -241,29 +303,33 @@ function priceTeamLeague(input: TeamLeagueInput, now: number, trials: number, bo
       away: { abbr: event.away.abbr, name: event.away.displayName, score: event.away.score },
       projHome: sim.homeMean, projAway: sim.awayMean, projTotal: sim.totalMean, totalSd: sim.totalSd,
       pHome, pAway: league.draws ? sim.pAway : 1 - pHome, pDraw: league.draws ? sim.pDraw : 0, simHome, stackHome, factors,
+      marginSd: marginSpread(sim), remaining, pre,
     }
     board.events.push(fair)
-    sims.set(event.id, { event, sim, fair })
+    sims.set(event.id, { event, sim, preSim, fair })
   }
   for (const { quote, kind } of input.quotes) {
     const event = eventFor(quote, input.events)
     const entry = event ? sims.get(event.id) : undefined
-    if (!event || !entry) { board.unmatched++; continue }
-    const { sim, fair } = entry
+    if (!event || !entry) { orphan(board, league, kind, quote); continue }
+    const { sim, preSim, fair } = entry
     const base = { league: league.key, leagueLabel: league.short, eventId: event.id, event: fair.label, startsAt: fair.startsAt, state: fair.state, kind }
     if (kind === 'winner') {
       const side = winnerSide(quote, event)
-      if (!side) { board.unmatched++; continue }
+      if (!side) { orphan(board, league, kind, quote); continue }
       const p = side === 'home' ? fair.pHome : side === 'away' ? fair.pAway : fair.pDraw
       const name = side === 'home' ? event.home.abbr : side === 'away' ? event.away.abbr : 'Draw'
       const projection = `Proj ${event.away.abbr} ${one(fair.projAway)}, ${event.home.abbr} ${one(fair.projHome)}`
-      board.rows.push(...quoteRows({ ...base, projection }, quote, p, side === 'draw' ? 'Draw' : `${name} to win`, side === 'draw' ? 'No draw' : `${name} not to win`))
+      const preP = fair.pre ? (side === 'home' ? fair.pre.pHome : side === 'away' ? fair.pre.pAway : fair.pre.pDraw) : null
+      board.rows.push(...quoteRows({ ...base, projection, outcome: side }, quote, p, side === 'draw' ? 'Draw' : `${name} to win`, side === 'draw' ? 'No draw' : `No on ${name}`, preP))
     } else if (kind === 'total') {
       const line = totalLine(quote)
       if (!line) { board.unmatched++; continue }
       const over = probabilityOver(sim, line.line)
       const projection = `Proj total ${one(fair.projTotal)} (±${one(fair.totalSd)})`
-      board.rows.push(...quoteRows({ ...base, projection }, quote, line.yesIsOver ? over : 1 - over, `${line.yesIsOver ? 'Over' : 'Under'} ${line.line}`, `${line.yesIsOver ? 'Under' : 'Over'} ${line.line}`))
+      const preOver = preSim ? probabilityOver(preSim, line.line) : null
+      const preYes = preOver === null ? null : line.yesIsOver ? preOver : 1 - preOver
+      board.rows.push(...quoteRows({ ...base, projection, line: { value: line.line, yes: line.yesIsOver ? 'over' : 'under' } }, quote, line.yesIsOver ? over : 1 - over, `${line.yesIsOver ? 'Over' : 'Under'} ${line.line}`, `${line.yesIsOver ? 'Under' : 'Over'} ${line.line}`, preYes))
     } else if (kind === 'spread') {
       const spread = spreadLine(quote, event)
       if (!spread) { board.unmatched++; continue }
@@ -271,7 +337,8 @@ function priceTeamLeague(input: TeamLeagueInput, now: number, trials: number, bo
       const team = spread.side === 'home' ? event.home.abbr : event.away.abbr
       const margin = fair.projHome - fair.projAway
       const projection = `Proj ${margin >= 0 ? event.home.abbr : event.away.abbr} by ${one(Math.abs(margin))}`
-      board.rows.push(...quoteRows({ ...base, projection }, quote, p, `${team} by ${spread.line}+`, `${team} not by ${spread.line}+`))
+      const preP = preSim ? (spread.side === 'home' ? probabilityHomeBy(preSim, spread.line) : probabilityAwayBy(preSim, spread.line)) : null
+      board.rows.push(...quoteRows({ ...base, projection, line: { value: spread.line, yes: spread.side } }, quote, p, `${team} by ${spread.line}+`, `${team} not by ${spread.line}+`, preP))
     }
   }
 }
@@ -281,21 +348,26 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
   const ratings = rateTennis(input.matches)
   const withStats = input.matches.filter(match => match.stats).length
   board.diagnostics.push({ league: league.key, games: Object.keys(ratings.before).length, teams: Object.keys(ratings.overall).length, phi: Infinity, average: ratings.shareScale, homeEdge: ratings.k, note: `${withStats} matches with serve stats${input.statsSource ? ` (${input.statsSource})` : ''}. ${ratings.evaluated ? `k fitted on ${ratings.evaluated} held-out matches (log loss ${ratings.logLoss.toFixed(3)}).` : 'Too few matches to fit k; it is set so a 200-point gap gives the Elo win chance.'}` })
-  const listed = kalshiTennisMatches(input.quotes, league.key === 'WTA' ? 'WTA' : 'ATP', input.espn)
+  const listed = kalshiTennisMatches(input.quotes, league.key === 'WTA' ? 'WTA' : 'ATP', input.espn, input.live ?? [])
   const fixtures = (listed.length ? listed : input.espn.filter(match => match.state !== 'post'))
     .filter(match => match.state !== 'post' && match.at > now - 2 * DAY && match.at < now + 8 * DAY)
     .map(match => ({ ...match, p1: { ...match.p1, id: resolvePlayer(match.p1.id, match.p1.name, ratings.names) }, p2: { ...match.p2, id: resolvePlayer(match.p2.id, match.p2.name, ratings.names) } }))
   const cards = new Map<string, TennisCard>()
   const predictions = new Map<string, TennisPrediction>()
+  const liveP = new Map<string, number>()
   for (const match of fixtures) {
     const prediction = predictTennis(ratings, input.matches, match, Math.min(now, match.at), hashSeed(`tennis:${match.id}`))
     predictions.set(match.id, prediction)
+    const live = match.state === 'in' ? match.live ?? (match.sets.length ? { ...scoreState(match.sets), points: null, matchTiebreak: false } : null) : null
+    const livePA = live ? liveMatchWin(prediction.serveA, prediction.serveB, match.bestOf, live.setsWon, live.games, live.matchTiebreak) : null
+    if (livePA !== null) liveP.set(match.id, livePA)
     const { lastA, lastB, simulation, ...rest } = prediction
     cards.set(match.id, {
       id: match.id, league: league.key, tournament: match.tournament, surface: match.surface, round: match.round, startsAt: match.at, state: match.state, detail: match.detail,
       p1: match.p1.name, p2: match.p2.name,
       prediction: { ...rest, setScores: simulation.setScores, gamesMean: simulation.gamesMean },
       last1: lastA, last2: lastB, ask1: null, ask2: null, underdog: null,
+      livePA, live, sets: match.sets,
     })
   }
   const byEvent = new Map(fixtures.map(match => [match.event ?? match.id, match]))
@@ -318,21 +390,25 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
     }
     const card = match ? cards.get(match.id) : undefined
     const prediction = match ? predictions.get(match.id) : undefined
-    if (!match || !card || !prediction) { board.unmatched++; continue }
+    if (!match || !card || !prediction) { orphan(board, league, kind, quote); continue }
     const base = { league: league.key, leagueLabel: league.short, eventId: match.id, event: `${match.p1.short} v ${match.p2.short}`, startsAt: match.at, state: match.state, kind }
     if (kind === 'winner') {
-      if (!yesIs) { board.unmatched++; continue }
-      const p = yesIs === 1 ? prediction.pA : 1 - prediction.pA
+      if (!yesIs) { orphan(board, league, kind, quote); continue }
+      const pA = liveP.get(match.id) ?? prediction.pA
+      const p = yesIs === 1 ? pA : 1 - pA
       const name = yesIs === 1 ? match.p1.short : match.p2.short
       const other = yesIs === 1 ? match.p2.short : match.p1.short
       const top = prediction.simulation.setScores[0]
-      board.rows.push(...quoteRows({ ...base, projection: top ? `Likeliest ${top.score} (${Math.round(top.share * 100)}%)` : '' }, quote, p, `${name} to win`, `${other} to win`))
+      const projection = liveP.has(match.id) ? 'In play: from the current score' : top ? `Likeliest ${top.score} (${Math.round(top.share * 100)}%)` : ''
+      const preP = liveP.has(match.id) ? (yesIs === 1 ? prediction.pA : 1 - prediction.pA) : null
+      board.rows.push(...quoteRows({ ...base, projection, outcome: yesIs === 1 ? 'p1' : 'p2' }, quote, p, `${name} to win`, `${other} to win`, preP))
       books.set(match.id, [...(books.get(match.id) ?? []), { quote, yesIs }])
       if (quote.yesAsk !== null) {
         if (yesIs === 1) card.ask1 = quote.yesAsk
         else card.ask2 = quote.yesAsk
       }
     } else if (kind === 'games') {
+      if (match.state !== 'pre') { board.unmatched++; continue }
       const line = totalLine(quote)
       if (!line) { board.unmatched++; continue }
       const over = probabilityOver({ totals: prediction.simulation.games } as ScoreSimulation, line.line)
@@ -341,6 +417,7 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
   }
   for (const card of cards.values()) {
     const { pA } = card.prediction
+    if (card.state !== 'pre') { board.tennis.push(card); continue }
     if (card.ask1 !== null && card.ask1 < 0.5 && pA - card.ask1 >= 0.07) card.underdog = 1
     else if (card.ask2 !== null && card.ask2 < 0.5 && 1 - pA - card.ask2 >= 0.07) card.underdog = 2
     board.tennis.push(card)
@@ -349,14 +426,17 @@ function priceTennisLeague(input: TennisLeagueInput, now: number, board: FairBoa
   for (const match of fixtures) {
     const prediction = predictions.get(match.id)
     const sided = books.get(match.id)
-    if (prediction && sided?.length) researched.push(researchTennis(ratings, input.matches, match, prediction, now, sided, league.key))
+    if (match.state === 'pre' && prediction && sided?.length) researched.push(researchTennis(ratings, input.matches, match, prediction, now, sided, league.key))
   }
   board.research = rankResearch([...board.research, ...researched])
 }
 
-/** Prices every league: fits the scoring model, simulates every open matchup, rates tennis players, then turns each matched Kalshi quote into two rows. */
+/**
+ * Prices every league: fits the scoring model, simulates every open matchup (in play from the live score; the desk's trained model is read once
+ * when a league loads, so it only joins the blend before the start), rates tennis players, then turns each matched Kalshi quote into two rows.
+ */
 export function buildFairBoard(input: BoardInput): FairBoard {
-  const board: FairBoard = { rows: [], events: [], tennis: [], research: [], diagnostics: [], unmatched: 0 }
+  const board: FairBoard = { rows: [], events: [], tennis: [], research: [], diagnostics: [], unmatched: 0, orphans: [] }
   const trials = input.trials ?? 20000
   for (const league of input.team) priceTeamLeague(league, input.now, trials, board)
   for (const league of input.tennis) priceTennisLeague(league, input.now, board)
@@ -366,7 +446,7 @@ export function buildFairBoard(input: BoardInput): FairBoard {
   return board
 }
 
-// ---- Suggestions, combos and trending ------------------------------------------------------------
+// ---- Combos ----------------------------------------------------------------------------------------
 
 export interface SmartCombo {
   id: string
@@ -429,51 +509,4 @@ export function smartCombos(rows: readonly FairRow[], filter: ComboFilter): Smar
     for (const leg of combo.legs) usage.set(leg.id, (usage.get(leg.id) ?? 0) + 1)
   }
   return out
-}
-
-export interface TrendingPick {
-  ticker: string
-  league: string
-  event: string
-  market: string
-  score: number
-  reasons: string[]
-  last: number | null
-  move24h: number | null
-  move1h: number | null
-  volume24h: number
-  best: FairRow | null
-}
-
-/**
- * Momentum per market: z of log(24h volume + 1) against the other markets of its league, plus the 24-hour move over 5¢ and the one-hour move over 3¢:
- * score = 0.6·max(z, 0) + 0.25·|Δ24h|/0.05 + 0.35·|Δ1h|/0.03.
- */
-export function trendingPicks(rows: readonly FairRow[], limit = 12): TrendingPick[] {
-  const byTicker = new Map<string, FairRow[]>()
-  for (const item of rows) byTicker.set(item.ticker, [...(byTicker.get(item.ticker) ?? []), item])
-  const markets = [...byTicker.values()].map(sides => sides[0])
-  const byLeague = new Map<string, number[]>()
-  for (const market of markets) byLeague.set(market.league, [...(byLeague.get(market.league) ?? []), Math.log(market.volume24h + 1)])
-  const stats = new Map([...byLeague.entries()].map(([league, values]) => {
-    const average = values.reduce((sum, value) => sum + value, 0) / values.length
-    const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - average) ** 2, 0) / Math.max(values.length - 1, 1)) || 1
-    return [league, { average, sd }]
-  }))
-  const picks: TrendingPick[] = markets.map(market => {
-    const stat = stats.get(market.league)!
-    const z = (Math.log(market.volume24h + 1) - stat.average) / stat.sd
-    const move24h = market.last !== null && market.previous !== null && market.previous > 0 ? market.last - market.previous : null
-    const move1h = market.last !== null && market.hourAgo !== null ? market.last - market.hourAgo : null
-    const score = 0.6 * Math.max(z, 0) + 0.25 * Math.abs(move24h ?? 0) / 0.05 + 0.35 * Math.abs(move1h ?? 0) / 0.03
-    const reasons = [
-      z >= 1 ? `Volume ${Math.exp(z * stat.sd).toFixed(1)}× the league's typical` : null,
-      move24h !== null && Math.abs(move24h) >= 0.03 ? `${move24h > 0 ? '+' : '−'}${Math.round(Math.abs(move24h) * 100)}¢ in 24h` : null,
-      move1h !== null && Math.abs(move1h) >= 0.02 ? `${move1h > 0 ? '+' : '−'}${Math.round(Math.abs(move1h) * 100)}¢ in the last hour` : null,
-    ].filter((item): item is string => Boolean(item))
-    const sides = byTicker.get(market.ticker) ?? []
-    const best = [...sides].sort((a, b) => b.ev - a.ev)[0] ?? null
-    return { ticker: market.ticker, league: market.leagueLabel, event: market.event, market: sides.find(side => side.side === 'yes')?.market ?? market.market, score, reasons, last: market.last, move24h, move1h, volume24h: market.volume24h, best }
-  })
-  return picks.filter(pick => pick.reasons.length && pick.volume24h > 0).sort((a, b) => b.score - a.score).slice(0, limit)
 }

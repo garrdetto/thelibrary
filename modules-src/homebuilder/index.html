@@ -55,12 +55,18 @@
       #palette .panel-body{display:flex;flex-direction:column;gap:8px}
       #palette h3{margin:4px 2px 2px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
       #palette .tools{display:grid;grid-template-columns:1fr;gap:2px}
-      #roof-style-field{margin:4px 2px 0}
       #palette .tools button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
       #palette .tools button:hover:not(:disabled){background:rgba(255,255,255,.08)}
       #palette .tools button[aria-pressed=true],#palette .tools button[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent-line)}
       #palette .actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
       #palette.collapsed{width:auto}
+      #style-popout{position:absolute;z-index:6;width:230px;max-height:min(440px,calc(100% - 90px));overflow:auto;padding:8px}
+      #style-popout[hidden]{display:none}
+      #style-popout h3{margin:2px 4px 6px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
+      #style-popout .popout-list{display:grid;gap:2px}
+      #style-popout button{text-align:left;border-color:transparent;background:transparent;padding:6px 8px}
+      #style-popout button:hover{background:rgba(255,255,255,.08)}
+      #style-popout button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line)}
 
       /* Inspector */
       #right-rail{position:absolute;right:10px;top:66px;bottom:10px;width:272px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;pointer-events:none}
@@ -126,6 +132,10 @@
       #guides{width:100%;height:100%}
       #guides line{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 4;opacity:.9}
       #guides circle{fill:none;stroke:var(--accent);stroke-width:1.5}
+      #guides .trace{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:none;stroke-linejoin:round}
+      #guides .trace-corner{fill:#0c1118;stroke:var(--accent);stroke-width:1.5}
+      #guides .snap-icon rect,#guides .snap-icon path,#guides .snap-icon circle{fill:rgba(12,17,24,.55);stroke:#ffd166;stroke-width:2}
+      #guides .snap-icon .dot{fill:#ffd166;stroke:none}
       #room-labels span{position:absolute;left:0;top:0;padding:2px 7px;border-radius:999px;background:rgba(10,16,24,.66);border:1px solid var(--line);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
       #room-labels span[hidden]{display:none}
       #measure{position:absolute;left:0;top:0;padding:3px 9px;border-radius:6px;background:#0c1118;border:1px solid var(--accent-line);color:var(--ink);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
@@ -157,6 +167,7 @@
         #right-rail{left:10px;width:auto;bottom:70px;flex-direction:column-reverse;justify-content:flex-start}
         #inspector{max-height:42vh}
         #catalog,#lot{top:auto;bottom:70px;left:10px;right:10px;width:auto;max-height:42vh}
+        #style-popout{left:10px!important;right:10px;top:auto!important;bottom:70px;width:auto;max-height:42vh}
         #status-panel{display:none}
       }
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -207,19 +218,18 @@
               <button type="button" id="tool-select" data-name="Select" title="Select and move (V)" aria-pressed="true"><span>Select</span><kbd>V</kbd></button>
               <button type="button" id="tool-wall" data-name="Wall" title="Draw walls: press and drag, or click corner by corner (W)" aria-pressed="false"><span>Wall</span><kbd>W</kbd></button>
               <button type="button" id="tool-room" data-name="Room" title="Drag out four walls from corner to corner (M)" aria-pressed="false"><span>Room</span><kbd>M</kbd></button>
-              <button type="button" id="tool-door" data-name="Door" title="Put a door in a wall (D)" aria-pressed="false"><span>Door</span><kbd>D</kbd></button>
-              <button type="button" id="tool-garage" data-name="Garage door" title="Put a garage door in a wall (G)" aria-pressed="false"><span>Garage door</span><kbd>G</kbd></button>
-              <button type="button" id="tool-window" data-name="Window" title="Put a window in a wall (N)" aria-pressed="false"><span>Window</span><kbd>N</kbd></button>
-              <button type="button" id="btn-roof" title="Roof this floor: its outline is split into roofs that join in valleys (replaces the floor's roofs, keeps dormers)"><span>Roof</span><kbd>+</kbd></button>
+              <button type="button" id="tool-door" aria-haspopup="true" aria-expanded="false" data-name="Door" title="Put a door in a wall (D)" aria-pressed="false"><span>Door</span><kbd>D</kbd></button>
+              <button type="button" id="tool-garage" aria-haspopup="true" aria-expanded="false" data-name="Garage door" title="Put a garage door in a wall (G)" aria-pressed="false"><span>Garage door</span><kbd>G</kbd></button>
+              <button type="button" id="tool-window" aria-haspopup="true" aria-expanded="false" data-name="Window" title="Put a window in a wall (N)" aria-pressed="false"><span>Window</span><kbd>N</kbd></button>
+              <button type="button" id="btn-roof" title="Roof this floor: choose a style, and its outline is split into roofs that join in valleys (replaces the floor's roofs, keeps dormers)" aria-haspopup="true" aria-expanded="false"><span>Roof</span><kbd>+</kbd></button>
               <button type="button" id="tool-dormer" data-name="Dormer" title="Click a roof slope to add a dormer with a window (O)" aria-pressed="false"><span>Dormer</span><kbd>O</kbd></button>
             </div>
-            <label class="field" id="roof-style-field"><span>New roof style</span><select id="roof-style"></select></label>
           </div>
           <div>
             <h3 id="palette-outdoor">Outdoors</h3>
             <div class="tools" role="group" aria-labelledby="palette-outdoor">
-              <button type="button" id="tool-deck" data-name="Deck" title="Drag out a deck, on a wall's ledger or free-standing (K)" aria-pressed="false"><span>Deck</span><kbd>K</kbd></button>
-              <button type="button" id="tool-path" data-name="Path" title="Lay a driveway, walk or patio, straight or curved (P)" aria-pressed="false"><span>Path &amp; drive</span><kbd>P</kbd></button>
+              <button type="button" id="tool-deck" aria-haspopup="true" aria-expanded="false" data-name="Deck" title="Trace a deck corner by corner, flush against the house, or drag a rectangle; choose its style (K)" aria-pressed="false"><span>Deck</span><kbd>K</kbd></button>
+              <button type="button" id="tool-path" aria-haspopup="true" aria-expanded="false" data-name="Path" title="Lay a driveway, walk or patio, straight or curved (P)" aria-pressed="false"><span>Path &amp; drive</span><kbd>P</kbd></button>
               <button type="button" id="tool-pool" data-name="Pool" title="Drag out an in-ground pool across open ground (Q)" aria-pressed="false"><span>Pool</span><kbd>Q</kbd></button>
               <button type="button" id="btn-lot" title="Grade the lot and mow the lawn (L)" aria-controls="lot" aria-expanded="false"><span>Lot &amp; lawn</span><kbd>L</kbd></button>
             </div>
@@ -239,6 +249,11 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="style-popout" class="panel" role="dialog" hidden>
+        <h3 class="popout-title"></h3>
+        <div class="popout-list" role="group"></div>
       </section>
 
       <p id="tool-status" role="status" hidden></p>
@@ -337,7 +352,7 @@
             <dt>Select</dt><dd>Click; drag to move. Drag a wall's end to move the corner. Alt turns off snapping.</dd>
             <dt>Walls</dt><dd>Press and drag for one wall, or click corner by corner. Corners line up with other corners and match other walls' lengths; the label shows length and the angle from the last wall.</dd>
             <dt>Decks</dt><dd>Drag out from a wall's face, or across open ground. Decks stop at the house and line up with angled walls.</dd>
-            <dt>Camera</dt><dd>Drag empty ground to orbit (Ctrl-drag or middle-drag while drawing), right- or Shift-drag to pan, scroll to zoom.</dd>
+            <dt>Camera</dt><dd>Right-drag to rotate the view (or drag empty ground, or Ctrl-drag while drawing), middle- or Shift-drag to pan, scroll to zoom.</dd>
             <dt>Undo</dt><dd>Ctrl+Z, or the ▾ beside Undo to step back up to 10 steps at once.</dd>
             <dt>Escape</dt><dd>Cancels a move or drawing, then clears the selection, then leaves the view.</dd>
           </dl>

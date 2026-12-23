@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <unordered_set>
 
 #include <yyjson.h>
@@ -11,6 +12,7 @@
 #include "doc/Catalog.h"
 #include "doc/Finishes.h"
 #include "doc/Path.h"
+#include "doc/Polygon.h"
 
 namespace hb::doc {
 
@@ -149,6 +151,103 @@ float mm(float value) { return std::round(value * 1000.0f) / 1000.0f; }
 
 float clampMm(float value, float lo, float hi) { return mm(std::isfinite(value) ? std::clamp(value, lo, hi) : lo); }
 
+bool segmentsMeet(glm::vec2 p, glm::vec2 q, glm::vec2 r, glm::vec2 s) {
+  const auto cross = [](glm::vec2 o, glm::vec2 a, glm::vec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+  const auto within = [](glm::vec2 a, glm::vec2 b, glm::vec2 c) {
+    return std::min(a.x, b.x) - 1e-5f <= c.x && c.x <= std::max(a.x, b.x) + 1e-5f && std::min(a.y, b.y) - 1e-5f <= c.y && c.y <= std::max(a.y, b.y) + 1e-5f;
+  };
+  const float d1 = cross(r, s, p);
+  const float d2 = cross(r, s, q);
+  const float d3 = cross(p, q, r);
+  const float d4 = cross(p, q, s);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  constexpr float kTouch = 1e-6f;
+  return (std::abs(d1) < kTouch && within(r, s, p)) || (std::abs(d2) < kTouch && within(r, s, q)) || (std::abs(d3) < kTouch && within(p, q, r)) ||
+    (std::abs(d4) < kTouch && within(p, q, s));
+}
+
+/** How a traced deck's outline came through cleaning. */
+enum class OutlineFit { Invalid, Kept, Renumbered };
+
+/**
+ * A traced deck's outline to the millimetre, counter-clockwise, without repeated or straight-through corners, with its house edges
+ * (flags) following the corners they start from. Invalid when it is not a simple polygon of 3 to kMaxDeckOutline corners, smaller
+ * than a minimum deck, or reaching past the largest deck's extents from its centre. Renumbered when corners were dropped or the
+ * winding turned, so edge numbers (the stairs') no longer hold.
+ */
+OutlineFit cleanOutline(const Object& in, std::vector<glm::vec2>& points, uint32_t& house) {
+  const std::vector<glm::vec2>& source = in.outline;
+  if (source.size() < 3 || source.size() > kMaxDeckOutline) return OutlineFit::Invalid;
+  struct Corner {
+    glm::vec2 p;
+    bool house;
+  };
+  std::vector<Corner> corners;
+  corners.reserve(source.size());
+  for (size_t i = 0; i < source.size(); ++i) {
+    if (!std::isfinite(source[i].x) || !std::isfinite(source[i].y)) return OutlineFit::Invalid;
+    corners.push_back({{mm(source[i].x), mm(source[i].y)}, ((in.flags >> i) & 1u) != 0});
+  }
+  bool renumbered = false;
+  for (bool again = true; again && corners.size() >= 3;) {
+    again = false;
+    for (size_t i = 0; i < corners.size() && corners.size() >= 3; ++i) {
+      const size_t before = (i + corners.size() - 1) % corners.size();
+      const size_t after = (i + 1) % corners.size();
+      const glm::vec2 d1 = corners[i].p - corners[before].p;
+      const glm::vec2 d2 = corners[after].p - corners[i].p;
+      const float l1 = glm::length(d1);
+      const float l2 = glm::length(d2);
+      if (l1 < 0.002f) {
+        corners[before].house = corners[i].house;
+      } else if (l2 >= 0.002f && glm::dot(d1, d2) > 0.0f && std::abs(d1.x * d2.y - d1.y * d2.x) / (l1 + l2) < 0.001f) {
+        corners[before].house = corners[before].house && corners[i].house;
+      } else {
+        continue;
+      }
+      corners.erase(corners.begin() + static_cast<std::ptrdiff_t>(i));
+      renumbered = again = true;
+      break;
+    }
+  }
+  if (corners.size() < 3) return OutlineFit::Invalid;
+  std::vector<glm::vec2> ring;
+  for (const Corner& corner : corners) ring.push_back(corner.p);
+  const float area = geom::signedArea(ring);
+  if (std::abs(area) < kMinDeckSide * kMinDeckSide) return OutlineFit::Invalid;
+  if (area < 0.0f) {
+    const size_t n = corners.size();
+    std::vector<Corner> turned(n);
+    for (size_t k = 0; k < n; ++k) turned[k] = {corners[n - 1 - k].p, corners[(2 * n - 2 - k) % n].house};
+    corners = std::move(turned);
+    renumbered = true;
+  }
+  const size_t n = corners.size();
+  for (const Corner& corner : corners) {
+    if (std::abs(corner.p.x) > kMaxDeckWidth * 0.5f || std::abs(corner.p.y) > kMaxDeckDepth * 0.5f) return OutlineFit::Invalid;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    const glm::vec2 a = corners[i].p;
+    const glm::vec2 b = corners[(i + 1) % n].p;
+    // A corner that doubles straight back folds the outline over itself.
+    const glm::vec2 c = corners[(i + 2) % n].p;
+    const glm::vec2 d1 = b - a;
+    const glm::vec2 d2 = c - b;
+    if (std::abs(d1.x * d2.y - d1.y * d2.x) < 1e-6f && glm::dot(d1, d2) < 0.0f) return OutlineFit::Invalid;
+    for (size_t j = i + 2; j < n; ++j) {
+      if (i == 0 && j == n - 1) continue;
+      if (segmentsMeet(a, b, corners[j].p, corners[(j + 1) % n].p)) return OutlineFit::Invalid;
+    }
+  }
+  points.clear();
+  house = 0;
+  for (size_t i = 0; i < n; ++i) {
+    points.push_back(corners[i].p);
+    if (corners[i].house) house |= 1u << i;
+  }
+  return renumbered ? OutlineFit::Renumbered : OutlineFit::Kept;
+}
+
 void writeVec3(yyjson_mut_doc* doc, yyjson_mut_val* object, const char* key, const glm::vec3& v) {
   yyjson_mut_val* array = yyjson_mut_arr(doc);
   yyjson_mut_arr_add_real(doc, array, v.x);
@@ -195,7 +294,7 @@ bool Object::operator==(const Object& other) const {
   return id == other.id && kind == other.kind && name == other.name && position == other.position && yawDegrees == other.yawDegrees &&
     size == other.size && finish == other.finish && finish2 == other.finish2 && level == other.level && host == other.host &&
     style == other.style && a == other.a && b == other.b && thickness == other.thickness && pitch == other.pitch && overhang == other.overhang &&
-    model == other.model && finish3 == other.finish3 && flags == other.flags;
+    model == other.model && finish3 == other.finish3 && flags == other.flags && outline == other.outline;
 }
 
 Object* Document::find(ObjectId id) {
@@ -267,8 +366,10 @@ std::string_view poolShapeKey(uint32_t shape) { return kPoolShapes[shape < kPool
 
 namespace {
 constexpr std::string_view kDoorStyles[] = {"flush", "panel", "half-glass", "full-glass", "french", "sliding", "dutch", "barn",
-  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed"};
-constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning"};
+  "craftsman", "shaker", "sidelights", "bifold", "modern-slot", "louvered",
+  "garage-raised", "garage-carriage", "garage-flush", "garage-glass", "garage-ribbed", "garage-windows", "garage-board", "garage-plank"};
+constexpr std::string_view kWindowStyles[] = {"standard", "picture", "double-hung", "colonial", "casement", "sliding", "prairie", "transom", "awning",
+  "single-hung", "hopper", "french-casement", "craftsman", "end-vent", "glass-block"};
 static_assert(sizeof(kDoorStyles) / sizeof(kDoorStyles[0]) == kDoorStyleCount);
 static_assert(sizeof(kWindowStyles) / sizeof(kWindowStyles[0]) == kWindowStyleCount);
 
@@ -451,15 +552,41 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
       clean.pitch = mm(angle);
       if (clean.pitch >= 180.0f) clean.pitch = 0.0f;
       clean.style = object.style & kDeckStyleMask;
-      clean.model = object.model <= kDeckSideCount ? object.model : kNoStairs;
-      // The back of a deck on a wall is the wall: no stairs there.
-      if (object.host != kNoObject && clean.model == static_cast<uint32_t>(DeckSide::Back) + 1) clean.model = kNoStairs;
-      if (clean.model != kNoStairs) {
-        const auto side = static_cast<DeckSide>(clean.model - 1);
-        const float sideLength = side == DeckSide::Front || side == DeckSide::Back ? clean.size.x : clean.size.z;
-        clean.a.y = clampMm(object.a.y, kMinStairWidth, std::min(kMaxStairWidth, sideLength));
-        const float reach = std::max(0.0f, (sideLength - clean.a.y) * 0.5f);
-        clean.a.x = clampMm(object.a.x, -reach, reach);
+      OutlineFit fit = OutlineFit::Invalid;
+      if (object.host == kNoObject && !object.outline.empty()) fit = cleanOutline(object, clean.outline, clean.flags);
+      if (fit != OutlineFit::Invalid) {
+        glm::vec2 lo(1e9f), hi(-1e9f);
+        for (const glm::vec2& p : clean.outline) {
+          lo = glm::min(lo, p);
+          hi = glm::max(hi, p);
+        }
+        clean.size.x = clampMm(hi.x - lo.x, kMinDeckSide, kMaxDeckWidth);
+        clean.size.z = clampMm(hi.y - lo.y, kMinDeckSide, kMaxDeckDepth);
+        clean.style = object.style & (1u | kDeckPostLights | kDeckStairLights);
+        const uint32_t edges = static_cast<uint32_t>(clean.outline.size());
+        clean.model = fit == OutlineFit::Kept && object.model <= edges ? object.model : kNoStairs;
+        if (clean.model != kNoStairs && (clean.flags & (1u << (clean.model - 1)))) clean.model = kNoStairs;
+        if (clean.model != kNoStairs) {
+          const float edgeLength = glm::distance(clean.outline[clean.model - 1], clean.outline[clean.model % edges]);
+          if (edgeLength < kMinStairWidth) clean.model = kNoStairs;
+          else {
+            clean.a.y = clampMm(object.a.y, kMinStairWidth, std::min(kMaxStairWidth, edgeLength));
+            const float reach = std::max(0.0f, (edgeLength - clean.a.y) * 0.5f);
+            clean.a.x = clampMm(object.a.x, -reach, reach);
+          }
+        }
+        if (clean.model == kNoStairs) clean.a = glm::vec2(0.0f);
+      } else {
+        clean.model = object.model <= kDeckSideCount ? object.model : kNoStairs;
+        // The back of a deck on a wall is the wall: no stairs there.
+        if (object.host != kNoObject && clean.model == static_cast<uint32_t>(DeckSide::Back) + 1) clean.model = kNoStairs;
+        if (clean.model != kNoStairs) {
+          const auto side = static_cast<DeckSide>(clean.model - 1);
+          const float sideLength = side == DeckSide::Front || side == DeckSide::Back ? clean.size.x : clean.size.z;
+          clean.a.y = clampMm(object.a.y, kMinStairWidth, std::min(kMaxStairWidth, sideLength));
+          const float reach = std::max(0.0f, (sideLength - clean.a.y) * 0.5f);
+          clean.a.x = clampMm(object.a.x, -reach, reach);
+        }
       }
       if (object.host != kNoObject) {
         clean.host = object.host;
@@ -480,6 +607,13 @@ void sanitize(Object& object, const Lot& lot, ValidationReport* report) {
 }
 
 bool fitToDocument(Object& object, const Document& document) {
+  if (object.traced()) {
+    size_t points = object.outline.size();
+    for (const Object& other : document.objects) {
+      if (other.id != object.id) points += other.outline.size();
+    }
+    if (points > kMaxOutlinePoints) return false;
+  }
   // Wall models only ever hang on a wall; floor and ceiling models are never hosted.
   if (object.kind == ObjectKind::Item && (model(object.model).mount == ModelMount::Wall) != (object.host != kNoObject)) return false;
   if (object.kind == ObjectKind::Deck && object.host != kNoObject) {
@@ -547,6 +681,18 @@ ValidationReport validate(Document& document) {
     seen.insert(object.id);
     sanitize(object, document.lot, &report);
     kept.push_back(std::move(object));
+  }
+  // Traced outlines past the document's share of corners go back to plain rectangles, in document order.
+  size_t outlinePoints = 0;
+  for (Object& object : kept) {
+    if (!object.traced()) continue;
+    if (outlinePoints + object.outline.size() <= kMaxOutlinePoints) {
+      outlinePoints += object.outline.size();
+      continue;
+    }
+    object.outline.clear();
+    object.flags = 0;
+    sanitize(object, document.lot, &report);
   }
   // Openings need their host wall, wherever it is in the list; check them against everything that was kept.
   Document hosts;
@@ -740,18 +886,43 @@ std::string toJson(const Document& document) {
           writeVec2(doc, item, "position", {object.position.x, object.position.z});
           yyjson_mut_obj_add_real(doc, item, "yaw", object.yawDegrees);
         }
+        if (object.traced()) {
+          yyjson_mut_val* outline = yyjson_mut_arr(doc);
+          for (const glm::vec2& p : object.outline) {
+            yyjson_mut_val* point = yyjson_mut_arr(doc);
+            yyjson_mut_arr_add_real(doc, point, p.x);
+            yyjson_mut_arr_add_real(doc, point, p.y);
+            yyjson_mut_arr_append(outline, point);
+          }
+          yyjson_mut_obj_add_val(doc, item, "outline", outline);
+          yyjson_mut_val* house = yyjson_mut_arr(doc);
+          for (uint32_t edge = 0; edge < object.outline.size(); ++edge) {
+            if (object.flags & (1u << edge)) yyjson_mut_arr_add_uint(doc, house, edge);
+          }
+          yyjson_mut_obj_add_val(doc, item, "house", house);
+        }
         yyjson_mut_obj_add_real(doc, item, "elevation", object.position.y);
         yyjson_mut_obj_add_real(doc, item, "width", object.size.x);
         yyjson_mut_obj_add_real(doc, item, "depth", object.size.z);
         yyjson_mut_obj_add_real(doc, item, "boards", object.pitch);
         yyjson_mut_val* railings = yyjson_mut_arr(doc);
-        for (uint32_t side = 0; side < kDeckSideCount; ++side) {
-          if (!(object.style & (1u << side))) continue;
-          const std::string_view key = deckSideKey(static_cast<DeckSide>(side));
-          yyjson_mut_arr_add_strn(doc, railings, key.data(), key.size());
+        if (object.traced()) {
+          if (object.style & 1u) yyjson_mut_arr_add_str(doc, railings, "open");
+        } else {
+          for (uint32_t side = 0; side < kDeckSideCount; ++side) {
+            if (!(object.style & (1u << side))) continue;
+            const std::string_view key = deckSideKey(static_cast<DeckSide>(side));
+            yyjson_mut_arr_add_strn(doc, railings, key.data(), key.size());
+          }
         }
         yyjson_mut_obj_add_val(doc, item, "railings", railings);
-        if (object.model != kNoStairs) {
+        if (object.model != kNoStairs && object.traced()) {
+          yyjson_mut_val* stairs = yyjson_mut_obj(doc);
+          yyjson_mut_obj_add_uint(doc, stairs, "edge", object.model - 1);
+          yyjson_mut_obj_add_real(doc, stairs, "offset", object.a.x);
+          yyjson_mut_obj_add_real(doc, stairs, "width", object.a.y);
+          yyjson_mut_obj_add_val(doc, item, "stairs", stairs);
+        } else if (object.model != kNoStairs) {
           yyjson_mut_val* stairs = yyjson_mut_obj(doc);
           const std::string_view key = deckSideKey(static_cast<DeckSide>(object.model - 1));
           yyjson_mut_obj_add_strn(doc, stairs, "side", key.data(), key.size());
@@ -1046,6 +1217,23 @@ LoadResult fromJson(std::string_view json, Document& out) {
             const glm::vec2 centre = vec2Or(yyjson_obj_get(item, "position"), glm::vec2(0.0f));
             object.position = {centre.x, 0.0f, centre.y};
             object.yawDegrees = number("yaw", 0);
+            if (yyjson_val* outline = yyjson_obj_get(item, "outline"); outline && yyjson_is_arr(outline)) {
+              size_t i = 0, n = 0;
+              yyjson_val* entry = nullptr;
+              yyjson_arr_foreach(outline, i, n, entry) {
+                if (object.outline.size() > kMaxDeckOutline) break;
+                const glm::vec2 nan(std::numeric_limits<float>::quiet_NaN());
+                object.outline.push_back(vec2Or(entry, nan));
+              }
+            }
+            if (yyjson_val* house = yyjson_obj_get(item, "house"); house && yyjson_is_arr(house)) {
+              size_t i = 0, n = 0;
+              yyjson_val* entry = nullptr;
+              yyjson_arr_foreach(house, i, n, entry) {
+                const double edge = numberOr(entry, -1);
+                if (edge >= 0 && edge < kMaxDeckOutline && edge == std::floor(edge)) object.flags |= 1u << static_cast<uint32_t>(edge);
+              }
+            }
           }
           object.position.y = number("elevation", 0.6);
           object.size = {number("width", 4), 0.0f, number("depth", 3)};
@@ -1060,6 +1248,7 @@ LoadResult fromJson(std::string_view json, Document& out) {
             yyjson_val* entry = nullptr;
             yyjson_arr_foreach(railings, i, n, entry) {
               if (const auto side = sideOf(entry)) object.style |= 1u << static_cast<uint32_t>(*side);
+              if (yyjson_is_str(entry) && std::string_view(yyjson_get_str(entry), yyjson_get_len(entry)) == "open") object.style |= 1u;
             }
           }
           if (yyjson_val* lights = yyjson_obj_get(item, "lights"); lights && yyjson_is_arr(lights)) {
@@ -1073,8 +1262,13 @@ LoadResult fromJson(std::string_view json, Document& out) {
             }
           }
           if (yyjson_val* stairs = yyjson_obj_get(item, "stairs"); stairs && yyjson_is_obj(stairs)) {
+            const double edge = numberOr(yyjson_obj_get(stairs, "edge"), -1);
             if (const auto side = sideOf(yyjson_obj_get(stairs, "side"))) {
               object.model = static_cast<uint32_t>(*side) + 1;
+            } else if (edge >= 0 && edge < kMaxDeckOutline && edge == std::floor(edge)) {
+              object.model = static_cast<uint32_t>(edge) + 1;
+            }
+            if (object.model != kNoStairs) {
               object.a = {static_cast<float>(numberOr(yyjson_obj_get(stairs, "offset"), 0)), static_cast<float>(numberOr(yyjson_obj_get(stairs, "width"), 1.2))};
             }
           }
