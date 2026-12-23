@@ -11,9 +11,9 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 
-const root = new URL('..', import.meta.url).pathname
+const root = resolve(import.meta.dirname, '..')
 const dataDir = join(root, 'public/modules/quarry/data')
 const manifestPath = join(root, 'src/server/quarry-data-manifest.json')
 export const KEY_PREFIX = 'quarry-data/'
