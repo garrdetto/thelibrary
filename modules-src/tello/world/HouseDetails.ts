@@ -35,20 +35,29 @@ export interface HouseInput {
   wall: RGB
 }
 
-const TRIMS = [0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0xe8e2d0, 0xcfd2d4, 0x5d5a54].map(hexRGB)
+const TRIMS = [0xe2e0d9, 0xe2e0d9, 0xe2e0d9, 0xe8e2d0, 0xcfd2d4, 0x5d5a54].map(hexRGB)
 const DOORS = [0x4a2f22, 0x2e4a3c, 0x6e2a2a, 0x28364f, 0xd8d2c4, 0x3b3b3d, 0x7a5a2e].map(hexRGB)
 const SHUTTERS = [0x2b4a3a, 0x1f2a3c, 0x1b1c1f, 0x6a2b2b, 0x3a4a30].map(hexRGB)
 const CHIMNEY = [0x9a5a48, 0x8a4f40, 0xb0674c, 0x7c7a74].map(hexRGB)
-const GUTTER = [0xf2f0ea, 0xf2f0ea, 0xe3dfd2, 0x4a3a2e, 0x6f7479].map(hexRGB)
+const GUTTER = [0xe2e0d9, 0xe2e0d9, 0xe3dfd2, 0x4a3a2e, 0x6f7479].map(hexRGB)
 const WHITE: RGB = [1, 1, 1]
 const BASE: Record<string, RGB> = {
   trim: TRIMS[0],
+  glass: hexRGB(0x1b2126),
   paint: TRIMS[0],
   wall: TRIMS[0],
   door: DOORS[0],
   metal: hexRGB(0x2a2c30),
   black: hexRGB(0x1b1c1f),
   wood: hexRGB(0x6b5340),
+}
+
+/** What shows in a window by day: a dark room, or curtains or a blind behind the glass. */
+const ROOMS = [0x161b1f, 0x1b2126, 0x20262a, 0x161b1f, 0x262a2b].map(hexRGB)
+const CURTAINS = [0x9a9a94, 0x8c8577, 0x7f868b, 0xa39c8c].map(hexRGB)
+
+export function paneColor(seed: number, k: number): RGB {
+  return rand(seed, k + 401) < 0.26 ? pick(CURTAINS, seed, k + 402) : pick(ROOMS, seed, k + 403)
 }
 
 /** The house's front: the wall nearest pavement (at least 2.6 m long), or -1. */
@@ -83,19 +92,32 @@ function laid(kit: ModelKit, hb: HouseBuilders, name: string, m: Matrix, over: P
   )
 }
 
-/** A window on a side or back wall: a trim frame and a pane, two quads, so a whole town of windows stays cheap. */
-function flatWindow(hb: HouseBuilders, e: Edge, mid: number, y: number, half: number, tall: number, trim: RGB, lit: boolean): void {
+/** Height of a house window over its own floor, for the room seen through it (`WindowGlass.ts`). */
+const SILL = 0.9
+
+/** A double-hung window on a side or back wall in a handful of quads (casing, sill, two sashes, a blind), so a whole town of windows stays cheap. */
+function flatWindow(hb: HouseBuilders, e: Edge, mid: number, y: number, half: number, tall: number, trim: RGB, lit: boolean, seed: number): void {
   const dx = (e.bx - e.ax) / e.len
   const dz = (e.bz - e.az) / e.len
-  const quad = (m: MeshBuilder, w: number, y0: number, y1: number, out: number, color?: RGB) => {
+  const quad = (m: MeshBuilder, w: number, y0: number, y1: number, out: number, color?: RGB, at = mid) => {
     const ox = e.nx * out
     const oz = e.nz * out
-    const a = [e.ax + dx * (mid - w) + ox, e.az + dz * (mid - w) + oz]
-    const b = [e.ax + dx * (mid + w) + ox, e.az + dz * (mid + w) + oz]
-    facing(m, [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [e.nx, 0, e.nz], [[0, 0], [2 * w, 0], [2 * w, y1 - y0], [0, y1 - y0]], color)
+    const a = [e.ax + dx * (at - w) + ox, e.az + dz * (at - w) + oz]
+    const b = [e.ax + dx * (at + w) + ox, e.az + dz * (at + w) + oz]
+    facing(m, [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [e.nx, 0, e.nz], [[at - w, y0 - y + SILL], [at + w, y0 - y + SILL], [at + w, y1 - y + SILL], [at - w, y1 - y + SILL]], color)
   }
   quad(hb.paint, half + 0.08, y - 0.08, y + tall + 0.08, 0.03, trim)
-  quad(lit ? hb.lit : hb.glass, half, y, y + tall, 0.08)
+  quad(hb.paint, half + 0.14, y - 0.13, y - 0.07, 0.09, trim)
+  if (lit) quad(hb.lit, half, y, y + tall, 0.05)
+  else {
+    quad(hb.glass, half, y, y + tall, 0.05, pick(ROOMS, seed, 403))
+    if (rand(seed, 404) < 0.45) quad(hb.glass, half, y + tall * (0.3 + rand(seed, 405) * 0.45), y + tall, 0.06, pick(CURTAINS, seed, 402))
+  }
+  const sash: RGB = [trim[0] * 0.92, trim[1] * 0.92, trim[2] * 0.92]
+  quad(hb.paint, half, y + tall / 2 - 0.022, y + tall / 2 + 0.022, 0.085, sash)
+  quad(hb.paint, half, y, y + 0.045, 0.08, sash)
+  quad(hb.paint, half, y + tall - 0.035, y + tall, 0.08, sash)
+  for (const side of [-1, 1]) quad(hb.paint, 0.02, y, y + tall, 0.08, sash, mid + side * (half - 0.02))
 }
 
 /** Windows, the entry door with its porch or stoop and shutters on a house; the garage door on a garage. */
@@ -145,10 +167,10 @@ export function dressOpenings(kit: ModelKit, hb: HouseBuilders, inp: HouseInput,
         if (tall < 0.6) continue
         const lit = rand(seed, i * 31 + k * 7 + s) < 0.3
         if (i !== front && e.len < 8) {
-          flatWindow(hb, e, mid, y, half, tall, trim, lit)
+          flatWindow(hb, e, mid, y, half, tall, trim, lit, seed + i * 53 + k * 17 + s * 7)
           continue
         }
-        laid(kit, hb, 'window-house', onWall(e, mid, y, 0.02, half * 2, tall / 1.4), { trim }, lit)
+        laid(kit, hb, 'window-house', onWall(e, mid, y, 0.02, half * 2, tall / 1.4), { trim, glass: paneColor(seed, i * 53 + k * 17 + s * 7) }, lit)
         if (shutter && i === front && s === 0 && half < 0.6) for (const side of [-1, 1]) laid(kit, hb, 'shutter', onWall(e, mid + side * (half + 0.3), y, 0.02, 1, tall / 1.4), { door: shutter })
       }
     }
@@ -199,7 +221,7 @@ export function dressRoof(kit: ModelKit, hb: HouseBuilders, inp: HouseInput, fro
   if (rand(b.s, 7) < 0.55) chimney(kit, hb, inp)
   if (main.type === ROOF.gableFirst || main.type === ROOF.gableSecond) dormers(kit, hb, inp, front)
   const back = edges.findIndex((e, i) => i !== front && e.len >= 3 && rand(b.s, 40 + i) < 0.5)
-  if (back >= 0 && rand(b.s, 41) < 0.3) laid(kit, hb, 'ac-unit', onWall(edges[back], edges[back].len * 0.3, floor, 0.02), {})
+  if (back >= 0 && rand(b.s, 41) < 0.3) laid(kit, hb, 'ac-unit', onWall(edges[back], edges[back].len * 0.3, floor, 0.02), { metal: hexRGB(0xb9b6ac), paint: hexRGB(0xc9c6bc), trim: hexRGB(0xc9c6bc) })
 }
 
 function chimney(kit: ModelKit, hb: HouseBuilders, inp: HouseInput): void {

@@ -7,11 +7,11 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ChunkedBuilders, hexRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
-import type { Mats } from '../../foxlake/fp/core/Tex'
+import { LIT_WINDOW, type Mats } from '../../foxlake/fp/core/Tex'
 import type { ModelKit } from './Kit'
 
 const SLOT: Record<string, RGB> = {
-  trim: hexRGB(0xf2f0ea),
+  trim: hexRGB(0xe2e0d9),
   wall: hexRGB(0xd9d6cf),
   paint: hexRGB(0xe9e7e1),
   metal: hexRGB(0x6a6e73),
@@ -25,6 +25,7 @@ const SLOT: Record<string, RGB> = {
 const WHITE: RGB = [1, 1, 1]
 
 export interface PlaceMats {
+  brick: Material
   paint: Material
   glass: Material
   lit: Material
@@ -35,12 +36,13 @@ export interface PlaceMats {
 
 export function placeMats(mats: Mats): PlaceMats {
   const lit = mats.plain('t-window-lit', { color: 0x38424b, gloss: 0.8, keepGloss: true, emissive: 0xffc98a, emissiveIntensity: 0 })
-  if (!mats.nightGlow.some((g) => g.m === lit)) mats.nightGlow.push({ m: lit, k: 1.7 })
+  if (!mats.nightGlow.some((g) => g.m === lit)) mats.nightGlow.push({ m: lit, k: LIT_WINDOW })
   return {
+    brick: mats.textured('h-brick', 'brick', { vcolor: true }),
     paint: mats.plain('h-paint', { vcolor: true, gloss: 0.22 }),
     glass: mats.glass('glass-house', 0xa9c3d1, 0.38),
     lit,
-    foundation: mats.textured('foundation', 'concrete', { color: 0x9c9890, tile: 1.5 }),
+    foundation: mats.textured('tello-foundation', 'concrete', { color: 0xdcdad4, tile: 1.5 }),
     garage: mats.textured('garage', 'garage', { color: 0xf0eee8 }),
     dirt: mats.plain('tello-field-dirt', { color: 0xa88a62, gloss: 0 }),
   }

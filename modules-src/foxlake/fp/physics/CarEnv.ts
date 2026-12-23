@@ -10,6 +10,8 @@
  * while the cube is drawn; they follow the sun and the night the same way the
  * world does. The cube is re-baked when the sky has moved on (TownGfx).
  */
+import '@babylonjs/core/Materials/Textures/baseTexture.polynomial';
+import { SphericalPolynomial } from '@babylonjs/core/Maths/sphericalPolynomial';
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
@@ -35,8 +37,9 @@ export class CarEnv {
   private readonly probe: ReflectionProbe;
   private readonly props: Mesh[] = [];
   private readonly mats: StandardMaterial[] = [];
+  private gone = false;
 
-  constructor(scene: Scene, sky: Mesh) {
+  constructor(private readonly scene: Scene, sky: Mesh) {
     const probe = new ReflectionProbe('car-env', SIZE, scene, true, true);
     probe.refreshRate = 0;
     probe.position.set(0, AT_Y, 0);
@@ -82,7 +85,20 @@ export class CarEnv {
 
     const cube = probe.cubeTexture;
     cube.onBeforeBindObservable.add(() => { for (const p of this.props) p.setEnabled(true); });
-    cube.onAfterUnbindObservable.add(() => { for (const p of this.props) p.setEnabled(false); });
+    cube.onAfterUnbindObservable.add(() => {
+      for (const p of this.props) p.setEnabled(false);
+      scene.onAfterRenderObservable.addOnce(() => {
+        if (!this.gone && !sky.isReady(true)) this.refresh();
+      });
+    });
+    // Matt surfaces take the sky from `setLight`; left without one, Babylon would measure the still empty cube and keep that black for good.
+    cube.sphericalPolynomial = new SphericalPolynomial();
+  }
+
+  /** The light of the whole sky on matt surfaces. Frozen materials keep what they were given until each piece is told to ask again. */
+  setLight(light: SphericalPolynomial): void {
+    this.probe.cubeTexture.sphericalPolynomial = light;
+    for (const mesh of this.scene.meshes) for (const part of mesh.subMeshes ?? []) for (const wrapper of part._drawWrappers) if (wrapper) wrapper._forceRebindOnNextCall = true;
   }
 
   get texture(): BaseTexture { return this.probe.cubeTexture; }
@@ -91,6 +107,7 @@ export class CarEnv {
   refresh(): void { this.probe.cubeTexture.resetRefreshCounter(); }
 
   dispose(): void {
+    this.gone = true;
     this.probe.dispose();
     for (const p of this.props) p.dispose(false, false);
     for (const m of this.mats) m.dispose();
@@ -108,6 +125,8 @@ export function bakeCarEnv(scene: Scene, sky: Mesh): void {
 }
 
 export function refreshCarEnv(): void { current?.refresh(); }
+
+export function lightCarEnv(light: SphericalPolynomial): void { current?.setLight(light); }
 
 export function disposeCarEnv(): void { current?.dispose(); current = null; }
 

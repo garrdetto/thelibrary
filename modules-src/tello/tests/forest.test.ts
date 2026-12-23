@@ -15,7 +15,7 @@ const land = new TelloLand(doc, grids)
 const units = treeUnits(doc.frame)
 
 function forestWith(planted: TreeSpot[][]): Forest {
-  const sink = { addStaticBox: () => null, addStaticCylinder: () => null, addHeightfield: () => {}, removeStatic: () => {} }
+  const sink = { addStaticBox: () => null, addStaticCylinder: () => null, addHeightfield: () => {}, addGroundMesh: () => {}, removeStatic: () => {} }
   return new Forest(land, (spots) => planted.push([...spots]), sink)
 }
 
@@ -149,7 +149,7 @@ test('stands are planted where someone is: the first ring is a few stands, the r
 
 test('trunks are solid for cars once something drives near them, and a walker is pushed out of one', () => {
   const added: number[] = []
-  const sink = { addStaticBox: () => null, addStaticCylinder: () => { added.push(1); return null }, addHeightfield: () => {}, removeStatic: () => {} }
+  const sink = { addStaticBox: () => null, addStaticCylinder: () => { added.push(1); return null }, addHeightfield: () => {}, addGroundMesh: () => {}, removeStatic: () => {} }
   const forest = new Forest(land, () => {}, sink)
   let i = 0
   while (i < grids.treeX.length && forest.trunk(i).r < 0.3) i++
@@ -164,7 +164,7 @@ test('trunks are solid for cars once something drives near them, and a walker is
 test('stands far behind a mover are taken down a few at a time and planted again with the same trees when it comes back', async () => {
   const live = new Map<number, TreeSpot[]>()
   let next = 0
-  const sink = { addStaticBox: () => null, addStaticCylinder: () => null, addHeightfield: () => {}, removeStatic: () => {} }
+  const sink = { addStaticBox: () => null, addStaticCylinder: () => null, addHeightfield: () => {}, addGroundMesh: () => {}, removeStatic: () => {} }
   const forest = new Forest(land, (spots) => {
     const id = next++
     live.set(id, [...spots])

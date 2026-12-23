@@ -45,6 +45,14 @@ export function hexRGB(hex: string | number): RGB {
   const n = typeof hex === 'number' ? hex : parseInt(hex.replace('#', ''), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
+/**
+ * Paint for a colour read off a photo. A photo already holds the daylight that fell on the wall, which the town's own sun
+ * adds again, so the middle tones come down and the colour is a little less rich; white stays white.
+ */
+export function photoRGB(hex: string | number): RGB {
+  const c = hexRGB(hex), grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  return c.map((v) => Math.pow(Math.max(0, grey + (v - grey) * 0.7), 1.16)) as RGB;
+}
 export const mixRGB = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 export const scaleRGB = (a: RGB, k: number): RGB => [Math.min(1, a[0] * k), Math.min(1, a[1] * k), Math.min(1, a[2] * k)];
 /** sRGB channel (0..1) to linear. */

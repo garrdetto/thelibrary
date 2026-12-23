@@ -51,7 +51,7 @@ export interface RiverWallRun {
   nz: number[]
   /** Half the street's width. */
   half: number
-  /** The street's level at each station when the map was fixed (metres, before any rebase) and how far the bed is below it. */
+  /** The street's level at each station (metres, moved with the map by `rebaseDoc`) and how far the bed is below it. */
   y: number[]
   depth: number[]
 }
@@ -62,16 +62,31 @@ export interface RiverWallData {
   drop: Map<number, number>
 }
 
-const walls = new WeakMap<MapDoc, RiverWallData>()
+/**
+ * The walls as the map itself carries them (`MapDoc.riverWalls`), so a map baked ahead (`lake/MapPack.ts`) or copied by the
+ * World Editor keeps them: `drop` is flat pairs of grid node and metres.
+ */
+export interface RiverWallRecord { runs: RiverWallRun[]; drop: number[] }
+
+const NO_WALLS: RiverWallData = { runs: [], drop: new Map() }
+const walls = new WeakMap<RiverWallRecord, RiverWallData>()
 
 /** The walls of a fixed map (none until `fixRiverWalls` ran on it). */
 export function riverWalls(doc: MapDoc): RiverWallData {
-  return walls.get(doc) ?? { runs: [], drop: new Map() }
+  const record = doc.riverWalls
+  if (!record) return NO_WALLS
+  let data = walls.get(record)
+  if (!data) {
+    const drop = new Map<number, number>()
+    for (let i = 0; i + 1 < record.drop.length; i += 2) drop.set(record.drop[i], record.drop[i + 1])
+    walls.set(record, (data = { runs: record.runs, drop }))
+  }
+  return data
 }
 
 /** How far the drawn ground at grid node `k` is sunk under a wall's top (0 elsewhere). */
 export function riverWallDrop(doc: MapDoc, k: number): number {
-  return walls.get(doc)?.drop.get(k) ?? 0
+  return riverWalls(doc).drop.get(k) ?? 0
 }
 
 /** The decks over each wall's strip, from the street's far edge to the face, one per pair of stations. */
@@ -110,10 +125,9 @@ function chain(doc: MapDoc, name: string, inBox: (x: number, z: number) => boole
   return { line, half: Math.max(...[...used].map((r) => r.w / 2)) }
 }
 
-/** Builds the walls: finds the close stretches, levels the street to the face, digs the bank past it and fills it with the river. */
-export function fixRiverWalls(doc: MapDoc, grids: MapGrids): RiverWallData {
+/** Builds the walls: finds the close stretches, levels the street to the face, digs the bank past it and fills it with the river. `surveyed` is the ground before the streets were graded, where the bank's own fall is read. */
+export function fixRiverWalls(doc: MapDoc, grids: MapGrids, surveyed: Uint16Array = grids.ground): RiverWallData {
   const data: RiverWallData = { runs: [], drop: new Map() }
-  walls.set(doc, data)
   const f = doc.frame
   const side = grids.side
   const node = (x: number, z: number) => {
@@ -121,10 +135,9 @@ export function fixRiverWalls(doc: MapDoc, grids: MapGrids): RiverWallData {
     return i < 0 || j < 0 || i >= side || j >= side ? -1 : j * side + i
   }
   const wet = (k: number) => k >= 0 && grids.water[k] > grids.ground[k]
-  const groundAt = (x: number, z: number) => {
+  const groundAt = (x: number, z: number, g: Uint16Array = grids.ground) => {
     const gx = Math.min(side - 1.0001, Math.max(0, (x - f.x0) / f.cell)), gz = Math.min(side - 1.0001, Math.max(0, (z - f.z0) / f.cell))
     const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j
-    const g = grids.ground
     const a = g[j * side + i], b = g[j * side + i + 1], c = g[(j + 1) * side + i], d = g[(j + 1) * side + i + 1]
     return (fx + fz <= 1 ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz)) / 100
   }
@@ -163,8 +176,8 @@ export function fixRiverWalls(doc: MapDoc, grids: MapGrids): RiverWallData {
     const falls = (i: number): boolean => {
       const [nx, nz] = normal(i)
       const x = pts[i * 2], z = pts[i * 2 + 1]
-      const centre = groundAt(x, z)
-      for (let d = half + 1; d <= half + FALL_LOOK; d += 1) if (centre - groundAt(x + nx * s * d, z + nz * s * d) >= FALL_DROP) return true
+      const centre = groundAt(x, z, surveyed)
+      for (let d = half + 1; d <= half + FALL_LOOK; d += 1) if (centre - groundAt(x + nx * s * d, z + nz * s * d, surveyed) >= FALL_DROP) return true
       return false
     }
     const flag = near.map((r, i) => !!r && (r.d <= half + WALL_NEAR || (r.d <= half + FALL_NEAR && falls(i))))
@@ -215,6 +228,7 @@ export function fixRiverWalls(doc: MapDoc, grids: MapGrids): RiverWallData {
     }
   }
   landFootbridges(doc, data)
+  if (data.runs.length) doc.riverWalls = { runs: data.runs, drop: [...data.drop].flat() }
   return data
 
   function shapeGround(run: RiverWallRun, levels: (number | null)[]): void {

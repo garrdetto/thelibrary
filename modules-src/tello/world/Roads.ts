@@ -8,19 +8,22 @@
  */
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Scene } from '@babylonjs/core/scene'
 import { asphaltTexture } from '../../rackreel/world/Highway'
 import { detailTexture } from '../../rackreel/world/World'
-import type { BridgeData, RoadKind } from '../data/MapData'
+import type { BridgeData, RoadData, RoadKind } from '../data/MapData'
 import type { TelloLand } from '../region'
 import { isMainLeg, townProfiles } from '../data/Streets'
 import { insideBuilding, onLot, pavementOf } from './Clearance'
+import { curbedAt } from './Curbs'
+import type { Floor } from './Floor'
 import { junctionFills } from './JunctionShapes'
+import { isPhotographed, layByMetres, surfaceMaterial, type SurfaceSpec } from './Surfaces'
 import { triangulate } from './Poly'
-import { stationsOf } from './Stations'
+import { stationsOf, type Station } from './Stations'
+import { reachPavement } from './WalkEnds'
 export { stationsOf, type Station } from './Stations'
 
 export const CELL = 512
@@ -34,23 +37,13 @@ const ROAD_SEEN = 16
 /** The pavement at a junction sits this far over the highest road meeting there. */
 const FILL_OVER = 0.006
 
-export interface Batch { positions: number[]; uvs: number[]; indices: number[] }
+/** `lane` holds two numbers per vertex where they are set: metres off the centre line and the half width, or metres along a walk and -1. */
+export interface Batch { positions: number[]; uvs: number[]; indices: number[]; lane: (number | undefined)[] }
 
 export function batchOf(map: Map<string, Batch>, key: string): Batch {
   let b = map.get(key)
-  if (!b) map.set(key, (b = { positions: [], uvs: [], indices: [] }))
+  if (!b) map.set(key, (b = { positions: [], uvs: [], indices: [], lane: [] }))
   return b
-}
-
-function surface(scene: Scene, name: string, texture: Texture, tint?: Color3, zOffset = -2): StandardMaterial {
-  const mat = new StandardMaterial(`tello-${name}`, scene)
-  mat.diffuseTexture = texture
-  if (tint) mat.diffuseColor = tint
-  mat.specularColor = Color3.Black()
-  mat.ambientColor = new Color3(0.35, 0.35, 0.35)
-  mat.backFaceCulling = false
-  mat.zOffset = zOffset
-  return mat
 }
 
 /**
@@ -58,17 +51,36 @@ function surface(scene: Scene, name: string, texture: Texture, tint?: Color3, zO
  * Babylon would keep are dropped (`clearCachedData`): the roads, street paint and decals held about 130 MB of plain
  * number arrays for the whole session before.
  */
-export function toMesh(scene: Scene, name: string, b: Batch, mat: StandardMaterial): Mesh {
-  const positions = Float32Array.from(b.positions)
+/**
+ * Smooth normals that all point up. Each triangle is turned to face up first: a ribbon that doubles back on itself has
+ * faces both ways round, and where those meet plain averaging leaves no normal at all, which shades pitch black.
+ */
+export function upwardNormals(positions: Float32Array, indices: number[]): Float32Array {
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, p = indices[i + 1] * 3, q = indices[i + 2] * 3
+    const ux = positions[p] - positions[a], uz = positions[p + 2] - positions[a + 2]
+    const vx = positions[q] - positions[a], vz = positions[q + 2] - positions[a + 2]
+    if (uz * vx - ux * vz < 0) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]]
+  }
   const normals = new Float32Array(positions.length)
-  VertexData.ComputeNormals(positions, b.indices, normals, { useRightHandedSystem: false })
+  VertexData.ComputeNormals(positions, indices, normals, { useRightHandedSystem: false })
   for (let i = 1; i < normals.length; i += 3) {
     if (normals[i] < 0) {
       normals[i - 1] = -normals[i - 1]
       normals[i] = -normals[i]
       normals[i + 1] = -normals[i + 1]
     }
+    if (!(Math.hypot(normals[i - 1], normals[i], normals[i + 1]) > 0.5)) {
+      normals[i - 1] = normals[i + 1] = 0
+      normals[i] = 1
+    }
   }
+  return normals
+}
+
+export function toMesh(scene: Scene, name: string, b: Batch, mat: StandardMaterial): Mesh {
+  const positions = Float32Array.from(b.positions)
+  const normals = upwardNormals(positions, b.indices)
   const data = new VertexData()
   data.positions = positions
   data.indices = positions.length / 3 > 65535 ? Uint32Array.from(b.indices) : Uint16Array.from(b.indices)
@@ -76,6 +88,7 @@ export function toMesh(scene: Scene, name: string, b: Batch, mat: StandardMateri
   data.uvs = Float32Array.from(b.uvs)
   const mesh = new Mesh(name, scene)
   data.applyToMesh(mesh, false)
+  if (isPhotographed(mat)) layByMetres(mesh, b.uvs, b.lane)
   mesh.material = mat
   mesh.receiveShadows = true
   mesh.isPickable = false
@@ -117,18 +130,42 @@ export function junctions(land: TelloLand): { x: number; z: number; r: number }[
   return out
 }
 
-/** Montello's road surfaces; `pace`, when given, is awaited between roads so a running game keeps drawing frames. */
-export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Promise<void>): Promise<Mesh[]> {
+/** Takes a strip of lawn for the ground's own material: map x, z and the height over the ground at each corner (`VergeStrips`). */
+export type LawnQuad = (c: [number, number][], ys: number[]) => void
+/** The lawn comes up to a sidewalk's edge and falls back to the ground over this far. */
+const LAWN_SLOPE = 1.5
+
+/** A sidewalk's height over the ground at the foot of its ramp (a finger over a driveway's asphalt), and the ramp's length. */
+const WALK_LOW = 0.055
+const WALK_RAMP = 1.6
+/** A sidewalk's end laps this far over the pavement it meets, so an angled crossing leaves no gap. */
+const WALK_LAP = 0.35
+
+/** Whether another sidewalk passes through or ends at a sidewalk's end. */
+function walkJoins(land: TelloLand, road: RoadData, x: number, z: number): boolean {
+  return land.doc.roads.some((r) => {
+    if (r === road || r.k !== 4) return false
+    for (let k = 0; k < r.p.length; k += 2) if (Math.abs(r.p[k] - x) < 1.2 && Math.abs(r.p[k + 1] - z) < 1.2) return true
+    return false
+  })
+}
+
+/** Montello's road surfaces; `lawn`, when given, gets the turf that meets the sidewalks' edges; `pace`, when given, is awaited between roads so a running game keeps drawing frames. */
+export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Promise<void>, lawn?: LawnQuad, floor?: Floor): Promise<Mesh[]> {
   const detail = detailTexture(scene)
   const asphalt = asphaltTexture(scene, 10)
-  const mats: Record<RoadKind | 6, StandardMaterial> = {
-    0: surface(scene, 'highway', asphalt, undefined, -7),
-    1: surface(scene, 'street', asphalt, undefined, -6),
-    2: surface(scene, 'lane', asphaltTexture(scene, 8), new Color3(0.92, 0.92, 0.92), -5),
-    3: surface(scene, 'gravel', detail, new Color3(0.56, 0.52, 0.45), -4),
-    4: surface(scene, 'walk', detail, new Color3(0.7, 0.69, 0.66), -3),
-    5: surface(scene, 'trail', detail, new Color3(0.5, 0.41, 0.29), -3),
-    6: surface(scene, 'junction', asphalt, undefined, -9),
+  const paved = (color: SurfaceSpec['color'], zOffset: number, texture = asphalt, tint?: Color3): SurfaceSpec => ({ color, zOffset, drift: 0.2, layers: [{ key: 'asphalt', road: true, bump: 0.9 }], painted: { texture: () => texture, tint } })
+  const loose = (color: SurfaceSpec['color'], zOffset: number, key: 'gravel' | 'broomed-concrete', tint: Color3, road = false): SurfaceSpec => ({ color, zOffset, drift: 0.14, layers: [{ key, road }], painted: { texture: () => detail, tint } })
+  const make = (name: string, spec: SurfaceSpec) => surfaceMaterial(scene, `tello-${name}`, spec)
+  const mats: Record<RoadKind | 6 | 7, StandardMaterial> = {
+    0: make('highway', paved([0.125, 0.125, 0.124], -7)),
+    1: make('street', paved([0.145, 0.143, 0.138], -6)),
+    2: make('lane', paved([0.115, 0.115, 0.113], -5, asphaltTexture(scene, 8), new Color3(0.92, 0.92, 0.92))),
+    3: make('gravel', loose([0.33, 0.285, 0.22], -4, 'gravel', new Color3(0.56, 0.52, 0.45))),
+    4: make('walk', loose([0.31, 0.3, 0.272], -3, 'broomed-concrete', new Color3(0.7, 0.69, 0.66), true)),
+    5: make('trail', loose([0.21, 0.155, 0.095], -3, 'gravel', new Color3(0.5, 0.41, 0.29))),
+    6: make('junction', paved([0.135, 0.134, 0.13], -9)),
+    7: make('shoulder', loose([0.29, 0.25, 0.19], -2, 'gravel', new Color3(0.43, 0.39, 0.31))),
   }
   const batches = new Map<string, Batch>()
   const h = (x: number, z: number) => land.heightAt(x, z)
@@ -139,20 +176,44 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
     const road = land.doc.roads[roadIndex]
     const prof = profiles.get(road)
     const town = !!prof || isMainLeg(road)
-    const stations = stationsOf(road, prof, town)
-    const n = stations.length
+    let stations = stationsOf(road, prof, town)
+    if (road.k <= 3) lapEnds(stations)
     const halfAt = (i: number) => (prof ? prof.half[i] : road.w / 2)
     const kind: RoadKind = town ? 1 : road.k
     const lift = LIFT[road.k] + (roadIndex % LAYERS) * LAYER_GAP
     const walk = road.k >= 4
     // A station is left out where the ribbon would run into a wall, or (a walk or trail) across a street.
-    const drop = stations.map((st) => {
+    let drop = stations.map((st) => {
       if (road.k >= 2 && insideBuilding(land, st.x, st.z) > 0.3) return true
       return walk && (pavement.inside(st.x, st.z) > -0.15 || onLot(land, st.x, st.z))
     })
+    if (road.k === 4) ({ stations, drop } = reachPavement(stations, drop, (x, z) => pavement.inside(x, z) > WALK_LAP || onLot(land, x, z)))
+    const n = stations.length
+    // A sidewalk ramps down where it ends or a street breaks it, unless another walk carries on from there.
+    const ends: number[] = []
+    if (road.k === 4) {
+      for (let i = 0; i < n; i++) {
+        if (drop[i] || (i > 0 && i < n - 1 && !drop[i - 1] && !drop[i + 1])) continue
+        if ((i === 0 || i === n - 1) && !drop[i === 0 ? 1 : n - 2] && walkJoins(land, road, stations[i].x, stations[i].z)) continue
+        ends.push(stations[i].along)
+      }
+    }
+    const liftAt = (along: number) => {
+      let t = 1
+      for (const e of ends) t = Math.min(t, Math.abs(along - e) / WALK_RAMP)
+      return t >= 1 ? lift : WALK_LOW + (lift - WALK_LOW) * t
+    }
     let maxHalf = 0
     for (let i = 0; i < n; i++) maxHalf = Math.max(maxHalf, halfAt(i))
     const cols = Math.max(2, Math.ceil((2 * maxHalf) / ACROSS_STEP))
+    if (floor && road.k <= 4) {
+      const edge = (i: number, side: number): [number, number] => [stations[i].x + stations[i].sx * side * halfAt(i) * stations[i].miter, stations[i].z + stations[i].sz * side * halfAt(i) * stations[i].miter]
+      for (let i = 0; i + 1 < n; i++) {
+        if (drop[i] || drop[i + 1] || !land.seen(stations[i].x, stations[i].z, ROAD_SEEN)) continue
+        const la = liftAt(stations[i].along), lb = liftAt(stations[i + 1].along)
+        floor.quad([edge(i, -1), edge(i + 1, -1), edge(i + 1, 1), edge(i, 1)], [la, lb, lb, la])
+      }
+    }
     for (let s0 = 0; s0 < n - 1; s0 += 16) {
       const s1 = Math.min(n - 1, s0 + 16)
       if (!land.seen(stations[s0].x, stations[s0].z, ROAD_SEEN) && !land.seen(stations[s1].x, stations[s1].z, ROAD_SEEN)) continue
@@ -169,14 +230,17 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
         const at = (c: [number, number, number]) => (side < 0 ? c[1] + (c[0] - c[1]) * -side : c[1] + (c[2] - c[1]) * side)
         return at(ca) * (1 - t) + at(cb) * t
       }
-      const row = (x: number, z: number, sx: number, sz: number, half: number, ca: [number, number, number], cb: [number, number, number], t: number) => {
+      const row = (x: number, z: number, sx: number, sz: number, half: number, ca: [number, number, number], cb: [number, number, number], t: number, along: number) => {
         const base = batch.positions.length / 3
         for (let c = 0; c <= cols; c++) {
           const side = -1 + (2 * c) / cols
           const px = x + sx * side * half
           const pz = z + sz * side * half
-          batch.positions.push(land.toSceneX(px), Math.max(h(px, pz), floorAt(ca, cb, t, side)) + lift, land.toSceneZ(pz))
+          batch.positions.push(land.toSceneX(px), Math.max(h(px, pz), floorAt(ca, cb, t, side)) + liftAt(along), land.toSceneZ(pz))
           batch.uvs.push(px, pz)
+          if (!walk && road.k > 2) continue
+          batch.lane[(base + c) * 2] = walk ? along : side * half
+          batch.lane[(base + c) * 2 + 1] = walk ? -1 : half
         }
         if (prev >= 0) {
           for (let c = 0; c < cols; c++) batch.indices.push(prev + c, base + c, prev + c + 1, prev + c + 1, base + c, base + c + 1)
@@ -190,7 +254,7 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
         }
         const a = stations[i]
         const ca = coarse(i)
-        row(a.x, a.z, a.sx, a.sz, halfAt(i) * a.miter, ca, ca, 0)
+        row(a.x, a.z, a.sx, a.sz, halfAt(i) * a.miter, ca, ca, 0, a.along)
         if (i === s1 || drop[i + 1]) continue
         const b = stations[i + 1]
         const cb = coarse(i + 1)
@@ -200,7 +264,7 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
           const sx = a.sx + (b.sx - a.sx) * t, sz = a.sz + (b.sz - a.sz) * t
           const sl = Math.hypot(sx, sz) || 1
           const half = (halfAt(i) * a.miter) * (1 - t) + halfAt(i + 1) * b.miter * t
-          row(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, sx / sl, sz / sl, half, ca, cb, t)
+          row(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, sx / sl, sz / sl, half, ca, cb, t, a.along + (b.along - a.along) * t)
         }
       }
       if (walk) {
@@ -219,12 +283,19 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
             for (let k = 0; k < steps; k++) {
               const [ax, az] = edge(k / steps, side)
               const [bx, bz] = edge((k + 1) / steps, side)
-              skirt(curb, land, ax, az, h(ax, az) + lift, h(ax, az) - 0.05, bx, bz, h(bx, bz) + lift, h(bx, bz) - 0.05)
+              const la = liftAt(a.along + ((b.along - a.along) * k) / steps), lb = liftAt(a.along + ((b.along - a.along) * (k + 1)) / steps)
+              skirt(curb, land, ax, az, h(ax, az) + la, h(ax, az) - 0.05, bx, bz, h(bx, bz) + lb, h(bx, bz) - 0.05)
+              if (!lawn || road.k !== 4) continue
+              const nx = a.sx * side * LAWN_SLOPE, nz = a.sz * side * LAWN_SLOPE
+              const ox = bx + nx, oz = bz + nz
+              if (pavement.inside(ox, oz) > -0.3 || pavement.inside(ax + nx, az + nz) > -0.3 || insideBuilding(land, ox, oz) > 0) continue
+              lawn([[ax, az], [bx, bz], [ox, oz], [ax + nx, az + nz]], [la - 0.015, lb - 0.015, -0.07, -0.07])
             }
           }
         }
       }
     }
+    if (road.k <= 1 && !town) shoulders(land, batches, pavement, road, stations, lift)
     if (walk) {
       // Round every bend and every free end, so walks meet in curves instead of notches and square corners.
       for (let i = 0; i < n; i++) {
@@ -236,7 +307,13 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
         if (!land.seen(st.x, st.z, ROAD_SEEN)) continue
         if (pavement.inside(st.x, st.z) > -r - 0.1 || insideBuilding(land, st.x, st.z) > -r) continue
         const b = batchOf(batches, `${road.k}|${Math.floor(st.x / CELL)},${Math.floor(st.z / CELL)}`)
-        roundCap(b, land, h, st.x, st.z, r, lift - 0.0005)
+        const top = liftAt(st.along) - 0.0005
+        roundCap(b, land, h, st.x, st.z, r, top)
+        // Two crossed squares stand for the round end, so turf keeps clear of it.
+        if (floor && road.k === 4) for (const turn of [0, Math.PI / 4]) {
+          const corner = (k: number): [number, number] => [st.x + Math.cos(turn + (k * Math.PI) / 2) * r, st.z + Math.sin(turn + (k * Math.PI) / 2) * r]
+          floor.quad([corner(0), corner(1), corner(2), corner(3)], [top, top, top, top])
+        }
       }
     }
   }
@@ -254,16 +331,66 @@ export async function buildRoads(scene: Scene, land: TelloLand, pace?: () => Pro
     const p = lot.p
     for (let k = 0; k < tri.length; k += 3) {
       const i0 = tri[k] * 2, i1 = tri[k + 1] * 2, i2 = tri[k + 2] * 2
-      fineTriangle(b, land, h, 0.04, lot.f, p[i0], p[i0 + 1], p[i1], p[i1 + 1], p[i2], p[i2 + 1])
+      fineTriangle(b, land, h, 0.04, -Infinity, p[i0], p[i0 + 1], p[i1], p[i1 + 1], p[i2], p[i2 + 1])
     }
   }
   const out: Mesh[] = []
   for (const [key, b] of batches) {
     if (!b.indices.length) continue
-    const kind = Number(key.split('|')[0]) as RoadKind | 6
+    const kind = Number(key.split('|')[0]) as RoadKind | 6 | 7
     out.push(toMesh(scene, `tello-road:${key}`, b, mats[kind]))
   }
   return out
+}
+
+/** Roads that meet run on this far past the point they share, so their square ends lap instead of leaving a crack. */
+const END_LAP = 0.3
+
+function lapEnds(stations: Station[]): void {
+  const n = stations.length
+  if (n < 2) return
+  for (const [i, j] of [[0, 1], [n - 1, n - 2]]) {
+    const a = stations[i], b = stations[j], len = Math.hypot(a.x - b.x, a.z - b.z) || 1
+    stations[i] = { ...a, x: a.x + ((a.x - b.x) / len) * END_LAP, z: a.z + ((a.z - b.z) / len) * END_LAP }
+  }
+}
+
+/** Gravel beside a road without a curb: how wide it is on highways and on streets, and how far it falls to the grass. */
+const SHOULDER = { 0: 1.5, 1: 0.6 } as const
+const SHOULDER_FALL = 0.12
+
+/** The gravel shoulder along both sides of a road out of town, breaking where another road or drive opens onto it. */
+function shoulders(land: TelloLand, batches: Map<string, Batch>, pavement: ReturnType<typeof pavementOf>, road: RoadData, stations: readonly Station[], lift: number): void {
+  const half = road.w / 2, width = SHOULDER[road.k as 0 | 1]
+  const h = (x: number, z: number) => land.heightAt(x, z)
+  for (const side of [-1, 1]) {
+    let prev = -1
+    let cell = ''
+    for (const st of stations) {
+      const at = (out: number): [number, number] => [st.x + st.sx * side * (half * st.miter + out), st.z + st.sz * side * (half * st.miter + out)]
+      const [ex, ez] = at(-0.05), [mx, mz] = at(width / 2), [ox, oz] = at(width)
+      if (!land.seen(ex, ez, ROAD_SEEN) || pavement.inside(ox, oz) > -0.2 || land.deckAt(ex, ez) !== null || curbedAt(land, ex, ez)) {
+        prev = -1
+        continue
+      }
+      const here = `7|${Math.floor(ex / CELL)},${Math.floor(ez / CELL)}`
+      const b = batchOf(batches, here)
+      const row = () => {
+        const base = b.positions.length / 3
+        const edge = h(ex, ez) + lift - 0.012
+        for (const [x, z, y] of [[ex, ez, edge], [mx, mz, Math.max(h(mx, mz), h(ex, ez) - 0.04) + lift - 0.045], [ox, oz, h(ox, oz) - SHOULDER_FALL]]) {
+          b.positions.push(land.toSceneX(x), y, land.toSceneZ(z))
+          b.uvs.push(x, z)
+        }
+        return base
+      }
+      const base = row()
+      // A run that crosses into the next cell's mesh carries on there from its own copy of this row.
+      if (prev >= 0 && here === cell) for (let c = 0; c < 2; c++) b.indices.push(prev + c, base + c, prev + c + 1, prev + c + 1, base + c, base + c + 1)
+      prev = base
+      cell = here
+    }
+  }
 }
 
 /** Points across a ribbon are at most this far apart, so the ground between them can't rise through the surface. */
@@ -271,12 +398,13 @@ const ACROSS_STEP = 1.6
 /** Rows along a ribbon are at most this far apart (stations are 3 to 4 m apart; the ground grid is 4 m). */
 const ALONG_STEP = 1.6
 
-/** A vertical face from a ribbon's edge down to the ground (a curb). */
+/** A vertical face from a ribbon's edge down to the ground (a curb), laid by its own length and height. */
 function skirt(b: Batch, land: TelloLand, ax: number, az: number, at: number, ab: number, bx: number, bz: number, bt: number, bb: number): void {
   const v = b.positions.length / 3
+  const len = Math.hypot(bx - ax, bz - az) || 1
   for (const [x, z, y] of [[ax, az, at], [bx, bz, bt], [bx, bz, bb], [ax, az, ab]]) {
     b.positions.push(land.toSceneX(x), y, land.toSceneZ(z))
-    b.uvs.push(x, z + y)
+    b.uvs.push((x * (bx - ax) + z * (bz - az)) / len, y)
   }
   b.indices.push(v, v + 1, v + 2, v, v + 2, v + 3)
 }
@@ -392,7 +520,7 @@ export function bridgeSolids(land: TelloLand): BridgeBox[] {
 export function buildBridges(scene: Scene, land: TelloLand, cast: (mesh: Mesh) => void): Mesh[] {
   const boxes = bridgeSolids(land)
   if (!boxes.length) return []
-  const b: Batch = { positions: [], uvs: [], indices: [] }
+  const b: Batch = { positions: [], uvs: [], indices: [], lane: [] }
   for (const box of boxes) {
     if (box.stone) continue
     const c = Math.cos(box.heading)
@@ -407,27 +535,23 @@ export function buildBridges(scene: Scene, land: TelloLand, cast: (mesh: Mesh) =
         const mx = box.x + lx * c + lz * s
         const mz = box.z - lx * s + lz * c
         b.positions.push(land.toSceneX(mx), box.y + dy, land.toSceneZ(mz))
-        b.uvs.push(mx / 3, mz / 3 + dy)
+        b.uvs.push(mx, mz + dy)
       }
     }
     const q = (i0: number, i1: number, i2: number, i3: number) => b.indices.push(base + i0, base + i1, base + i2, base + i0, base + i2, base + i3)
     q(4, 5, 6, 7); q(0, 3, 2, 1); q(0, 1, 5, 4); q(1, 2, 6, 5); q(2, 3, 7, 6); q(3, 0, 4, 7)
   }
-  const mat = new StandardMaterial('tello-bridge', scene)
-  mat.diffuseTexture = detailTexture(scene)
-  mat.diffuseColor = new Color3(0.66, 0.65, 0.62)
-  mat.specularColor = Color3.Black()
-  mat.ambientColor = new Color3(0.35, 0.35, 0.35)
-  mat.backFaceCulling = false
+  const mat = surfaceMaterial(scene, 'tello-bridge', { color: [0.3, 0.29, 0.262], layers: [{ key: 'broomed-concrete' }], painted: { texture: () => detailTexture(scene), tint: new Color3(0.66, 0.65, 0.62) } })
   const data = new VertexData()
   data.positions = b.positions
   data.indices = b.indices
   const normals: number[] = []
   VertexData.ComputeNormals(b.positions, b.indices, normals, { useRightHandedSystem: false })
   data.normals = normals
-  data.uvs = b.uvs
+  data.uvs = b.uvs.map((v) => v / 3)
   const mesh = new Mesh('tello-bridges', scene)
   data.applyToMesh(mesh, false)
+  if (isPhotographed(mat)) layByMetres(mesh, b.uvs)
   mesh.material = mat
   mesh.receiveShadows = true
   mesh.isPickable = false

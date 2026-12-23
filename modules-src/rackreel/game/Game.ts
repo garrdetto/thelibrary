@@ -984,11 +984,7 @@ export class Game {
         v.position.copyFrom(away)
         return
       }
-      if (Vector3.Distance(v.position, away) < 5) {
-        v.position.copyFrom(at)
-        v.heading = heading
-        v.speed = 0
-      }
+      if (Vector3.Distance(v.position, away) < 5) this.vehicles.moor(v, at, heading)
     }
     place(this.utvVehicle, rides.utv, this.shoreUtv, this.shoreUtvHeading, this.hiddenUtv)
     place(this.boat, rides.boat, this.shoreBoat, this.shoreBoatHeading, this.hiddenBoat)

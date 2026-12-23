@@ -97,18 +97,21 @@ export class ModelKit {
     if (!pieces) return
     const nm = m.clone().invert().transpose()
     const flip = m.determinant() < 0
+    // Glass is laid out in metres, along the wall and up from about where its floor is, for the room seen through it.
+    const wide = Math.hypot(m.m[0], m.m[1], m.m[2]), tall = Math.hypot(m.m[4], m.m[5], m.m[6]), along = Math.abs(m.m[12] * 0.73 + m.m[14] * 1.31) % 40
     for (const piece of pieces) {
       const b = pick(piece.slot)
       if (!b) continue
       const base = b.vertexCount
       const n = piece.pos.length / 3
+      const pane = piece.slot === 'glass'
       const plain = piece.col ? null : color(piece.slot, null)
       for (let i = 0; i < n; i++) {
         Vector3.TransformCoordinatesFromFloatsToRef(piece.pos[i * 3], piece.pos[i * 3 + 1], piece.pos[i * 3 + 2], m, _p)
         Vector3.TransformNormalFromFloatsToRef(piece.nrm[i * 3], piece.nrm[i * 3 + 1], piece.nrm[i * 3 + 2], nm, _n)
         _n.normalize()
         const c = plain ?? color(piece.slot, [piece.col![i * 3], piece.col![i * 3 + 1], piece.col![i * 3 + 2]])
-        b.vertex(_p.x, _p.y, _p.z, _n.x, _n.y, _n.z, piece.uv[i * 2], piece.uv[i * 2 + 1], c)
+        b.vertex(_p.x, _p.y, _p.z, _n.x, _n.y, _n.z, pane ? along + piece.pos[i * 3] * wide : piece.uv[i * 2], pane ? 0.9 + piece.pos[i * 3 + 1] * tall : piece.uv[i * 2 + 1], c)
       }
       const idx = piece.idx
       for (let k = 0; k + 2 < idx.length; k += 3) {

@@ -79,6 +79,7 @@ export class Physics {
     for (const t of this.tracked) { t.prevP.copyFrom(t.currP); t.prevQ.copyFrom(t.currQ); }
     for (const fn of this.preStep) fn(dt);
     this.world.timestep = dt;
+    this.wakeOnGround();
     this.world.step();
     for (const t of this.tracked) {
       const p = t.body.translation(), q = t.body.rotation();
@@ -224,6 +225,22 @@ export class Physics {
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) cols[i * (n + 1) + j] = heights[i + j * (n + 1)];
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(cx, 0, cz));
     this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, cols, { x: size, y: 1, z: size }).setFriction(1.0).setCollisionGroups(MASK.ground), body);
+  }
+
+  private groundLaid = false;
+
+  /** Fixed ground as triangles (x, y, z per point, wound upwards), such as raised sidewalks; the next step wakes anything parked on it. */
+  addGroundMesh(points: Float32Array, indices: Uint32Array) {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(points, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(1.0).setCollisionGroups(MASK.ground), body);
+    this.groundLaid = true;
+  }
+
+  /** Once for all the ground laid since the last step: looking through every body in town takes tens of milliseconds. */
+  private wakeOnGround() {
+    if (!this.groundLaid) return;
+    this.groundLaid = false;
+    this.world.forEachRigidBody((b) => { if (b.isDynamic() && b.isSleeping()) b.wakeUp(); });
   }
 
   /** Static solids that might touch a circle of radius `r` around (x, z), on or off. */

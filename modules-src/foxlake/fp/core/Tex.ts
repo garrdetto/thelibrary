@@ -21,6 +21,9 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture';
 import { GroundPlugin, type GroundLook } from './GroundShader';
 import { toLinear } from './Geo';
+import { photoSurfaces, type PhotoKey, type PhotoSurfaces } from '../../surfaces/PhotoSurfaces';
+import { PhotoWallPlugin } from '../../surfaces/PhotoWallPlugin';
+import { WindowGlass, streetLight } from '../../surfaces/WindowGlass';
 
 // ---------------------------------------------------------------- noise
 
@@ -134,6 +137,18 @@ function view(src: Texture, tile: number, name: string) {
   return t;
 }
 
+/** A painted surface's average colour (0..255 sRGB), from every eighth pixel each way. */
+function meanOf(r: Recipe): [number, number, number] {
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < r.size; y += 8) for (let x = 0; x < r.size; x += 8) {
+    const p = r.paint(x, y, x / r.size, y / r.size);
+    for (let c = 0; c < 3; c++) sum[c] += clamp01(p[c]);
+    n++;
+  }
+  return [sum[0], sum[1], sum[2]].map((v) => Math.round((v / n) * 255)) as [number, number, number];
+}
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const C = (hex: number): [number, number, number] => [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 const lerp3 = (a: number[], b: number[], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -209,6 +224,7 @@ const R: Record<string, () => Recipe> = {
     return [clamp01(k), clamp01(k), clamp01(k), batten ? 1 : 0.2];
   } }),
   stucco: () => ({ size: 256, tile: 2, bump: 2.6, gloss: 0.1, paint: (x, y, u, v) => { const n = fbm(u, v, 16, 4, 91), s = hash(x, y, 9); const k = 0.86 + n * 0.12 + (s - 0.5) * 0.06; return [k, k, k, n * 0.8 + s * 0.2]; } }),
+  granite: () => R.stucco(),
   stone: () => ({ size: 256, tile: 2.4, bump: 3.2, gloss: 0.14, paint: (_x, _y, u, v) => {
     const rows = 7, row = Math.floor(v * rows), fv = (v * rows) % 1;
     const w = 3 + Math.floor(hash(row, 0, 3) * 3), off = hash(row, 1, 3);
@@ -314,7 +330,7 @@ function facade(scene: Scene, kind: 'office' | 'brick' | 'store') {
  * `GLOSS_SHARE` of the gloss they would normally have. Water and glass keep theirs (`keepGloss`, `glass()`).
  */
 export const GLOSS_SHARE = 0.15;
-const MATTE_SURFACES = new Set(['grass', 'lawn', 'asphalt', 'concrete', 'curb', 'gravel', 'dirt', 'brick', 'siding', 'boards', 'stucco', 'stone', 'shingles', 'roofFlat', 'carpet', 'slate', 'deck', 'patio', 'damask', 'stripe', 'bark', 'garage']);
+const MATTE_SURFACES = new Set(['grass', 'lawn', 'asphalt', 'concrete', 'curb', 'gravel', 'dirt', 'brick', 'siding', 'boards', 'stucco', 'granite', 'stone', 'shingles', 'roofFlat', 'carpet', 'slate', 'deck', 'patio', 'damask', 'stripe', 'bark', 'garage']);
 /** The gloss a surface kind is drawn with under the gloss rule. */
 export function surfaceGloss(kind: string, gloss: number): number { return MATTE_SURFACES.has(kind) ? 0 : gloss * GLOSS_SHARE; }
 /** Roughness for a plain material's normal gloss, under the gloss rule. */
@@ -325,6 +341,13 @@ export interface MatOpts { keepGloss?: boolean; color?: number | [number, number
 interface Surface { painted: GlossOnly; map: RawTexture; normal: RawTexture; recipe: Recipe; rough: Map<string, RawTexture> }
 
 interface DirtyFlag { _blockDirtyMechanism: boolean }
+
+/** The outside walls that windows, frames and signs are laid on. */
+const WALLS = new Set(['h-siding', 'h-brick', 'h-boards', 't-metal-wall', 'tello-stucco', 'tello-stone', 'tello-logs']);
+/** The town's flat window panes: rooms behind, the street reflected in front. */
+const PANES = new Set(['tello-window', 't-window-lit']);
+/** How brightly a lit window glows at full night: a room behind glass, not a lamp. */
+export const LIT_WINDOW = 0.42;
 
 /**
  * A plain PBR material with the town's defaults (opaque, metallic-roughness, image processing in post).
@@ -375,6 +398,28 @@ export function shallowClone(src: PBRMaterial, name: string): PBRMaterial {
   return c;
 }
 
+/** Which photographed scan stands in for a painted surface, and how strongly its bumps and contrast show (`surfaces/PhotoSurfaces.ts`). */
+const PHOTO: Record<string, { key: PhotoKey; bump: number; contrast: number; repeat?: number; triplanar?: boolean; even?: number; stretch?: number }> = {
+  asphalt: { key: 'asphalt', bump: 1, contrast: 1 },
+  concrete: { key: 'broomed-concrete', bump: 1, contrast: 1 },
+  curb: { key: 'broomed-concrete', bump: 1, contrast: 1 },
+  gravel: { key: 'gravel', bump: 1, contrast: 1 },
+  roofFlat: { key: 'gravel', bump: 0.7, contrast: 0.7 },
+  brick: { key: 'brick', bump: 1, contrast: 0.75, even: 0.6 },
+  siding: { key: 'siding', bump: 1, contrast: 0.6 },
+  shingles: { key: 'shingles', bump: 0.8, contrast: 0.7, even: 0.9, stretch: 2 },
+  stucco: { key: 'stucco', bump: 1, contrast: 0.9 },
+  granite: { key: 'granite', bump: 1.3, contrast: 1, repeat: 3.4, triplanar: true },
+  stone: { key: 'flagstone', bump: 1, contrast: 0.9 },
+  patio: { key: 'concrete-pavers', bump: 1, contrast: 0.8 },
+  deck: { key: 'decking', bump: 1, contrast: 0.9 },
+  lawn: { key: 'lawn', bump: 1, contrast: 1 },
+  grass: { key: 'lawn', bump: 1, contrast: 1, repeat: 2 },
+};
+
+/** Wall finishes whose vertex colours are the wall's real colour, not a tint on the finish. */
+const OWN_COLOR = new Set(['brick', 'siding', 'stucco', 'stone', 'boards']);
+
 export class Mats {
   private surfaces = new Map<string, Surface>();
   private macroTex: RawTexture | null = null;
@@ -382,6 +427,8 @@ export class Mats {
   /** Materials whose emissive follows night (windows, lamp bulbs). */
   readonly nightGlow: { m: PBRMaterial; k: number }[] = [];
   private lastNight = -1;
+  /** How many glowing materials have had their night glow set. */
+  private lit = 0;
 
   constructor(readonly scene: Scene) {}
 
@@ -425,8 +472,48 @@ export class Mats {
   textured(name: string, kind: keyof typeof R, o: MatOpts = {}) {
     const hit = this.mats.get(name);
     if (hit) return hit;
-    const s = this.surface(kind as string);
+    const scans = photoSurfaces(this.scene);
+    if (scans && PHOTO[kind as string] && !(o.metal && o.metal > 0)) return this.photographed(name, kind as string, o, scans);
     const m = pbr(name, this.scene);
+    this.paintOnto(m, name, kind as string, o);
+    this.tint(m, o);
+    this.setBack(m, name);
+    this.mats.set(name, m);
+    return m;
+  }
+
+  /** A photographed surface in the colour the painted one would have; the painted one comes back if the scan can't be had. */
+  private photographed(name: string, kind: string, o: MatOpts, scans: PhotoSurfaces) {
+    const photo = PHOTO[kind], recipe = R[kind]();
+    const m = pbr(name, this.scene);
+    const flat = (n: string, px: number[], srgb: boolean) => view(texture(this.scene, `${kind}-${n}`, Uint8Array.from(px), 1, 1, srgb, 1), 1, `${name}-${n}`);
+    // A wall coloured building by building shows the colour it was given; anything else keeps its finish's own.
+    const mean = o.vcolor && OWN_COLOR.has(kind) ? [255, 255, 255] : meanOf(recipe);
+    m.albedoTexture = flat('a', [mean[0], mean[1], mean[2], 255], true);
+    m.bumpTexture = flat('n', [128, 128, 255, 255], false);
+    m.metallic = 0;
+    m.roughness = ruledRoughness(0);
+    const set = scans.get(photo.key);
+    const plugin = new PhotoWallPlugin(m, set, { repeat: photo.repeat ?? set.metres, bump: photo.bump * (o.bump ?? 1), contrast: photo.contrast, triplanar: photo.triplanar, even: photo.even, stretch: photo.stretch });
+    scans.onMissing(photo.key, () => {
+      plugin.off();
+      this.paintOnto(m, name, kind, o);
+    });
+    this.tint(m, o);
+    this.setBack(m, name);
+    this.mats.set(name, m);
+    return m;
+  }
+
+  /** WebGL can't tell a window from the wall a centimetre behind it across the street, so there the walls stand back a touch. */
+  private setBack(m: PBRMaterial, name: string) {
+    if (this.scene.getEngine().isWebGPU || !WALLS.has(name)) return;
+    m.zOffset = 1;
+    m.zOffsetUnits = 10;
+  }
+
+  private paintOnto(m: PBRMaterial, name: string, kind: string, o: MatOpts) {
+    const s = this.surface(kind);
     const tile = o.tile ?? s.recipe.tile;
     const metal = o.metal ?? s.recipe.metal ?? 0;
     const gloss = o.keepGloss ? (o.gloss ?? s.recipe.gloss) : surfaceGloss(kind as string, o.gloss ?? s.recipe.gloss);
@@ -439,9 +526,6 @@ export class Mats {
     m.useAmbientOcclusionFromMetallicTextureRed = false;
     m.metallic = metal;
     m.roughness = 1;
-    this.tint(m, o);
-    this.mats.set(name, m);
-    return m;
   }
 
   /** A plain PBR color. Cached by name. */
@@ -451,7 +535,14 @@ export class Mats {
     const m = pbr(name, this.scene);
     m.metallic = o.metal ?? 0;
     m.roughness = ruledRoughness(o.gloss ?? 0.35, o.keepGloss);
+    if (PANES.has(name)) {
+      // Two sheets of glass send back about twice what one does.
+      m.roughness = 0.02;
+      m.indexOfRefraction = 1.85;
+      new WindowGlass(m, name === 't-window-lit' ? 8 : 3.8);
+    }
     this.tint(m, o);
+    this.setBack(m, name);
     this.mats.set(name, m);
     return m;
   }
@@ -483,7 +574,7 @@ export class Mats {
     m.emissiveTexture = tile(f.glow); m.emissiveColor = new Color3(1, 0.65, 0.3); m.emissiveIntensity = 0;
     m.transparencyMode = PBRMaterial.PBRMATERIAL_OPAQUE;
     this.mats.set(name, m);
-    this.nightGlow.push({ m, k: 1.6 });
+    this.nightGlow.push({ m, k: LIT_WINDOW });
     return m;
   }
 
@@ -518,8 +609,11 @@ export class Mats {
   }
 
   setNight(night: number) {
-    if (Math.abs(night - this.lastNight) < 0.005) return;
+    // The town's lamps and windows are made while it builds, after the first call: they still need tonight's glow.
+    if (Math.abs(night - this.lastNight) < 0.005 && this.nightGlow.length === this.lit) return;
     this.lastNight = night;
+    this.lit = this.nightGlow.length;
+    streetLight.day = 1 - night;
     // The glow is a uniform, read every frame: setting the field directly skips Babylon's look through every mesh in the
     // scene for each glowing material, which ran every few frames through dusk and dawn. Leaving or reaching zero still
     // goes through the setter, so the shaders re-check once.

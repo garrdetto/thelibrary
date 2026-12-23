@@ -8,6 +8,7 @@
  * (UTM zone 16N), y metres above `frame.base`.
  */
 import type { WorldExtras } from '../edits/WorldEdits'
+import type { RiverWallRecord } from './RiverWall'
 
 export interface Frame {
   lon: number
@@ -79,6 +80,8 @@ export interface MapDoc {
    * ran on it.
    */
   prepared?: { streets: 1 }
+  /** Main Street's retaining wall by the river, once the street fixes built it (`RiverWall.ts`). */
+  riverWalls?: RiverWallRecord
 }
 
 /**

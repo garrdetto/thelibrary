@@ -165,7 +165,7 @@ test('every notch between two arms of a junction is filled and every road end is
   for (const node of nodes) {
     if (node.arms.length < 3) continue
     const arms = node.arms.map((a) => ({ ...a, angle: Math.atan2(a.dz, a.dx) })).sort((a, b) => a.angle - b.angle)
-    const near = fills.filter((f) => Math.hypot(f.tris[0] - node.x, f.tris[1] - node.z) < 1e-6)
+    const near = fills.filter((f) => Math.hypot(f.x - node.x, f.z - node.z) < 1e-6)
     for (let i = 0; i < arms.length; i++) {
       const a = arms[i], b = arms[(i + 1) % arms.length]
       let gap = b.angle - a.angle

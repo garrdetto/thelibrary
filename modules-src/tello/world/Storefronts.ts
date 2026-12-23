@@ -15,7 +15,7 @@ import { isBlocked } from './Clearance'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
-import { ChunkedBuilders, hexRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
+import { ChunkedBuilders, photoRGB, type MeshBuilder, type RGB } from '../../foxlake/fp/core/Geo'
 import { darker, FrontKit, hasKit, kitPut, panel, signFace, useKit, type Mat } from './FrontKit'
 import { bayWindow, grilleVent, houseFront, orielTurret, ovalPlaque, roundBlade, shutters, stoop, theatreUpper } from './FrontDetails'
 import type { Mats } from '../../foxlake/fp/core/Tex'
@@ -227,9 +227,9 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
   const H = f.height
   const two = s.house ? H >= 5.2 : f.b.h >= 6
   const g = s.streetStorey ?? (s.house ? (two ? Math.min(3.0, H * 0.5) : H) : two ? groundHeight(H) : H - 0.95)
-  const wall = hexRGB(s.wall)
-  const trim = hexRGB(s.trim)
-  const base = hexRGB(s.groundColor ?? 0x6f6d68)
+  const wall = photoRGB(s.wall)
+  const trim = photoRGB(s.trim)
+  const base = photoRGB(s.groundColor ?? 0x6f6d68)
   const upperMat = s.upper === 'brick' ? M.brick : s.upper === 'stucco' ? M.stucco : s.upper === 'stone' ? M.stone : s.upper === 'siding' ? M.siding : s.upper === 'boards' ? M.boards : M.paint
   const trimB = kit.get(M.paint)
 
@@ -253,8 +253,8 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
     const sill = g + Math.min(0.85, room * 0.18)
     const wh = Math.min(s.blind ? 2.2 : 2.0, room - (sill - g) - 1.25)
     const turretEnd = f.turret === 'left' ? 0 : f.turret === 'right' ? L : null
-    const bayTrim = s.bayColor !== undefined ? hexRGB(s.bayColor) : trim
-    const hood = s.hoodColor !== undefined ? hexRGB(s.hoodColor) : null
+    const bayTrim = s.bayColor !== undefined ? photoRGB(s.bayColor) : trim
+    const hood = s.hoodColor !== undefined ? photoRGB(s.hoodColor) : null
     const slots = s.windowsAt ? s.windowsAt.map(([a, w]) => ({ cx: a * L, w })) : Array.from({ length: bays }, (_v, i) => ({ cx: 0.32 + step * (i + 0.5), w: ww }))
     const bayShares = s.bayAt === undefined ? [] : Array.isArray(s.bayAt) ? s.bayAt : [s.bayAt]
     const endBay = bayShares.length ? -1 : s.bay === 'right' ? slots.length - 1 : s.bay ? 0 : -1
@@ -270,7 +270,7 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
         continue
       }
       upperWindow(kit, M, cx, w, sill, wh, s.hoods, trim, wall, s.upper, s.blind, hood)
-      if (s.shutters !== undefined) shutters(kit, M, cx, w, sill, wh, hexRGB(s.shutters))
+      if (s.shutters !== undefined) shutters(kit, M, cx, w, sill, wh, photoRGB(s.shutters))
       if (s.vents) grilleVent(kit, M, cx, Math.min(H - 1.1, sill + wh + 0.75), w * 0.85, trim)
     }
     for (const a of bayShares) if (!slots.some((q) => Math.abs(a * L - q.cx) < 0.6)) bayWindow(kit, M, a * L, 2.2, sill, wh, bayTrim, s.bayKind === 'curved', darker(wall, 0.9))
@@ -290,11 +290,11 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
     const low = s.mansardRoof !== undefined ? g + 1.9 : g
     const high = s.parapet === 'piers' ? H - 0.85 : H - 0.6
     const w = Math.min(L * 0.5, 3.4, (high - low) / 0.5)
-    ovalPlaque(kit, M, atlas.rect(f.oval), L / 2, (low + high) / 2, w, hexRGB(s.oval.frame), hexRGB(s.oval.board))
+    ovalPlaque(kit, M, atlas.rect(f.oval), L / 2, (low + high) / 2, w, photoRGB(s.oval.frame), photoRGB(s.oval.board))
   }
 
   // Street storey.
-  const piers = s.pierColor !== undefined ? hexRGB(s.pierColor) : base
+  const piers = s.pierColor !== undefined ? photoRGB(s.pierColor) : base
   if (s.ground === 'porch' && (s.porch || s.groundBay !== undefined)) houseFront(kit, M, L, g, s, upperMat, wall, trim)
   else if (s.ground === 'porch') porchFront(kit, M, L, g, wall, trim)
   else if (s.plinth) terrace(kit, M, L, g, s, base, trim)
@@ -308,7 +308,7 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
   let signY = g - 0.86
   let signZ = 0.17
   if (s.awning) {
-    const ac = hexRGB(s.awning.color)
+    const ac = photoRGB(s.awning.color)
     const [s0, s1] = s.awning.span ?? [0, 1]
     const ax0 = Math.max(0, L * s0), ax1 = Math.min(L, L * s1)
     if (s.awning.kind === 'panel') {
@@ -343,7 +343,7 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
       }
       signY = -1
     } else {
-      const stripe = s.awning.stripe !== undefined ? hexRGB(s.awning.stripe) : null
+      const stripe = s.awning.stripe !== undefined ? photoRGB(s.awning.stripe) : null
       const n = stripe ? Math.max(2, Math.round((ax1 - ax0) / 0.36)) : 1
       for (let i = 0; i < n; i++) {
         const x0 = ax0 + ((ax1 - ax0) * i) / n, x1 = ax0 + ((ax1 - ax0) * (i + 1)) / n
@@ -372,7 +372,7 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
       const y = signY >= 0 ? signY : g + 0.3
       signFace(kit.get(M.signs, false), r, x0, y, x0 + w, y + 0.62, 0.075)
     } else if (signY >= 0 && (two || signY + 0.62 <= H - 0.3)) {
-      trimB.box(x0 - 0.08, signY - 0.06, 0.04, x0 + w + 0.08, signY + 0.68, signZ, { color: hexRGB(s.sign!.board) })
+      trimB.box(x0 - 0.08, signY - 0.06, 0.04, x0 + w + 0.08, signY + 0.68, signZ, { color: photoRGB(s.sign!.board) })
       signFace(kit.get(M.signs, false), r, x0, signY, x0 + w, signY + 0.62, signZ + 0.006)
     } else if (s.awning?.kind === 'mansard') {
       const top = g + 0.62, low = g - 0.34, out = 1.25
@@ -386,8 +386,8 @@ function buildFront(f: Front, chunks: ChunkedBuilders, M: Mat, atlas: SignAtlas)
     }
   }
   if (f.blade >= 0 && M.signs) {
-    if (s.blade!.round) roundBlade(kit, M, atlas.rect(f.blade), Math.min(L - 0.6, 0.8), two ? g + 0.55 : g - 0.1, trim)
-    else bladeSign(kit, M, atlas.rect(f.blade), L, g, two, hexRGB(s.blade!.board), trim)
+    if (s.blade!.round) roundBlade(kit, M, atlas.rect(f.blade), Math.min(L - 0.6, 0.8), two ? g + 0.55 : g - 0.1, trim, s.awning ? 2.05 : 1.05)
+    else bladeSign(kit, M, atlas.rect(f.blade), L, g, two, photoRGB(s.blade!.board), trim)
   }
   kit.done()
 }
@@ -398,7 +398,7 @@ function upperWindow(kit: FrontKit, M: Mat, cx: number, w: number, sill: number,
   const x0 = cx - w / 2, x1 = cx + w / 2
   const arch = hoods === 'arch'
   const rect = arch ? h - w / 2 : h
-  const fill = blind ? hexRGB(0x5a2e28) : undefined
+  const fill = blind ? photoRGB(0x5a2e28) : undefined
   panel(glass, x0, sill, x1, sill + rect, 0.07, fill)
   if (arch) halfDisc(glass, cx, sill + rect, w / 2, 0.07, 18, fill)
   if (hasKit('window')) {
@@ -435,7 +435,7 @@ function cornice(kit: FrontKit, M: Mat, L: number, H: number, s: FrontStyle, tri
       const pw = (L - 0.6) / panels
       for (let i = 0; i < panels; i++) {
         const x0 = 0.3 + i * pw + 0.18, x1 = 0.3 + (i + 1) * pw - 0.18
-        panel(brick, x0, H - 1.55, x1, H - 1.0, 0.058, hexRGB(s.band))
+        panel(brick, x0, H - 1.55, x1, H - 1.0, 0.058, photoRGB(s.band))
         brick.box(x0 - 0.1, H - 1.62, 0, x1 + 0.1, H - 1.55, 0.1, { color: tone })
         brick.box(x0 - 0.1, H - 1.0, 0, x1 + 0.1, H - 0.93, 0.1, { color: tone })
       }
@@ -449,7 +449,7 @@ function cornice(kit: FrontKit, M: Mat, L: number, H: number, s: FrontStyle, tri
     const nb = Math.max(2, Math.round(L / 1.25))
     for (let i = 0; i <= nb; i++) kitPut(kit, M, 'bracket', place(Math.min(L - 0.12, Math.max(0.12, (L * i) / nb)), H - 0.34, 0), trim)
     t.box(0, H - 0.9, 0, L, H - 0.52, 0.06, { color: trim })
-    if (s.band) t.box(0, H - 1.12, 0.05, L, H - 0.9, 0.09, { color: hexRGB(s.band) })
+    if (s.band) t.box(0, H - 1.12, 0.05, L, H - 0.9, 0.09, { color: photoRGB(s.band) })
     return
   }
   if (s.cornice === 'simple') {
@@ -465,7 +465,7 @@ function cornice(kit: FrontKit, M: Mat, L: number, H: number, s: FrontStyle, tri
       t.box(x, H - 0.9, 0.04, x + 0.13, H - 0.34, 0.36, { color: trim })
     }
   }
-  if (s.band) t.box(0, H - 1.12, 0.05, L, H - 0.9, 0.09, { color: hexRGB(s.band) })
+  if (s.band) t.box(0, H - 1.12, 0.05, L, H - 0.9, 0.09, { color: photoRGB(s.band) })
 }
 
 /**
@@ -490,7 +490,7 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
   if (brick) panel(kit.get(brick), 0.42, 0, L - 0.42, g, 0.06, base)
   const top = g - 0.95
   const doors = entryPlan(L, s, two)
-  const kick = s.kick !== undefined ? hexRGB(s.kick) : base
+  const kick = s.kick !== undefined ? photoRGB(s.kick) : base
   // Display windows in every run between doors (or only over the photographed panes).
   const runs: [number, number][] = []
   let from = 0.42
@@ -502,7 +502,7 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
   const shown = panes ? runs.flatMap(([a, b]) => panes.map(([p0, p1]): [number, number] => [Math.max(a, p0 * L), Math.min(b, p1 * L)])) : runs
   if (s.base !== undefined) {
     const st = kit.get(M.stone)
-    for (const [x0, x1] of runs) if (x1 - x0 > 0.05) st.box(x0 - 0.12, -0.5, 0, x1 + 0.12, 0.42, 0.24, { color: hexRGB(s.base) })
+    for (const [x0, x1] of runs) if (x1 - x0 > 0.05) st.box(x0 - 0.12, -0.5, 0, x1 + 0.12, 0.42, 0.24, { color: photoRGB(s.base) })
   }
   for (const [x0, x1] of shown) {
     if (x1 - x0 < 0.4) continue
@@ -518,14 +518,14 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
       t.box(x - 0.04, 0.55, 0.07, x + 0.04, top, 0.15, { color: trim })
     }
     if (s.curtains !== undefined) {
-      const c = hexRGB(s.curtains)
+      const c = photoRGB(s.curtains)
       const cw = Math.min(0.45, (x1 - x0) * 0.16)
       t.box(x0 + 0.06, 0.62, 0.095, x0 + 0.06 + cw, top - 0.62, 0.13, { color: c })
       t.box(x1 - 0.06 - cw, 0.62, 0.095, x1 - 0.06, top - 0.62, 0.13, { color: c })
       t.box(x0 + 0.06, top - 0.95, 0.095, x1 - 0.06, top - 0.62, 0.13, { color: darker(c, 0.94) })
     }
   }
-  const doorColors = s.doorColors?.map(hexRGB)
+  const doorColors = s.doorColors?.map(photoRGB)
   doors.forEach((d, k) => {
     const d0 = d.x - d.w / 2, d1 = d.x + d.w / 2
     t.box(d0 - 0.12, 0, 0.0, d0, plain ? 2.37 : top, 0.18, { color: trim })
@@ -533,7 +533,7 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
     const own = doorColors?.[k]
     if (d.stair || own) {
       // A solid panelled door (the stair door, or one the photo colours), with a light in it unless it's the stair's.
-      const c = own ?? hexRGB(0x4a3a2c)
+      const c = own ?? photoRGB(0x4a3a2c)
       panel(t, d0, 0, d1, 2.25, 0.075, c)
       t.box(d0 + 0.1, 0.25, 0.08, d1 - 0.1, 0.95, 0.1, { color: darker(c, 1.12) })
       if (d.stair) t.box(d0 + 0.1, 1.15, 0.08, d1 - 0.1, 2.0, 0.1, { color: darker(c, 1.12) })
@@ -542,7 +542,7 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
       panel(glass, d0 + 0.1, 1.0, d1 - 0.1, 2.15, 0.07)
       kitPut(kit, M, 'door', place(d.x, 0, 0.075, d.w / 0.98, 1, 1), trim)
     } else {
-      panel(t, d0, 0, d1, 2.25, 0.075, hexRGB(0x3a2e24))
+      panel(t, d0, 0, d1, 2.25, 0.075, photoRGB(0x3a2e24))
       panel(glass, d0 + 0.18, 1.0, d1 - 0.18, 2.0, 0.08)
     }
     t.box(d0, 2.25, 0.04, d1, 2.37, 0.16, { color: trim })
@@ -552,9 +552,9 @@ function shopFront(kit: FrontKit, M: Mat, L: number, g: number, base: RGB, trim:
   if (plain) return
   if (s.fascia !== undefined) {
     const fb = kit.get(M.boards)
-    panel(fb, 0.42, top, L - 0.42, g, 0.12, hexRGB(s.fascia))
-    t.box(0.42, top - 0.08, 0.04, L - 0.42, top + 0.02, 0.16, { color: darker(hexRGB(s.fascia), 0.8) })
-    t.box(0.42, g - 0.1, 0.04, L - 0.42, g, 0.18, { color: darker(hexRGB(s.fascia), 0.8) })
+    panel(fb, 0.42, top, L - 0.42, g, 0.12, photoRGB(s.fascia))
+    t.box(0.42, top - 0.08, 0.04, L - 0.42, top + 0.02, 0.16, { color: darker(photoRGB(s.fascia), 0.8) })
+    t.box(0.42, g - 0.1, 0.04, L - 0.42, g, 0.18, { color: darker(photoRGB(s.fascia), 0.8) })
   } else if (!s.panes || !brick) t.box(0.42, top, 0.04, L - 0.42, g, 0.1, { color: darker(base, 1.1) })
 }
 
@@ -593,7 +593,7 @@ function logFront(kit: FrontKit, M: Mat, L: number, g: number, wood: RGB, trim: 
     t.box(x0 - 0.1, 0.9, z - 0.03, x0, g - 0.85, z + 0.08, { color: darker(wood, 0.6) })
     t.box(x1, 0.9, z - 0.03, x1 + 0.1, g - 0.85, z + 0.08, { color: darker(wood, 0.6) })
   }
-  panel(t, doorX - 0.5, 0, doorX + 0.5, 2.2, z, hexRGB(0x4a3424))
+  panel(t, doorX - 0.5, 0, doorX + 0.5, 2.2, z, photoRGB(0x4a3424))
   panel(glass, doorX - 0.32, 1.1, doorX + 0.32, 1.95, z + 0.005)
   t.box(doorX - 0.6, 2.2, z - 0.03, doorX + 0.6, 2.32, z + 0.08, { color: darker(wood, 0.6) })
   t.box(0, g - 0.12, 0, L, g + 0.02, 0.34, { color: trim })
@@ -611,7 +611,7 @@ function stoneFront(kit: FrontKit, M: Mat, L: number, g: number, stone: RGB, tri
   for (let i = 0; i < n; i++) {
     const cx = 0.75 + ((L - 1.5) * (i + 0.5)) / n
     if (i === doorI) {
-      panel(t, cx - 0.5, 0, cx + 0.5, 2.3, 0.09, hexRGB(0x3a2a20))
+      panel(t, cx - 0.5, 0, cx + 0.5, 2.3, 0.09, photoRGB(0x3a2a20))
       t.box(cx - 0.62, 2.3, 0.05, cx + 0.62, 2.45, 0.2, { color: darker(stone, 0.75) })
       continue
     }
@@ -628,7 +628,7 @@ function bladeSign(kit: FrontKit, M: Mat, r: SignRect, L: number, g: number, two
   const t = kit.get(M.paint)
   const x = Math.min(L - 0.6, 0.8)
   const y = two ? g + 0.55 : g - 0.1
-  const iron = hexRGB(0x1e1f22)
+  const iron = photoRGB(0x1e1f22)
   t.box(x - 0.03, y - 0.03, 0.05, x + 0.03, y + 0.03, 1.75, { color: iron })
   t.box(x - 0.03, y - 0.5, 0.05, x + 0.03, y, 0.12, { color: iron })
   const z0 = 0.35, z1 = 1.6, y0 = y - 0.95, y1 = y - 0.12
@@ -652,15 +652,15 @@ function boardFront(kit: FrontKit, M: Mat, L: number, g: number, boards: RGB, pi
   const band = s.fascia !== undefined ? Math.min(0.75, g * 0.2) : 0
   panel(bd, 0.42, 0.45, L - 0.42, g - 0.25 - band, 0.08, boards)
   if (band) {
-    t.box(0.42, g - 0.25 - band, 0.02, L - 0.42, g - 0.25, 0.12, { color: hexRGB(s.fascia!) })
-    t.box(0.42, g - 0.25 - band - 0.05, 0.02, L - 0.42, g - 0.25 - band, 0.13, { color: darker(hexRGB(s.fascia!), 0.8) })
+    t.box(0.42, g - 0.25 - band, 0.02, L - 0.42, g - 0.25, 0.12, { color: photoRGB(s.fascia!) })
+    t.box(0.42, g - 0.25 - band - 0.05, 0.02, L - 0.42, g - 0.25 - band, 0.13, { color: darker(photoRGB(s.fascia!), 0.8) })
   }
   const n = s.groundWindows ?? Math.max(2, Math.min(4, Math.round((L - 0.84) / 2.6)))
   const doorI = Math.floor(n / 2)
   for (let i = 0; i < n; i++) {
     const cx = 0.42 + ((L - 0.84) * (i + 0.5)) / n
     if (i === doorI) {
-      panel(t, cx - 0.48, 0.45, cx + 0.48, 2.5, 0.09, s.doorColors ? hexRGB(s.doorColors[0]) : hexRGB(0x3c4438))
+      panel(t, cx - 0.48, 0.45, cx + 0.48, 2.5, 0.09, s.doorColors ? photoRGB(s.doorColors[0]) : photoRGB(0x3c4438))
       panel(glass, cx - 0.3, 1.5, cx + 0.3, 2.3, 0.095)
       t.box(cx - 0.6, 0.45, 0.04, cx - 0.48, 2.62, 0.16, { color: trim })
       t.box(cx + 0.48, 0.45, 0.04, cx + 0.6, 2.62, 0.16, { color: trim })
@@ -685,7 +685,7 @@ function terrace(kit: FrontKit, M: Mat, L: number, g: number, s: FrontStyle, wal
   const t = kit.get(M.paint)
   const glass = kit.get(M.lit, false)
   const out = 1.9
-  const stone = hexRGB(p.color)
+  const stone = photoRGB(p.color)
   st.box(-0.1, -0.6, 0, L + 0.1, p.height, out, { color: stone })
   st.box(-0.16, p.height, -0.02, L + 0.16, p.height + 0.1, out + 0.06, { color: darker(stone, 1.1) })
   const top = p.height + 0.1
@@ -729,13 +729,13 @@ function turret(kit: FrontKit, M: Mat, end: number, g: number, H: number, s: Fro
   const body = kit.get(M.shingles)
   const t = kit.get(M.paint)
   const glass = kit.get(M.lit, false)
-  const skin = hexRGB(s.turretColor ?? s.wall)
+  const skin = photoRGB(s.turretColor ?? s.wall)
   t.cylinder(cx, g - 0.85, cz, 0.22, r + 0.05, 1.0, 8, false, darker(wall, 0.9))
   t.cylinder(cx, g + 0.12, cz, r + 0.12, r + 0.12, 0.16, 8, true, trim)
   body.cylinder(cx, g + 0.28, cz, r, r, H - g - 0.3, 8, true, skin)
   t.cylinder(cx, H - 0.1, cz, r + 0.16, r + 0.16, 0.34, 8, true, trim)
   if (!kitPut(kit, M, 'turret-roof', place(cx, H + 0.24, cz, r + 0.2, 3.2, r + 0.2), trim)) {
-    kit.get(M.shingles).cylinder(cx, H + 0.24, cz, r + 0.22, 0.04, 3.2, 8, true, hexRGB(0x6c6862))
+    kit.get(M.shingles).cylinder(cx, H + 0.24, cz, r + 0.22, 0.04, 3.2, 8, true, photoRGB(0x6c6862))
     kit.get(M.iron, false).cylinder(cx, H + 3.3, cz, 0.035, 0.01, 1.3, 6, true)
   }
   const outward = Math.atan2(1, side)
@@ -766,7 +766,7 @@ function porchFront(kit: FrontKit, M: Mat, L: number, g: number, wall: RGB, trim
   for (let i = 0; i < n; i++) {
     const cx = 0.3 + ((L - 0.6) * (i + 0.5)) / n
     if (i === doorI) {
-      panel(t, cx - 0.46, 0.55, cx + 0.46, 2.6, 0.07, hexRGB(0x4a3326))
+      panel(t, cx - 0.46, 0.55, cx + 0.46, 2.6, 0.07, photoRGB(0x4a3326))
       panel(glass, cx - 0.26, 1.7, cx + 0.26, 2.4, 0.075)
       t.box(cx - 0.58, 0.55, 0.03, cx - 0.46, 2.72, 0.13, { color: trim })
       t.box(cx + 0.46, 0.55, 0.03, cx + 0.58, 2.72, 0.13, { color: trim })
@@ -784,9 +784,9 @@ function porchFront(kit: FrontKit, M: Mat, L: number, g: number, wall: RGB, trim
   // The porch: deck, steps, posts, railing and a low roof.
   const deck = kit.get(M.boards)
   const d = 2.3, deckY = 0.55, roofLow = Math.min(top - 0.1, 2.75), roofHigh = Math.min(top + 0.35, roofLow + 0.4)
-  deck.box(0.2, deckY - 0.18, 0.05, L - 0.2, deckY, d, { color: hexRGB(0x8c8174) })
+  deck.box(0.2, deckY - 0.18, 0.05, L - 0.2, deckY, d, { color: photoRGB(0x8c8174) })
   const doorX = 0.3 + ((L - 0.6) * (doorI + 0.5)) / n
-  deck.box(doorX - 0.7, 0, d, doorX + 0.7, deckY - 0.2, d + 0.6, { color: hexRGB(0x8c8174) })
+  deck.box(doorX - 0.7, 0, d, doorX + 0.7, deckY - 0.2, d + 0.6, { color: photoRGB(0x8c8174) })
   const posts = Math.max(3, Math.round((L - 0.4) / 2.2) + 1)
   for (let i = 0; i < posts; i++) {
     const x = 0.32 + ((L - 0.64) * i) / (posts - 1)
@@ -799,7 +799,7 @@ function porchFront(kit: FrontKit, M: Mat, L: number, g: number, wall: RGB, trim
     for (let x = x0 + 0.12; x < x1; x += 0.14) t.box(x - 0.018, deckY + 0.13, d - 0.15, x + 0.018, deckY + 0.88, d - 0.11, { color: trim })
   }
   const roof = kit.get(M.shingles)
-  const roofColor = hexRGB(0x4b3d35)
+  const roofColor = photoRGB(0x4b3d35)
   roof.face([0.05, roofLow, d + 0.25], [L - 0.05, roofLow, d + 0.25], [L - 0.05, roofHigh, 0.05], [0.05, roofHigh, 0.05], [[0, 0], [L, 0], [L, d], [0, d]], roofColor)
   roof.face([L - 0.05, roofLow, d + 0.25], [0.05, roofLow, d + 0.25], [0.05, roofHigh, 0.05], [L - 0.05, roofHigh, 0.05], [[0, 0], [L, 0], [L, d], [0, d]], darker(roofColor, 0.8))
   t.box(0.05, roofLow - 0.2, d + 0.12, L - 0.05, roofLow, d + 0.27, { color: trim })
@@ -824,8 +824,8 @@ function marquee(kit: FrontKit, M: Mat, r: SignRect, L: number, g: number): void
   const lit = kit.get(M.lit, false)
   const x0 = L * 0.2, x1 = L * 0.8
   const y0 = g - 0.15, y1 = g + 0.62, d = 1.75
-  t.box(x0, y0, 0, x1, y1, d, { color: hexRGB(0x23232a) })
+  t.box(x0, y0, 0, x1, y1, d, { color: photoRGB(0x23232a) })
   lit.quad([[x0 + 0.08, y0 - 0.005, d - 0.08], [x1 - 0.08, y0 - 0.005, d - 0.08], [x1 - 0.08, y0 - 0.005, 0.1], [x0 + 0.08, y0 - 0.005, 0.1]], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]])
   signFace(kit.get(M.signs!, false), r, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, d + 0.006)
-  for (const x of [x0 + 0.12, x1 - 0.12]) t.box(x - 0.03, y1, d - 0.2, x + 0.03, g + 2.2, d - 0.14, { color: hexRGB(0x1c1e22) })
+  for (const x of [x0 + 0.12, x1 - 0.12]) t.box(x - 0.03, y1, d - 0.2, x + 0.03, g + 2.2, d - 0.14, { color: photoRGB(0x1c1e22) })
 }

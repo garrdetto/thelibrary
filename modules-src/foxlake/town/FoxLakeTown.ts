@@ -27,6 +27,7 @@ import type { ControlRow } from '../../rackreel/ui/Controls'
 import { setHostRoot, setRenderer } from '../fp/core/Geo'
 import { Mats, setAnisotropy } from '../fp/core/Tex'
 import { Assets } from '../fp/core/Assets'
+import { usePhotoSurfaces, type PhotoSurfaces } from '../surfaces/PhotoSurfaces'
 import { Physics } from '../fp/physics/Physics'
 import { VehicleModels } from '../fp/physics/VehicleModels'
 import { Houses } from '../fp/world/Houses'
@@ -49,7 +50,12 @@ import { TownGfx } from './TownGfx'
 import { TownHud } from './TownHud'
 import { Wading } from './Wading'
 import { RegionCuller } from '../core/RegionCuller'
-import { DETAIL, loadDetail, saveDetail } from '../core/Detail'
+import { DETAIL, DETAIL_NAMES, loadDetail, saveDetail } from '../core/Detail'
+import { FullSize } from '../core/FullSize'
+import { ATV_TUNING } from '../../rackreel/systems/VehicleController'
+import { Supersample } from '../core/Supersample'
+import { useEvenHaze } from '../surfaces/Haze'
+import { matchSunlight } from '../surfaces/Sunlight'
 import type { DetailLevel } from '../core/Detail'
 import type { DetailSwitch } from '../../rackreel/ui/PauseMenu'
 import { CasinoHost } from '../casino/CasinoHost'
@@ -75,6 +81,9 @@ const NET_HZ = 15
 /** Camera near plane (metres) on foot (the rod and rifle are held close) and at the wheel. */
 const NEAR_ON_FOOT = 0.08
 const NEAR_DRIVING = 0.4
+const NEAR_WEBGL = 0.2
+/** The lawns are drawn 5 cm under the height things stand at, so the UTV and quad ride this much lower here or they hover over the grass. */
+const LAWN_RIDE_HEIGHT = -0.025
 /** Rack & Reel's cabin lights, in the sealed lake country. */
 const SEALED_LIGHTS = ['cabin-lamp', 'cabin-stove']
 /** Truck Simulator's driving and rig keys, which belong to the truck while you sit in its cab. */
@@ -117,6 +126,9 @@ export interface TownOptions {
   /** The page was started with cascaded sun shadows: High detail switches them on. */
   shadows?: boolean
 }
+
+/** How strongly bright things glow (the picture's bloom) by day and by night. */
+const GLOW = { day: 0.03, night: 0.18 }
 
 /** What the places in town (the outfitter's counter) call to open Rack & Reel's gear, wardrobe and catalog. */
 export interface GearHooks {
@@ -163,16 +175,22 @@ export class FoxLakeTown implements GameExtension {
   private buildSeq = 0
   private readonly culler = new RegionCuller(CULL_REACH)
   private level: DetailLevel = loadDetail()
-  /** The Esc menu's High detail switch (Standard is everyone's default; see `core/Detail.ts`). */
+  private supersample: Supersample | null = null
+  private readonly fullSize = new FullSize()
+  private glow = -1
+  /** The Esc menu's picture detail list (Standard is everyone's default; see `core/Detail.ts`). */
   readonly detail: DetailSwitch = {
-    high: () => this.level === 'high',
-    setHigh: (on) => {
-      this.level = on ? 'high' : 'standard'
-      saveDetail(this.level)
-      this.applyDetail()
+    high: () => this.level !== 'standard',
+    setHigh: (on) => this.chooseDetail(on ? 'high' : 'standard'),
+    levels: {
+      names: DETAIL_NAMES,
+      current: () => this.level,
+      choose: (level) => { if (level in DETAIL) this.chooseDetail(level as DetailLevel) },
     },
-    note: 'Standard detail runs smoother on most computers. High draws a sharper picture (up to 1440p) with smooth edges and sun shadows, farther, with more grass, trees and glow.',
+    note: 'Standard runs smoother on most computers. High draws a sharper picture (up to 1440p) with sun shadows, finer surfaces and more grass and trees, farther out. 4K draws 2160 lines on any screen with the largest surface and sky pictures and the longest view; it needs a strong graphics card and eases down when frames get slow.',
   }
+  /** The photographed surfaces every wall, roof, road and lawn is laid with. */
+  surfaces: PhotoSurfaces | null = null
   private readonly casino = new CasinoHost()
   private casinoMounted = false
   /** The developer panel and the spawned vehicles anyone can drive (dev/). */
@@ -187,6 +205,10 @@ export class FoxLakeTown implements GameExtension {
   private waitingFocus: { x: number; z: number } | null = null
   private townStarted = false
   private townReady = false
+  /** Frames are slow because the town or its surfaces are still going up, not because of the graphics card. */
+  private get building(): boolean {
+    return !this.townReady || this.surfaces?.settled === false
+  }
   /** `?at=` until it has been done: the map point, and where the player was first put (scene) once they have been. */
   private jump: { x: number; z: number; put: { x: number; z: number } | null } | null
 
@@ -208,12 +230,22 @@ export class FoxLakeTown implements GameExtension {
 
   async build(host: GameHost): Promise<void> {
     this.host = host
+    useEvenHaze()
+    matchSunlight(host.ctx.scene)
     const land = this.land
     const { scene } = host.ctx
     this.gfx = new TownGfx(scene, (mesh, add) => (add ? host.addCaster(mesh) : host.removeCaster(mesh)))
     this.culler.attach(scene)
+    // The lighting sets the lake country's haze once a frame, just before drawing; by day the town's air is clearer.
+    let thinned = 0
+    scene.onBeforeRenderObservable.add(() => {
+      if (scene.fogDensity === thinned) return
+      const { haze } = DETAIL[this.level]
+      scene.fogDensity = thinned = scene.fogDensity * (haze + (1 - haze) * host.lighting.night)
+    })
     setRenderer(this.gfx)
-    setAnisotropy(8)
+    setAnisotropy(DETAIL[this.level].anisotropy)
+    this.surfaces = usePhotoSurfaces(scene, DETAIL[this.level].surfaces, DETAIL[this.level].anisotropy)
     this.root = new TransformNode('fox-lake-town', scene)
     this.root.position.set(TOWN_OFFSET.x, TOWN_OFFSET.y, TOWN_OFFSET.z)
     this.root.scaling.set(1, 1, -1)
@@ -243,15 +275,37 @@ export class FoxLakeTown implements GameExtension {
 
   // ------------------------------------------------------------ detail
 
+  /** Lamps and signs glow at night; by day sunlit white paint is as bright as they are, so the glow is turned well down. */
+  private softenGlow(night: number): void {
+    const weight = Math.round((GLOW.day + (GLOW.night - GLOW.day) * night) * 100) / 100
+    if (weight === this.glow) return
+    this.glow = weight
+    this.host.ctx.pipeline.bloomWeight = weight
+  }
+
+  private chooseDetail(level: DetailLevel): void {
+    this.level = level
+    saveDetail(level)
+    this.applyDetail()
+  }
+
   /** Puts the current detail level into effect: render size, how far town and woods are drawn, grass, trees, bloom and edge smoothing. */
   private applyDetail(): void {
     const host = this.host
     if (!host) return
     const d = DETAIL[this.level]
     host.ctx.resolution.setCap(d.lines)
+    this.fullSize.rearm()
+    this.supersample ??= new Supersample(host.ctx.engine, host.ctx.engine.getRenderingCanvas()!, host.ctx.resolution.pinned, () => !this.building)
+    this.supersample.set(d.supersample ? d.lines : 0)
+    this.surfaces?.setTier(d.surfaces, d.anisotropy)
     this.culler.setReach(d.cullReach)
+    this.montello.setReach(d.cullReach, d.treeOut, d.horizon)
+    this.montello.setLawns(d.lawns)
+    host.ctx.camera.maxZ = d.horizon + 800
     host.foliage.grass.setRange(d.grass)
     host.foliage.grass.setFullness(d.grassFull)
+    host.setScanDetail(d.scans)
     host.foliage.setTreeDistances(d.treeLow, d.treeOut)
     host.ctx.pipeline.bloomEnabled = d.bloom
     if (host.ctx.pipeline.samples !== d.msaa) host.ctx.pipeline.samples = d.msaa
@@ -267,6 +321,7 @@ export class FoxLakeTown implements GameExtension {
 
   async ready(host: GameHost): Promise<void> {
     const scene = host.ctx.scene
+    ATV_TUNING.rideHeight = LAWN_RIDE_HEIGHT
     const sky = scene.getMeshByName('sky') as Mesh | null
     if (sky) this.gfx.bakeSky(sky)
     this.cars = new Cars(scene, this.physics, this.models, host.vehicles)
@@ -336,6 +391,7 @@ export class FoxLakeTown implements GameExtension {
     this.applyDetail()
     const country = scene.meshes.filter((m) => {
       if (m.infiniteDistance || !m.isEnabled() || !LAKE_COUNTRY_MESHES.test(m.name)) return false
+      m.computeWorldMatrix(true)
       const c = m.getBoundingInfo().boundingBox.centerWorld
       return Math.hypot(c.x, c.z) < LAKE_COUNTRY_REACH
     })
@@ -530,6 +586,7 @@ export class FoxLakeTown implements GameExtension {
 
   update(dt: number): void {
     if (!this.cars) return
+    if (this.fullSize.due(dt, this.building)) this.host.ctx.resolution.restart()
     const run = () => {
       this.acc += dt
       let steps = 0
@@ -549,14 +606,17 @@ export class FoxLakeTown implements GameExtension {
     this.cars.visuals(night)
     this.dev?.update(dt, night)
     this.mats.setNight(night)
-    this.gfx.update(night, this.host.clock.sky.glow)
+    this.softenGlow(night)
+    this.gfx.update(night, this.host.clock.sky.glow, -this.host.ctx.sunDirection.x, -this.host.ctx.sunDirection.z)
     const focus = this.townFocus()
     this.houses.update(dt, focus)
     this.neighbors.update(dt, night, focus)
     this.culler.update(dt, this.host.ctx.camera.globalPosition)
     // The near plane sets how finely the depth buffer splits distance: pushed out while driving (nothing is that close to
     // the chase camera) so walls, trim and windows far down the street don't flicker against each other.
-    this.host.ctx.camera.minZ = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
+    // WebGL's depth buffer has no precision to spare for the first centimetres: distant windows sink into their walls.
+    const near = this.host.driving ? NEAR_DRIVING : NEAR_ON_FOOT
+    this.host.ctx.camera.minZ = this.host.ctx.backend === 'webgpu' ? near : Math.max(near, NEAR_WEBGL)
     if (this.casinoMounted) this.casino.update(dt)
     this.map?.update(dt)
     this.montello.update(dt, this.host.playing ? undefined : this.waitingFocus ?? undefined)
