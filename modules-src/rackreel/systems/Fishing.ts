@@ -6,6 +6,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
 import { disposeRig, instantiate } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
+import { bendFish } from '../world/FishBend'
 import { lakeCoord, marshWeight } from '../world/Terrain'
 import type { Terrain } from '../world/Terrain'
 import { BiteMarker, Bobber, WaterFx } from './FishingFx'
@@ -510,6 +511,10 @@ export class Fishing {
     this.fish = null
   }
 
+  /** The tail beat's phase, added up as its rate changes so it never skips. */
+  private beat = 0
+  private beatAt = 0
+
   private placeFish(): void {
     if (!this.fish) return
     const root = this.fish.root
@@ -517,12 +522,16 @@ export class Fishing {
     const flopping = this.flopClock >= 0
     const th = this.thrash
     root.rotation.set(-this.fishPitch, this.fishHeading, flopping ? this.fishRoll : Math.sin(this.clock * (5 + th * 11)) * (0.12 + th * 0.5))
-    const tail = this.fish.joints.get('tail')
     const tension = this.reel?.tension ?? 50
-    if (tail) {
-      if (flopping) tail.rotation.y = Math.sin(this.clock * 31) * 0.75 * (1 - this.flopClock / FLOP_TIME * 0.5)
-      else tail.rotation.y = Math.sin(this.clock * (9 + tension * 0.08 + th * 10)) * (0.35 + th * 0.3 + (this.jumpClock >= 0 ? 0.3 : 0))
+    if (flopping) {
+      const left = 1 - this.flopClock / FLOP_TIME * 0.5
+      bendFish(this.fish, Math.sin(this.clock * 24) * 0.34 * left, 0.06 * left, this.clock * 31)
+      return
     }
+    const jumping = this.jumpClock >= 0
+    this.beat += (this.clock - this.beatAt) * (9 + tension * 0.08 + th * 10)
+    this.beatAt = this.clock
+    bendFish(this.fish, jumping ? Math.sin(this.clock * 15) * 0.26 : Math.sin(this.clock * 4.2) * 0.12 * th, 0.075 + th * 0.07 + (jumping ? 0.05 : 0), this.beat)
   }
 
   private mouth(out: Vector3): Vector3 {

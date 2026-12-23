@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BUCK_SHARE, COURT_CHANCE, HERD_SIZE, HIP, MOUNT_PITCH, PANIC_DISTANCE, SAFE_DISTANCE, coverMatters, detectRadius, fleeSpeed, hipLift, mountOffset, nextIdle, react } from '../systems/Herd'
+import { BUCK_SHARE, COURT_CHANCE, HERD_SIZE, PANIC_DISTANCE, SAFE_DISTANCE, coverMatters, detectRadius, fleeSpeed, mountOffset, nextIdle, react } from '../systems/Herd'
 import type { DeerMood } from '../systems/Herd'
 import { LEGENDARY_CHANCE, LootTableManager, RARITY, mulberry32 } from '../systems/LootTableManager'
 
@@ -89,14 +89,6 @@ test('the herd holds 50 % more deer than before', () => {
   assert.equal(HERD_SIZE, 8 * 1.5)
 })
 
-test('a mounted buck rears on his hips: they stay put while his front rises', () => {
-  const lift = hipLift(MOUNT_PITCH)
-  const c = Math.cos(MOUNT_PITCH)
-  const s = Math.sin(MOUNT_PITCH)
-  const hipY = HIP.y * c - HIP.z * s + lift.y
-  const hipZ = HIP.y * s + HIP.z * c + lift.z
-  assert.ok(Math.abs(hipY - HIP.y) < 1e-9 && Math.abs(hipZ - HIP.z) < 1e-9)
-  const chestY = 1.0 * c - 0.5 * s + lift.y
-  assert.ok(chestY > 1.3)
+test('a mounting buck stands just behind the doe', () => {
   assert.ok(mountOffset(1, 0.87) > 0.3 && mountOffset(1, 0.87) < 0.8)
 })

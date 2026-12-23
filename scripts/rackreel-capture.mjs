@@ -39,6 +39,16 @@ const SPOTS = {
   buckhead: (t) => t.animal('whitetail', false, 1.7, true),
   doe: (t) => t.animal('whitetail', true, 3.4),
   bear: (t) => t.animal('blackbear', false, 3.8),
+  doewalk: (t) => t.animal('whitetail', true, 3.4, false, { pace: 1.2, state: 'walk' }),
+  doetrot: (t) => t.animal('whitetail', true, 3.4, false, { pace: 4, state: 'walk' }),
+  buckrun: (t) => t.animal('whitetail', false, 4, false, { pace: 12, state: 'flee' }),
+  doefeed: (t) => t.animal('whitetail', true, 3.4, false, { state: 'graze' }),
+  doedown: (t) => t.animal('whitetail', true, 3.4, false, { state: 'down' }),
+  buckdown: (t) => t.animal('whitetail', false, 3.4, false, { state: 'down' }),
+  beardown: (t) => t.animal('blackbear', false, 3.6, false, { state: 'down' }),
+  bearhead: (t) => t.animal('blackbear', false, 1.6, 0.95),
+  bearwalk: (t) => t.animal('blackbear', false, 3.8, false, { pace: 1.2, state: 'walk' }),
+  bearrun: (t) => t.animal('blackbear', false, 3.8, false, { pace: 8, state: 'flee' }),
   hunter: (t) => t.person(2.9, 1.05),
   face: (t) => t.person(0.75, 1.62),
   back: (t) => t.person(-2.6, 1.2),
@@ -52,7 +62,8 @@ const SPOTS = {
   drive: (t) => t.ride(t.game.utvVehicle, 2.0, 1.3, 1.5),
   helm: (t) => t.ride(t.game.boat, 2.2, 1.4, 1.7),
   boat: (t) => { const v = t.game.boat; return [t.off(v.root.position, 4.2, 2.1, 3.6, v.heading), t.off(v.root.position, 0, 0.5, 0, v.heading)] },
-  fish: (t) => t.fish(['fish-muskie', 'fish-walleye', 'fish-smallmouth', 'fish-perch']),
+  fish: (t) => t.fish(['fish-muskie', 'fish-pike', 'fish-walleye', 'fish-smallmouth', 'fish-perch', 'fish-carp']),
+  fishbend: (t) => { const s = t.fish(Array(6).fill('fish-smallmouth')); t.fishRigs.forEach((r, i) => { r.root.rotation.z = -Math.PI / 2; t.bendFish(r, i < 3 ? 0 : (i - 2) * 0.12, i < 3 ? 0.13 : 0.03, i * 2) }); return s },
 }
 const names = Object.keys(SPOTS).filter((n) => !only.length || only.includes(n))
 
@@ -87,7 +98,7 @@ await page.evaluate(() => {
     woods: () => { const c = t.trees()[Math.floor(t.trees().length / 2)]; return { x: c.x + 2.2, z: c.z + 1.4 } },
     stage: () => { const c = game.cabin; return t.off(c.root, 15, 0, -9, c.heading) },
     clear: () => { for (const a of [...game.wildlife.animals]) game.wildlife.remove(a) },
-    animal: (species, doe, dist, head) => {
+    animal: (species, doe, dist, head, act = {}) => {
       t.clear()
       const at = t.stage(); at.y = ground(at.x, at.z)
       const spec = game.loot.createSpecimen(species)
@@ -96,12 +107,12 @@ await page.evaluate(() => {
       const template = [...new Set(Object.values(game.constructor.prototype.__species ?? {}))][0] ?? t.species[species]
       const a = game.wildlife.spawn(template, at, doe, spec)
       a.heading = a.desired = game.cabin.heading + 0.4
-      a.state = 'alert'; a.stateTime = 1e6
+      a.state = act.state ?? 'alert'; a.stateTime = 1e6
       t.held = a
       h.teleport(t.off(at, -9, 0, 7, game.cabin.heading), 0)
-      game.wildlife.update = (dt) => { for (const b of game.wildlife.animals) { b.stateTime = 100; b.gait += 0; game.wildlife.pose(b, dt, t.pace ?? 0) } }
-      t.pace = 0
-      const y = head ? 1.62 * a.scale : 0.95 * a.scale
+      game.wildlife.update = (dt) => { for (const b of game.wildlife.animals) { b.stateTime = 100; b.scan = 5; game.wildlife.pose(b, dt, t.pace ?? 0) } }
+      t.pace = act.pace ?? 0
+      const y = head ? (head === true ? 1.62 : head) * a.scale : 0.95 * a.scale
       const eye = t.off(at, head ? dist * 0.9 + 0.7 : dist * 0.55, 0, head ? dist * 0.6 : dist * 0.95, a.heading)
       const target = head ? t.off(at, 0.85 * a.scale, 0, 0, a.heading) : at.clone()
       return [new V(eye.x, at.y + y + 0.25, eye.z), new V(target.x, at.y + y, target.z)]
@@ -115,6 +126,7 @@ await page.evaluate(() => {
       return [eye, new V(seat.x, seat.y + 1.15, seat.z)]
     },
     person: (dist, y, round = 0.25) => {
+      t.clear()
       const at = t.stage(); at.y = ground(at.x, at.z)
       const yaw = game.cabin.heading + 0.5
       h.teleport(at, yaw)
@@ -122,10 +134,12 @@ await page.evaluate(() => {
       return [new V(eye.x, at.y + y + 0.1, eye.z), new V(at.x, at.y + y, at.z)]
     },
     fish: (list) => {
+      t.clear()
       const at = t.stage()
+      for (const r of t.fishRigs ?? []) r.root.dispose()
       t.fishRigs = list.map((name, i) => {
         const rig = t.instantiate(game.models.get(name), null, h.ctx.scene, (m) => h.ctx.registerDynamic(m))
-        rig.root.position.set(at.x, ground(at.x, at.z) + 1.75 - i * 0.36, at.z)
+        rig.root.position.set(at.x, ground(at.x, at.z) + 1.95 - i * 0.29, at.z)
         rig.root.rotation.y = game.cabin.heading + Math.PI / 2
         return rig
       })
@@ -137,7 +151,8 @@ await page.evaluate(() => {
 })
 if (!process.env.RACKREEL_URL) {
   await page.evaluate(async () => {
-    const [loot, lib] = await Promise.all([import('/rackreel/systems/LootTableManager.ts'), import('/rackreel/core/ModelLibrary.ts')])
+    const [loot, lib, bend] = await Promise.all([import('/rackreel/systems/LootTableManager.ts'), import('/rackreel/core/ModelLibrary.ts'), import('/rackreel/world/FishBend.ts')])
+    window.__t.bendFish = bend.bendFish
     window.__t.species = loot.SPECIES_BY_ID
     window.__t.instantiate = lib.instantiate
   })

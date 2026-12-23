@@ -1,4 +1,5 @@
 /** Night carp bowfishing with Wisco Wild Man: his camp at the launch, the trip on his jon boat (he drives on autopilot, you shoot from the front deck), the bow, arrow and line, the carp drawn where refraction puts them, the fight, the tub and his cheering. */
+import { bendFish } from '../world/FishBend'
 import { bucketShape, coolerShape, globeShape, lanternShape } from '../world/PropShapes'
 import type { PropShape } from '../world/PropShapes'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -1171,8 +1172,7 @@ export class Bowfishing {
       root.rotation.set(-0.9 + k * 0.9, l.carp.heading + k * 2.5, k * 3)
     }
     root.position.copyFrom(pos)
-    const tail = l.rig.joints.get('tail')
-    if (tail) tail.rotation.y = Math.sin(l.t * 24) * 0.45
+    bendFish(l.rig, Math.sin(l.t * 21) * 0.24, 0.07, l.t * 24)
     if (l.t >= 1.25) {
       this.landing = null
       this.finishLanding(l.carp, l.rig)
@@ -1222,13 +1222,15 @@ export class Bowfishing {
       this.tub[Math.floor(Math.random() * this.tub.length)].flop = 0.6
     }
     for (const f of this.tub) {
-      const tail = f.rig.joints.get('tail')
       if (f.flop > 0) {
         f.flop -= dt
         const k = Math.max(0, f.flop / 0.6)
         f.rig.root.rotation.x = Math.sin(f.flop * 28) * 0.35 * k
-        if (tail) tail.rotation.y = Math.sin(f.flop * 30) * 0.6 * k
-      } else if (tail) tail.rotation.y = Math.sin(this.clock * 1.3 + f.rig.root.position.x * 9) * 0.06
+        bendFish(f.rig, Math.sin(f.flop * 28 + 0.8) * 0.3 * k, 0.05 * k, f.flop * 30)
+      } else {
+        const still = this.clock * 1.3 + f.rig.root.position.x * 9
+        bendFish(f.rig, 0.06 * Math.sin(f.rig.root.position.x * 40) + Math.sin(still) * 0.012, 0.01, still)
+      }
     }
   }
 
@@ -1271,8 +1273,7 @@ export class Bowfishing {
       rig.root.position.set(c.x, -a, c.z)
       rig.root.rotation.set(-c.pitch, c.heading, 0)
       rig.root.scaling.set(scale, scale * Math.max(0.35, d > 0 ? a / d : 1), scale)
-      const tail = rig.joints.get('tail')
-      if (tail) tail.rotation.y = Math.sin(c.tail) * (c.mode === 'flee' || c.hooked ? 0.45 : 0.25)
+      bendFish(rig, 0, c.mode === 'flee' || c.hooked ? 0.12 : 0.065, c.tail)
     }
     if (seen.size !== carp.length) seen.forEach(this.retireCarp)
   }

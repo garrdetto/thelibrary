@@ -64,7 +64,7 @@ void main() {
   vec4 p = worldViewProjection * vec4(position, 1.0);
   gl_Position = p.xyww;
 #ifdef REVERSE_DEPTH
-  gl_Position.z = p.w * 0.00001;
+  gl_Position.z = -p.w * 0.99999;
 #else
   gl_Position.z = p.w * 0.99999;
 #endif

@@ -15,6 +15,8 @@ import type { EngineContext } from '../core/EngineSetup'
 import { perfModeFromSearch } from '../core/PerfTrend'
 import { MODEL_NAMES, disposeRig, instantiate, loadModel, partMesh } from '../core/ModelLibrary'
 import type { ModelName, ModelRig, ModelTemplate } from '../core/ModelLibrary'
+import { animalTemplate, instantiateAnimal, wearCoats } from '../core/AnimalRig'
+import type { AnimalKind, AnimalTemplate } from '../core/AnimalRig'
 import { instantiateSkinned, loadSkinned } from '../core/SkinnedModel'
 import { createPerson } from '../people/Person'
 import { PeopleStudio } from '../people/Studio'
@@ -38,6 +40,7 @@ import { Foliage } from '../world/Foliage'
 import { FoliageShading } from '../world/FoliageShader'
 import { foliageMaterial } from '../world/FoliageTextures'
 import { creatureMaterial } from '../world/CreatureTextures'
+import { bendFish, limberFish } from '../world/FishBend'
 import { texturedMaterial } from '../world/TexturedMaterial'
 import type { CreatureSurface } from '../world/CreatureTextures'
 import type { FoliageKind } from '../world/FoliageTextures'
@@ -288,6 +291,7 @@ export class Game {
   private models = new Map<ModelName, ModelTemplate>()
   private hunter!: SkinnedTemplate
   private vehicles!: VehicleController
+  private bodies!: Record<AnimalKind, AnimalTemplate>
   private wildlife!: Wildlife
   private fishing!: Fishing
   private readonly loot = new LootTableManager()
@@ -537,6 +541,7 @@ export class Game {
     let loaded = 0
     const flora = scannedTrees ? LakeFlora.load(scene, this.shading, tier) : null
     const hunter = loadSkinned(scene, 'hunter', (tag) => texturedMaterial(scene, tag.slice(4), this.materials))
+    const bodies = Promise.all((['deer', 'bear'] as const).map(async (kind) => animalTemplate(await loadSkinned(scene, kind, (tag) => texturedMaterial(scene, tag.slice(4), this.materials)), kind)))
     const cabinLayout = this.options.outfitters ? FOX_OUTFITTERS : CABIN
     const names: ModelName[] = MODEL_NAMES.filter((name) => name !== 'cabin')
     names.push(cabinLayout.model)
@@ -545,7 +550,11 @@ export class Game {
       loaded++
       this.hud.setLoading(0.1 + (loaded / names.length) * 0.5, `Bringing in the ${name.replace('fish-', '').replace('-lo', '').replace('treestand', 'tree stand')}…`)
     }))
+    for (const [name, model] of this.models) if (name.startsWith('fish-')) limberFish(model)
     this.hunter = await hunter
+    const [deer, bear] = await bodies
+    this.bodies = { deer, bear }
+    if (picture) for (const body of [deer, bear]) wearCoats(body, scene)
     await lakeReady
     this.flora = await flora
     if (lakeLook) {
@@ -652,7 +661,8 @@ export class Game {
         this.ctx.camera.fov = 0.9
       },
     })
-    this.wildlife = new Wildlife(this.ctx, scene, this.terrain, this.loot, this.models)
+    this.wildlife = new Wildlife(this.ctx, scene, this.terrain, this.loot, this.models, this.bodies)
+    this.wildlife.fur = picture ? tier.fur : 0
     if (this.options.site) this.wildlife.wild = (x, z) => this.options.site!.wild(x, z)
     this.wildlife.onTurnover = () => this.hud.toast('The deer have moved off. A fresh bunch is filtering in across the property.')
     this.wildlife.onLegendSpawn = (a) => this.hud.toast(a.template.id === 'whitetail' ? 'Fresh rubs and scrapes: a record-class buck is roaming these woods' : `Fresh sign: a record-class ${SPECIES_BY_ID[a.template.id].name.toLowerCase()} is moving nearby`, 'big')
@@ -767,7 +777,14 @@ export class Game {
    */
   private async prewarmSpawns(): Promise<void> {
     const { scene, shadows } = this.ctx
-    const wild: ModelName[] = ['deer', 'antlers', 'bear']
+    const herd = [this.bodies.deer, this.bodies.bear].map((body) => instantiateAnimal(body, scene, 0))
+    for (const animal of herd) {
+      animal.root.position.set(0, -400, 0)
+      animal.motion.update(0, { speed: 0, turn: 0, feeding: false, alert: false, fleeing: false, mounted: false, down: -1, side: 1, look: 0, stamp: 0, ground: null })
+      animal.apply()
+      animal.detail(0, this.wildlife.fur)
+    }
+    const wild: ModelName[] = ['antlers']
     const fish = MODEL_NAMES.filter((name) => name.startsWith('fish-'))
     const rigs: ModelRig[] = []
     for (const name of wild) {
@@ -788,6 +805,7 @@ export class Game {
     while (performance.now() < deadline) {
       let ready = true
       for (const rig of wildRigs) for (const mesh of rig.meshes) for (const sub of mesh.sourceMesh.subMeshes ?? []) if (!shadows.isReady(sub, true, false)) ready = false
+      for (const animal of herd) for (const mesh of animal.meshes) for (const sub of mesh.subMeshes ?? []) if (!shadows.isReady(sub, false, false)) ready = false
       if (ready) break
       await nextFrame()
     }
@@ -797,6 +815,7 @@ export class Game {
     }
     await Promise.all([scene.whenReadyAsync(), this.fishing.prewarm()])
     for (const rig of rigs) disposeRig(rig)
+    for (const animal of herd) animal.dispose()
   }
 
   private materialFor(model: ModelName, part: string, tag: string): Material {
@@ -907,6 +926,7 @@ export class Game {
 
   private setScanDetail(tier: LakeTier): void {
     this.lake?.setTier(tier)
+    if (this.lake && this.wildlife) this.wildlife.fur = tier.fur
     if (!this.flora) return
     this.foliage?.setTier(tier)
     void this.flora.dress(tier).catch((error) => console.warn('Rack & Reel: a texture size could not be loaded', error))
@@ -2151,8 +2171,7 @@ export class Game {
     if (this.heroRig) {
       this.heroClock += dt
       this.heroRig.root.rotation.y = Math.PI / 2 + Math.sin(this.heroClock * 0.8) * 0.35
-      const tail = this.heroRig.joints.get('tail')
-      if (tail) tail.rotation.y = Math.sin(this.heroClock * 9) * 0.35
+      bendFish(this.heroRig, Math.sin(this.heroClock * 0.9) * 0.05, 0.07, this.heroClock * 6)
     }
   }
 

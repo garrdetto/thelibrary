@@ -1,7 +1,7 @@
 MESHY_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../assets-src/rackreel/meshy'))
 FISH_LENGTH = 1.12
 FISH_SNOUT = 0.5
-FISH_TEXTURE_SIZE = 1024
+FISH_TEXTURE_SIZE = 2048
 
 
 def meshy_source(name):
@@ -80,70 +80,6 @@ def fish_frame(bm):
     return FISH_SNOUT - FISH_LENGTH, FISH_SNOUT
 
 
-def body_slab(bm, y):
-    slab = []
-    for e in bm.edges:
-        a, b = e.verts[0].co, e.verts[1].co
-        if (a.y - y) * (b.y - y) < 0:
-            slab.append(a.lerp(b, (y - a.y) / (b.y - a.y)))
-    if len(slab) < 6:
-        return None
-    w = max(abs(c.x) for c in slab)
-    core = [c.z for c in slab if abs(c.x) > w * 0.35]
-    return (min(core), max(core)) if len(core) >= 4 else None
-
-
-def peduncle(bm, y0, y1):
-    best_y, best_h = None, 1e9
-    steps = 48
-    for i in range(steps + 1):
-        y = y0 + (y1 - y0) * (0.08 + 0.3 * i / steps)
-        s = body_slab(bm, y)
-        if not s:
-            continue
-        h = s[1] - s[0]
-        if h < best_h:
-            best_h, best_y = h, y
-    s = body_slab(bm, best_y)
-    return best_y, (s[0] + s[1]) / 2
-
-
-def split_tail(bm, ycut):
-    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
-    bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=(0, ycut, 0), plane_no=(0, 1, 0))
-    bm.normal_update()
-    layer = bm.verts.layers.float_vector.new('n0')
-    for v in bm.verts:
-        v[layer] = v.normal
-    tail_set = set(f for f in bm.faces if f.calc_center_median().y < ycut)
-    parts = {}
-    for name, keep in (('body', False), ('tail', True)):
-        tmp = bm.copy()
-        kill = [f for f, src in zip(tmp.faces, bm.faces) if (src in tail_set) != keep]
-        bmesh.ops.delete(tmp, geom=kill, context='FACES')
-        loose = [v for v in tmp.verts if not v.link_faces]
-        bmesh.ops.delete(tmp, geom=loose, context='VERTS')
-        cap(tmp)
-        parts[name] = tmp
-    return parts
-
-
-def cap(bm):
-    uv = bm.loops.layers.uv.active
-    edges = [e for e in bm.edges if e.is_boundary]
-    if not edges:
-        return
-    made = bmesh.ops.holes_fill(bm, edges=edges, sides=0)
-    if uv is None:
-        return
-    for f in made['faces']:
-        for loop in f.loops:
-            for other in loop.vert.link_loops:
-                if other.face is not f:
-                    loop[uv].uv = other[uv].uv
-                    break
-
-
 def piece_from_textured(bm):
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.normal_update()
@@ -177,17 +113,11 @@ def build_fish(kind, spec):
     if not src:
         return _procedural_fish(kind, spec)
     bm, image = import_meshy(src)
-    y0, y1 = fish_frame(bm)
-    ycut, zcut = peduncle(bm, y0, y1)
-    parts = split_tail(bm, ycut)
-    bm.free()
+    fish_frame(bm)
     tag = 'tex:' + name
     if image is not None:
         save_texture(image, name)
     m = Model(name, ground=False, ao_dist=0.05, ao_strength=0.25)
-    m.add('body', piece_from_textured(parts['body']), material=tag)
-    m.add('tail', piece_from_textured(parts['tail']), pivot=(0, ycut, zcut), material=tag)
-    for b in parts.values():
-        b.free()
+    m.add('body', piece_from_textured(bm), material=tag)
+    bm.free()
     write_model(m)
-    print(name, 'tail cut at', round(ycut, 3))
