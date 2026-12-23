@@ -21,49 +21,76 @@ function noise(seed: number): () => number {
   }
 }
 
+export type SurfaceKind = 'asphalt' | 'concrete' | 'grass' | 'dirt'
+
+/** What a three.js material carries in `userData.surface`: its kind and how many metres one unit of u and v covers. */
+export type SurfaceTag = { kind: SurfaceKind; u: number; v: number; k?: number }
+
+/** Metres per tile, as `scripts/blender/shorttrack/surfaces.py` models them. */
+const TILES: Record<SurfaceKind, number> = { asphalt: 1.6, concrete: 2, grass: 1.2, dirt: 2.2 }
+const DETAIL: Record<SurfaceKind, { albedo: number; bump: number }> = { asphalt: { albedo: 0.62, bump: 0.6 }, concrete: { albedo: 0.55, bump: 1 }, grass: { albedo: 0.85, bump: 0.75 }, dirt: { albedo: 0.55, bump: 1.1 } }
+
+/** Paint and trim reflect this share of what bare varnish would; clear glass keeps all of it. */
+const PAINT_F0 = 0.4
+
+/** Unpainted, unpolished surfaces from this roughness up get no specular at all (the gloss rule in AGENTS.md). */
+const MATTE_FROM = 0.7
+
 /**
  * Phase 3 surface detail on top of the materials the bridge mirrors: metallic flake under clear-coated paint
- * (a fine random normal map on the base layer, the coat stays smooth; tires stay matte), and a high-frequency detail
- * map on surfaces that already carry a normal map (asphalt and concrete).
+ * (a fine random normal map on the base layer, the coat stays smooth; tires stay matte), and close-up tiles modelled in
+ * Blender (stones, pores, grass blades, clods) on every material tagged with a `SurfaceTag`, on every tier.
  */
 export class SurfaceDetail {
   private readonly flake: RawTexture
-  private readonly detail: RawTexture
+  private readonly tiles = new Map<string, Texture>()
 
-  constructor(scene: Scene) {
-    const N = 256, r = noise(7), flake = new Uint8Array(N * N * 4), detail = new Uint8Array(N * N * 4)
+  constructor(private readonly scene: Scene) {
+    const N = 256, r = noise(7), flake = new Uint8Array(N * N * 4)
     for (let i = 0; i < N * N; i++) {
       const x = (r() - 0.5) * 0.9, y = (r() - 0.5) * 0.9, z = Math.sqrt(Math.max(0, 1 - x * x - y * y))
       flake.set([Math.round((x * 0.5 + 0.5) * 255), Math.round((y * 0.5 + 0.5) * 255), Math.round((z * 0.5 + 0.5) * 255), 255], i * 4)
-      const nx = (r() - 0.5) * 0.35, ny = (r() - 0.5) * 0.35, a = 0.5 + (r() - 0.5) * 0.18, rough = 0.5 + (r() - 0.5) * 0.3
-      detail.set([Math.round(a * 255), Math.round((ny + 0.5) * 255), Math.round(rough * 255), Math.round((nx + 0.5) * 255)], i * 4)
     }
     this.flake = new RawTexture(flake, N, N, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
     this.flake.wrapU = this.flake.wrapV = Texture.WRAP_ADDRESSMODE
     this.flake.uScale = this.flake.vScale = 24
     this.flake.gammaSpace = false
-    this.detail = new RawTexture(detail, N, N, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
-    this.detail.wrapU = this.detail.wrapV = Texture.WRAP_ADDRESSMODE
-    this.detail.uScale = this.detail.vScale = 6
-    this.detail.gammaSpace = false
+  }
+
+  /** The detail tile of a surface at its real size; Babylon shares the picture between scales. */
+  private tile(s: SurfaceTag): Texture {
+    const key = `${s.kind}:${s.u}:${s.v}`
+    let texture = this.tiles.get(key)
+    if (!texture) {
+      texture = new Texture(`/modules/shorttrack/surfaces/${s.kind}.webp`, this.scene, { noMipmap: false, invertY: false, samplingMode: Texture.TRILINEAR_SAMPLINGMODE })
+      texture.gammaSpace = false
+      texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
+      texture.uScale = s.u / TILES[s.kind]
+      texture.vScale = s.v / TILES[s.kind]
+      texture.anisotropicFilteringLevel = 8
+      this.tiles.set(key, texture)
+    }
+    return texture
   }
 
   /** Called when the bridge applies a material's structural settings; `on` follows the quality tier. */
   apply(mat: PBRMaterial, m: THREE.Material, on: boolean): void {
-    const p = m as THREE.MeshPhysicalMaterial
-    const paint = (p.clearcoat ?? 0) > 0 && !p.normalMap
+    const p = m as THREE.MeshPhysicalMaterial, tag = m.userData?.surface as SurfaceTag | undefined
+    const paint = (p.clearcoat ?? 0) > 0 && !p.normalMap && !tag
     if (paint) {
       mat.bumpTexture = on ? this.flake : null
       if (on) mat.bumpTexture!.level = 0.18
     }
     mat.sheen.isEnabled = false
-    const textured = !!p.normalMap && !paint
-    mat.detailMap.isEnabled = on && textured
-    if (on && textured) {
-      mat.detailMap.texture = this.detail
-      mat.detailMap.diffuseBlendLevel = 0.12
-      mat.detailMap.roughnessBlendLevel = 0.25
-      mat.detailMap.bumpLevel = 0.6
+    const matte = !paint && (p.metalness ?? 0) < 0.2 && (p.roughness ?? 1) >= MATTE_FROM
+    mat.metallicF0Factor = matte ? 0 : p.transparent && !p.map ? 1 : PAINT_F0
+    mat.detailMap.isEnabled = !!tag
+    if (tag) {
+      const d = DETAIL[tag.kind], k = tag.k ?? 1
+      mat.detailMap.texture = this.tile(tag)
+      mat.detailMap.diffuseBlendLevel = d.albedo * k
+      mat.detailMap.roughnessBlendLevel = 0
+      mat.detailMap.bumpLevel = d.bump * k
     }
   }
 }

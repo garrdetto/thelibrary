@@ -8,7 +8,7 @@ export type TierSettings = {
   /** 'single': one fitted shadow map like classic; 'cascaded': four cascades with soft contact-hardening edges. */
   shadows: 'off' | 'single' | 'cascaded'
   shadowSize: number
-  /** Off on every tier for now: with the cascaded shadows it darkens the rear-view mirror's render target (`?fx=+ssao` to test). */
+  /** Ambient occlusion from the geometry buffer: where cars meet the road, under the stands, between the crowd. */
   ssao: boolean
   taa: boolean
   /** Off on every tier for now: Babylon's blur misreads the three-driven camera's history (`?fx=+motionBlur` to test). */
@@ -23,8 +23,8 @@ export type TierSettings = {
 export const TIERS: Record<Tier, TierSettings> = {
   low: { msaa: 1, fxaa: true, shadows: 'off', shadowSize: 1024, ssao: false, taa: false, motionBlur: false, surfaceDetail: false, nightLights: false, crowdMotion: false },
   medium: { msaa: 4, fxaa: false, shadows: 'single', shadowSize: 2048, ssao: false, taa: false, motionBlur: false, surfaceDetail: true, nightLights: true, crowdMotion: true },
-  high: { msaa: 1, fxaa: false, shadows: 'cascaded', shadowSize: 2048, ssao: false, taa: true, motionBlur: false, surfaceDetail: true, nightLights: true, crowdMotion: true },
-  ultra: { msaa: 1, fxaa: false, shadows: 'cascaded', shadowSize: 4096, ssao: false, taa: true, motionBlur: false, surfaceDetail: true, nightLights: true, crowdMotion: true },
+  high: { msaa: 1, fxaa: false, shadows: 'cascaded', shadowSize: 2048, ssao: true, taa: true, motionBlur: false, surfaceDetail: true, nightLights: true, crowdMotion: true },
+  ultra: { msaa: 1, fxaa: false, shadows: 'cascaded', shadowSize: 4096, ssao: true, taa: true, motionBlur: false, surfaceDetail: true, nightLights: true, crowdMotion: true },
 }
 
 /** `?quality=low|medium|high|ultra` wins; otherwise the module's own Graphics quality setting (low/med/high). */
