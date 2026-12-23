@@ -377,12 +377,22 @@ function bendRoad(road: RoadData, source: number[], walls: WallIndex, doc: MapDo
     return !!hit && (hit.inside || hit.d < need)
   })
   if (!crowded) return null
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+  for (let k = 0; k < source.length; k += 2) {
+    x0 = Math.min(x0, source[k]); x1 = Math.max(x1, source[k])
+    z0 = Math.min(z0, source[k + 1]); z1 = Math.max(z1, source[k + 1])
+  }
+  const onRoad: number[] = []
+  for (let k = 0; k < junctionPoints.length; k += 2) {
+    const x = junctionPoints[k], z = junctionPoints[k + 1]
+    if (x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1 && onLine(source, x, z)) onRoad.push(x, z)
+  }
   const weight = pos.map(([x, z], i) => {
     if (isFrozen(x, z) || nearBridge(doc, x, z)) return 0
     let w = Math.min(1, Math.min(i, n - 1 - i) * SPACING / JUNCTION_EASE)
-    for (let k = 0; k < junctionPoints.length; k += 2) {
-      const d = Math.hypot(junctionPoints[k] - x, junctionPoints[k + 1] - z)
-      if (d < JUNCTION_EASE && d > 0.01 && onLine(source, junctionPoints[k], junctionPoints[k + 1])) w = Math.min(w, d / JUNCTION_EASE)
+    for (let k = 0; k < onRoad.length; k += 2) {
+      const d = Math.hypot(onRoad[k] - x, onRoad[k + 1] - z)
+      if (d < JUNCTION_EASE && d > 0.01) w = Math.min(w, d / JUNCTION_EASE)
       else if (d <= 0.01) w = 0
     }
     return w
@@ -439,7 +449,7 @@ function onLine(p: ArrayLike<number>, x: number, z: number): boolean {
 }
 
 class LineIndex {
-  private readonly cells = new Map<string, number[]>()
+  private readonly cells = new Map<number, number[]>()
 
   constructor(private readonly p: ArrayLike<number>) {
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -447,7 +457,7 @@ class LineIndex {
       const gz0 = Math.floor(Math.min(p[k + 1], p[k + 3]) / 16), gz1 = Math.floor(Math.max(p[k + 1], p[k + 3]) / 16)
       for (let gx = gx0; gx <= gx1; gx++) {
         for (let gz = gz0; gz <= gz1; gz++) {
-          const id = `${gx},${gz}`
+          const id = gx * 65536 + gz
           let list = this.cells.get(id)
           if (!list) this.cells.set(id, (list = []))
           list.push(k)
@@ -458,19 +468,22 @@ class LineIndex {
 
   /** Distance to the line, exact up to 16 m and 16 beyond. */
   distance(x: number, z: number): number {
-    let best = 16
+    let best = 256
     const gx = Math.floor(x / 16), gz = Math.floor(z / 16)
+    const p = this.p
     for (let a = gx - 1; a <= gx + 1; a++) {
       for (let b = gz - 1; b <= gz + 1; b++) {
-        for (const k of this.cells.get(`${a},${b}`) ?? []) {
-          const p = this.p
+        const list = this.cells.get(a * 65536 + b)
+        if (!list) continue
+        for (const k of list) {
           const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
-          best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t))
+          const ex = x - ax - dx * t, ez = z - az - dz * t
+          best = Math.min(best, ex * ex + ez * ez)
         }
       }
     }
-    return best
+    return Math.sqrt(best)
   }
 }
 

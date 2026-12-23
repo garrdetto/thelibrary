@@ -122,6 +122,7 @@ export function gradeRoads(doc: MapDoc, grids: MapGrids, profiles: Map<RoadData,
     const level = half + SHOULDER[kind]
     const reach = level + EASE[kind]
     const near = new Map<number, { d: number; y: number; deck: boolean }>()
+    const reach2 = reach * reach
     for (let i = 0; i + 1 < n; i++) {
       const ax = pts[i * 2], az = pts[i * 2 + 1], dx = pts[i * 2 + 2] - ax, dz = pts[i * 2 + 3] - az
       const len2 = dx * dx + dz * dz
@@ -132,11 +133,19 @@ export function gradeRoads(doc: MapDoc, grids: MapGrids, profiles: Map<RoadData,
         for (let q = i0; q <= i1; q++) {
           const px = f.x0 + q * f.cell - ax, pz = f.z0 + j * f.cell - az
           const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / len2))
-          const d = Math.hypot(px - dx * t, pz - dz * t)
-          if (d > reach) continue
+          const ex = px - dx * t, ez = pz - dz * t
+          const d2 = ex * ex + ez * ez
+          if (d2 > reach2) continue
           const k = j * side + q
+          const d = Math.sqrt(d2)
           const was = near.get(k)
-          if (!was || d < was.d) near.set(k, { d, y: y[i] + (y[i + 1] - y[i]) * t, deck: over[i] >= 0 && over[i + 1] >= 0 && t > 0 && t < 1 })
+          if (was && d >= was.d) continue
+          const height = y[i] + (y[i + 1] - y[i]) * t, deck = over[i] >= 0 && over[i + 1] >= 0 && t > 0 && t < 1
+          if (was) {
+            was.d = d
+            was.y = height
+            was.deck = deck
+          } else near.set(k, { d, y: height, deck })
         }
       }
     }
