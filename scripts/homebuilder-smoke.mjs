@@ -160,7 +160,7 @@ try {
   const saved = await page.evaluate(() => window.__hb.serialize())
   writeFileSync(join(outDir, 'project.json'), saved)
   const savedDoc = JSON.parse(saved)
-  check('Document serializes with schema, units, stable ids', savedDoc.schema === 9 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
+  check('Document serializes with schema, units, stable ids', savedDoc.schema === 10 && savedDoc.units === 'm' && savedDoc.objects.length === 2 && savedDoc.name === 'Phase 0 smoke', `${saved.length} bytes`)
 
   await page.waitForTimeout(1600)
   await page.reload()
@@ -973,17 +973,21 @@ try {
   await canvas.focus()
   await page.keyboard.press('k')
   check('K picks the deck tool', await waitFor((st) => st.tool === 'deck', 2000, 'deck tool').catch(() => false))
-  await clickWorld(0, 1, -3.1)
-  await clickWorld(2, 0, -6.5)
+  const deckFrom = await screenOf(0, 0, -3.1)
+  const deckTo = await screenOf(2, 0, -6.5)
+  await page.mouse.move(deckFrom.x, deckFrom.y, { steps: 4 })
+  await page.mouse.down()
+  await page.mouse.move(deckTo.x, deckTo.y, { steps: 8 })
+  await page.mouse.up()
   await waitFor((st) => st.objectCount === 5, 5000, 'deck')
   const deckBuilt = (await plan()).find((object) => object.kind === 'deck')
   check('The deck tool builds a deck on a ledger on the wall clicked, out from its outside face',
-    deckBuilt?.host === 1 && deckBuilt.side === -1 && Math.abs(deckBuilt.depth - 3.4) < 0.05 && Math.abs(deckBuilt.width - 2) < 0.05,
+    deckBuilt?.house?.length === 1 && deckBuilt.outline.length === 4 && Math.abs(deckBuilt.depth - 3.4) < 0.05 && Math.abs(deckBuilt.width - 2) < 0.05,
     JSON.stringify(deckBuilt))
-  check('A deck at ground-floor height has stairs and no railings', deckBuilt?.stairs?.side === 'front' && deckBuilt.railings.length === 0, JSON.stringify(deckBuilt?.stairs))
+  check('A deck at ground-floor height has stairs and no railings', deckBuilt?.stairs && !deckBuilt.house.includes(deckBuilt.stairs.edge) && deckBuilt.railings.length === 0, JSON.stringify(deckBuilt?.stairs))
   await page.keyboard.press('Escape')
   const deckFields = await page.evaluate(() => [...document.querySelectorAll('#inspector [data-label]')].map((element) => element.dataset.label))
-  check('The inspector shows the deck\'s height, boards, railings, stairs and lights', ['Deck height (m)', 'Board angle (°)', 'Railing at the front', 'Stairs', 'Step lights'].every((label) => deckFields.includes(label)),
+  check('The inspector shows the deck\'s height, boards, railings, stairs and lights', ['Deck height (m)', 'Board angle (°)', 'Railings on the open sides', 'Stairs', 'Step lights'].every((label) => deckFields.includes(label)),
     deckFields.join(', '))
   await page.screenshot({ path: join(outDir, '12-deck.png') })
   await page.evaluate(() => { window.__hb.editor.select(1) })
@@ -991,12 +995,12 @@ try {
   await page.evaluate(() => window.__hb.editor.deleteSelection())
   await waitFor((st) => st.objectCount === 4, 3000, 'wall deleted')
   const freed = (await plan()).find((object) => object.kind === 'deck')
-  check('Deleting its wall leaves the deck standing free where it was', freed && freed.host === undefined && Math.abs(freed.position[0] - 1) < 0.01 &&
-    Math.abs(freed.position[1] - (-3.1 - deckBuilt.depth / 2)) < 0.01 && Math.abs(freed.yaw - 180) < 0.01, JSON.stringify(freed))
+  const samePlace = (deck) => deck && JSON.stringify([deck.position, deck.yaw, deck.outline]) === JSON.stringify([deckBuilt.position, deckBuilt.yaw, deckBuilt.outline])
+  check('Deleting its wall leaves the deck standing free where it was', samePlace(freed), JSON.stringify(freed))
   await page.keyboard.press('Control+z')
   await waitFor((st) => st.objectCount === 5, 3000, 'undo wall delete')
   const back = (await plan()).find((object) => object.kind === 'deck')
-  check('Undo puts the wall back with the deck on its ledger', back?.host === 1 && back.offset === deckBuilt.offset, JSON.stringify(back))
+  check('Undo puts the wall back with the deck on its ledger', samePlace(back) && JSON.stringify(back.house) === JSON.stringify(deckBuilt.house), JSON.stringify(back))
   const deckDoc = await page.evaluate(() => window.__hb.serialize())
   const deckReload = await page.evaluate((text) => { window.__hb.engine.load(text); return window.__hb.serialize() }, deckDoc)
   check('A document with a deck reloads exactly', deckReload === deckDoc, `${deckDoc.length} bytes`)
