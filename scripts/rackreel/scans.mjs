@@ -21,7 +21,7 @@ const MODELS = {
   dry_branches_medium_01: '2k', weed_plant_02: '2k', dandelion_01: '2k', shrub_02: '2k', shrub_04: '2k',
 }
 const TEXTURES_4K = ['forest_leaves_03', 'forrest_ground_01', 'brown_mud_leaves_01', 'grass_path_2', 'sandy_gravel_02', 'river_small_rocks', 'pine_bark', 'bark_brown_02', 'jolcham_oak_bark_01', 'rock_pitted_mossy', 'weathered_planks', 'wood_trunk_wall']
-const TEXTURES_2K = ['denim_fabric', 'polar_fleece', 'cotton_jersey', 'jogging_melange', 'ribbed_corduroy', 'knitted_fleece', 'brown_leather', 'poly_wool_herringbone']
+const TEXTURES_2K = ['denim_fabric', 'polar_fleece', 'cotton_jersey', 'jogging_melange', 'ribbed_corduroy', 'knitted_fleece', 'brown_leather', 'poly_wool_herringbone', 'denim_fabric_03', 'stretch_poplin', 'caban', 'waffle_pique_cotton', 'rough_linen', 'scuba_suede']
 const SKY = 'kloofendal_48d_partly_cloudy_puresky'
 
 const md5 = (data) => createHash('md5').update(data).digest('hex')

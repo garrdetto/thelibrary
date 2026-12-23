@@ -67,6 +67,22 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_4k.jpg",
   "md5": "0b634270a4cf17f233790bb9a8eeae6e"
  },
+ "caban/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/caban/caban_diff_2k.jpg",
+  "md5": "477c56f93f158317c633f9e7f351429c"
+ },
+ "caban/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/caban/caban_disp_2k.jpg",
+  "md5": "e88263026defc3363dfe75c88ee52ffa"
+ },
+ "caban/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/caban/caban_arm_2k.jpg",
+  "md5": "f3b9a31cd39a2a3f232b1d630e507ccc"
+ },
+ "caban/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/caban/caban_nor_gl_2k.jpg",
+  "md5": "102d04a04fd44ac0599941ce5e78fa6d"
+ },
  "cotton_jersey/Diffuse.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cotton_jersey/cotton_jersey_diff_2k.jpg",
   "md5": "911fa5b8031c69d7051489f813b170ac"
@@ -138,6 +154,22 @@
  "denim_fabric/nor_gl.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric/denim_fabric_nor_gl_2k.jpg",
   "md5": "147f1a6f1eaa07d54b79377141ef7b33"
+ },
+ "denim_fabric_03/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric_03/denim_fabric_03_diff_2k.jpg",
+  "md5": "45a8f73b7995fa723cce650f31295a67"
+ },
+ "denim_fabric_03/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric_03/denim_fabric_03_disp_2k.jpg",
+  "md5": "4559a3e55f2157c5ffa6726e9adc5a05"
+ },
+ "denim_fabric_03/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric_03/denim_fabric_03_arm_2k.jpg",
+  "md5": "2572919a9409d5af578515eafc06a25e"
+ },
+ "denim_fabric_03/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric_03/denim_fabric_03_nor_gl_2k.jpg",
+  "md5": "f32834732639950888f0f09042c82c6f"
  },
  "dry_branches_medium_01/dry_branches_medium_01.bin": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/dry_branches_medium_01/dry_branches_medium_01.bin",
@@ -535,6 +567,22 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_pitted_mossy/rock_pitted_mossy_nor_gl_4k.jpg",
   "md5": "643cf72204f777f570bd6052c6d193d2"
  },
+ "rough_linen/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_diff_2k.jpg",
+  "md5": "1287d4d1183c511e4adc55b8d006d763"
+ },
+ "rough_linen/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_disp_2k.jpg",
+  "md5": "20b90aaa33ac2b7d071ea0682bf44249"
+ },
+ "rough_linen/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_arm_2k.jpg",
+  "md5": "e78a9e39e81a973cba797adfd83f9d88"
+ },
+ "rough_linen/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_nor_gl_2k.jpg",
+  "md5": "facad45539d3011e197bd87562ba1679"
+ },
  "sandy_gravel_02/Diffuse.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandy_gravel_02/sandy_gravel_02_diff_4k.jpg",
   "md5": "97225f5b23fd11347c41629dc95d7065"
@@ -550,6 +598,22 @@
  "sandy_gravel_02/nor_gl.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandy_gravel_02/sandy_gravel_02_nor_gl_4k.jpg",
   "md5": "faf22b41a940a59fd3c33ede134c0079"
+ },
+ "scuba_suede/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/scuba_suede/scuba_suede_diff_2k.jpg",
+  "md5": "1cfa0ca16f7b3339bbe16aeef10835e7"
+ },
+ "scuba_suede/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/scuba_suede/scuba_suede_disp_2k.jpg",
+  "md5": "6af04458eca01ffebd808a62cb5129c2"
+ },
+ "scuba_suede/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/scuba_suede/scuba_suede_arm_2k.jpg",
+  "md5": "62f0ea101a1db997fb8ef37f150d1d2b"
+ },
+ "scuba_suede/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/scuba_suede/scuba_suede_nor_gl_2k.jpg",
+  "md5": "d2ba39357e70c8b6a92e2cfc99458a07"
  },
  "shrub_02/shrub_02.bin": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/shrub_02/shrub_02.bin",
@@ -594,6 +658,22 @@
  "sky/puresky_8k.hdr": {
   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/8k/kloofendal_48d_partly_cloudy_puresky_8k.hdr",
   "md5": "28091ec4839b564f57f780c316d6e9fd"
+ },
+ "stretch_poplin/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_diff_2k.jpg",
+  "md5": "c70169b9f61ccb883cea0b4dfd12db81"
+ },
+ "stretch_poplin/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_disp_2k.jpg",
+  "md5": "fa64cba57f3e34478dd02848a16eca9d"
+ },
+ "stretch_poplin/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_arm_2k.jpg",
+  "md5": "5fa90c1110efe8adda33bc2590d12e2c"
+ },
+ "stretch_poplin/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_nor_gl_2k.jpg",
+  "md5": "f70db2e14e741ea640c97a113e01fc2e"
  },
  "tree_small_02/textures/tree_small_02_arm_2k.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/tree_small_02/tree_small_02_arm_2k.jpg",
@@ -658,6 +738,22 @@
  "tree_stump_01/tree_stump_01.gltf": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/tree_stump_01/tree_stump_01_2k.gltf",
   "md5": "5af8eb57d53722ad13a5b06f8910563e"
+ },
+ "waffle_pique_cotton/Diffuse.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/waffle_pique_cotton/waffle_pique_cotton_diff_2k.jpg",
+  "md5": "3a08413898135aaf9834a0d67830831a"
+ },
+ "waffle_pique_cotton/Displacement.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/waffle_pique_cotton/waffle_pique_cotton_disp_2k.jpg",
+  "md5": "88bdef51aed984e7141b903405224c5b"
+ },
+ "waffle_pique_cotton/arm.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/waffle_pique_cotton/waffle_pique_cotton_arm_2k.jpg",
+  "md5": "ea899d3e0a46928ff4bed0d7b37a8919"
+ },
+ "waffle_pique_cotton/nor_gl.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/waffle_pique_cotton/waffle_pique_cotton_nor_gl_2k.jpg",
+  "md5": "d65c987d90f87a2563b7a74077d8e603"
  },
  "weathered_planks/Diffuse.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/weathered_planks/weathered_planks_diff_4k.jpg",
