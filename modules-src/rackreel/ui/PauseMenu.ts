@@ -233,7 +233,7 @@ export class PauseMenu {
     preset.value = override ?? hooks.graphics().quality
     preset.disabled = !!override
     preset.onchange = () => hooks.setGraphics({ ...hooks.graphics(), quality: quality(preset.value) ?? 'low' })
-    graphics.append(preset, h('p', 'panel-note', 'Maximum resolution. The game lowers it during slow frames and restores it when performance recovers.'))
+    graphics.append(preset, h('p', 'panel-note', 'Maximum resolution. It is lowered during slow frames and restored when performance recovers.'))
     const shadowRow = this.toggle('Shadows', hooks.graphics().shadows, (on) => this.hooks.setGraphics({ ...this.hooks.graphics(), shadows: on }))
     graphics.append(shadowRow.row, h('p', 'panel-note', 'Turn shadows off for a smoother picture on a slower computer.'))
 

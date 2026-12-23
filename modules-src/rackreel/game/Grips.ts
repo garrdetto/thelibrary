@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { handAt, type SteeringSpec } from '../systems/Steering'
 import type { Avatar, AvatarHands } from './Avatar'
 
 /** The rod sits in the right palm, blank angled up out of the fist: where its grip rides from the palm's centre (forearm frame), and its tilt. */
@@ -71,7 +72,16 @@ export class GearHands {
   private readonly right = new Vector3()
   private readonly left = new Vector3()
 
-  apply(dt: number, avatar: Avatar, hands: AvatarHands, gear: { rod?: TransformNode | null; rifle?: TransformNode | null; crank?: number }): void {
+  apply(dt: number, avatar: Avatar, hands: AvatarHands, gear: { rod?: TransformNode | null; rifle?: TransformNode | null; crank?: number; wheel?: { root: TransformNode; spec: SteeringSpec; steer: number } | null }): void {
+    if (hands === 'wheel' && gear.wheel) {
+      const { root, spec, steer } = gear.wheel
+      const m = root.computeWorldMatrix(true)
+      const r = handAt(spec, 'right', steer), l = handAt(spec, 'left', steer)
+      Vector3.TransformCoordinatesFromFloatsToRef(r[0], r[1], r[2], m, this.right)
+      Vector3.TransformCoordinatesFromFloatsToRef(l[0], l[1], l[2], m, this.left)
+      avatar.solveHands(dt, this.right, this.left)
+      return
+    }
     if ((hands === 'rifle' || hands === 'aim') && gear.rifle?.isEnabled()) {
       avatar.palm('right', this.right)
       const m = gear.rifle.computeWorldMatrix(true)

@@ -48,26 +48,6 @@ class Batch {
     }
   }
 
-  stone(p: Vector3, r: number, seed: number, color: number): void {
-    const angle = hash(seed, 0, 33) * tau
-    const height = r * (0.42 + hash(seed, 1, 43) * 0.55)
-    const width = 0.57 + hash(seed, 2, 22) * 0.41
-    const top = this.point(p.add(v(r * 0.12, height, -r * 0.13)), color, 1.1)
-    for (let i = 0; i < 7; i++) {
-      const a = i * tau / 7
-      const x = r * Math.cos(a)
-      const z = r * width * Math.sin(a)
-      const offset = v(x * Math.cos(angle) - z * Math.sin(angle), 0, z * Math.cos(angle) + x * Math.sin(angle))
-      const noise = hash(seed, i, 17)
-      const j = this.point(p.add(offset.scale(0.82 + noise * 0.26)).add(v(0, -height * 0.45, 0)), color, 0.44)
-      this.point(p.add(offset.scale(0.62 + noise * 0.32)).add(v(0, height * (0.4 + 0.42 * noise), 0)), color, 0.71 + noise * 0.39)
-      const k = i === 6 ? top + 1 : j + 2
-      this.tri(j, k, j + 1)
-      this.tri(k, k + 1, j + 1)
-      this.tri(j + 1, k + 1, top)
-    }
-  }
-
   /** Folded leaves with a central vein, a tapered end and a darker base. */
   blade(p: Vector3, a: number, height: number, width: number, bend: number, color: number): void {
     const d = v(Math.sin(a), 0, Math.cos(a))
@@ -110,8 +90,12 @@ class Batch {
   }
 }
 
+const SEDGE = [0x5d6a34, 0x6f7a3c, 0x838244, 0x9a8a54, 0x4f5e30] as const
+
+export interface Stone { x: number; y: number; z: number; size: number; yaw: number }
+
 /** Find the actual flooded edge on transects parallel to the pier. */
-function shore(ctx: EngineContext, terrain: Terrain, dock: Mesh, length: number): Mesh[] {
+function shore(ctx: EngineContext, terrain: Terrain, dock: Mesh, length: number, stones: Stone[]): Mesh[] {
   const forward = v(Math.sin(dock.rotation.y), 0, Math.cos(dock.rotation.y))
   const across = v(forward.z, 0, -forward.x)
   const origin = dock.position.subtract(forward.scale(length / 2))
@@ -121,7 +105,6 @@ function shore(ctx: EngineContext, terrain: Terrain, dock: Mesh, length: number)
     return p
   }
   const patches: Mesh[] = []
-  const palette = [0x918679, 0x736b60, 0x615f57, 0x8c7961, 0x777876, 0xa09684]
   for (let patch = -3; patch < 3; patch++) {
     const batch = new Batch()
     for (let i = 0; i < 80; i++) {
@@ -139,11 +122,12 @@ function shore(ctx: EngineContext, terrain: Terrain, dock: Mesh, length: number)
       const bed = Math.sin(x * 0.83) + Math.cos(x * 0.36)
       const size = 0.05 + rnd(2) ** 3 * (bed > 0 ? 0.55 : 0.18)
       const p = at(x, hi + rnd(3) * 2.6 - 1.6)
-      if (p.y > -0.26) batch.stone(p, size, seed, palette[Math.floor(rnd(4) * palette.length)])
+      if (p.y > -0.26) stones.push({ x: p.x, y: p.y - size * 0.25, z: p.z, size: size * 2.3, yaw: rnd(4) * tau })
       const q = at(x, lo - rnd(5) * 1.8)
       if (bed > -0.7 || rnd(6) < 0.18) {
-        for (let j = 0; j < 10; j++) {
-          batch.blade(q, j * 2.4 + x, 0.17 + rnd(20 + j) * 0.62, 0.023, 0.12 + rnd(40 + j) * 0.34, j % 3 ? 0x808339 : 0xb19b50)
+        for (let j = 0; j < 22; j++) {
+          const root = q.add(v((rnd(60 + j) - 0.5) * 0.24, 0, (rnd(90 + j) - 0.5) * 0.24))
+          batch.blade(root, j * 2.4 + x, 0.14 + rnd(20 + j) * 0.6, 0.006 + rnd(70 + j) * 0.005, 0.1 + rnd(40 + j) * 0.34, SEDGE[Math.floor(rnd(110 + j) * SEDGE.length)])
         }
         if (bed > 0.7 && rnd(7) > 0.48) {
           const head = q.add(v(0.08 * Math.sin(x), 0.81 + rnd(8) * 0.55, 0.06))
@@ -210,48 +194,6 @@ function pier(ctx: EngineContext, dock: Mesh, length: number): Mesh {
   return batch.mount(ctx, 'pier-hardware', 59, dock)
 }
 
-function rigging(ctx: EngineContext, boat: TransformNode): Mesh {
-  const b = new Batch()
-  for (const side of [-1, 1]) {
-    const x = 1.01 * side
-    for (let i = 0; i < 3; i++) {
-      const z = -2.32 + i * 0.55
-      b.pole(v(x, 0.68, z), v(x, 0.81, z), 0.018, 0x999e9f)
-    }
-    b.pole(v(x, 0.81, -2.32), v(x, 0.81, -1.22), 0.019, 0xb9bcba)
-    for (const z of [-2.51, -0.65, 0.66]) {
-      b.pole(v(x, 0.7, z), v(x, 0.73, z), 0.052, 0x777d7d, 0.052, 12)
-      b.pole(v(x, 0.73, z), v(x, 0.734, z), 0.041, 0x191c21, 0.041, 12)
-    }
-    // Stitched seat piping and curved grab handles behind the consoles.
-    for (const dx of [-0.16, 0.16]) {
-      const sx = side * 0.55 + dx
-      b.pole(v(sx, 0.68, -1.13), v(sx, 1.03, -1.195), 0.01, 0x671d1d)
-      b.pole(v(sx, 0.68, -1.01), v(sx, 0.66, -0.76), 0.009, 0x671d1d)
-    }
-    const mid = side * 0.55
-    for (const dx of [-0.12, 0.12]) b.pole(v(mid + dx, 0.83, -1.22), v(mid + dx, 0.925, -1.29), 0.012, 0x666c70)
-    b.pole(v(mid - 0.12, 0.925, -1.29), v(mid + 0.12, 0.925, -1.29), 0.017, 0x28292a)
-  }
-  // Two stowed spinning rods with cork handles, reels and tapered blanks.
-  for (let i = 0; i < 2; i++) {
-    const x = -0.54 + i * 0.16
-    const butt = v(x, 0.74, 0.56)
-    const grip = v(x, 0.75, 0.93)
-    const tip = v(x * 0.46, 0.81, 2.36)
-    b.pole(butt, grip, 0.022, 0xbe9251, 0.018)
-    b.pole(grip, tip, 0.012, 0x192221, 0.003)
-    b.pole(v(x, 0.74, 0.78), v(x, 0.81, 0.78), 0.013, 0x25272a)
-    b.pole(v(x, 0.81, 0.74), v(x, 0.81, 0.82), 0.044, 0xaaa79a)
-    b.pole(v(x, 0.81, 0.814), v(x, 0.81, 0.831), 0.047, 0x94662d)
-    for (let j = 1; j <= 5; j++) {
-      const guide = Vector3.Lerp(grip, tip, j / 5)
-      b.pole(guide, guide.add(v(0, 0.022, 0)), 0.006, 0xa6a6a3)
-    }
-  }
-  return b.mount(ctx, 'boat-rigging', 48, boat)
-}
-
 function clearing(ctx: EngineContext, terrain: Terrain, cabin: Cabin): Mesh {
   const b = new Batch()
   const ground = (x: number, z: number) => {
@@ -277,20 +219,12 @@ function clearing(ctx: EngineContext, terrain: Terrain, cabin: Cabin): Mesh {
     const p = ground(x, z)
     if (p.y < 0.35) continue
     const angle = hash(i, 0, 3) * tau
-    if (Math.abs(x) < 1.28 || i % 3) {
-      b.blade(p.add(v(0, 0.019, 0)), angle, 0.022, 0.055, 0.143, [0xaf581d, 0x866129, 0xbd852d, 0x883824][i % 4])
-    } else {
-      for (let j = 0; j < 7; j++) b.blade(p, angle + j * 2.4, 0.11 + hash(i, j, 4) * 0.29, 0.061, 0.19 + hash(i, j, 5) * 0.24, j % 2 ? 0x667533 : 0x818d3e)
-      if (i % 4 === 0) {
-        const tip = p.add(v(0.08, 0.54 + hash(i, 1, 9) * 0.24, 0.05))
-        b.pole(p, tip, 0.007, 0x60662b, 0.004, 4)
-        for (let j = 0; j < 7; j++) b.blade(tip, j * 0.9, 0.06, 0.023, 0.075, 0xe1a032)
-      }
-    }
+    b.blade(p.add(v(0, 0.012, 0)), angle, 0.016, 0.032, 0.085, [0x9a5a2c, 0x7d6132, 0xa87a34, 0x7a3d28][i % 4])
   }
   return b.mount(ctx, 'forest-floor', 66)
 }
 
-export function dressLakefront(ctx: EngineContext, terrain: Terrain, cabin: Cabin, dock: Mesh, length: number, boat: TransformNode): Mesh[] {
-  return [...shore(ctx, terrain, dock, length), pier(ctx, dock, length), rigging(ctx, boat), clearing(ctx, terrain, cabin)]
+/** `stones` collects where the shore's cobbles lie, for the scanned rocks to fill. */
+export function dressLakefront(ctx: EngineContext, terrain: Terrain, cabin: Cabin, dock: Mesh, length: number, stones: Stone[]): Mesh[] {
+  return [...shore(ctx, terrain, dock, length, stones), pier(ctx, dock, length), clearing(ctx, terrain, cabin)]
 }

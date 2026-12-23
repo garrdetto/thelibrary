@@ -2,14 +2,16 @@ import { BEARDS, BODY_SLIDERS, DEFAULT_APPEARANCE, FACES, HAIR, HAIRSTYLES, SHAP
 import type { Appearance, BodySlider, HeadOption, ShapeSlider } from '../shared/Appearance'
 import { CHARACTER_CHOICES, ITEM_BY_ID, LOOK_SLOTS, offered, outfitChoices } from '../shared/Economy'
 import type { Look, LookSlot } from '../shared/Economy'
+import { personOf } from '../shared/Appearance'
+import { personPage } from './PersonPages'
 
 const SLOT_LABEL: Record<LookSlot, string> = { jacket: 'Top', vest: 'Vest', cap: 'Hat', pants: 'Pants', pack: 'Pack' }
 
-export type CreatorTab = 'face' | 'body' | 'clothes'
+export type CreatorTab = 'face' | 'body' | 'hair' | 'clothes'
 /** `create` makes a new character; `makeover` is the one free change of face, hair, build and outfit for a character made earlier. */
 export type CreatorMode = 'create' | 'makeover'
 
-const TAB_LABEL: Record<CreatorTab, string> = { face: 'Face', body: 'Body', clothes: 'Clothes' }
+const TAB_LABEL: Record<CreatorTab, string> = { face: 'Face', body: 'Body', hair: 'Hair', clothes: 'Clothes' }
 const COPY: Record<CreatorMode, { eyebrow: string; title: string; intro: string; confirm: string; saving: string }> = {
   create: {
     eyebrow: 'Before you head out',
@@ -59,6 +61,7 @@ export class CharacterCreator {
   private look: Look = { jacket: '', vest: '', cap: '', pants: '', pack: '' }
   private appearance: Appearance = { ...DEFAULT_APPEARANCE }
   private mode: CreatorMode = 'create'
+  private people = false
   private tab: CreatorTab = 'face'
   private hooks: CreatorHooks = { preview: () => undefined, focus: () => undefined, submit: async () => null, done: () => undefined }
 
@@ -96,9 +99,12 @@ export class CharacterCreator {
     return !this.root.hidden
   }
 
-  show(start: { look: Look; appearance: Appearance }, mode: CreatorMode, hooks: CreatorHooks): void {
+  /** With `people`, the pages shape one of the lake country's people instead of the painted heads. */
+  show(start: { look: Look; appearance: Appearance }, mode: CreatorMode, hooks: CreatorHooks, people = false): void {
+    this.people = people
     this.look = { ...start.look }
     this.appearance = { ...start.appearance }
+    if (people) this.appearance.person = { ...personOf(start.appearance) }
     this.mode = mode
     this.hooks = hooks
     for (const slot of LOOK_SLOTS) if (mode === 'create' && !CHARACTER_CHOICES[slot].includes(this.look[slot])) this.look[slot] = CHARACTER_CHOICES[slot][0]
@@ -109,7 +115,7 @@ export class CharacterCreator {
     this.confirm.textContent = copy.confirm
     this.status.textContent = ''
     this.confirm.disabled = false
-    this.tab = 'face'
+    this.tab = people ? 'body' : 'face'
     this.renderTabs()
     this.render()
     this.root.hidden = false
@@ -120,7 +126,7 @@ export class CharacterCreator {
 
   private renderTabs(): void {
     this.tabs.replaceChildren()
-    const list: CreatorTab[] = ['face', 'body', 'clothes']
+    const list: CreatorTab[] = this.people ? ['body', 'face', 'hair', 'clothes'] : ['face', 'body', 'clothes']
     for (const tab of list) {
       const b = h('button', 'rr-btn creator-tab', TAB_LABEL[tab])
       b.type = 'button'
@@ -143,7 +149,9 @@ export class CharacterCreator {
 
   private render(): void {
     this.body.replaceChildren()
-    if (this.tab === 'face') {
+    if (this.people && this.tab !== 'clothes') {
+      this.body.append(...personPage(this.tab, this.appearance.person!, () => this.changed(), () => this.render()))
+    } else if (this.tab === 'face') {
       this.body.append(
         this.picker('Face', FACES, this.appearance.face, (id) => (this.appearance.face = id)),
         this.picker('Hairstyle', HAIRSTYLES, this.appearance.style, (id) => (this.appearance.style = id)),

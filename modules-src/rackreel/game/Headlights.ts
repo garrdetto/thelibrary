@@ -1,14 +1,10 @@
 import { SpotLight } from '@babylonjs/core/Lights/spotLight'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 
-/** Where the side-by-side's two headlamps sit on its model (metres, model frame: +z forward). */
-export const UTV_LAMPS: readonly Vector3[] = [new Vector3(0.52, 1.02, 1.47), new Vector3(-0.52, 1.02, 1.47)]
 export const HEADLIGHT = {
   /** The beam: one spot light between the lamps, aimed a little down the trail. */
   origin: new Vector3(0, 1.05, 1.55),
@@ -37,28 +33,11 @@ export function beamLit(on: boolean, night: number, distance: number): boolean {
 /** The side-by-side's headlights: glowing lenses on the front and a forward beam after dark. On from the start; L switches them. */
 export class Headlights {
   on = true
-  private readonly lenses: Mesh[] = []
-  private readonly lens: StandardMaterial
   private readonly beam: SpotLight
   private lit = false
 
-  constructor(scene: Scene, private readonly root: TransformNode) {
-    this.lens = new StandardMaterial('utv-headlamp', scene)
-    this.lens.disableLighting = true
-    this.lens.diffuseColor = Color3.Black()
-    this.lens.specularColor = Color3.Black()
-    this.lens.emissiveColor = HEADLIGHT.color.clone()
-    this.lens.backFaceCulling = false
-    for (const at of UTV_LAMPS) {
-      const disc = CreateDisc('utv-headlamp', { radius: 0.075, tessellation: 18 }, scene)
-      disc.scaling.set(1.35, 0.7, 1)
-      disc.rotation.y = Math.PI
-      disc.position.copyFrom(at)
-      disc.parent = root
-      disc.material = this.lens
-      disc.isPickable = false
-      this.lenses.push(disc)
-    }
+  /** `lens` is the material of the model's own lamps (`surf:headlamp`). */
+  constructor(scene: Scene, private readonly root: TransformNode, private readonly lens: StandardMaterial) {
     scene.requireLightSorting = true
     this.beam = new SpotLight('utv-headlights', HEADLIGHT.origin.clone(), HEADLIGHT.aim.normalizeToNew(), HEADLIGHT.angle, HEADLIGHT.exponent, scene)
     this.beam.parent = root

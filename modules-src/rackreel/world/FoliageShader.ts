@@ -20,6 +20,8 @@ import type { Observer } from '@babylonjs/core/Misc/observable'
 import type { Nullable } from '@babylonjs/core/types'
 import type { Scene } from '@babylonjs/core/scene'
 import type { EngineContext } from '../core/EngineSetup'
+import { LAKE_BOX_GLSL, LAKE_BOX_WGSL } from './LakeShading'
+import type { LakeLight } from './LakeShading'
 
 export const ALPHA_CUTOFF = 0.3
 const FORWARD = new Vector3(0, 0, 1)
@@ -124,6 +126,18 @@ varying float vDepthMetric;
 varying vec2 vUV;
 uniform sampler2D diffuseSampler;
 #endif
+#ifdef BUMP
+uniform sampler2D normalSampler;
+// The picture's own axes on the surface, from how its coordinates change across the screen.
+vec3 relief(vec3 n, float strength) {
+  vec3 dx = dFdx(vPositionW), dy = dFdy(vPositionW);
+  vec2 ux = dFdx(vUV), uy = dFdy(vUV);
+  float side = ux.x * uy.y - ux.y * uy.x >= 0.0 ? 1.0 : -1.0;
+  vec3 t = (dx * uy.y - dy * ux.y) * side, b = (dy * ux.x - dx * uy.x) * side;
+  vec2 m = texture2D(normalSampler, vUV).xy * 2.0 - 1.0;
+  return normalize(n + (t * inversesqrt(max(dot(t, t), 1e-20)) * m.x - b * inversesqrt(max(dot(b, b), 1e-20)) * m.y) * strength);
+}
+#endif
 #ifdef CASCADED
 uniform highp sampler2DArray shadowSampler;
 uniform mat4 cascade0;
@@ -204,6 +218,15 @@ float shadowTerm() {
   return mix(esm, 1.0, mask);
 }
 #endif
+#ifdef LAKE
+uniform vec4 lakeAxis;
+uniform vec4 lakeUp;
+uniform vec4 lakeDown;
+uniform vec4 lakeSun;
+uniform vec4 lakeAway;
+uniform vec4 lakeSide;
+${LAKE_BOX_GLSL}
+#endif
 vec3 lamp(vec4 at, vec3 color, vec3 n) {
   vec3 to = at.xyz - vPositionW;
   float reach = max(0.0, 1.0 - length(to) / at.w);
@@ -218,11 +241,23 @@ void main() {
   alpha = texel.a;
 #endif
 #ifdef ALPHATEST
+#ifdef LAKE
+  // Mipmaps thin small leaves out: give the cover back with distance.
+  vec2 sx = dFdx(vUV) * vec2(textureSize(diffuseSampler, 0)), sy = dFdy(vUV) * vec2(textureSize(diffuseSampler, 0));
+  alpha *= 1.0 + max(0.0, 0.5 * log2(max(dot(sx, sx), dot(sy, sy)))) * 0.24;
+#endif
   if (alpha < ${ALPHA_CUTOFF.toFixed(2)}) discard;
 #endif
   vec3 n = normalize(vNormalW);
-#ifdef TWOSIDED
+#if defined(TWOSIDED) && !defined(VOLUME)
   n = gl_FrontFacing ? n : -n;
+#endif
+#ifdef BUMP
+#ifdef VOLUME
+  n = relief(n, 0.42);
+#else
+  n = relief(n, 1.0);
+#endif
 #endif
   n = normalize(mix(n, vec3(0.0, 1.0, 0.0), shape.y));
   float shadow = shadowInfo.w * shape.w > 0.5 ? shadowTerm() : 1.0;
@@ -230,7 +265,15 @@ void main() {
   vec3 light = sunColor * (max(facing, 0.0) + max(-facing, 0.0) * shape.z) * shadow;
   light += mix(groundColor, skyColor, dot(n, skyDir) * 0.5 + 0.5);
   light += lamp(point0, point0Color, n) + lamp(point1, point1Color, n);
+#ifdef LAKE
+  // Linear light: the sun through the leaf as well as on it, and the sky's light box.
+  vec3 leaf = pow(clamp(base, vec3(0.0), vec3(1.3)), vec3(2.2));
+  vec3 through = leaf * vec3(1.15, 1.1, 0.55) * max(-facing, 0.0) * shape.z;
+  light = sunColor * shadow * (leaf * max(facing, 0.0) + through) + leaf * (lakeBox(n, lakeAxis, lakeUp.rgb, lakeDown.rgb, lakeSun.rgb, lakeAway.rgb, lakeSide.rgb) + lamp(point0, point0Color, n) + lamp(point1, point1Color, n));
+  vec3 lit = pow(clamp(light, vec3(0.0), vec3(6.0)), vec3(1.0 / 2.2));
+#else
   vec3 lit = clamp(light + ambient, 0.0, 1.0) * base;
+#endif
 #ifdef FOG
   float haze = length(vPositionW - cameraPosition) * vFogInfos.w;
   lit = mix(vFogColor, lit, clamp(exp(-haze * haze), 0.0, 1.0));
@@ -343,6 +386,17 @@ varying vUV: vec2f;
 var diffuseSamplerSampler: sampler;
 var diffuseSampler: texture_2d<f32>;
 #endif
+#ifdef BUMP
+var normalSamplerSampler: sampler;
+var normalSampler: texture_2d<f32>;
+// The picture's own axes on the surface, from how its coordinates change across the screen.
+fn relief(n: vec3f, m: vec2f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, strength: f32) -> vec3f {
+  let side = select(-1.0, 1.0, ux.x * uy.y - ux.y * uy.x >= 0.0);
+  let t = (dx * uy.y - dy * ux.y) * side;
+  let b = (dy * ux.x - dx * uy.x) * side;
+  return normalize(n + (t * inverseSqrt(max(dot(t, t), 1e-20)) * m.x - b * inverseSqrt(max(dot(b, b), 1e-20)) * m.y) * strength);
+}
+#endif
 var shadowSamplerSampler: sampler;
 #ifdef CASCADED
 var shadowSampler: texture_2d_array<f32>;
@@ -435,6 +489,15 @@ fn shadowTerm(fromLight: vec4f, depthMetric: f32, positionW: vec3f) -> f32 {
   return mix(esm, 1.0, mask);
 }
 #endif
+#ifdef LAKE
+uniform lakeAxis: vec4f;
+uniform lakeUp: vec4f;
+uniform lakeDown: vec4f;
+uniform lakeSun: vec4f;
+uniform lakeAway: vec4f;
+uniform lakeSide: vec4f;
+${LAKE_BOX_WGSL}
+#endif
 fn lamp(at: vec4f, color: vec3f, n: vec3f, positionW: vec3f) -> vec3f {
   let to = at.xyz - positionW;
   let reach = max(0.0, 1.0 - length(to) / at.w);
@@ -449,14 +512,34 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   base = base * texel.rgb;
   alpha = texel.a;
 #endif
+#ifdef BUMP
+  let ux = dpdx(fragmentInputs.vUV);
+  let uy = dpdy(fragmentInputs.vUV);
+  let px = dpdx(fragmentInputs.vPositionW);
+  let py = dpdy(fragmentInputs.vPositionW);
+  let m = textureSample(normalSampler, normalSamplerSampler, fragmentInputs.vUV).xy * 2.0 - 1.0;
+#endif
 #ifdef ALPHATEST
+#ifdef LAKE
+  // Mipmaps thin small leaves out: give the cover back with distance.
+  let sx = dpdx(fragmentInputs.vUV) * vec2f(textureDimensions(diffuseSampler, 0));
+  let sy = dpdy(fragmentInputs.vUV) * vec2f(textureDimensions(diffuseSampler, 0));
+  alpha *= 1.0 + max(0.0, 0.5 * log2(max(dot(sx, sx), dot(sy, sy)))) * 0.24;
+#endif
   if (alpha < ${ALPHA_CUTOFF.toFixed(2)}) {
     discard;
   }
 #endif
   var n = normalize(fragmentInputs.vNormalW);
-#ifdef TWOSIDED
+#if defined(TWOSIDED) && !defined(VOLUME)
   n = select(-n, n, fragmentInputs.frontFacing);
+#endif
+#ifdef BUMP
+#ifdef VOLUME
+  n = relief(n, m, px, py, ux, uy, 0.42);
+#else
+  n = relief(n, m, px, py, ux, uy, 1.0);
+#endif
 #endif
   n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), uniforms.shape.y));
   var shadow = 1.0;
@@ -467,7 +550,15 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   var light = uniforms.sunColor * (max(facing, 0.0) + max(-facing, 0.0) * uniforms.shape.z) * shadow;
   light = light + mix(uniforms.groundColor, uniforms.skyColor, dot(n, uniforms.skyDir) * 0.5 + 0.5);
   light = light + lamp(uniforms.point0, uniforms.point0Color, n, fragmentInputs.vPositionW) + lamp(uniforms.point1, uniforms.point1Color, n, fragmentInputs.vPositionW);
+#ifdef LAKE
+  // Linear light: the sun through the leaf as well as on it, and the sky's light box. Colors read past the edge of a tiny far-off blade run wild, so they are held in range.
+  let leaf = pow(clamp(base, vec3f(0.0), vec3f(1.3)), vec3f(2.2));
+  let through = leaf * vec3f(1.15, 1.1, 0.55) * max(-facing, 0.0) * uniforms.shape.z;
+  light = uniforms.sunColor * shadow * (leaf * max(facing, 0.0) + through) + leaf * (lakeBox(n, uniforms.lakeAxis, uniforms.lakeUp.rgb, uniforms.lakeDown.rgb, uniforms.lakeSun.rgb, uniforms.lakeAway.rgb, uniforms.lakeSide.rgb) + lamp(uniforms.point0, uniforms.point0Color, n, fragmentInputs.vPositionW) + lamp(uniforms.point1, uniforms.point1Color, n, fragmentInputs.vPositionW));
+  var lit = pow(clamp(light, vec3f(0.0), vec3f(6.0)), vec3f(1.0 / 2.2));
+#else
   var lit = clamp(light + uniforms.ambient, vec3f(0.0), vec3f(1.0)) * base;
+#endif
 #ifdef FOG
   let haze = length(fragmentInputs.vPositionW - uniforms.cameraPosition) * uniforms.vFogInfos.w;
   lit = mix(uniforms.vFogColor, lit, clamp(exp(-haze * haze), 0.0, 1.0));
@@ -513,6 +604,14 @@ export interface FoliageLook {
   /** Multiplies the scene ambient, as `ambientColor` does on a standard material. */
   ambient?: number
   texture?: BaseTexture
+  /** Normal map: the bark's relief, or each leaf's own direction on a card. */
+  normal?: BaseTexture
+  /** The scan the textures came from, so `retexture` can swap in another size. */
+  scan?: string
+  /** The mesh's normals describe the whole crown, so both sides of a card keep them. */
+  volume?: boolean
+  /** The texture has no cut-outs (bark). */
+  solid?: boolean
   /** Flattened and yellowed where tyres have worn the ground (`FoliageShading.useWear`). */
   wear?: boolean
   /** Uses the grass ring's shared distance fade. */
@@ -530,6 +629,7 @@ const UNIFORMS = [
   'world', 'viewProjection', 'cameraPosition', 'time', 'wind', 'windDir', 'fade', 'shape', 'lightMatrix', 'depthValues',
   'sunDir', 'sunColor', 'skyDir', 'skyColor', 'groundColor', 'ambient', 'point0', 'point0Color', 'point1', 'point1Color', 'shadowInfo', 'wearArea',
   'cascade0', 'cascade1', 'cascade2', 'cascadeZ', 'cascadeLayer', 'cameraForward',
+  'lakeAxis', 'lakeUp', 'lakeDown', 'lakeSun', 'lakeAway', 'lakeSide',
 ]
 /** The cascades the foliage reads; with more, the ground past the third goes unshadowed on grass and leaves. */
 const FOLIAGE_CASCADES = 3
@@ -551,6 +651,7 @@ export class FoliageShading {
   private readonly scene: Scene
   private readonly materials: FoliageMaterial[] = []
   private readonly byName = new Map<string, FoliageMaterial>()
+  private readonly scans: { mat: FoliageMaterial; key: string; look: FoliageLook }[] = []
   private readonly sunDir = new Vector3(0, -1, 0)
   private readonly sunColor = new Color3()
   private readonly skyDir = new Vector3(0, 1, 0)
@@ -570,7 +671,8 @@ export class FoliageShading {
   private observer: Nullable<Observer<Scene>>
   private wear: { texture: BaseTexture; area: Vector4 } | null = null
 
-  constructor(private readonly ctx: EngineContext) {
+  /** `light`: the standalone lake country's light box; host worlds leave it out and keep the sky, ground and ambient colours. */
+  constructor(private readonly ctx: EngineContext, private readonly light: LakeLight | null = null) {
     this.scene = ctx.scene
     this.wgsl = ctx.engine.isWebGPU
     this.observer = this.scene.onBeforeRenderObservable.add(() => this.update())
@@ -594,6 +696,11 @@ export class FoliageShading {
       samplers.push('diffuseSampler')
       attributes.push('uv')
     }
+    if (look.normal) {
+      defines.push('#define BUMP')
+      samplers.push('normalSampler')
+    }
+    if (look.volume) defines.push('#define VOLUME')
     if (look.twoSided) defines.push('#define TWOSIDED')
     const wear = look.wear ? this.wear : null
     if (wear) {
@@ -604,12 +711,13 @@ export class FoliageShading {
     if (this.cascades()) defines.push('#define CASCADED')
     if (this.ctx.engine.useReverseDepthBuffer) defines.push('#define REVERSEDEPTH')
     if (this.scene.imageProcessingConfiguration.applyByPostProcess) defines.push('#define LINEAROUT')
+    if (this.light) defines.push('#define LAKE')
     const mat = new FoliageMaterial(`rr-foliage-${name}`, this.scene, SHADER, {
       attributes,
       uniforms: UNIFORMS.slice(),
       samplers,
       defines,
-      needAlphaTesting: !!look.texture,
+      needAlphaTesting: !!look.texture && !look.solid,
       shaderLanguage: this.wgsl ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
     })
     mat.backFaceCulling = !look.twoSided
@@ -618,9 +726,11 @@ export class FoliageShading {
     mat.shape.set(look.widen ?? 1, look.upward ?? 0, look.translucency ?? 0, look.shadowed === false ? 0 : 1)
     mat.ambientScale = look.ambient ?? 0.3
     if (look.texture) {
-      mat.alphaTexture = look.texture
+      if (!look.solid) mat.alphaTexture = look.texture
       mat.setTexture('diffuseSampler', look.texture)
     }
+    if (look.normal) mat.setTexture('normalSampler', look.normal)
+    if (look.scan) this.scans.push({ mat, key: look.scan, look })
     mat.setVector4('wind', mat.wind)
     mat.setVector4('windDir', mat.windDir)
     mat.setVector4('shape', mat.shape)
@@ -645,6 +755,14 @@ export class FoliageShading {
     mat.setVector3('cascadeLayer', this.cascadeLayer)
     mat.setVector3('cameraForward', this.cameraForward)
     mat.setFloat('time', this.time)
+    if (this.light) {
+      mat.setVector4('lakeAxis', this.light.axis)
+      mat.setVector4('lakeUp', this.light.up)
+      mat.setVector4('lakeDown', this.light.down)
+      mat.setVector4('lakeSun', this.light.sun)
+      mat.setVector4('lakeAway', this.light.away)
+      mat.setVector4('lakeSide', this.light.side)
+    }
     if (this.shadowTexture) mat.setTexture('shadowSampler', this.shadowTexture)
     if (wear) {
       mat.setTexture('wearSampler', wear.texture)
@@ -656,6 +774,19 @@ export class FoliageShading {
     this.materials.push(mat)
     this.byName.set(name, mat)
     return mat
+  }
+
+  /** Swaps every scanned texture for the one `find` returns for its key (`<scan>` and `<scan>-normal`). */
+  retexture(find: (key: string) => BaseTexture | undefined): void {
+    for (const { mat, key, look } of this.scans) {
+      const color = find(key)
+      const normal = find(`${key}-normal`)
+      if (color) {
+        mat.setTexture('diffuseSampler', color)
+        if (!look.solid) mat.alphaTexture = color
+      }
+      if (normal && look.normal) mat.setTexture('normalSampler', normal)
+    }
   }
 
   private update(): void {
