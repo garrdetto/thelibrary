@@ -1,0 +1,58 @@
+.slang {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  max-width: 940px;
+  gap: 14px;
+  padding-bottom: env(safe-area-inset-bottom);
+  color: var(--lib-text);
+  font-size: 14px;
+}
+.slang-controls { grid-column: 1 / -1; display: grid; min-width: 0; }
+.slang label { display: flex; justify-content: space-between; font-weight: 650; }
+.slang label span { color: var(--lib-accent); }
+.slang select, .slang-box {
+  min-width: 0;
+  border: 1px solid var(--lib-line);
+  border-radius: 16px;
+  color: inherit;
+  background: var(--lib-panel);
+}
+.slang select { width: 100%; margin: 7px 0 16px; padding: 0 12px; height: 48px; font-size: 16px; }
+.slang input[type=range] { width: 100%; margin: 0; height: 44px; accent-color: var(--lib-accent); cursor: pointer; }
+.slang-box { padding: 10px 14px; }
+.slang-result { background: color-mix(in srgb, var(--lib-accent) 7%, var(--lib-panel)); border-color: color-mix(in srgb, var(--lib-accent) 40%, var(--lib-line)); }
+.slang-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.slang button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  color: inherit;
+  background: transparent;
+  touch-action: manipulation;
+}
+.slang-result button { padding: 0 13px; background: var(--lib-accent); color: var(--lib-on-accent); font-weight: 700; }
+.slang button:disabled { opacity: .5; }
+.slang textarea {
+  width: 100%;
+  display: block;
+  resize: vertical;
+  border: 0;
+  padding: 6px 0;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.45;
+  background: transparent;
+  color: inherit;
+}
+.slang textarea::placeholder { color: var(--lib-muted); }
+.slang :focus-visible { outline: 2px solid var(--lib-accent); outline-offset: 3px; }
+.slang-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 650px) {
+  .slang { gap: 9px; }
+  .slang-box { padding: 6px 12px; }
+  .slang textarea { height: 86px; }
+}
