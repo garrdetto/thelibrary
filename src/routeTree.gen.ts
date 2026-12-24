@@ -16,6 +16,7 @@ import { Route as GenealogyRouteImport } from './routes/genealogy'
 import { Route as GsproRouteImport } from './routes/gspro'
 import { Route as KalshiProAnalyzerRouteImport } from './routes/kalshi-pro-analyzer'
 import { Route as RailsetupRouteImport } from './routes/railsetup'
+import { Route as SlangRouteImport } from './routes/slang'
 import { Route as SportsDeskRouteImport } from './routes/sports-desk'
 import { Route as AdminAxiomRadarRouteImport } from './routes/admin.axiom-radar'
 import { Route as AdminGsproRouteImport } from './routes/admin.gspro'
@@ -55,6 +56,11 @@ const RailsetupRoute = RailsetupRouteImport.update({
   path: '/railsetup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SlangRoute = SlangRouteImport.update({
+  id: '/slang',
+  path: '/slang',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SportsDeskRoute = SportsDeskRouteImport.update({
   id: '/sports-desk',
   path: '/sports-desk',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
   '/railsetup': typeof RailsetupRoute
+  '/slang': typeof SlangRoute
   '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
   '/railsetup': typeof RailsetupRoute
+  '/slang': typeof SlangRoute
   '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/gspro': typeof GsproRoute
   '/kalshi-pro-analyzer': typeof KalshiProAnalyzerRoute
   '/railsetup': typeof RailsetupRoute
+  '/slang': typeof SlangRoute
   '/sports-desk': typeof SportsDeskRoute
   '/admin/axiom-radar': typeof AdminAxiomRadarRoute
   '/admin/gspro': typeof AdminGsproRoute
@@ -118,6 +127,7 @@ export interface FileRouteTypes {
     | '/gspro'
     | '/kalshi-pro-analyzer'
     | '/railsetup'
+    | '/slang'
     | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/gspro'
     | '/kalshi-pro-analyzer'
     | '/railsetup'
+    | '/slang'
     | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/gspro'
     | '/kalshi-pro-analyzer'
     | '/railsetup'
+    | '/slang'
     | '/sports-desk'
     | '/admin/axiom-radar'
     | '/admin/gspro'
@@ -155,6 +167,7 @@ export interface RootRouteChildren {
   GsproRoute: typeof GsproRoute
   KalshiProAnalyzerRoute: typeof KalshiProAnalyzerRoute
   RailsetupRoute: typeof RailsetupRoute
+  SlangRoute: typeof SlangRoute
   SportsDeskRoute: typeof SportsDeskRoute
   AdminAxiomRadarRoute: typeof AdminAxiomRadarRoute
   AdminGsproRoute: typeof AdminGsproRoute
@@ -211,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RailsetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/slang': {
+      id: '/slang'
+      path: '/slang'
+      fullPath: '/slang'
+      preLoaderRoute: typeof SlangRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sports-desk': {
       id: '/sports-desk'
       path: '/sports-desk'
@@ -243,6 +263,7 @@ const rootRouteChildren: RootRouteChildren = {
   GsproRoute: GsproRoute,
   KalshiProAnalyzerRoute: KalshiProAnalyzerRoute,
   RailsetupRoute: RailsetupRoute,
+  SlangRoute: SlangRoute,
   SportsDeskRoute: SportsDeskRoute,
   AdminAxiomRadarRoute: AdminAxiomRadarRoute,
   AdminGsproRoute: AdminGsproRoute,
