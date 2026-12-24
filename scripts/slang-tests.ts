@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { translator } from '../src/lib/slang.ts'
+import { prepareRewrite, translator } from '../src/lib/slang.ts'
 import { styles } from '../src/server/slang.ts'
 
 test('presets are unique and zero strength always preserves the message', () => {
@@ -27,4 +27,27 @@ test('keeps contact details and formatting intact', () => {
   for (const style of styles) {
     assert.equal(translator(style, 4)(protectedText), protectedText)
   }
+})
+
+test('Max rewrites entire phrases, including informal apostrophes and repeated spaces', () => {
+  const max = translator(styles[0], 4)
+  assert.equal(max('Do you want me to pick you up?'), 'U want me to slide n scoop yo ass?')
+  assert.equal(max('What are you doing tonight? Do you want to come over and get something to eat?'), 'Whatchu on tn? U tryna slide thru n grab sum grub?')
+  assert.equal(max('I dont know what  youre talking about'), 'Ion kno wtf u talkin bout')
+  assert.equal(max('I’m going to pick you up when you’re ready.'), 'Ima slide n scoop yo ass when u ready.')
+  assert.equal(max('I don’t want to come over'), 'I ain’t tryna slide thru')
+  assert.equal(max('I am thinking'), 'Im thinkin')
+  for (const style of styles) {
+    const message = 'Do you want to hang out tonight?'
+    assert.notEqual(translator(style, 4)(message), translator(style, 3)(message))
+  }
+})
+
+test('AI masking keeps contact details local and rejects missing or reordered tokens', () => {
+  const source = 'Call +1 (555) 123-4567 at 6:30\n@user https://example.org/x or me@example.org'
+  const { masked, restore } = prepareRewrite(source)
+  assert.equal(masked, 'Call [[1]] at [[2]][[3]][[4]] [[5]] or [[6]]')
+  assert.equal(restore(masked), source)
+  assert.equal(restore(masked.replace('[[2]]', '')), null)
+  assert.equal(restore(masked.replace('[[2]]', '[[3]]')), null)
 })

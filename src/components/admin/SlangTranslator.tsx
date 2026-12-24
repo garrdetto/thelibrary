@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, X } from 'lucide-react'
-import { translator, type Style } from '../../lib/slang'
+import { prepareRewrite, translator, type Style } from '../../lib/slang'
 import './slang.css'
 
 const labels = ['Original', 'Light', 'Medium', 'Strong', 'Max']
@@ -28,13 +28,55 @@ export default function SlangTranslator() {
 
 function Composer({ styles }: { styles: Style[] }) {
   const [style, setStyle] = useState(styles[0])
-  const [strength, setStrength] = useState(3)
+  const [strength, setStrength] = useState(4)
   const [text, setText] = useState('')
   const [feedback, setFeedback] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const output = useRef<HTMLTextAreaElement>(null)
   const translate = useMemo(() => translator(style, strength), [style, strength])
-  const result = translate(text)
+  const [live, setLive] = useState(false)
+  const [rewrite, setRewrite] = useState<{ key: string; value: string | null }>()
+  const key = live && strength && text.trim() ? JSON.stringify([style.name, strength, text]) : ''
+  const current = key && rewrite?.key === key ? rewrite : null
+  const result = current?.value ?? translate(text)
+  useEffect(() => {
+    if (!key) {
+      setRewrite(undefined)
+      return
+    }
+    const { masked, restore } = prepareRewrite(text)
+    if (masked.length > 2400 || !/\p{L}/u.test(masked)) {
+      setRewrite({ key, value: null })
+      return
+    }
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => {
+      controller.abort()
+      setRewrite({ key, value: null })
+    }, 18000)
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch('/api/slang', {
+          method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ style: style.name, strength, text: masked }),
+        })
+        if (!response.ok) throw new Error()
+        const data = await response.json() as { result: string }
+        const value = restore(data.result)
+        if (!controller.signal.aborted) setRewrite({ key, value })
+      } catch {
+        if (!controller.signal.aborted) setRewrite({ key, value: null })
+      } finally {
+        window.clearTimeout(timeout)
+      }
+    }, 750)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [key, text, strength, style])
   useEffect(() => setFeedback(''), [result])
   useEffect(() => {
     if (!feedback) return
@@ -69,6 +111,10 @@ function Composer({ styles }: { styles: Style[] }) {
       </select>
       <label htmlFor="slang-level">Strength <span>{labels[strength]}</span></label>
       <input type="range" id="slang-level" min="0" max="4" value={strength} aria-valuetext={labels[strength]} onChange={e => setStrength(e.target.valueAsNumber)}/>
+      <label className="slang-live">
+        <input type="checkbox" checked={live} onChange={e => setLive(e.target.checked)}/>
+        Live AI · sends text to site AI
+      </label>
     </div>
     <div className="slang-box">
       <div className="slang-row">
@@ -79,7 +125,7 @@ function Composer({ styles }: { styles: Style[] }) {
     </div>
     <div className="slang-box slang-result">
       <div className="slang-row">
-        <label htmlFor="slang-output">Translation</label>
+        <label htmlFor="slang-output">{!key ? 'Translation' : !current ? 'Rewriting…' : current.value ? 'AI translation' : 'Local translation'}</label>
         <button type="button" aria-label="Copy translation" disabled={!result.trim()} onClick={copy}>
           {feedback === 'Copied' ? <Check size={18}/> : <Copy size={18}/>}
           {feedback === 'Copied' ? feedback : 'Copy'}
