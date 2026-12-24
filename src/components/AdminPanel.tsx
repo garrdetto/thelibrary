@@ -15,7 +15,6 @@ const MapleStreetVehicleEditor = lazy<ComponentType>(() => import.meta.env.SSR ?
 const ShortTrackCarEditor = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./shorttrack/cars/CarEditor'))
 const ShortTrackHandling = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./shorttrack/HandlingSettings'))
 const DartsSettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./darts/DartsSettings'))
-const SlangTranslator = lazy(() => import('./admin/SlangTranslator'))
 const ClipartGenerator = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ClipartGenerator'))
 const ImageEditor = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ImageEditor'))
 const WorldEditor = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./world/WorldEditor'))
@@ -87,6 +86,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
   useEffect(() => {
     if (studio) return
     const from = sectionFromHash()
+    if (from === 'slang') { window.location.replace('/slang'); return }
     setSection(from === 'axiom-radar' && !canRadar ? 'overview' : from)
     if (from === 'people') setPerson(window.location.hash.split('/')[2] ?? null)
   }, [studio, canRadar])
@@ -110,6 +110,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
     if (next === 'axiom-radar') { window.location.assign('/axiom-radar'); return }
     if (next === 'gspro') { window.location.assign('/gspro'); return }
     if (next === 'sports-desk') { window.location.assign('/sports-desk'); return }
+    if (next === 'slang') { window.location.assign('/slang'); return }
     if (next === 'excel') { window.location.assign('/excel'); return }
     if (leave(next)) return
     setSection(next)
@@ -174,7 +175,6 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'axiom-radar' && <p className="race-loading"><a href="/axiom-radar">Open the Axiom Radar</a> It runs on its own page.</p>}
         {section === 'axiom-bot' && <Suspense fallback={<Loading text="Opening the Axiom Bot…"/>}><AxiomBot/></Suspense>}
         {section === 'gspro' && <p className="race-loading"><a href="/gspro">Open the GSPro Analyzer</a> It runs on its own page.</p>}
-        {section === 'slang' && <Suspense fallback={<Loading text="Opening translator…"/>}><SlangTranslator/></Suspense>}
         {section === 'pc-images' && <Suspense fallback={<Loading text="Opening PC images…"/>}><PcImages/></Suspense>}
         {section === 'sports-desk' && <p className="race-loading"><a href="/sports-desk">Open the quant desk</a> It runs on its own page. <a href="/kalshi-pro-analyzer">Kalshi Pro Analyzer</a></p>}
         {section === 'excel' && <p className="race-loading"><a href="/excel">Open the Excel workbench</a> It runs on its own page.</p>}

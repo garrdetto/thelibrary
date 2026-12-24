@@ -1,9 +1,17 @@
+body:has(.slang-page) { --tl-ribbon-h: 0px; background: var(--lib-bg); }
+body:has(.slang-page) .site-ribbon { display: none; }
+.slang-page {
+  min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  color: var(--lib-text);
+}
 .slang {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
-  max-width: 940px;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 560px;
+  margin: 0 auto;
   gap: 14px;
-  padding-bottom: env(safe-area-inset-bottom);
   color: var(--lib-text);
   font-size: 14px;
 }
@@ -17,7 +25,7 @@
   color: inherit;
   background: var(--lib-panel);
 }
-.slang select { width: 100%; margin: 7px 0 16px; padding: 0 12px; height: 48px; font-size: 16px; }
+.slang select { width: 100%; margin: 6px 0 12px; padding: 0 12px; height: 48px; font-size: 16px; }
 .slang input[type=range] { width: 100%; margin: 0; height: 44px; accent-color: var(--lib-accent); cursor: pointer; }
 .slang-box { padding: 10px 14px; }
 .slang-result { background: color-mix(in srgb, var(--lib-accent) 7%, var(--lib-panel)); border-color: color-mix(in srgb, var(--lib-accent) 40%, var(--lib-line)); }
@@ -54,5 +62,5 @@
 @media (max-width: 650px) {
   .slang { gap: 9px; }
   .slang-box { padding: 6px 12px; }
-  .slang textarea { height: 86px; }
+  .slang textarea { height: clamp(84px, 14svh, 128px); }
 }
