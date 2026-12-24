@@ -1,3 +1,4 @@
+import banks from './slang-library.js'
 import { sentences, variations } from './slang-sentences.js'
 import { maxPhrases } from './slang-max.js'
 import type { Style } from '../lib/slang.js'
@@ -88,6 +89,7 @@ export const styles: Style[] = [
 ]
 
 for (const style of styles) {
+  style.bank = banks[style.name]
   Object.assign(style.levels[3], maxPhrases[style.name])
   style.voice = sentences[style.name]
   style.variations = variations[style.name]
