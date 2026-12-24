@@ -207,6 +207,9 @@ importers:
       better-sqlite3:
         specifier: ^12.11.1
         version: 12.11.1
+      draco3d:
+        specifier: 1.5.9
+        version: 1.5.9
       playwright:
         specifier: 1.63.0
         version: 1.63.0
