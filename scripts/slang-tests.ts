@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { prepareRewrite, translator } from '../src/lib/slang.ts'
+import { alternatives } from '../src/lib/slang-variants.ts'
 import { styles } from '../src/server/slang.ts'
 
 test('presets are unique and zero strength always preserves the message', () => {
@@ -14,11 +15,11 @@ test('presets are unique and zero strength always preserves the message', () => 
   }
 })
 
-test('longest phrases win and replacements are not translated twice', () => {
-  const strong = translator(styles[0], 3)
-  assert.equal(strong('Hey, do you want to hang out?'), 'Yo, you tryna kick it?')
-  assert.equal(strong('I’m going to pick you up.'), "I'm finna come scoop you.")
-  assert.equal(strong('Hey, the fucking car!'), 'Yo, the fuckin’ ride!')
+test('Light includes the former Max dictionary and leaves Original intact', () => {
+  const light = translator(styles[0], 1)
+  assert.equal(light('Hey, do you want to hang out?'), 'Ayy, u tryna link up?')
+  assert.equal(light('I’m going to pick you up.'), 'Ima slide n scoop yo ass.')
+  assert.equal(light('Hey, the fucking car!'), 'Ayy, da fuckin whip!')
   assert.equal(translator(styles.find(s => s.name === 'Chinese')!, 3)('eggroll'), 'egg woll')
 })
 
@@ -29,8 +30,8 @@ test('keeps contact details and formatting intact', () => {
   }
 })
 
-test('Max rewrites entire phrases, including informal apostrophes and repeated spaces', () => {
-  const max = translator(styles[0], 4)
+test('Baseline rewrites entire phrases, including informal apostrophes and repeated spaces', () => {
+  const max = translator(styles[0], 1)
   assert.equal(max('Do you want me to pick you up?'), 'U want me to slide n scoop yo ass?')
   assert.equal(max('What are you doing tonight? Do you want to come over and get something to eat?'), 'Whatchu on tn? U tryna slide thru n grab sum grub?')
   assert.equal(max('I dont know what  youre talking about'), 'Ion kno wtf u talkin bout')
@@ -50,4 +51,28 @@ test('AI masking keeps contact details local and rejects missing or reordered to
   assert.equal(restore(masked), source)
   assert.equal(restore(masked.replace('[[2]]', '')), null)
   assert.equal(restore(masked.replace('[[2]]', '[[3]]')), null)
+})
+
+test('each voice remixes complete messages and stays stable between renders', () => {
+  for (const style of styles) {
+    for (const source of ['Do you want me to pick you up?', 'Do you want to hang out tonight?', 'What are you doing tonight?', 'Text me when you get home.']) {
+      const options = new Set(Array.from({ length: 8 }, (_, i) => translator(style, 4, i)(source)))
+      assert.ok(options.size >= 4, style.name + ' ' + source)
+      const render = translator(style, 4, 2)
+      assert.equal(render(source), render(source))
+    }
+  }
+})
+
+test('sentence rewrite handles questions, refusals and timing', () => {
+  const rewrite = translator(styles[0], 4)
+  assert.equal(rewrite('What are you doing tonight? Do you want to hang out?'), 'Wtf u gettin into tn? U tryna kick it or u bullshittin?')
+  assert.match(rewrite('I do not want to come over'), /don’t|ain’t|ion/)
+  assert.match(rewrite('Can you come over at 5:30?'), /5:30/)
+  assert.equal(rewrite('Text me when you get home'), 'Text my ass when u make it back 2 da crib')
+})
+
+test('rejects repeated AI candidates and changed placeholders', () => {
+  const candidates = ['Hey call me later [[1]]', 'Hit my line [[1]]', 'HIT my line! [[1]]', 'Ring me [[2]]', 'Can you call [[1]]', 'Buzz me [[1]]']
+  assert.deepEqual(alternatives('Call me later [[1]]', candidates, ['Buzz me [[1]]']), ['Hit my line [[1]]', 'Can you call [[1]]'])
 })

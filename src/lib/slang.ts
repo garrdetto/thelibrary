@@ -1,6 +1,19 @@
+export type Voice = {
+  plans: string[]
+  ride: string[]
+  invite: string[]
+  request: string[]
+  rejection: string[]
+  callback: string[]
+  want: string[]
+  address: string[]
+}
+
 export type Style = {
   name: string
   starts: string[]
+  voice?: Voice
+  variations?: Record<string, string[]>
   levels: Record<string, string>[]
 }
 
@@ -30,16 +43,27 @@ function spelling(word: string, style: string, strength: number) {
   return word
 }
 
-export function translator(style: Style, strength: number) {
+export function translator(style: Style, strength: number, variant = 0) {
   const phrases = new Map<string, string>()
-  for (const level of style.levels.slice(0, strength)) {
+  for (const level of style.levels) {
     for (const [key, value] of Object.entries(level)) {
       const phrase = normalize(key)
       phrases.set(phrase, value)
-      if (strength >= 3 && /(?:n't|'m|'re|'ll|'ve)\b/.test(phrase)) phrases.set(phrase.replaceAll("'", ''), value)
+      if (/(?:n't|'m|'re|'ll|'ve)\b/.test(phrase)) phrases.set(phrase.replaceAll("'", ''), value)
+    }
+  }
+  const varied = new Map<string, string[]>()
+  if (strength > 1 || variant) {
+    for (const [key, choices] of Object.entries(style.variations ?? {})) {
+      const phrase = normalize(key)
+      for (const entry of [phrase, phrase.replaceAll("'", '')]) {
+        varied.set(entry, choices)
+        phrases.set(entry, choices[0])
+      }
     }
   }
   const longest = Math.max(1, ...Array.from(phrases.keys(), key => key.split(' ').length))
+  let cursor = variant
   function rewrite(text: string) {
     const parts = text.split(/([\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*)/u)
     for (let i = 1; i < parts.length; i += 2) {
@@ -54,7 +78,9 @@ export function translator(style: Style, strength: number) {
         }
       }
       const source = parts.slice(i, end + 1).join('')
-      parts[i] = matchCase(source, result ?? spelling(source, style.name, strength))
+      const options = varied.get(normalize(source).replace(/[ \t]+/g, ' '))
+      if (options) result = options[cursor++ % options.length]
+      parts[i] = matchCase(source, result ?? spelling(source, style.name, 4))
       while (i < end) {
         parts[++i] = ''
         parts[++i] = ''
@@ -63,16 +89,74 @@ export function translator(style: Style, strength: number) {
     return parts.join('')
   }
 
+  function sentence(line: string, turn: number) {
+    const voice = style.voice
+    if (!voice || strength === 1 && !variant || !/[a-z]/i.test(line)) return rewrite(line)
+    const pick = (choices: string[]) => {
+      const size = choices.length / 4
+      const index = (strength - 1) * size + turn % size - Math.floor(turn / size) * size + choices.length * 4
+      return choices[index % choices.length]
+    }
+    const input = line.replace(/^(?:hey|hi|hello|yo)(?: +(?:man|bro|friend))?[, ]+/i, '').replace(/[’]/g, "'").replace(/[ \t]+/g, ' ')
+    const greeting = line.match(/^(?:hey|hi|hello|yo)(?: +(?:man|bro|friend))?[, ]+/i)?.[0]
+    const plan = /^(?:what are you doing|what are you up to|what do you have planned|what are your plans|wyd)(?: (tonight|today|tomorrow|later|right now|this weekend|this evening|after .+|on .+|at .+))?$/i.exec(input)
+    const ride = /^(?:do you want me to|should i|would you like me to|want me to|do you need me to) (?:come )?(?:pick you up|get you|give you a ride)(?: (.+))?$/i.exec(input)
+    const patterns: [keyof Voice, RegExp][] = [
+      ['rejection', /^i (?:do not|don'?t) (?:want to|wanna) (.+)$/i],
+      ['callback', /^(?:please )?(?:text me|message me|let me know) (?:when|once|as soon as) (.+)$/i],
+      ['invite', /^(?:do you want to|do you wanna|would you like to|wanna|do you feel like we should|should we|want to) (.+)$/i],
+      ['request', /^(?:could you|can you|would you|will you) (?:please )?(.+)$/i],
+      ['want', /^i (?:want to|wanna|would like to) (.+)$/i],
+    ]
+    let result = ''
+    if (plan || ride) {
+      const when = (plan || ride)?.[1]
+      const phrase = pick(plan ? voice.plans : voice.ride)
+      result = !when ? phrase : turn % 2 || / or (?:what|nah)$/.test(phrase) ? rewrite(when) + ', ' + phrase : phrase + ' ' + rewrite(when)
+    } else {
+      for (const [kind, pattern] of patterns) {
+        const match = pattern.exec(input)
+        if (!match) continue
+        result = pick(voice[kind]).replace('$', () => rewrite(match[1]))
+        break
+      }
+    }
+    if (!result && strength >= 2 && turn % 2 === 0) {
+      const conditional = /^(if|when|once|after|before) ([^,]+), (.+)$/i.exec(input)
+      if (conditional && !/\[\[/.test(input)) {
+        result = rewrite(conditional[3]) + ' ' + conditional[1].toLowerCase() + ' ' + rewrite(conditional[2])
+      }
+    }
+    const address = pick(voice.address)
+    if (!result) {
+      const changed = cursor
+      const base = rewrite(line)
+      if (cursor !== changed && (!turn || strength < 4)) return base
+      if (style.name === 'Chinese' && /^eggrolls?$/i.test(line)) return rewrite(line)
+      if (!turn && strength <= 2) return base
+      const body = greeting ? rewrite(input) : base
+      if (!body || !/\s/.test(body) && !turn) return base
+      return matchCase(line, turn % 2 ? address + ', ' + body : body + ', ' + address)
+    }
+    if (greeting) result = rewrite(greeting.trim().replace(/,$/, '')) + ', ' + result
+    if (turn >= 4 && turn % 3 === 1 && !greeting) result = turn % 2 ? address + ', ' + result : result + ', ' + address
+    return matchCase(line, result)
+  }
+
   return (message: string) => {
     if (!strength || !message.trim()) return message
-    const parts = message.split(protectedText)
-    const output = parts.map((part, index) => index % 2 ? part : rewrite(part)).join('')
-    const start = style.starts[strength - 1]
-    if (start && /[a-z]/i.test(parts[0]) && output === message
-      && !/^\s*(hey+|hello|hi|yo|ayo|howdy|ahoy|uh|well|my friend)\b/i.test(message)) {
-      return output.replace(/^(\s*)/, `$1${start}, `)
-    }
-    return output
+    cursor = variant
+    let index = 0
+    return message.split(/(\r?\n)/).map(lineText => {
+      if (!lineText.trim()) return lineText
+      const { masked, restore } = prepareRewrite(lineText)
+      const output = masked.replace(/[^.!?\r\n]+/g, chunk => {
+        const line = chunk.trim()
+        if (!line || !/[a-z]/i.test(line)) return chunk
+        return chunk.replace(line, () => sentence(line, variant + index++))
+      })
+      return restore(output) ?? lineText.split(protectedText).map((part, i) => i % 2 ? part : rewrite(part)).join('')
+    }).join('')
   }
 }
 

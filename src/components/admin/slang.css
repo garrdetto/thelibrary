@@ -73,3 +73,11 @@ body:has(.slang-page) .site-ribbon { display: none; }
   font-size: 14px;
 }
 .slang-live input { margin: 0; width: 21px; height: 21px; accent-color: var(--lib-accent); }
+.slang-actions { display: flex; gap: 3px; }
+.slang-actions button { padding: 0 10px; }
+.slang-actions button:not(:last-child) { color: var(--lib-text); background: transparent; padding: 0 5px; }
+.slang-actions button:disabled { opacity: .35; }
+@media (max-width: 369px) {
+  .slang-actions button span { display: none; }
+  .slang-actions button { padding: 0 7px; }
+}
