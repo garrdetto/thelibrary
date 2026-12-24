@@ -1,3 +1,5 @@
+import banks, { examples } from '../src/server/slang-library.ts'
+import { lookup } from '../src/lib/slang.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { prepareRewrite, translator } from '../src/lib/slang.ts'
@@ -75,4 +77,37 @@ test('sentence rewrite handles questions, refusals and timing', () => {
 test('rejects repeated AI candidates and changed placeholders', () => {
   const candidates = ['Hey call me later [[1]]', 'Hit my line [[1]]', 'HIT my line! [[1]]', 'Ring me [[2]]', 'Can you call [[1]]', 'Buzz me [[1]]']
   assert.deepEqual(alternatives('Call me later [[1]]', candidates, ['Buzz me [[1]]']), ['Hit my line [[1]]', 'Can you call [[1]]'])
+})
+
+test('library resolves four distinct choices for every frame and action in every voice', () => {
+  for (const [name, bank] of Object.entries(banks)) {
+    assert.ok(bank.actions.length >= 100)
+    for (const [sources, choices] of [...bank.frames, ...bank.replies]) {
+      assert.equal(new Set(choices).size, 4, name + sources[0])
+      assert.ok(choices.every(Boolean))
+    }
+    for (const [starts] of bank.frames) for (const [actions] of bank.actions) {
+      const source = starts[0] + ' ' + actions[0]
+      const results = new Set([0,1,2,3].map(i => lookup(bank, source, i, 4)))
+      assert.equal(results.size, 4, name + source)
+      assert.ok(!results.has(undefined))
+    }
+    assert.ok(!examples(name, 'do you want to get food at PRIVATE_TOKEN', 4).includes('PRIVATE_TOKEN'))
+  }
+})
+
+test('compound replies preserve time, refusal and opaque details', () => {
+  const render = translator(styles[0], 4)
+  const result = render("I'm broke, but I don't want to go home at 6:30.\n@Garrett")
+  assert.match(result, /broke as fuck, but I ain’t tryna head back to the crib at 6:30\.\n@Garrett/)
+  assert.equal(render('do u wanna get food'), render('do you want to grab a bite'))
+  assert.equal(lookup(banks.Ghetto, 'I cannot go home with Nina', 0, 4), undefined)
+})
+
+test('AI retrieves contiguous examples without reversing intent or leaking unmatched details', () => {
+  assert.deepEqual(JSON.parse(examples('Ghetto', 'I don’t want to go home until after the game', 4)), [
+    ["i don't want to go home", "hell nah, I ain’t bout to head back to the crib"],
+  ])
+  assert.equal(examples('Fruity', 'The game is at my house', 3), '[]')
+  assert.equal(JSON.parse(examples('Pro', 'Can u call me back at [[1]]?', 2))[0][0], 'can you call me back')
 })

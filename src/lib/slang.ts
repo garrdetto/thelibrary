@@ -12,6 +12,7 @@ export type Voice = {
 export type Style = {
   name: string
   starts: string[]
+  bank?: PhraseBank
   voice?: Voice
   variations?: Record<string, string[]>
   levels: Record<string, string>[]
@@ -24,6 +25,47 @@ function matchCase(source: string, result: string) {
   if (source.length > 1 && source === source.toUpperCase()) return result.toUpperCase()
   if (/^[A-Z]/.test(source)) return result.charAt(0).toUpperCase() + result.slice(1)
   return result
+}
+
+type Entry = [string[], string[]]
+export type PhraseBank = { actions: Entry[], frames: Entry[], replies: Entry[] }
+
+const keyFor = (line: string) => normalize(line).replaceAll("'", '').replace(/\bu\b/g, 'you').replace(/\br\b/g, 'are').replace(/\s+/g, ' ').trim()
+function compile(bank: PhraseBank) {
+  const index = (rows: Entry[]) => new Map(rows.flatMap(([keys, values]) => keys.map(key => [keyFor(key), values] as const)))
+  const frames = index(bank.frames)
+  return { frames, actions: index(bank.actions), replies: index(bank.replies), starts: Array.from(frames.keys()).sort((a,b) => b.length - a.length) }
+}
+const indexes = new WeakMap<PhraseBank, ReturnType<typeof compile>>()
+
+export function lookup(bank: PhraseBank, line: string, turn: number, strength: number) {
+  let table = indexes.get(bank)
+  if (!table) {
+    table = compile(bank)
+    indexes.set(bank, table)
+  }
+  const pick = (items: string[]) => items[(strength - 1 + turn) % items.length]
+  const time = line.match(/\s+(?:(?:later )?(?:tonight|today|tomorrow|this weekend|this evening|this afternoon|tomorrow morning|tomorrow night)|later|after work|right now|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)(?: at \[\[\d+\]\])?$|\s+at \[\[\d+\]\]$/i)?.[0] ?? ''
+  const key = keyFor(line.slice(0, line.length - time.length))
+  const reply = table.replies.get(key)
+  if (reply) return pick(reply) + time
+  const start = table.starts.find(prefix => key.startsWith(prefix + ' '))
+  if (!start) return
+  const action = table.actions.get(key.slice(start.length + 1))
+  if (!action) return
+  return pick(table.frames.get(start)!).replace('$', () => action[0] + time)
+}
+
+export function libraryLine(bank: PhraseBank, line: string, turn: number, strength: number) {
+  const greeting = line.match(/^(?:hey|hi|hello|yo)(?: +(?:man|bro|friend))?[, ]+/i)?.[0] ?? ''
+  const clauses = line.slice(greeting.length).split(/(,?\s+(?:and|but|so|because|then)\s+|,\s+)/i)
+  const parts: string[] = []
+  for (let i = 0; i < clauses.length; i += 2) {
+    const result = lookup(bank, clauses[i], turn + i / 2, strength)
+    if (!result) return
+    parts.push(result, clauses[i + 1] ?? '')
+  }
+  return matchCase(line, greeting + parts.join(''))
 }
 
 function spelling(word: string, style: string, strength: number) {
@@ -43,7 +85,7 @@ function spelling(word: string, style: string, strength: number) {
   return word
 }
 
-export function translator(style: Style, strength: number, variant = 0) {
+function dictionaries(style: Style, mixed: boolean) {
   const phrases = new Map<string, string>()
   for (const level of style.levels) {
     for (const [key, value] of Object.entries(level)) {
@@ -53,7 +95,7 @@ export function translator(style: Style, strength: number, variant = 0) {
     }
   }
   const varied = new Map<string, string[]>()
-  if (strength > 1 || variant) {
+  if (mixed) {
     for (const [key, choices] of Object.entries(style.variations ?? {})) {
       const phrase = normalize(key)
       for (const entry of [phrase, phrase.replaceAll("'", '')]) {
@@ -63,6 +105,16 @@ export function translator(style: Style, strength: number, variant = 0) {
     }
   }
   const longest = Math.max(1, ...Array.from(phrases.keys(), key => key.split(' ').length))
+  return { phrases, varied, longest }
+}
+
+const plain = new WeakMap<Style, ReturnType<typeof dictionaries>>()
+const mixed = new WeakMap<Style, ReturnType<typeof dictionaries>>()
+
+export function translator(style: Style, strength: number, variant = 0) {
+  const cache = strength > 1 || variant ? mixed : plain
+  if (!cache.has(style)) cache.set(style, dictionaries(style, cache === mixed))
+  const { phrases, varied, longest } = cache.get(style)!
   let cursor = variant
   function rewrite(text: string) {
     const parts = text.split(/([\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*)/u)
@@ -90,6 +142,8 @@ export function translator(style: Style, strength: number, variant = 0) {
   }
 
   function sentence(line: string, turn: number) {
+    const exact = style.bank && libraryLine(style.bank, line, turn, strength)
+    if (exact) return exact
     const voice = style.voice
     if (!voice || strength === 1 && !variant || !/[a-z]/i.test(line)) return rewrite(line)
     const pick = (choices: string[]) => {
