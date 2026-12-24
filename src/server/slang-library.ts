@@ -307,17 +307,30 @@ add("actions", "get out of here|leave here", ["get the hell up outta here", "lea
 
 export default banks
 
+const normalize = (line: string) => line.toLowerCase().replace(/['’]/g, '').replace(/\bu\b/g, 'you').replace(/\br\b/g, 'are').replace(/\s+/g, ' ').trim()
+
+function phrases(entries: PhraseBank['frames']) {
+  return entries.flatMap(([keys, values]) => keys.map(key => ({ key: normalize(key), source: keys[0], values })))
+    .sort((a, b) => b.key.length - a.key.length)
+}
+
 export function examples(name: string, message: string, strength: number) {
   const bank = banks[name]
-  const words = new Set(message.toLowerCase().match(/[a-z]+/g))
-  const best = (entries: PhraseBank['actions']) => entries.map(([keys, results]) => ({
-    source: keys[0], results,
-    score: Math.max(...keys.map(key => key.split(' ').reduce((sum, word) => sum + (words.has(word) ? word.length : 0), 0))),
-  })).sort((a,b) => b.score - a.score)
-  const action = best(bank.actions)[0]
-  const reply = best(bank.replies)[0]
-  const frames = best(bank.frames).filter(frame => frame.score && action.score).slice(0, 1)
-  const pairs = frames.map(({ source, results }) => [source + ' ' + action.source, results[strength - 1].replace('$', () => action.results[0])])
-  if (reply.score) pairs.push([reply.source, reply.results[strength - 1]])
-  return JSON.stringify(pairs)
+  const actions = phrases(bank.actions)
+  const frames = phrases(bank.frames)
+  const replies = phrases(bank.replies)
+  const pairs = new Map<string, string>()
+  for (const clause of normalize(message).split(/(?:[.!?,;]+|\b(?:and|but|so|then|because)\b)\s*/)) {
+    const input = clause.replace(/^(?:hey|hi|hello|yo) +/, '') + ' '
+    const reply = replies.find(row => input.startsWith(row.key + ' '))
+    if (reply) pairs.set(reply.source, reply.values[strength - 1])
+    const frame = frames.find(row => input.startsWith(row.key + ' '))
+    if (frame) {
+      const rest = input.slice(frame.key.length + 1)
+      const action = actions.find(row => rest.startsWith(row.key + ' '))
+      if (action) pairs.set(frame.source + ' ' + action.source, frame.values[strength - 1].replace('$', () => action.values[0]))
+    }
+    if (pairs.size >= 3) break
+  }
+  return JSON.stringify([...pairs])
 }

@@ -103,3 +103,11 @@ test('compound replies preserve time, refusal and opaque details', () => {
   assert.equal(render('do u wanna get food'), render('do you want to grab a bite'))
   assert.equal(lookup(banks.Ghetto, 'I cannot go home with Nina', 0, 4), undefined)
 })
+
+test('AI retrieves contiguous examples without reversing intent or leaking unmatched details', () => {
+  assert.deepEqual(JSON.parse(examples('Ghetto', 'I don’t want to go home until after the game', 4)), [
+    ["i don't want to go home", "hell nah, I ain’t bout to head back to the crib"],
+  ])
+  assert.equal(examples('Fruity', 'The game is at my house', 3), '[]')
+  assert.equal(JSON.parse(examples('Pro', 'Can u call me back at [[1]]?', 2))[0][0], 'can you call me back')
+})
