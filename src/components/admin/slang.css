@@ -64,3 +64,12 @@ body:has(.slang-page) .site-ribbon { display: none; }
   .slang-box { padding: 6px 12px; }
   .slang textarea { height: clamp(84px, 14svh, 128px); }
 }
+.slang .slang-live {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.slang-live input { margin: 0; width: 21px; height: 21px; accent-color: var(--lib-accent); }

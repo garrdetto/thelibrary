@@ -1,3 +1,4 @@
+import { maxPhrases } from './slang-max.js'
 import type { Style } from '../lib/slang.js'
 
 export const styles: Style[] = [
@@ -84,3 +85,5 @@ export const styles: Style[] = [
     ],
   },
 ]
+
+for (const style of styles) Object.assign(style.levels[3], maxPhrases[style.name])
