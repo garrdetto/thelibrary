@@ -57,3 +57,5 @@ The admin console, Meshy panel, image editor and clipart generator. Moved out of
   - Not supported: inserting charts, sheet protection, editing filters made in Excel by colour, date or condition, and recovering unsaved work after a crash (the page warns before leaving).
   - Tests: `scripts/excel/excel-features.test.ts` (with fixture `rules.xlsx`) and `excel-editor.test.ts` (editing engine) alongside `excel.test.ts`.
 - Layout width: the admin view's `workspace-content` also gets `admin-content` (`src/routes/index.tsx`), which drops the 1200px cap and side margins so the console fills the page width; `.admin-content .adm` removes its own 1320px cap and centring, so the category sidebar sits at the left edge of the content area.
+
+- Site → Tools → Slang translator (`#admin/slang`) lazy-loads `src/components/admin/SlangTranslator.tsx`. GET `/api/slang` requires an administrator and returns the preset dictionaries from `src/server/slang.ts`. The composer uses `src/lib/slang.ts` locally for four cumulative levels plus original text. Messages stay in component state and only the copy button writes the clipboard.

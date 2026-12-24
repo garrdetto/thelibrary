@@ -40,6 +40,7 @@ import { maplestreetSuggest } from './routes/maplestreet-suggest'
 import { meshy } from './routes/meshy'
 import { imageEditor } from './routes/image-editor'
 import { clipart } from './routes/clipart'
+import { slang } from './routes/slang.js'
 import { groupChat } from './routes/chat'
 import { moduleScores } from './routes/scores'
 import { moduleLayout } from './routes/module-layout'
@@ -106,6 +107,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/meshy': meshy,
   '/api/image-editor': imageEditor,
   '/api/clipart': clipart,
+  '/api/slang': slang,
   '/api/group-chat': groupChat,
   '/api/module-scores': moduleScores,
   '/api/module-layout': moduleLayout,
