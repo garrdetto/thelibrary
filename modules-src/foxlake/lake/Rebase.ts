@@ -56,5 +56,6 @@ export function rebaseDoc(doc: MapDoc, level: number): void {
   }
   for (const b of doc.bridges) b.y = r(b.y)
   for (const lot of doc.lots) lot.f = r(lot.f)
+  for (const run of doc.riverWalls?.runs ?? []) run.y = run.y.map((y) => y - level)
   doc.frame.base = Math.round((doc.frame.base + level) * 100) / 100
 }

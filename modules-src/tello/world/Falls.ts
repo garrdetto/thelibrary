@@ -40,7 +40,7 @@ export function buildFalls(root: TransformNode, mats: Mats, sink: StaticSink, la
   if (!land.doc.pois.some((p) => p.k === 'landmark' && /waterfall/i.test(p.n) && Math.hypot(p.x - 120.9, p.z - 34.9) < 8)) return null
   const chunks = new ChunkedBuilders(128)
   const M = {
-    granite: mats.textured('tello-granite', 'stucco', { vcolor: true, tile: 0.6 }),
+    granite: mats.textured('tello-granite', 'granite', { vcolor: true, tile: 0.6 }),
     wall: mats.textured('tello-stone', 'stone', { vcolor: true }),
     wood: mats.textured('tello-logs', 'planks', { vcolor: true }),
     shingles: mats.textured('roof-shingles', 'shingles', { vcolor: true }),

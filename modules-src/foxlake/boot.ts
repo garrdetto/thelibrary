@@ -235,7 +235,7 @@ async function boot(options: MontelloBoot): Promise<void> {
     else inviteRequested = true
   })
   setShadowProxies(shadows)
-  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: startLook, tailored: true, shadowMapSize: shadows ? FOX_LAKE_CASCADE_MAP : FOX_LAKE_SHADOW_MAP, shadows, cascadedShadows: shadows, reverseDepth: true })
+  const game = new Game(canvas, { terrain: new TelloTerrain(montello.land), extension: town, bowfishAnyHour: true, gearAtCabin: true, profile: 'foxlake', site: montello.site, ridesBought: true, jump: true, homeName: 'the outfitter', look: startLook, tailored: true, shadowMapSize: shadows ? FOX_LAKE_CASCADE_MAP : FOX_LAKE_SHADOW_MAP, shadows, cascadedShadows: shadows, reverseDepth: true, scanned: { picture: true, trees: true, detail: DETAIL[loadDetail()].scans } })
   window.__foxlake = { game, town }
   await game.start()
 }

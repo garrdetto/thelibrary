@@ -12,8 +12,10 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Color3 } from '@babylonjs/core/Maths/math.color'
+import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { EngineContext } from '../../rackreel/core/EngineSetup'
@@ -56,6 +58,9 @@ export class Water {
   readonly material: ShaderMaterial
   readonly meshes: Mesh[] = []
   private time = 0
+  private readonly sky: ShaderMaterial | null
+  private skyMap: BaseTexture | null = null
+  private readonly haze = new Color3()
 
   constructor(private readonly ctx: EngineContext, land: TelloLand) {
     const { scene } = ctx
@@ -63,13 +68,19 @@ export class Water {
     const depthMap = RawTexture.CreateRTexture(depthBytes(land), cells, cells, scene, false, false, Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE)
     depthMap.wrapU = Texture.WRAP_ADDRESSMODE
     depthMap.wrapV = Texture.WRAP_ADDRESSMODE
+    // The lake country's scanned sky (`GameOptions.scanned`) and the one shader branch that mirrors it.
+    const sky = scene.getMaterialByName('sky-mat')
+    this.sky = sky instanceof ShaderMaterial && sky.options.samplers.includes('skyMap') ? sky : null
+    const scanned = this.sky !== null
     const material = new ShaderMaterial('tello-water-mat', scene, 'rrWater', {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor'],
-      samplers: ['depthMap'],
+      uniforms: ['world', 'viewProjection', 'cameraPos', 'fogColor', 'fogDensity', 'time', 'worldSize', 'mapOrigin', 'sunDir', 'moonDir', 'night', 'glow', 'lampPos', 'lampDir', 'lampColor', ...(scanned ? ['pierFrame', 'pierHalf', 'hullCenter', 'hullYaw', 'hullVisible', 'hazeColor', 'mirrorOn'] : [])],
+      defines: scanned ? ['#define RR_LAKE'] : [],
+      samplers: ['depthMap', ...(scanned ? ['skyMap', 'mirrorMap'] : [])],
       needAlphaBlending: true,
       shaderLanguage: ctx.engine.isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
     })
+    this.material = material
     material.setTexture('depthMap', depthMap)
     material.setVector3('sunDir', ctx.sunDirection.scale(-1))
     material.setVector3('moonDir', ctx.sunDirection.clone())
@@ -84,9 +95,18 @@ export class Water {
     material.setFloat('fogDensity', FOG_DENSITY)
     material.setFloat('worldSize', land.size)
     material.setVector2('mapOrigin', new Vector2(land.offset.x + land.x0 + land.size / 2, land.offset.z + land.z0 + land.size / 2))
+    if (scanned) {
+      material.setVector4('pierFrame', new Vector4(0, -1e6, 0, 1))
+      material.setFloat('pierHalf', 0)
+      material.setVector3('hullCenter', new Vector3(0, 0, -1e6))
+      material.setFloat('hullYaw', 0)
+      material.setFloat('hullVisible', 0)
+      material.setFloat('mirrorOn', 0)
+      this.wearSky()
+    }
     material.alphaMode = Constants.ALPHA_COMBINE
     material.backFaceCulling = false
-    this.material = material
+    material.onBindObservable.add(() => material.getEffect()?.setFloat('fogDensity', scene.fogDensity))
     const n = land.side
     const water = land.grids.water
     for (let cj = 0; cj < cells; cj += WATER_CHUNK) {
@@ -132,6 +152,15 @@ export class Water {
     }
   }
 
+  /** The sky picture changes with the detail level: takes whichever the sky wears now. */
+  private wearSky(): void {
+    const map = this.sky?.getActiveTextures()[0]
+    if (!map || map === this.skyMap) return
+    this.skyMap = map
+    this.material.setTexture('skyMap', map)
+    this.material.setTexture('mirrorMap', map)
+  }
+
   /** Keeps the surface under the same sun, moon, fog and clock as everything else. */
   update(dt: number, lighting: Lighting): void {
     this.time += dt
@@ -142,7 +171,11 @@ export class Water {
     m.setFloat('night', s.night)
     m.setFloat('glow', s.glow)
     m.setColor3('fogColor', lighting.fogColor)
-    m.setFloat('fogDensity', this.ctx.scene.fogDensity)
+    if (this.sky) {
+      this.wearSky()
+      lighting.fogColor.toLinearSpaceToRef(this.haze)
+      m.setColor3('hazeColor', this.haze)
+    }
     m.setFloat('time', this.time)
     m.setVector3('cameraPos', this.ctx.camera.globalPosition)
   }

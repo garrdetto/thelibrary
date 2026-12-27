@@ -10,7 +10,7 @@ import type { TelloLand } from '../region'
 import type { StaticSink } from './Sink'
 
 const ORANGE = hexRGB(0xe0601e)
-const WHITE = hexRGB(0xf2f0ea)
+const WHITE = hexRGB(0xe2e0d9)
 /** How far inside the edge the barricade stands. */
 const SETBACK = 3
 const STRIPE = 0.6

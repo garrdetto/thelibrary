@@ -130,7 +130,7 @@ function diamond(decals: Decals, layer: PlaceLayer, sink: StaticSink, land: Tell
   const [mx, mz] = town(mound)
   const my = land.heightAt(mound[0], mound[1])
   layer.builder(mx, mz, layer.M.dirt, false).cylinder(mx, my - 0.04, mz, f.softball ? 2.4 : 2.75, f.softball ? 1.5 : 1.9, 0.3, 14, true, DIRT)
-  layer.lay('rubber', mx, mz, place(mx, my + 0.27, mz, 1, 1, 1, faceYaw(d[0], d[1])), { trim: hexRGB(0xf2f0ea) })
+  layer.lay('rubber', mx, mz, place(mx, my + 0.27, mz, 1, 1, 1, faceYaw(d[0], d[1])), { trim: hexRGB(0xe2e0d9) })
   for (const base of [f.first, f.second, f.third]) {
     const [bx, bz] = town(base)
     layer.lay('base', bx, bz, place(bx, land.heightAt(base[0], base[1]) + 0.04, bz, 1, 1, 1, -(heading + Math.PI / 4)), {})

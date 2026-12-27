@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import { filterGrid, isGzip, parseGrids, writeGrids, type MapDoc, type MapGrids } from '../../tello/data/MapData'
+import { riverWallDecks, riverWalls } from '../../tello/data/RiverWall'
+import { guardrailRuns } from '../../tello/data/RoadFixes'
 import { townProfiles } from '../../tello/data/Streets'
 import { packFoxLakeMap } from '../lake/MapPack'
 import { foxLakeLand } from '../lake/Land'
@@ -70,6 +72,22 @@ test('the packed map is the same land as the survey with its streets fixed and m
   }
   const profiles = (d: MapDoc) => JSON.stringify(d.roads.map((r) => townProfiles(d).get(r) ?? null))
   assert.equal(profiles(baked.doc), profiles(land.doc))
+})
+
+test("the packed map keeps Main Street's river wall, its level street and its guardrail", () => {
+  const wall = riverWalls(baked.doc)
+  assert.ok(wall.runs.length > 0 && wall.drop.size > 0, 'the wall survives packing')
+  assert.deepEqual(wall.runs, riverWalls(land.doc).runs)
+  assert.deepEqual([...wall.drop], [...riverWalls(land.doc).drop])
+  assert.deepEqual(riverWallDecks(baked.doc), riverWallDecks(land.doc))
+  assert.deepEqual(guardrailRuns(baked.doc, baked), guardrailRuns(land.doc, land))
+  for (const run of wall.runs) {
+    for (let k = 3; k < run.y.length - 3; k++) {
+      const at = (d: number) => baked.heightAt(run.pts[k * 2] + run.nx[k] * d, run.pts[k * 2 + 1] + run.nz[k] * d)
+      assert.ok(Math.abs(at(0.5) - run.y[k]) < 0.05, `street level at station ${k}`)
+      assert.ok(Math.abs(at(run.half) - at(0.5)) < 0.05, `level out to the wall at station ${k}`)
+    }
+  }
 })
 
 test('the lake gameplay and the start land in the same places on the packed map', () => {

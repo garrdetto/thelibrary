@@ -1,8 +1,8 @@
 /**
  * Corrections to the baked road network, made at load (renderer-free, so the tests read what the page does):
  *
- * - corners in a single OpenStreetMap way are rounded into smooth arcs, so a ribbon never folds on itself at a sharp
- *   bend and its lines run in curves (`roundCorners`);
+ * - corners in a single OpenStreetMap way are rounded into smooth arcs, driveways and gravel drives included, so a
+ *   ribbon never folds on itself at a sharp bend and its lines run in curves (`roundCorners`);
  * - every street and highway is bent away from the buildings its full width and a sidewalk would run into, smoothly,
  *   the way a real road is laid round a house on the corner (`bendAroundBuildings`);
  * - the pavement field is brought in line with the roads that moved (`repaveMoved`);
@@ -18,9 +18,11 @@ import { riverWalls } from './RiverWall'
 /** Downtown, where `Streets.ts` and the storefronts own the street lines, with a margin. */
 export const FROZEN = { x0: -57, x1: 312, z0: -147, z1: 57 }
 /** Highways ease their corners over a longer arc than streets. */
-const CORNER_RADIUS = { 0: 45, 1: 16 }
+const CORNER_RADIUS: Record<number, number> = { 0: 45, 1: 16, 2: 9, 3: 9 }
 /** A rounded corner never cuts more than this far in from its vertex. */
 const CORNER_CUT = 5
+/** Driveways and gravel drives are narrow, so their corners stay closer to where the map has them. */
+const LANE_CUT = 1.4
 /** Room kept between a road's edge and a wall: a sidewalk and a curb. */
 export const BUILDING_MARGIN = 1.6
 /** The most a road is bent from where the map has it. */
@@ -54,7 +56,7 @@ function nearBridge(doc: MapDoc, x: number, z: number): boolean {
 }
 
 /** Rounds the corners of a polyline into quadratic arcs; vertices `pinned` returns true for stay where they are. */
-export function roundCorners(p: number[], radius: number, pinned: (x: number, z: number, i: number) => boolean): number[] {
+export function roundCorners(p: number[], radius: number, pinned: (x: number, z: number, i: number) => boolean, most = CORNER_CUT): number[] {
   const n = p.length / 2
   if (n < 3) return p.slice()
   const out = [p[0], p[1]]
@@ -75,9 +77,9 @@ export function roundCorners(p: number[], radius: number, pinned: (x: number, z:
     const tan = Math.tan(turn / 2)
     let t = Math.min(radius * tan, lu * 0.48, lw * 0.48)
     const cut = 0.25 * t * Math.hypot(ux + wx, uz + wz)
-    if (cut > CORNER_CUT) t *= CORNER_CUT / cut
+    if (cut > most) t *= most / cut
     const ex = bx + ux * t, ez = bz + uz * t, fx = bx + wx * t, fz = bz + wz * t
-    const steps = Math.max(2, Math.ceil(t / 2.5))
+    const steps = Math.max(2, Math.ceil(t / 2), Math.ceil(turn / 0.1))
     for (let s = 0; s <= steps; s++) {
       const q = s / steps, a = (1 - q) * (1 - q), m = 2 * q * (1 - q), c = q * q
       out.push(a * ex + m * bx + c * fx, a * ez + m * bz + c * fz)
@@ -218,12 +220,12 @@ export function fixRoadLines(doc: MapDoc): BendReport {
     junctionPoints.push(r.p[0], r.p[1], r.p[r.p.length - 2], r.p[r.p.length - 1])
   }
   for (const road of doc.roads) {
-    if (!isStreetClass(road) || road.p.length < 4) continue
+    if (road.k > 3 || road.p.length < 4) continue
     const before = road.p.slice()
     const pinned = (x: number, z: number) => ends.has(key(x, z)) || isFrozen(x, z) || nearBridge(doc, x, z)
-    let pts = roundCorners(road.p, CORNER_RADIUS[road.k as 0 | 1], pinned)
+    let pts = roundCorners(road.p, CORNER_RADIUS[road.k], pinned, road.k <= 1 ? CORNER_CUT : LANE_CUT)
     if (pts.length !== road.p.length) report.smoothed++
-    const bent = bendRoad(road, pts, walls, doc, junctionPoints)
+    const bent = isStreetClass(road) ? bendRoad(road, pts, walls, doc, junctionPoints) : null
     if (bent) {
       pts = bent
       report.bent++
@@ -233,7 +235,134 @@ export function fixRoadLines(doc: MapDoc): BendReport {
       report.moved.push({ road, before })
     }
   }
+  easeJoints(doc, report)
   return report
+}
+
+/** A street eases into a joint over this many metres. */
+const JOINT_EASE = 14
+/** Joints that turn more than this (radians) are corners, not a street carrying on. */
+const JOINT_TURN = 0.6
+const JOINT_LEAST = 0.004
+/** Cosine of the narrowest fork that may still be eased. */
+const FORK = Math.cos((40 * Math.PI) / 180)
+
+interface JointArm { road: RoadData; i: number; step: 1 | -1; dx: number; dz: number }
+
+/**
+ * Makes each street run through its joints without a kink: where two pieces of a street meet, or a side street comes in at
+ * a bend, both sides are curved to leave the joint in one straight line. The joint itself stays where it was surveyed.
+ */
+function easeJoints(doc: MapDoc, report: BendReport): void {
+  const nodes = new Map<string, JointArm[]>()
+  for (const road of doc.roads) {
+    if (road.k > 1) continue
+    const p = road.p, n = p.length / 2
+    for (let i = 0; i < n; i++) {
+      const id = key(p[i * 2], p[i * 2 + 1])
+      let arms = nodes.get(id)
+      if (!arms) nodes.set(id, (arms = []))
+      for (const step of [1, -1] as const) {
+        const j = i + step
+        if (j < 0 || j >= n) continue
+        const dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], len = Math.hypot(dx, dz)
+        if (len > 0.05) arms.push({ road, i, step, dx: dx / len, dz: dz / len })
+      }
+    }
+  }
+  const eased = new Map<RoadData, JointArm[]>()
+  for (const arms of nodes.values()) {
+    if (arms.length < 2) continue
+    const { road, i } = arms[0]
+    const x = road.p[i * 2], z = road.p[i * 2 + 1]
+    if (arms.length === 2 && arms[1].road === road && arms[1].i === i) continue
+    if (isFrozen(x, z) || nearBridge(doc, x, z)) continue
+    const left = [...arms]
+    while (left.length > 1) {
+      let best: [JointArm, JointArm] | null = null, least = JOINT_TURN
+      for (let a = 0; a < left.length; a++) {
+        for (let b = a + 1; b < left.length; b++) {
+          const p = left[a], q = left[b]
+          if (p.road.k !== q.road.k) continue
+          const turn = Math.PI - Math.acos(Math.max(-1, Math.min(1, p.dx * q.dx + p.dz * q.dz))) + (p.road === q.road ? 0 : p.road.n === q.road.n ? 0.1 : 0.3)
+          if (turn < least) { least = turn; best = [p, q] }
+        }
+      }
+      if (!best) break
+      const [a, b] = best
+      const tx = b.dx - a.dx, tz = b.dz - a.dz, len = Math.hypot(tx, tz) || 1
+      // A road that forks off at a narrow angle keeps the bend: easing it would lay one road on the other.
+      const forked = arms.some((c) => c !== a && c !== b && Math.max(c.dx * a.dx + c.dz * a.dz, c.dx * b.dx + c.dz * b.dz) > FORK)
+      if (!forked && Math.abs(a.dx * b.dz - a.dz * b.dx) > JOINT_LEAST) {
+        for (const [arm, s] of [[a, -1], [b, 1]] as const) {
+          const list = eased.get(arm.road)
+          const joint = { ...arm, dx: (tx / len) * s, dz: (tz / len) * s }
+          if (list) list.push(joint)
+          else eased.set(arm.road, [joint])
+        }
+      }
+      left.splice(left.indexOf(a), 1)
+      left.splice(left.indexOf(b), 1)
+    }
+  }
+  for (const [road, joints] of eased) {
+    const before = road.p.slice()
+    road.p = bendIntoJoints(road.p, joints).map((v) => Math.round(v * 1000) / 1000)
+    if (!report.moved.some((m) => m.road === road)) report.moved.push({ road, before })
+  }
+}
+
+function bendIntoJoints(p: number[], joints: readonly JointArm[]): number[] {
+  const n = p.length / 2
+  const anchors = [...new Set([0, n - 1, ...joints.map((j) => j.i)])].sort((a, b) => a - b)
+  const out = [p[0], p[1]]
+  for (let a = 0; a + 1 < anchors.length; a++) {
+    const from = anchors[a], to = anchors[a + 1]
+    let piece = p.slice(from * 2, to * 2 + 2)
+    const reach = Math.min(JOINT_EASE, polylineLength(piece) * 0.48)
+    const start = joints.find((j) => j.i === from && j.step === 1), end = joints.find((j) => j.i === to && j.step === -1)
+    if (start) piece = curveFrom(piece, start, reach)
+    if (end) piece = reversed(curveFrom(reversed(piece), end, reach))
+    out.push(...piece.slice(2))
+  }
+  return out
+}
+
+/** The line with its first `reach` metres redrawn to leave its first point along the joint's direction and meet the rest smoothly. */
+function curveFrom(p: number[], joint: JointArm, reach: number): number[] {
+  let k = 0, along = 0
+  while (k + 3 < p.length) {
+    const len = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1])
+    if (along + len >= reach) break
+    along += len
+    k += 2
+  }
+  if (k + 3 >= p.length || reach < 1) return p
+  const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], len = Math.hypot(dx, dz) || 1
+  const t = (reach - along) / len
+  const qx = p[k] + dx * t, qz = p[k + 1] + dz * t
+  const span = Math.hypot(qx - p[0], qz - p[1])
+  const out = [p[0], p[1]]
+  const steps = Math.max(4, Math.ceil(reach / 1.5))
+  for (let s = 1; s <= steps; s++) {
+    const u = s / steps, u2 = u * u, u3 = u2 * u
+    const h0 = 2 * u3 - 3 * u2 + 1, h1 = u3 - 2 * u2 + u, h2 = -2 * u3 + 3 * u2, h3 = u3 - u2
+    out.push(h0 * p[0] + h1 * span * joint.dx + h2 * qx + h3 * span * (dx / len), h0 * p[1] + h1 * span * joint.dz + h2 * qz + h3 * span * (dz / len))
+  }
+  out.push(...p.slice(k + 2))
+  return out
+}
+
+function reversed(p: number[]): number[] {
+  const out: number[] = []
+  for (let k = p.length - 2; k >= 0; k -= 2) out.push(p[k], p[k + 1])
+  return out
+}
+
+function polylineLength(p: number[]): number {
+  let sum = 0
+  for (let k = 0; k + 3 < p.length; k += 2) sum += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1])
+  return sum
 }
 
 /** The road's points bent clear of walls, or null when it already clears them. */
@@ -248,12 +377,22 @@ function bendRoad(road: RoadData, source: number[], walls: WallIndex, doc: MapDo
     return !!hit && (hit.inside || hit.d < need)
   })
   if (!crowded) return null
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+  for (let k = 0; k < source.length; k += 2) {
+    x0 = Math.min(x0, source[k]); x1 = Math.max(x1, source[k])
+    z0 = Math.min(z0, source[k + 1]); z1 = Math.max(z1, source[k + 1])
+  }
+  const onRoad: number[] = []
+  for (let k = 0; k < junctionPoints.length; k += 2) {
+    const x = junctionPoints[k], z = junctionPoints[k + 1]
+    if (x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1 && onLine(source, x, z)) onRoad.push(x, z)
+  }
   const weight = pos.map(([x, z], i) => {
     if (isFrozen(x, z) || nearBridge(doc, x, z)) return 0
     let w = Math.min(1, Math.min(i, n - 1 - i) * SPACING / JUNCTION_EASE)
-    for (let k = 0; k < junctionPoints.length; k += 2) {
-      const d = Math.hypot(junctionPoints[k] - x, junctionPoints[k + 1] - z)
-      if (d < JUNCTION_EASE && d > 0.01 && onLine(source, junctionPoints[k], junctionPoints[k + 1])) w = Math.min(w, d / JUNCTION_EASE)
+    for (let k = 0; k < onRoad.length; k += 2) {
+      const d = Math.hypot(onRoad[k] - x, onRoad[k + 1] - z)
+      if (d < JUNCTION_EASE && d > 0.01) w = Math.min(w, d / JUNCTION_EASE)
       else if (d <= 0.01) w = 0
     }
     return w
@@ -310,7 +449,7 @@ function onLine(p: ArrayLike<number>, x: number, z: number): boolean {
 }
 
 class LineIndex {
-  private readonly cells = new Map<string, number[]>()
+  private readonly cells = new Map<number, number[]>()
 
   constructor(private readonly p: ArrayLike<number>) {
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -318,7 +457,7 @@ class LineIndex {
       const gz0 = Math.floor(Math.min(p[k + 1], p[k + 3]) / 16), gz1 = Math.floor(Math.max(p[k + 1], p[k + 3]) / 16)
       for (let gx = gx0; gx <= gx1; gx++) {
         for (let gz = gz0; gz <= gz1; gz++) {
-          const id = `${gx},${gz}`
+          const id = gx * 65536 + gz
           let list = this.cells.get(id)
           if (!list) this.cells.set(id, (list = []))
           list.push(k)
@@ -329,19 +468,22 @@ class LineIndex {
 
   /** Distance to the line, exact up to 16 m and 16 beyond. */
   distance(x: number, z: number): number {
-    let best = 16
+    let best = 256
     const gx = Math.floor(x / 16), gz = Math.floor(z / 16)
+    const p = this.p
     for (let a = gx - 1; a <= gx + 1; a++) {
       for (let b = gz - 1; b <= gz + 1; b++) {
-        for (const k of this.cells.get(`${a},${b}`) ?? []) {
-          const p = this.p
+        const list = this.cells.get(a * 65536 + b)
+        if (!list) continue
+        for (const k of list) {
           const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
-          best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t))
+          const ex = x - ax - dx * t, ez = z - az - dz * t
+          best = Math.min(best, ex * ex + ez * ez)
         }
       }
     }
-    return best
+    return Math.sqrt(best)
   }
 }
 

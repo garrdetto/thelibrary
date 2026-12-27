@@ -25,7 +25,7 @@ const HASH = 8
 interface Target { w: number; d: number; y: number }
 
 /** The sidewalks' sample points in `HASH` m squares: x, z and half width. */
-function walkIndex(doc: MapDoc): Map<string, number[]> {
+export function walkIndex(doc: MapDoc): Map<string, number[]> {
   const out = new Map<string, number[]>()
   for (const r of doc.roads) {
     if (r.k !== 4) continue
@@ -41,7 +41,7 @@ function walkIndex(doc: MapDoc): Map<string, number[]> {
 }
 
 /** How far each side's sidewalk reaches from the centre line at every station (0 where there's none). */
-function sidewalkReach(road: RoadData, pts: number[], walks: Map<string, number[]>): { left: Float32Array; right: Float32Array } {
+export function sidewalkReach(road: RoadData, pts: number[], walks: Map<string, number[]>): { left: Float32Array; right: Float32Array } {
   const n = pts.length / 2
   const left = new Float32Array(n), right = new Float32Array(n)
   const half = road.w / 2
@@ -133,7 +133,7 @@ export function levelStreets(doc: MapDoc, grids: MapGrids): number {
           if (w <= 0) continue
           const k = j * side + ii
           const was = targets.get(k)
-          if (!was || w > was.w || (w === was.w && d < was.d)) targets.set(k, { w, d, y: y[i] })
+          if (!was || w > was.w || (w === was.w && d < was.d)) targets.set(k, { w, d, y: y[i] + ((y[c] - y[a]) / len) * (px * tx + pz * tz) })
         }
       }
     }

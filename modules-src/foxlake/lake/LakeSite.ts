@@ -108,7 +108,7 @@ export function findLakeSite(land: TelloLand): LakeSite {
     spawn: scene(at(7)),
     spawnHeading: heading,
     boat: scene(boat),
-    boatHeading: heading + Math.PI / 2,
+    boatHeading: heading,
     utv: scene(utv),
     utvHeading: heading + Math.PI / 2,
     lake: { center: scene(centre), radius },

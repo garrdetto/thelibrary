@@ -207,13 +207,24 @@ neighbors, houses and the shops stay in the regular view.
 
 ## Detail levels (`core/Detail.ts`)
 
+Three levels: Standard (everyone's default), High and 4K. 4K draws 2160 lines on any screen (`core/Supersample.ts` lowers it only when frames stay slow) with 4096-pixel surfaces, and is only chosen by hand in the Esc menu. The picture shrinks when frames are slow, so `core/FullSize.ts` puts it back to full size once the town and its surfaces are up (`Resolution.restart`).
+
 Everyone loads on **Standard**: the frame is drawn at up to 1080 lines (High: 1440), town cells and woods are switched
 off past 700 m (High: 860 m), grass reaches 70 % as far as its usual 84 m (High: 140 %, about 118 m, with whole clumps drawn 60 % farther before
 they thin out, `GrassField.setFullness`), trees swap to their low models at 80 m and are gone at 520 m (High: 200 m
 and 820 m), High adds the sun shadows and sunlit look, there is no bloom, edges are smoothed by the
 FXAA blur filter (High: 4x multisampling, with FXAA off) and other people's clothes are painted at half size. The Esc menu's
-**High detail** switch changes it at once and the choice is kept on the device (`tl-lifesim-detail`; `?detail=high`
-or `?detail=standard` for one visit). The player's own character looks the same at both levels.
+detail choice changes it at once and the choice is kept on the device (`tl-lifesim-detail`; `?detail=standard`,
+`high` or `4k` for one visit). The player's own character looks the same at both levels.
+
+## Surfaces and light (`surfaces/`)
+
+- `PhotoSurfaces.ts` loads the CC0 scans Home Builder ships (`/modules/homebuilder/assets/`) at the detail level's size; `baked.json` lists the few it lacks. Materials draw with a scan's average colour until it arrives.
+- `SurfacePlugin.ts` puts scans on ground and pavement (standard materials), with wheel paths, cracks, oil, slab tones and chipped paint (`worn`). `PhotoWallPlugin.ts` puts them on walls and roofs (PBR).
+- `WindowGlass.ts` is every flat pane (`tello-window`, `t-window-lit`): a made-up room worked out per pixel behind the glass, and the sky and far side of the street reflected in it. Panes need UVs in metres: along the wall, and up from that storey's floor.
+- `ShaderWords.ts` (`glslOf`) turns WGSL with every type spelled out into GLSL, so a shader is written once. Don't name a variable with a GLSL reserved word (`half`, `input`); `tests/shader-words.test.ts` checks.
+- `SkyLight.ts` (`skyPolynomial`, `streetBounce`) and `Sunlight.ts` light PBR walls with the same sky and sun as the ground. `Haze.ts` mixes fog alike on every material.
+- Check changes in both WebGPU and WebGL2 (`?gpu=webgl`): they compile different code, and WebGL2 needs full depth offsets.
 
 ## Memory
 

@@ -13,11 +13,15 @@
  * - Every street with a sidewalk is level from side to side (`levelStreets` in `LevelStreets.ts`), and Main Street
  *   gets its concrete retaining wall where it runs beside the river (`fixRiverWalls` in `RiverWall.ts`).
  */
-import { COVER, type BridgeData, type BuildingData, type MapDoc, type MapGrids, type RoadData } from './MapData'
+import { COVER, treeUnits, type BridgeData, type BuildingData, type MapDoc, type MapGrids, type RoadData } from './MapData'
 import { BUILDING_HEIGHTS, CORNER_GARAGE, EXTRA_BUILDINGS, REMOVED_BUILDINGS } from './Downtown'
+import { paveFills } from '../world/JunctionShapes'
 import { pointInRing, resample } from '../world/Poly'
 import { fixRoadLines, repaveMoved } from './RoadFixes'
 import { addForecourts } from './Forecourts'
+import { gradeRoads } from './GradeRoads'
+import { easeBridges, seatDecks } from './BridgeApproaches'
+import { gradeLots } from './GradeLots'
 import { levelStreets } from './LevelStreets'
 import { fixRiverWalls } from './RiverWall'
 
@@ -414,8 +418,36 @@ export function fixStreets(doc: MapDoc, grids: MapGrids): void {
   addForecourts(doc, grids)
   repaveMoved(doc, grids, fixRoadLines(doc).moved)
   paveProfiles(doc, grids, townProfiles(doc))
+  paveFills(doc, grids)
+  clearTrunks(doc, grids)
+  gradeLots(doc, grids)
+  seatDecks(doc, grids)
+  const surveyed = grids.ground.slice()
+  gradeRoads(doc, grids, townProfiles(doc))
   levelStreets(doc, grids)
-  fixRiverWalls(doc, grids)
+  easeBridges(doc, grids, townProfiles(doc))
+  fixRiverWalls(doc, grids, surveyed)
+}
+
+/** Baked trees keep this far from pavement, metres. */
+const TRUNK_ROOM = 1
+
+/** Takes out the baked trees that a rounded corner, a smoothed bend or a driveway's flare now runs over. */
+export function clearTrunks(doc: MapDoc, grids: MapGrids): void {
+  const f = doc.frame, n = grids.fineSide, units = treeUnits(f)
+  const keep: number[] = []
+  for (let t = 0; t < grids.treeX.length; t++) {
+    const gx = Math.min(n - 1.0001, grids.treeX[t] / units / f.fine), gz = Math.min(n - 1.0001, grids.treeZ[t] / units / f.fine)
+    const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j
+    const g = grids.clear, k = j * n + i
+    const clear = ((g[k] * (1 - fx) + g[k + 1] * fx) * (1 - fz) + (g[k + n] * (1 - fx) + g[k + n + 1] * fx) * fz) / 4
+    if (clear >= TRUNK_ROOM) keep.push(t)
+  }
+  if (keep.length === grids.treeX.length) return
+  grids.treeX = Uint16Array.from(keep, (t) => grids.treeX[t])
+  grids.treeZ = Uint16Array.from(keep, (t) => grids.treeZ[t])
+  grids.treeS = Uint8Array.from(keep, (t) => grids.treeS[t])
+  grids.treeH = Uint8Array.from(keep, (t) => grids.treeH[t])
 }
 
 // ---------------------------------------------------------------- buildings

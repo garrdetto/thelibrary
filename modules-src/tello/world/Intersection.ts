@@ -1,7 +1,7 @@
 /**
  * The light where Main Street meets State Highway 23 (West Montello Street to the west, East Montello Street to the
- * east), from the owner's drive through it: the grass island between Main Street's two legs with its yellow curb and
- * keep-right sign, mast-arm signals on the north corners and a post-mounted signal between them, the route sign
+ * east), from the owner's drive through it: the keep-right sign on the grass island between Main Street's two legs
+ * (`Island.ts`), mast-arm signals on the north corners and a post-mounted signal between them, the route sign
  * assembly in front of the falls and the two-way arrow; the green guide sign on Main Street; the stone abutments the
  * Montello River runs between under the West Montello Street bridge; and the stone parapets
  * with iron railings on the West Montello Street bridge.
@@ -19,7 +19,6 @@ import { ABUTMENT, CHANNEL, mainIsland, offsetLine, signalPhase, type SignalGrou
 import type { TelloLand } from '../region'
 import { PARAPET_H, PARAPET_T } from './Roads'
 import type { StaticSink } from './Sink'
-import { triangulate } from './Poly'
 
 type Group = SignalGroup
 type Lamp = SignalLamp
@@ -62,8 +61,6 @@ export function buildIntersection(root: TransformNode, mats: Mats, sink: StaticS
     head: mats.plain('tello-signal-head', { color: 0x15171a, gloss: 0.25 }),
     plate: mats.plain('tello-signal-plate', { vcolor: true, gloss: 0.2 }),
     lens: mats.plain('tello-signal-lens', { vcolor: true, gloss: 0.6 }),
-    curb: mats.plain('tello-curb', { vcolor: true, gloss: 0.05 }),
-    grass: mats.plain('tello-island-grass', { color: 0x58733a, gloss: 0 }),
     stone: mats.textured('tello-stone', 'stone', { vcolor: true }),
     iron: mats.plain('tello-lamp-iron', { color: 0x1c1e22, gloss: 0.3 }),
     route: signMaterial(mats, 'tello-sign-route', routeAssembly()),
@@ -73,7 +70,6 @@ export function buildIntersection(root: TransformNode, mats: Mats, sink: StaticS
     guide: signMaterial(mats, 'tello-sign-guide', guideSign()),
   }
   const kit: Kit = { chunks, M, lit: new Map() }
-  island(kit, land)
   const h = (x: number, z: number) => land.heightAt(x, z)
   // The north-east mast arm reaches west over the highway: Main Street's lamps face south, the highway's face west.
   mastArm(kit, sink, 125.6, h(125.6, 28.7), 28.7, -1, 0, 9.2, [
@@ -124,38 +120,6 @@ function guideX(land: TelloLand, z: number): number {
   return 134
 }
 
-// ---------------------------------------------------------------- island
-
-function island(kit: Kit, land: TelloLand): void {
-  const ring = mainIsland()
-  const n = ring.length / 2
-  const top = 0.16
-  const grass = kit.chunks.get(ring[0], -ring[1], kit.M.grass)
-  const y = (x: number, z: number) => land.heightAt(x, z) + top
-  for (let k = 0, idx = triangulate(ring); k < idx.length; k += 3) {
-    const [a, b, c] = [idx[k], idx[k + 1], idx[k + 2]].map((i) => [ring[i * 2], y(ring[i * 2], ring[i * 2 + 1]), -ring[i * 2 + 1]])
-    // Wound so the face's normal points up.
-    const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
-    if (up >= 0) grass.face(a, b, c, c, [[0, 0], [1, 0], [1, 1], [1, 1]])
-    else grass.face(a, c, b, b, [[0, 0], [1, 0], [1, 1], [1, 1]])
-  }
-  // A yellow-painted curb all round, and a concrete nose.
-  const curb = kit.chunks.get(ring[0], -ring[1], kit.M.curb, { colors: true })
-  const yellow = hexRGB(0xd8b23a)
-  for (let k = 0; k < n; k++) {
-    const j = (k + 1) % n
-    const ax = ring[k * 2], az = ring[k * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1]
-    const len = Math.hypot(bx - ax, bz - az)
-    if (len < 0.05) continue
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2
-    const yaw = Math.atan2(-(bz - az), bx - ax)
-    // Map direction (dx, dz) in the town frame is (dx, -dz); orientedBox's local x maps to (cos yaw, -sin yaw).
-    curb.orientedBox(mx, land.heightAt(mx, mz) + top / 2 + 0.01, -mz, len / 2 + 0.1, top / 2 + 0.03, 0.12, -yaw, { color: yellow })
-  }
-  const nx = ring[0], nz = ring[1]
-  curb.cylinder(nx, land.heightAt(nx, nz), -nz, 0.5, 0.45, top + 0.02, 12, true, hexRGB(0xb9b4aa))
-}
-
 // ---------------------------------------------------------------- signals
 
 interface HeadSpec { at: number; face: [number, number]; group: Group; flat?: boolean }
@@ -202,7 +166,8 @@ function head(kit: Kit, x: number, y: number, mz: number, face: [number, number]
   const lens = kit.chunks.get(x, z, kit.M.lens, { colors: true, cast: false })
   for (const b of [body, plate, lens]) b.transform(frame)
   body.box(-W / 2, -H / 2, -0.3, W / 2, H / 2, 0)
-  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.34, W / 2 + 0.16, H / 2 + 0.16, -0.31, { color: hexRGB(0xe8c21a) })
+  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.34, W / 2 + 0.16, H / 2 + 0.16, -0.32, { color: hexRGB(0x101113) })
+  plate.box(-W / 2 - 0.16, -H / 2 - 0.16, -0.32, W / 2 + 0.16, H / 2 + 0.16, -0.31, { color: hexRGB(0xe8c21a) })
   plate.box(-W / 2 - 0.11, -H / 2 - 0.11, -0.31, W / 2 + 0.11, H / 2 + 0.11, -0.3, { color: hexRGB(0x101113) })
   for (let i = 0; i < sections; i++) {
     const [cx, cy] = at(i)

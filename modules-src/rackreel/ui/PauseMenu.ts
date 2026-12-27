@@ -65,6 +65,8 @@ export function saveGraphics(g: Graphics): void {
 export interface DetailSwitch {
   high(): boolean
   setHigh(on: boolean): void
+  /** A host with more than two levels: shown as a list instead of the switch. */
+  levels?: { names: Readonly<Record<string, string>>; current(): string; choose(level: string): void }
   /** One line under the switch saying what it changes. */
   note: string
 }
@@ -255,8 +257,20 @@ export class PauseMenu {
     const detail = hooks.detail
     if (detail) {
       if (locked) graphics.replaceChildren(h('h3', undefined, 'Graphics'))
-      const row = this.toggle('High detail', detail.high(), (on) => detail.setHigh(on))
-      graphics.append(row.row, h('p', 'panel-note', detail.note))
+      const { levels } = detail
+      if (levels) {
+        const list = h('select', 'rr-btn')
+        list.setAttribute('aria-label', 'Picture detail')
+        for (const [level, name] of Object.entries(levels.names)) {
+          const option = h('option', undefined, name)
+          option.value = level
+          list.append(option)
+        }
+        list.value = levels.current()
+        list.onchange = () => levels.choose(list.value)
+        graphics.append(list)
+      } else graphics.append(this.toggle('High detail', detail.high(), (on) => detail.setHigh(on)).row)
+      graphics.append(h('p', 'panel-note', detail.note))
     }
     card.append(head, keys, look, ...(locked && !detail ? [] : [graphics]), this.party, this.note, actions)
     this.root.append(card)

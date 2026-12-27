@@ -53,9 +53,15 @@ export function wallQuad(b: ReturnType<PlaceLayer['builder']>, w: Wall, t0: numb
   facing(b, [[p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]]], [e.nx, 0, e.nz], [[0, 0], [t1 - t0, 0], [t1 - t0, y1 - y0], [0, y1 - y0]], color)
 }
 
-export function wallBox(layer: PlaceLayer, w: Wall, t0: number, t1: number, y0: number, y1: number, out0: number, out1: number, color: RGB): void {
+/** A pane of glass, laid out in metres along the wall and up from the floor for the room seen through it (`WindowGlass.ts`). */
+export function wallPane(b: ReturnType<PlaceLayer['builder']>, w: Wall, t0: number, t1: number, y0: number, y1: number, out: number): void {
+  const p0 = at(w, t0, out), p1 = at(w, t1, out), v0 = y0 - w.floor, v1 = y1 - w.floor
+  facing(b, [[p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]]], [w.e.nx, 0, w.e.nz], [[t0, v0], [t1, v0], [t1, v1], [t0, v1]])
+}
+
+export function wallBox(layer: PlaceLayer, w: Wall, t0: number, t1: number, y0: number, y1: number, out0: number, out1: number, color: RGB, material = layer.M.paint): void {
   const [x, z] = at(w, (t0 + t1) / 2)
-  const b = layer.builder(x, z, layer.M.paint)
+  const b = layer.builder(x, z, material)
   const e = w.e
   const ax = (e.bx - e.ax) / e.len
   const az = (e.bz - e.az) / e.len
@@ -75,11 +81,11 @@ export function storeFront(layer: PlaceLayer, w: Wall, from: number, to: number,
   const d0 = Math.max(from, w.t - doorWidth / 2)
   const d1 = Math.min(to, w.t + doorWidth / 2)
   const span = (a: number, b: number) => {
-    if (b - a > 0.3) wallQuad(glass, w, a, b, y0, y1, 0.05)
+    if (b - a > 0.3) wallPane(glass, w, a, b, y0, y1, 0.05)
   }
   span(from, d0)
   span(d1, to)
-  wallQuad(glass, w, d0, d1, floor + 0.05, floor + 2.5, 0.05)
+  wallPane(glass, w, d0, d1, floor + 0.05, floor + 2.5, 0.05)
   const cols = Math.max(1, Math.round((to - from) / 1.5))
   for (let i = 0; i <= cols; i++) {
     const t = from + ((to - from) * i) / cols

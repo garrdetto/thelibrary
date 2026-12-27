@@ -10,10 +10,11 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { ChunkedBuilders, hexRGB } from '../../foxlake/fp/core/Geo'
+import { ChunkedBuilders, hexRGB, photoRGB } from '../../foxlake/fp/core/Geo'
 import type { Mats } from '../../foxlake/fp/core/Tex'
 import { MURAL } from '../data/Downtown'
 import type { TelloLand } from '../region'
+import { panel } from './FrontKit'
 import type { StaticSink } from './Sink'
 import { buildTownDetail } from './TownDetail'
 
@@ -88,7 +89,7 @@ function municipalBuilding(chunks: ChunkedBuilders, mats: Mats, sink: StaticSink
     }
     return bb
   }
-  const brick = hexRGB(0x8c5a3e), dark = hexRGB(0x6e452f), tan = hexRGB(0xb39a78), white = hexRGB(0xf2f1ec)
+  const brick = photoRGB(0xa06c4c), dark = photoRGB(0x86583e), tan = photoRGB(0xb39a78), white = hexRGB(0xf2f1ec)
   const br = get(M.brick), blk = get(M.block), t = get(M.paint), glass = get(M.lit, false)
   const x = (share: number) => share * L
   const fire0 = x(0.5)
@@ -98,22 +99,23 @@ function municipalBuilding(chunks: ChunkedBuilders, mats: Mats, sink: StaticSink
   t.box(-0.05, 4.0, -0.05, fire0, 4.12, 0.16, { color: hexRGB(0x7d7466) })
   // "MONTELLO MUNICIPAL BUILDING" on a raised panel, and "POLICE DEPT." on its own bay, both a little taller.
   const lr = { u0: 0, v0: 0, u1: 1, v1: 0.5 }
-  const pr = { u0: 0, v0: 0.5, u1: 1, v1: 1 }
-  const raised = (x0: number, x1: number, top: number, r: { u0: number; v0: number; u1: number; v1: number }) => {
+  const pr = { u0: 0, v0: 0.55, u1: 1, v1: 0.95 }
+  const raised = (x0: number, x1: number, top: number, r: { u0: number; v0: number; u1: number; v1: number }, low = top - 2.1, high = top - 0.35) => {
     br.box(x0, 0, 0, x1, top, 0.35, { color: dark })
     t.box(x0 - 0.06, top, -0.05, x1 + 0.06, top + 0.12, 0.42, { color: hexRGB(0x7d7466) })
-    get(M.letters).quad([[x0 + 0.25, top - 2.1, 0.36], [x1 - 0.25, top - 2.1, 0.36], [x1 - 0.25, top - 0.35, 0.36], [x0 + 0.25, top - 0.35, 0.36]], [0, 0, 1], [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]])
+    get(M.letters).quad([[x0 + 0.25, low, 0.36], [x1 - 0.25, low, 0.36], [x1 - 0.25, high, 0.36], [x0 + 0.25, high, 0.36]], [0, 0, 1], [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]])
   }
   raised(x(0.02), x(0.17), 4.7, lr)
-  raised(x(0.33), x(0.42), 4.7, pr)
+  // Its lettering stands clear of the porch roof under it.
+  raised(x(0.33), x(0.42), 5.0, pr, 3.3, 4.85)
   // Glass entry, windows, piers.
   const entry0 = x(0.19), entry1 = x(0.27)
-  glass.quad([[entry0, 0, 0.1], [entry1, 0, 0.1], [entry1, 2.9, 0.1], [entry0, 2.9, 0.1]], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]])
+  panel(glass, entry0, 0, entry1, 2.9, 0.1)
   for (let xx = entry0; xx <= entry1 + 0.01; xx += (entry1 - entry0) / 4) t.box(xx - 0.05, 0, 0.08, xx + 0.05, 2.9, 0.16, { color: white })
   t.box(entry0, 2.2, 0.08, entry1, 2.28, 0.16, { color: white })
   t.box(entry0 - 0.05, 2.85, 0.08, entry1 + 0.05, 2.95, 0.17, { color: white })
   for (const [w0, w1] of [[x(0.285), x(0.325)], [x(0.43), x(0.485)]]) {
-    glass.quad([[w0, 0.9, 0.1], [w1, 0.9, 0.1], [w1, 2.7, 0.1], [w0, 2.7, 0.1]], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]])
+    panel(glass, w0, 0.9, w1, 2.7, 0.1)
     t.box(w0 - 0.06, 0.8, 0.06, w1 + 0.06, 0.9, 0.2, { color: white })
     t.box((w0 + w1) / 2 - 0.03, 0.9, 0.08, (w0 + w1) / 2 + 0.03, 2.7, 0.14, { color: white })
   }
@@ -137,7 +139,7 @@ function municipalBuilding(chunks: ChunkedBuilders, mats: Mats, sink: StaticSink
     const cx = x(c)
     br.box(cx - doorW / 2 - 0.15, 0, 0.02, cx + doorW / 2 + 0.15, 4.2, 0.1, { color: brick })
     get(M.doors).quad([[cx - doorW / 2, 0, 0.12], [cx + doorW / 2, 0, 0.12], [cx + doorW / 2, doorH, 0.12], [cx - doorW / 2, doorH, 0.12]], [0, 0, 1], [[i / 3, 1], [(i + 1) / 3, 1], [(i + 1) / 3, 0], [i / 3, 0]])
-    glass.quad([[cx - 0.7, 4.75, 0.13], [cx + 0.7, 4.75, 0.13], [cx + 0.7, 5.15, 0.13], [cx - 0.7, 5.15, 0.13]], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]])
+    panel(glass, cx - 0.7, 4.75, cx + 0.7, 5.15, 0.13)
     for (const s2 of [-1, 1]) {
       const bx = cx + s2 * (doorW / 2 + 0.55)
       t.cylinder(bx, 0, 0.9, 0.12, 0.12, 1.1, 10, true, hexRGB(0xe6b521))
@@ -168,7 +170,7 @@ function hallLetters(): HTMLCanvasElement {
   c.height = 1024
   const g = c.getContext('2d')!
   for (const [y0, lines] of [[0, ['MONTELLO', 'MUNICIPAL', 'BUILDING']], [512, ['POLICE', 'DEPT.']]] as [number, string[]][]) {
-    g.fillStyle = '#6e452f'
+    g.fillStyle = '#7a4f38'
     g.fillRect(0, y0, 512, 512)
     g.fillStyle = '#f4f1ea'
     g.textAlign = 'center'

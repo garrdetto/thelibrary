@@ -12,6 +12,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { detailTexture } from '../../rackreel/world/World'
 import type { TelloLand } from '../region'
 import { triangulate } from './Poly'
+import { layerPull } from './Surfaces'
 import { batchOf, toMesh, type Batch } from './Roads'
 
 export type PaintKind = 'white' | 'yellow' | 'dirt' | 'clay' | 'track' | 'curb' | 'bright' | 'dark' | 'mow' | 'pad' | 'chalk' | 'court' | 'fairway' | 'fringe' | 'green' | 'tee' | 'sand'
@@ -187,6 +188,6 @@ function decalMaterial(scene: Scene, kind: PaintKind, concrete: Texture): Standa
   mat.specularColor = Color3.Black()
   mat.ambientColor = new Color3(0.35, 0.35, 0.35)
   mat.backFaceCulling = false
-  mat.zOffset = look.zOffset
+  mat.zOffset = layerPull(scene, look.zOffset)
   return mat
 }
