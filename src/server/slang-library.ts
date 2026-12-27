@@ -204,6 +204,62 @@ add("replies", "keep it a secret|don't tell anyone|do not tell anyone|dont tell 
   "please keep this private|please do not share this|please keep this confidential|I would appreciate your discretion"
 ])
 
+add("replies", "you left me on read|you left me on seen|you read my message but didn't reply|you saw my text and didn't respond|you read my text but didn't text back", [
+  "you saw my text and went quiet|you opened my shit and didn't hit me back|you read my damn message and I got crickets|you read my shit and ain't say a fuckin word back",
+  "you saw my message and didn't answer|you read my text, no reply o|as for my message, you read it and said nothing|see now, you opened my message and not one word came back",
+  "you saw my text and went silent, babe|darling, I got a read receipt instead of a reply|you opened my message and gave me absolutely nothing|diva, the only thing I got back from you was a read receipt",
+  "you read it and then, uh, nothing|wait, you saw my text but didn't answer|you did the reading part, just not the replying part|okay so you opened my message and the next part where you text back didn't happen",
+  "you wead my text and didn't answer|you saw my message but didn't wepwy|you opened my text and didn't text back|you wead my message and I got zewo wowds back",
+  "thou hast read my note without answering|thou sawest my message yet sent no reply|my words reached thine eyes, yet thou gavest no answer|thou didst read my letter and send no word in return",
+  "you saw my msg and went silent|you left me on read fr|you read my text and gave me zero response|the way you opened my text and gave me actual crickets",
+  "you saw my text but didn't answer|you read my message and didn't say a thing|you read my text and I ain't heard a peep back|you saw my message and didn't send back so much as a howdy",
+  "ye read me note and said nothing|ye saw me message but sent no reply|ye read me dispatch and sent no word back|ye opened me letter and gave me naught but silence",
+  "u saw my txt but didn't reply|u read my msg n said nth|u opened my txt, no reply|u left me on read",
+  "you read my message without replying|I haven't received a response since you read my message|you saw my text but didn't respond|you read my message, but I have yet to receive a response"
+])
+
+add("replies", "i'm not ignoring you|i am not ignoring you", [
+  "I ain't dodgin you|I ain't givin you the cold shoulder|I ain't blowin you off, for real|I ain't fuckin ignoring you",
+  "I'm not ignoring you o|it's not that I'm ignoring you|please, I'm not shutting you out|make no mistake, I am not ignoring you at all",
+  "I'm not brushing you off, babe|darling, you're not getting the cold shoulder from me|I promise I'm not giving you the silent treatment|sweetheart, I am absolutely not icing you out",
+  "I'm not, um, ignoring you|wait, no, I'm not tuning you out|ignoring you is not what I'm doing here|I know how this sounds but the ignoring thing isn't happening",
+  "I'm not ignowing you|I'm not bwushing you off|I'm weawwy not ignowing you|I'm not giving you da siwent tweatment",
+  "I am not ignoring thee|I do not disregard thee|I turn not away from thee|I assure thee, I heed thy words",
+  "not ignoring you btw|I'm not blanking you fr|I'm literally not ignoring u|just so we're clear I'm NOT icing you out",
+  "I ain't ignorin' you|I'm not givin' you the cold shoulder|I sure ain't brushin' you off|I ain't turnin' a deaf ear to you, honest",
+  "I'm not ignoring ye|I ain't brushing ye aside|I be paying heed to ye|on me honor, I ain't turning a deaf ear to ye",
+  "not ignoring u|im not tuning u out|not blanking u btw|im NOT ignoring u fr",
+  "I'm not disregarding you|I'm not dismissing what you're saying|please know that I'm not disregarding you|I want to be clear that I'm not ignoring you"
+])
+
+add("replies", "count me in|you can count me in|i'm in for that|i want to take part|sign me up for that", [
+  "I'm down for that|put me down, I'm in|hell yeah, I'm with that shit|fuck yeah, put my ass on that list",
+  "include me too|I'm joining in o|me too, I'm part of this one|as for me, I am in, no two ways about it",
+  "I'm in, babe|put my name down, gorgeous|darling, consider me officially in|add me to the list in glitter, I'm in",
+  "I'm in, uh, yeah|wait, include me too|that's a yes from me, in case I wasn't clear|put me on the list, the one for people doing it",
+  "count me in too|I'm in fow dat|put my name on da wist|I weawwy wanna be pawt of dat",
+  "include me as well|I shall join in|reckon me among the willing|pray add my name to the roll",
+  "I'm down fr|I'm so in|say less, I'm in|locked in, put me on the roster",
+  "I'm in on that|reckon you can put me down|you bet I'm in|go on and pencil me in, I'm all for it",
+  "sign me on|aye, I'm aboard|add me to the crew|aye aye, put me name on the muster roll",
+  "im in|include me pls|put me down|im down 4 that",
+  "please include me|I would like to participate|you can add me to the list|I confirm that I'll take part"
+])
+
+add("replies", "count me out|you can count me out|i'm sitting this one out|i'll sit this one out|i am sitting this one out", [
+  "I'm good on that|nah, leave me outta that|I ain't in on that shit|hell nah, leave my ass out of it",
+  "I'm not joining this time|leave me out of this one o|as for me, I'll pass on this one|this one, please don't include me at all",
+  "I'll pass, babe|darling, I'm sitting this one out|a gracious little no from me, gorgeous|diva, take my name right off that guest list",
+  "I'm out, um, this time|wait, no, I'm not joining|I mean I'm out, like, not joining|put me on the, uh, no list, I'm out",
+  "weave me out|I'm passing on dis one|I won't be taking pawt|pwease don't put my name on da wist",
+  "I shall not join|leave me out of this matter|I shall take no part in it|pray reckon me not among the company",
+  "I'm out on this one|gonna pass on that fr|respectfully I'm sitting this one out|that's a hard pass from me",
+  "I'll sit this one out|I reckon I'll pass|y'all go ahead without me|go on and leave me outta this one",
+  "I'll pass, mate|I won't be joining ye|leave me off the crew list|nay, keep me name off that muster roll",
+  "im out|ill pass|leave me out pls|not joining this 1",
+  "please exclude me|I won't be taking part|I'll decline this time|please leave me off the list for this one"
+])
+
 add("actions", "get food|grab food|get something to eat|grab something to eat|eat something|grab a bite|grab some food", ["grab some grub", "find something to eat", "grab a little bite", "do the food thing", "gwab a bite", "take a meal", "secure food", "grab some grub", "get some grub", "grab food", "get something to eat"])
 add("actions", "get drinks|grab drinks|go for drinks|go out for drinks|grab a drink|get a drink", ["link for drinks", "get a drink together", "do drinks", "get the drink things", "gwab dwinks", "take refreshment together", "do a drinks run", "grab a round", "raise a glass", "grab drinks", "meet for drinks"])
 add("actions", "go out", ["hit the town", "step out", "make an appearance", "go out, like outside", "go out", "venture out", "touch grass", "paint the town", "go ashore", "go out", "go out"])
@@ -320,9 +376,14 @@ export function examples(name: string, message: string, strength: number) {
   const frames = phrases(bank.frames)
   const replies = phrases(bank.replies)
   const pairs = new Map<string, string>()
-  for (const clause of normalize(message).split(/(?:[.!?,;]+|\b(?:and|but|so|then|because)\b)\s*/)) {
+  const clauses = normalize(message).split(/[.!?;]+\s*/).flatMap(sentence => {
+    const whole = sentence.replace(/^(?:hey|hi|hello|yo)[, ]+/, '').replace(/, (?=but |and )/g, ' ')
+    if (replies.some(row => row.key === whole)) return [whole]
+    return sentence.split(/(?:,+|\b(?:and|but|so|then|because)\b)\s*/)
+  })
+  for (const clause of clauses) {
     const input = clause.replace(/^(?:hey|hi|hello|yo) +/, '') + ' '
-    const reply = replies.find(row => input.startsWith(row.key + ' '))
+    const reply = replies.find(row => input.trimEnd() === row.key)
     if (reply) pairs.set(reply.source, reply.values[strength - 1])
     const frame = frames.find(row => input.startsWith(row.key + ' '))
     if (frame) {

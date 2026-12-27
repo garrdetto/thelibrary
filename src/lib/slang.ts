@@ -58,7 +58,12 @@ export function lookup(bank: PhraseBank, line: string, turn: number, strength: n
 
 export function libraryLine(bank: PhraseBank, line: string, turn: number, strength: number) {
   const greeting = line.match(/^(?:hey|hi|hello|yo)(?: +(?:man|bro|friend))?[, ]+/i)?.[0] ?? ''
-  const clauses = line.slice(greeting.length).split(/(,?\s+(?:and|but|so|because|then)\s+|,\s+)/i)
+  const body = line.slice(greeting.length)
+  if (/\b(?:and|but)\b/i.test(body)) {
+    const whole = lookup(bank, body.replace(/, (?=but |and )/gi, ' '), turn, strength)
+    if (whole) return matchCase(line, greeting + whole)
+  }
+  const clauses = body.split(/(,?\s+(?:and|but|so|because|then)\s+|,\s+)/i)
   const parts: string[] = []
   for (let i = 0; i < clauses.length; i += 2) {
     const result = lookup(bank, clauses[i], turn + i / 2, strength)
