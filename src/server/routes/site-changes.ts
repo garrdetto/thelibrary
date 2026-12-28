@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { Env } from '../env'
 import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../http'
 import { currentUser, safeEqual } from '../auth'
+import { siteChangePass } from '../site-change-token'
+import { connectCode } from './squad-studio'
 
 const DEFAULT_REPO = 'garrdetto/thelibrary'
 const WORKFLOW = 'site-change.yml'
@@ -10,8 +12,11 @@ const HISTORY_TURNS = 12
 const ORG_SPEND_TTL = 5 * 60 * 1000
 const DEFAULT_LAPTOP_LABEL = 'msi-laptop'
 const RUNNER_STATUS_TTL = 30 * 1000
+/** The owner's PC counts as connected when its bridge checked in this recently (it checks in every few seconds). */
+const PC_ONLINE_MS = 45 * 1000
 
-type Runner = 'github' | 'laptop'
+type Runner = 'github' | 'laptop' | 'pc'
+type PcState = { host: string; signedIn: boolean }
 type Account = 'main' | 'second'
 type AccountStatus = 'connected' | 'missing' | 'unknown'
 const ACCOUNT_SECRET: Record<Account, string> = { main: 'CLAUDE_CODE_OAUTH_TOKEN', second: 'CLAUDE_CODE_OAUTH_TOKEN_2' }
@@ -55,12 +60,13 @@ const shape = (row: Row) => ({
   commit: row.commit_sha,
   prUrl: row.pr_url,
   runUrl: row.run_url,
-  runner: row.runner === 'laptop' ? 'laptop' : 'github',
+  runner: row.runner === 'laptop' || row.runner === 'pc' ? row.runner : 'github',
   account: row.account === 'second' ? 'second' : 'main',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
 
+const codePattern = /^[A-Z2-7]{16}$/
 const adminInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('send'), thread: z.string().uuid().optional(), text: z.string().trim().min(1).max(8000), autoMerge: z.boolean(), runner: z.enum(['github', 'laptop']).optional(), account: z.enum(['main', 'second']).optional() }).strict(),
   z.object({ action: z.literal('revert'), id: z.string().uuid() }).strict(),
@@ -70,6 +76,8 @@ const adminInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set-account'), account: z.enum(['main', 'second']) }).strict(),
   z.object({ action: z.literal('name-account'), account: z.enum(['main', 'second']), name: accountName }).strict(),
   z.object({ action: z.literal('set-balance'), dollars: z.number().min(0).max(1000000) }).strict(),
+  z.object({ action: z.literal('connect-pc'), code: z.string().max(60).transform(value => value.toUpperCase().replace(/[^A-Z2-7]/g, '')) }).strict(),
+  z.object({ action: z.literal('disconnect-pc') }).strict(),
   z.object({ action: z.literal('delete-thread'), thread: z.string().uuid() }).strict(),
 ])
 
@@ -89,9 +97,16 @@ const reportInput = z.object({
   runUrl: z.string().url().max(300).nullish().catch(null),
 })
 
-let tablesReady = false
+const syncInput = z.object({
+  host: z.string().trim().max(80),
+  signedIn: z.boolean(),
+  /** The request the PC is working on right now. */
+  job: z.string().uuid().nullable(),
+}).strict()
+
+const tablesReady = new WeakSet<object>()
 async function ensureTables(env: Env) {
-  if (tablesReady) return
+  if (tablesReady.has(env.DB)) return
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_changes (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'change', request TEXT NOT NULL, target TEXT,
       auto_merge INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, progress TEXT, reply TEXT, cost_usd REAL, billing TEXT, commit_sha TEXT, pr_url TEXT, run_url TEXT,
@@ -106,7 +121,7 @@ async function ensureTables(env: Env) {
     try { await env.DB.prepare(`ALTER TABLE site_changes ADD COLUMN ${name} TEXT`).run() }
     catch (error) { if (!String(error).includes('duplicate column')) throw error }
   }
-  tablesReady = true
+  tablesReady.add(env.DB)
 }
 
 async function getSetting(env: Env, key: string) {
@@ -123,6 +138,46 @@ function bearerMatches(request: Request, env: Env) {
   const secret = env.SITE_CHANGES_SECRET
   const supplied = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/)?.[1]
   return Boolean(secret && supplied && safeEqual(supplied, secret))
+}
+
+// The bridge on the owner's PC (scripts/site-changes/bridge.mjs) proves itself with its own
+// private key. The site only keeps the short code the owner pasted for it.
+async function pcMatches(request: Request, env: Env) {
+  const key = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '')
+  if (key.length < 40 || key.length > 200) return false
+  const code = await getSetting(env, 'pc-code')
+  return Boolean(code && safeEqual(await connectCode(key), code))
+}
+
+async function pcOverview(env: Env) {
+  const [code, pc] = await Promise.all([
+    getSetting(env, 'pc-code'),
+    env.DB.prepare("SELECT value, updated_at FROM site_change_settings WHERE key = 'pc'").first<{ value: string; updated_at: number }>(),
+  ])
+  const state = parseStored<PcState | null>(pc?.value, null)
+  const online = Boolean(code && pc && Date.now() - pc.updated_at < PC_ONLINE_MS)
+  return { connected: Boolean(code), online, signedIn: online && Boolean(state?.signedIn), host: state?.host ?? null, checkedInAt: pc?.updated_at ?? null }
+}
+
+/** Closes requests the PC will not finish, so their conversations don't wait forever. */
+async function dropPcJobs(env: Env, statuses: string[], why: string) {
+  const rows = await env.DB.prepare(`SELECT * FROM site_changes WHERE runner = 'pc' AND status IN (${statuses.map(() => '?').join(',')})`).bind(...statuses).all<Row>()
+  for (const row of rows.results) await settle(env, row, row.pr_url ? 'review' : 'failed', row.pr_url ? `${why} Open the pull request to see whether it merged.` : `${why} Nothing was published. Press Try again to run it.`)
+}
+
+async function pcSync(request: Request, env: Env) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
+  if (!await pcMatches(request, env)) return json({ error: 'This PC is not connected.' }, 401)
+  const input = syncInput.parse(await readJson(request, 4096))
+  await setSetting(env, 'pc', JSON.stringify({ host: input.host, signedIn: input.signedIn } satisfies PcState))
+  if (input.job) {
+    await env.DB.prepare("UPDATE site_changes SET status = 'running', progress = 'Getting the latest code', updated_at = ? WHERE id = ? AND runner = 'pc' AND status = 'queued'").bind(Date.now(), input.job).run()
+    const row = await env.DB.prepare("SELECT status FROM site_changes WHERE id = ? AND runner = 'pc'").bind(input.job).first<{ status: string }>()
+    return json({ job: null, stop: !row || row.status === 'failed' })
+  }
+  await dropPcJobs(env, ['running'], 'Your PC stopped before finishing this request.')
+  const waiting = input.signedIn ? await env.DB.prepare("SELECT id FROM site_changes WHERE runner = 'pc' AND status = 'queued' ORDER BY created_at LIMIT 1").first<{ id: string }>() : null
+  return json({ job: waiting?.id ?? null, stop: false })
 }
 
 function monthStart(now = new Date()) {
@@ -284,8 +339,16 @@ async function laptopStatus(env: Env): Promise<LaptopStatus> {
 
 // Picks where a job runs. A laptop that GitHub reports offline (or that was
 // never set up) falls back to GitHub's own machines so the request still runs.
-async function chooseRunner(env: Env, wanted: Runner) {
+// Once the owner's PC is connected with its code, it takes the laptop runner's place.
+// Requests there can run any command, so only the owner's own reach it.
+async function chooseRunner(env: Env, wanted: Runner, owner: boolean) {
   if (wanted === 'github') return { runner: 'github' as Runner, notice: null }
+  const pc = await pcOverview(env)
+  if (pc.connected) {
+    if (!owner) return { runner: 'github' as Runner, notice: 'Only the site owner can run requests on the connected PC, so this one is running on GitHub instead.' }
+    if (pc.online && pc.signedIn) return { runner: 'pc' as Runner, notice: null }
+    return { runner: 'github' as Runner, notice: `${pc.online ? 'Claude Code is not signed in on your PC' : 'Your PC is not connected right now'}, so this request is running on GitHub instead.` }
+  }
   const status = await laptopStatus(env)
   if (status === 'offline') return { runner: 'github' as Runner, notice: 'Your laptop is offline, so this request is running on GitHub instead.' }
   if (status === 'missing') return { runner: 'github' as Runner, notice: `No laptop runner labelled "${laptopLabel(env)}" is set up yet, so this request is running on GitHub instead.` }
@@ -321,14 +384,14 @@ async function dispatch(request: Request, env: Env, id: string, runner: Runner, 
   }
 }
 
-async function queue(request: Request, env: Env, row: Pick<Row, 'thread_id' | 'mode' | 'request' | 'target' | 'auto_merge'>, wanted?: Runner, wantedAccount?: Account) {
+async function queue(request: Request, env: Env, row: Pick<Row, 'thread_id' | 'mode' | 'request' | 'target' | 'auto_merge'>, owner: boolean, wanted?: Runner, wantedAccount?: Account) {
   const id = crypto.randomUUID()
   const now = Date.now()
-  const { runner, notice } = await chooseRunner(env, wanted ?? await savedRunner(env))
-  const account = wantedAccount ?? await savedAccount(env)
+  const { runner, notice } = await chooseRunner(env, wanted ?? await savedRunner(env), owner)
+  const account = runner === 'pc' ? 'main' : wantedAccount ?? await savedAccount(env)
   await env.DB.prepare('INSERT INTO site_changes (id, thread_id, mode, request, target, auto_merge, status, runner, account, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, row.thread_id, row.mode, row.request, row.target, row.auto_merge, 'queued', runner, account, now, now).run()
-  const problem = await dispatch(request, env, id, runner, account)
+  const problem = runner === 'pc' ? null : await dispatch(request, env, id, runner, account)
   if (problem) await env.DB.prepare('UPDATE site_changes SET status = ?, reply = ?, updated_at = ? WHERE id = ?').bind('failed', problem, Date.now(), id).run()
   const saved = await env.DB.prepare('SELECT * FROM site_changes WHERE id = ?').bind(id).first<Row>()
   return { message: saved ? shape(saved) : null, notice: problem ? null : notice }
@@ -401,6 +464,12 @@ async function reconcileRow(env: Env, row: Row) {
     }
   }
 
+  if (row.runner === 'pc') {
+    if (row.status === 'queued' && now - row.created_at > NEVER_STARTED_LAPTOP) await settle(env, row, 'failed', 'Your PC never picked this up, so nothing was published. Check that the bridge is running on it, then press Try again.')
+    else if (row.status === 'running' && now - row.updated_at > NO_UPDATE_LIMIT) await settle(env, row, 'failed', 'Your PC reported no progress for three hours, so this stopped waiting.')
+    return
+  }
+
   const run = await findRun(env, row)
   if (run && run.status === 'completed') {
     if (prNumber) {
@@ -447,9 +516,9 @@ async function threadBusy(env: Env, threadId: string) {
   return Boolean(active)
 }
 
-async function jobDetails(env: Env, id: string) {
+async function jobDetails(env: Env, id: string, pc: boolean) {
   const row = await env.DB.prepare('SELECT * FROM site_changes WHERE id = ?').bind(id).first<Row>()
-  if (!row) return json({ error: 'Job not found.' }, 404)
+  if (!row || pc && row.runner !== 'pc') return json({ error: 'Job not found.' }, 404)
   const earlier = await env.DB.prepare("SELECT * FROM site_changes WHERE thread_id = ? AND created_at < ? AND status != 'failed' ORDER BY created_at DESC LIMIT ?")
     .bind(row.thread_id, row.created_at, HISTORY_TURNS).all<Row>()
   return json({
@@ -458,14 +527,16 @@ async function jobDetails(env: Env, id: string) {
     request: row.request,
     target: row.target,
     autoMerge: row.auto_merge === 1,
+    ...(pc && env.SITE_CHANGES_SECRET ? { meshyToken: await siteChangePass(env.SITE_CHANGES_SECRET, row.id) } : {}),
     history: earlier.results.reverse().map(turn => ({ mode: turn.mode, request: turn.request, reply: (turn.reply ?? '').slice(0, 4000), status: turn.status, commit: turn.commit_sha })),
   })
 }
 
-async function report(env: Env, body: unknown) {
+async function report(env: Env, body: unknown, pc: boolean) {
   const input = reportInput.parse(body)
   const row = await env.DB.prepare('SELECT * FROM site_changes WHERE id = ?').bind(input.id).first<Row>()
-  if (!row) return json({ error: 'Job not found.' }, 404)
+  if (!row || pc && row.runner !== 'pc') return json({ error: 'Job not found.' }, 404)
+  if (row.runner === 'pc' && input.status === 'running' && !ACTIVE.includes(row.status)) return json({ ok: true })
   const fields: [string, unknown][] = [['status', input.status]]
   if (input.progress != null) fields.push(['progress', input.progress])
   if (input.reply != null) fields.push(['reply', input.reply])
@@ -496,13 +567,16 @@ export async function siteChanges(request: Request, env: Env) {
   await ensureTables(env)
   const url = new URL(request.url)
 
-  if (bearerMatches(request, env)) {
+  if (url.pathname === '/api/site-changes/sync') return pcSync(request, env)
+  const workflow = bearerMatches(request, env)
+  const pc = !workflow && await pcMatches(request, env)
+  if (workflow || pc) {
     if (request.method === 'GET') {
       const job = url.searchParams.get('job')
       if (!job || !z.string().uuid().safeParse(job).success) return json({ error: 'Job not found.' }, 404)
-      return jobDetails(env, job)
+      return jobDetails(env, job, pc)
     }
-    if (request.method === 'POST') return report(env, await readJson(request, 32768))
+    if (request.method === 'POST') return report(env, await readJson(request, 32768), pc)
     return json({ error: 'Method not allowed.' }, 405)
   }
 
@@ -518,7 +592,7 @@ export async function siteChanges(request: Request, env: Env) {
       return json({ messages: rows.results.map(shape) })
     }
     await reconcile(env)
-    return json({ configured: configuration(env), threads: await threads(env), credits: await credits(env), runner: await runnerOverview(env), account: await accountOverview(env) })
+    return json({ configured: configuration(env), threads: await threads(env), credits: await credits(env), runner: await runnerOverview(env), account: await accountOverview(env), pc: actor.isOwner ? await pcOverview(env) : null })
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   requireSameOrigin(request)
@@ -528,7 +602,7 @@ export async function siteChanges(request: Request, env: Env) {
     const threadId = input.thread ?? crypto.randomUUID()
     if (input.runner) await setSetting(env, 'runner', input.runner)
     if (input.account) await setSetting(env, 'account', input.account)
-    const queued = await queue(request, env, { thread_id: threadId, mode: 'change', request: input.text, target: null, auto_merge: input.autoMerge ? 1 : 0 }, input.runner, input.account)
+    const queued = await queue(request, env, { thread_id: threadId, mode: 'change', request: input.text, target: null, auto_merge: input.autoMerge ? 1 : 0 }, actor.isOwner, input.runner, input.account)
     return json({ thread: threadId, ...queued })
   }
   if (input.action === 'set-runner') {
@@ -549,6 +623,17 @@ export async function siteChanges(request: Request, env: Env) {
     await setSetting(env, 'balance', JSON.stringify({ cents: Math.round(input.dollars * 100), at: Date.now() }))
     return json({ credits: await credits(env) })
   }
+  if (input.action === 'connect-pc' || input.action === 'disconnect-pc') {
+    if (!actor.isOwner) throw new HttpError(403, 'Only the site owner can connect a PC.')
+    const code = input.action === 'connect-pc' ? input.code : null
+    if (code !== null && !codePattern.test(code)) throw new HttpError(400, 'That key does not look right. Copy all of it.')
+    if (code !== await getSetting(env, 'pc-code')) {
+      await env.DB.prepare("DELETE FROM site_change_settings WHERE key IN ('pc-code', 'pc')").run()
+      await dropPcJobs(env, ACTIVE, 'Your PC was disconnected before finishing this request.')
+    }
+    if (code) { await setSetting(env, 'pc-code', code); await setSetting(env, 'runner', 'laptop') }
+    return json({ pc: await pcOverview(env), runner: await runnerOverview(env) })
+  }
   if (input.action === 'delete-thread') {
     if (await threadBusy(env, input.thread)) throw new HttpError(409, 'Wait for Claude to finish before deleting this conversation.')
     await env.DB.prepare('DELETE FROM site_changes WHERE thread_id = ?').bind(input.thread).run()
@@ -561,16 +646,16 @@ export async function siteChanges(request: Request, env: Env) {
   if (input.action === 'stop') {
     if (!ACTIVE.includes(row.status)) throw new HttpError(400, 'That message has already finished.')
     await env.DB.prepare("UPDATE site_changes SET status = 'failed', progress = NULL, reply = ?, updated_at = ? WHERE id = ?")
-      .bind(row.runner === 'laptop'
+      .bind(row.runner === 'pc' ? 'Stopped. Your PC ends its work on this within a few seconds.' : row.runner === 'laptop'
         ? 'Stopped waiting. If your laptop is still working on it, cancel the run from the Actions tab on GitHub.'
         : 'Stopped waiting. If a workflow run is still going, cancel it from the Actions tab on GitHub.', Date.now(), row.id).run()
     return json({ ok: true })
   }
   if (input.action === 'retry') {
     if (row.status !== 'failed') throw new HttpError(400, 'Only failed messages can be retried.')
-    return json(await queue(request, env, { thread_id: row.thread_id, mode: row.mode, request: row.request, target: row.target, auto_merge: row.auto_merge }, undefined, row.account === 'second' ? 'second' : row.account === 'main' ? 'main' : undefined))
+    return json(await queue(request, env, { thread_id: row.thread_id, mode: row.mode, request: row.request, target: row.target, auto_merge: row.auto_merge }, actor.isOwner, undefined, row.account === 'second' ? 'second' : row.account === 'main' ? 'main' : undefined))
   }
   if (row.status !== 'merged' || !row.commit_sha) throw new HttpError(400, 'Only changes that went live can be undone.')
   const firstLine = row.request.split('\n')[0].slice(0, 160)
-  return json(await queue(request, env, { thread_id: row.thread_id, mode: 'revert', request: `Undo the change for: ${firstLine}`, target: row.commit_sha, auto_merge: 1 }))
+  return json(await queue(request, env, { thread_id: row.thread_id, mode: 'revert', request: `Undo the change for: ${firstLine}`, target: row.commit_sha, auto_merge: 1 }, actor.isOwner))
 }

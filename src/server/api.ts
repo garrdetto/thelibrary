@@ -69,6 +69,7 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/workspace-access': workspaceAccess,
   '/api/workspace-admin': workspaceAdmin,
   '/api/site-changes': siteChanges,
+  '/api/site-changes/sync': siteChanges,
   '/api/account-settings': accountSettings,
   '/api/pool-practice': poolPractice,
   '/api/pool-preferences': poolPreferences,
