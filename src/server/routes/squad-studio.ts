@@ -7,6 +7,7 @@ import { HttpError, json, parseStored, readJson, requireSameOrigin } from '../ht
 const PC_ONLINE_MS = 45_000
 const WAITING_MAX = 20
 const SCENE_MAX = 600_000
+const NAMED_CLIPS_MAX = 500
 
 type MessageRow = { id: number; from_pc: number; body: string; has_scene: number; created_at: number; delivered_at: number | null }
 type PcState = { host: string; listening: boolean }
@@ -18,6 +19,8 @@ const ownerInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('send'), text: z.string().trim().min(1, 'Write something first.').max(3_000, 'That is too long. Please shorten it.') }).strict(),
   z.object({ action: z.literal('connect'), code: z.string().max(60).transform(plainCode).refine(value => codePattern.test(value), 'That code does not look right. Copy all of it.') }).strict(),
   z.object({ action: z.literal('disconnect') }).strict(),
+  /** The owner's own name for a clip. An empty name brings back the one it came with. */
+  z.object({ action: z.literal('name-clip'), file: z.string().regex(/^[\w-][\w .-]{0,119}\.mp4$/i, 'That is not a clip.'), name: z.string().transform(value => value.replace(/\s+/g, ' ').trim()).refine(value => value.length <= 80, 'That name is too long. Use up to 80 letters.') }).strict(),
 ])
 
 const syncInput = z.object({
@@ -42,6 +45,8 @@ async function ensureTables(env: Env) {
 
 const readState = (env: Env, key: string) => env.DB.prepare('SELECT value, updated_at FROM squad_state WHERE key = ?').bind(key).first<{ value: string; updated_at: number }>()
 const writeState = (env: Env, key: string, value: string) => env.DB.prepare('INSERT INTO squad_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(key, value, Date.now())
+
+const clipNames = async (env: Env) => parseStored<Record<string, string>>((await readState(env, 'clip-names'))?.value, {})
 
 /** The short code a PC shows for its own private key: 80 bits of the key's hash, written in base 32. */
 export async function connectCode(key: string) {
@@ -92,6 +97,7 @@ export async function squadStudio(request: Request, env: Env) {
   if (!user.isOwner) throw new HttpError(403, 'Only the site owner can use this.')
 
   if (request.method === 'GET') {
+    if (url.searchParams.has('clips')) return json({ names: await clipNames(env) })
     const scene = Number(url.searchParams.get('scene'))
     if (scene) {
       const row = await env.DB.prepare('SELECT scene FROM squad_messages WHERE id = ? AND scene IS NOT NULL').bind(scene).first<{ scene: string }>()
@@ -108,6 +114,12 @@ export async function squadStudio(request: Request, env: Env) {
     await env.DB.batch([writeState(env, 'code', input.code), env.DB.prepare("DELETE FROM squad_state WHERE key = 'pc'")])
   } else if (input.action === 'disconnect') {
     await env.DB.prepare("DELETE FROM squad_state WHERE key IN ('code', 'pc')").run()
+  } else if (input.action === 'name-clip') {
+    const { [input.file]: _before, ...names } = await clipNames(env)
+    if (input.name) names[input.file] = input.name
+    if (Object.keys(names).length > NAMED_CLIPS_MAX) throw new HttpError(409, 'Too many clips have their own name.')
+    await writeState(env, 'clip-names', JSON.stringify(names)).run()
+    return json({ names })
   } else {
     const waiting = await env.DB.prepare('SELECT COUNT(*) AS n FROM squad_messages WHERE from_pc = 0 AND delivered_at IS NULL').first<{ n: number }>()
     if ((waiting?.n ?? 0) >= WAITING_MAX) throw new HttpError(429, 'Your PC has not collected your earlier messages yet. Start the bridge on it first.')

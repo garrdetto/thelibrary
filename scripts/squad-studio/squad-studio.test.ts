@@ -88,6 +88,25 @@ test('nobody but the owner can read, write or connect, also not from another sit
   assert.equal((await handleApi(request(API, { cookie: cookies.owner, body: { action: 'send', text: '   ' } }), env)).status, 400)
 })
 
+test('the owner names clips, and only the owner', async () => {
+  const { env, cookies } = await testEnv(), cookie = cookies.owner
+  const name = (file: string, value: string, as = cookie) => handleApi(request(API, { cookie: as, body: { action: 'name-clip', file, name: value } }), env)
+  const names = async () => (await (await handleApi(request(`${API}?clips`, { cookie }), env)).json() as { names: Record<string, string> }).names
+  assert.deepEqual(await names(), {})
+  assert.equal((await name('baseball.mp4', '  Play   ball!  ')).status, 200)
+  assert.equal((await name('tag-game.mp4', 'Tag <b>')).status, 200)
+  assert.deepEqual(await names(), { 'baseball.mp4': 'Play ball!', 'tag-game.mp4': 'Tag <b>' })
+  assert.equal((await name('baseball.mp4', '')).status, 200)
+  assert.deepEqual(await names(), { 'tag-game.mp4': 'Tag <b>' }, 'an empty name brings back the first one')
+  for (const [file, value] of [['../manifest', 'x'], ['a/b.mp4', 'x'], ['list.json', 'x'], ['baseball.mp4', 'x'.repeat(81)]]) assert.equal((await name(file, value)).status, 400)
+  for (const as of [cookies.admin, cookies.member]) {
+    assert.equal((await name('baseball.mp4', 'mine', as)).status, 403)
+    assert.equal((await handleApi(request(`${API}?clips`, { cookie: as }), env)).status, 403)
+  }
+  assert.equal((await handleApi(request(API, { cookie, origin: 'https://elsewhere.test', body: { action: 'name-clip', file: 'baseball.mp4', name: 'x' } }), env)).status, 403)
+  assert.deepEqual(await names(), { 'tag-game.mp4': 'Tag <b>' })
+})
+
 test('messages wait for a sleeping PC, but not without end', async () => {
   const { env, cookies } = await testEnv()
   const send = () => handleApi(request(API, { cookie: cookies.owner, body: { action: 'send', text: 'hi' } }), env)
