@@ -111,3 +111,33 @@ test('AI retrieves contiguous examples without reversing intent or leaking unmat
   assert.equal(examples('Fruity', 'The game is at my house', 3), '[]')
   assert.equal(JSON.parse(examples('Pro', 'Can u call me back at [[1]]?', 2))[0][0], 'can you call me back')
 })
+
+test('whole replies keep read receipts distinct from intent and preserve participation polarity', () => {
+  const messages = ['you left me on read', "i'm not ignoring you", 'count me in', 'count me out']
+  const authored = new Set<string>()
+  for (const [name, bank] of Object.entries(banks)) {
+    for (const source of messages) {
+      const [aliases, outputs] = bank.replies.find(([keys]) => keys.includes(source))!
+      for (const alias of aliases) {
+        for (let level = 1; level <= 4; level++) {
+          assert.equal(lookup(bank, alias, 0, level), outputs[level - 1])
+          assert.deepEqual(JSON.parse(examples(name, alias, level)), [[source, outputs[level - 1]]])
+        }
+      }
+      for (const value of outputs) {
+        const key = value.toLowerCase().replace(/[^a-z0-9]/g, '')
+        assert.ok(!authored.has(key), name + ' repeats ' + value)
+        authored.add(key)
+      }
+    }
+  }
+  for (const style of styles) {
+    const render = translator(style, 4)
+    assert.equal(render('You read my message, but didn’t reply.'), render('You left me on read.'))
+    assert.notEqual(render('Count me in'), render('Count me out'))
+    assert.match(render("I'm not ignoring you.\n@Alex"), /\n@Alex$/)
+  }
+  assert.equal(translator(styles[0], 4)('Count me out!'), 'Hell nah, leave my ass out of it!')
+  assert.equal(examples('Pro', 'Count me in seconds', 4), '[]')
+  assert.equal(lookup(banks.Pro, "don't count me out", 0, 4), undefined)
+})
