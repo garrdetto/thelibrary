@@ -8,6 +8,11 @@ const { JOB_ID = '', CALLBACK_URL = '', SITE_CHANGES_SECRET = '', RUN_URL = '', 
 const STATE = join(process.env.RUNNER_TEMP ?? '/tmp', 'site-change-state.json')
 const PROGRESS_EVERY = 8000
 const DEFAULT_MODEL = 'claude-opus-5-5'
+// Started by scripts/site-changes/bridge.mjs on the owner's Windows PC instead of by the workflow.
+const ON_PC = process.env.SITE_CHANGES_PC === '1'
+const PC_SYSTEM = `
+
+This run is on the administrator's own Windows PC, not in GitHub Actions, in a copy of the repository kept only for these requests. Work only inside this checkout: don't change, delete or read the administrator's other files, programs or settings. Commands run in Git Bash.`
 
 const SYSTEM = `You are Claude, working on "the library" website, whose repository is checked out in the current directory. The site's administrator is talking to you from the admin panel on the live site. Each message runs in a fresh GitHub Actions job; earlier turns of the conversation are included in the prompt.
 
@@ -111,7 +116,8 @@ async function fail(message, extra = {}) {
 }
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options })
+  // On Windows pnpm is a .cmd file, which only starts through a shell.
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, shell: process.platform === 'win32' && command === 'pnpm', ...options })
   return { ok: result.status === 0, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
 }
 
@@ -126,7 +132,7 @@ function tail(text, lines = 25) {
 }
 
 function describeTool(name, input = {}) {
-  const file = String(input.file_path ?? input.path ?? input.notebook_path ?? '').replace(`${process.cwd()}/`, '')
+  const file = String(input.file_path ?? input.path ?? input.notebook_path ?? '').replaceAll('\\', '/').replace(`${process.cwd().replaceAll('\\', '/')}/`, '')
   if (['Edit', 'MultiEdit', 'Write'].includes(name)) return `Editing ${file || 'files'}`
   if (name === 'Read') return `Reading ${file || 'files'}`
   if (name === 'Grep' || name === 'Glob') return 'Searching the code'
@@ -204,7 +210,7 @@ async function askClaude() {
   const env = { ...process.env }
   if (SITE_CHANGES_SECRET && CALLBACK_URL && JOB_ID) {
     env.SITE_URL = new URL(CALLBACK_URL).origin
-    env.SITE_MESHY_TOKEN = `sc.${JOB_ID}.${createHmac('sha256', SITE_CHANGES_SECRET).update(`meshy:${JOB_ID}`).digest('hex')}`
+    env.SITE_MESHY_TOKEN = job.meshyToken ?? `sc.${JOB_ID}.${createHmac('sha256', SITE_CHANGES_SECRET).update(`meshy:${JOB_ID}`).digest('hex')}`
   }
   for (const key of ['SITE_CHANGES_SECRET', 'GITHUB_TOKEN', 'CALLBACK_URL', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_2']) delete env[key]
   if (env.GH_TOKEN) {
@@ -216,11 +222,14 @@ async function askClaude() {
   }
   env.BASH_DEFAULT_TIMEOUT_MS ??= String(10 * 60 * 1000)
   env.BASH_MAX_TIMEOUT_MS ??= String(30 * 60 * 1000)
-  const args = ['-p', buildPrompt(job), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', TOOLS, '--append-system-prompt', SYSTEM, '--max-turns', '150']
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', TOOLS, '--append-system-prompt', ON_PC ? SYSTEM + PC_SYSTEM : SYSTEM, '--max-turns', '150']
   args.push('--model', process.env.SITE_CHANGES_MODEL?.trim() || DEFAULT_MODEL)
+  if (ON_PC) args.push('--setting-sources', 'project', '--strict-mcp-config', '--name', `Site change: ${job.request.split('\n')[0].slice(0, 60)}`)
 
   const result = await new Promise((resolve, reject) => {
-    const child = spawn('claude', args, { env, stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn('claude', args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
+    child.stdin.on('error', () => {})
+    child.stdin.end(buildPrompt(job))
     let buffer = ''
     let lastText = ''
     let progress = 'Reading the code'
@@ -262,6 +271,7 @@ async function askClaude() {
   saveState({ job, billing, startHead, reply, costUsd })
   if (!result.final || result.final.is_error || result.code !== 0) {
     const why = result.final?.subtype === 'error_max_turns' ? 'Claude ran out of steps before finishing.'
+      : ON_PC && !result.final ? 'Claude couldn\'t start on your PC. Run `claude auth login` there, then try again.'
       : localLogin && !result.final ? 'Claude couldn\'t start on your laptop. Open Ubuntu, run `claude`, sign in with /login, then try again.'
       : 'Claude stopped with an error.'
     await fail(`${why} Nothing was published.${reply ? `\n\n${reply}` : ''}`, { costUsd, billing })
@@ -417,7 +427,7 @@ async function mergeWhenGreen(prUrl) {
 async function reportFailure() {
   const state = loadState()
   if (state.reported) return
-  await report({ status: 'failed', reply: 'Something went wrong while running this request, and nothing was published. The run log on GitHub has the details.', costUsd: state.costUsd, billing: state.billing })
+  await report({ status: 'failed', reply: 'Something went wrong while running this request, and nothing was published. ' + (ON_PC ? 'The log on your PC (.site-changes/bridge.log in your user folder) has the details.' : 'The run log on GitHub has the details.'), costUsd: state.costUsd, billing: state.billing })
 }
 
 try {

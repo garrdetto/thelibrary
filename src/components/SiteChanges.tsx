@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { Check, ExternalLink, Laptop, Pencil, UserRound, LoaderCircle, Plus, RotateCcw, Send, Trash2, Undo2, Wallet } from 'lucide-react'
 import { Streamdown } from 'streamdown'
+import { PcBridgeCard, pcState, type PcInfo } from './admin/PcBridgeCard'
 import { TrackerHostCard } from './admin/TrackerHostCard'
 
 type Status = 'queued' | 'running' | 'merged' | 'review' | 'answered' | 'failed' | 'reverted'
@@ -20,7 +21,7 @@ type ChangeMessage = {
   commit: string | null
   prUrl: string | null
   runUrl: string | null
-  runner: 'github' | 'laptop'
+  runner: 'github' | 'laptop' | 'pc'
   account: AccountId
   createdAt: number
   updatedAt: number
@@ -42,11 +43,12 @@ type RunnerInfo = { choice: 'github' | 'laptop'; laptop: LaptopStatus; label: st
 type AccountId = 'main' | 'second'
 type AccountStatus = 'connected' | 'missing' | 'unknown'
 type AccountInfo = { choice: AccountId; names: Record<AccountId, string>; status: Record<AccountId, AccountStatus>; secrets: Record<AccountId, string> }
-type Overview = { configured: { github: boolean; secret: boolean; adminKey: boolean; repo: string }; threads: Thread[]; credits: Credits; runner?: RunnerInfo; account?: AccountInfo }
+type Overview = { configured: { github: boolean; secret: boolean; adminKey: boolean; repo: string }; threads: Thread[]; credits: Credits; runner?: RunnerInfo; account?: AccountInfo; pc?: PcInfo | null }
 type Queued = { message: ChangeMessage | null; notice?: string | null }
 
 const ACTIVE: Status[] = ['queued', 'running']
 const POLL_MS = 5000
+const PC_POLL_MS = 15_000
 const STALE_QUEUE_MS = 10 * 60 * 1000
 const statusLabels: Record<Status, string> = {
   queued: 'Waiting to start',
@@ -179,7 +181,9 @@ function MessageView({ message, accountName, busy, onAction }: { message: Change
     <div className={`change-bubble is-claude status-${message.status}`}>
       <span className="change-author">Claude <span className="change-status">{active && <LoaderCircle className="spin" size={12} aria-hidden="true"/>}{statusLabels[message.status]}</span></span>
       {active && <p className="change-progress" role="status">{message.status === 'queued'
-        ? message.runner === 'laptop'
+        ? message.runner === 'pc'
+          ? (stale ? "Your PC hasn't started this yet. It may be busy with an earlier request; otherwise check that it's awake and the bridge is running." : 'Waiting for your PC to pick it up…')
+          : message.runner === 'laptop'
           ? (stale ? "Your laptop hasn't picked this up yet. Check that it's awake and the runner is started, or stop waiting and try again with the laptop box unticked." : 'Waiting for your laptop to pick it up…')
           : (stale ? "This hasn't started yet. GitHub may be busy, or the workflow may be turned off — check the run log." : 'Waiting for GitHub to start…')
         : `${message.progress ?? 'Working'}…`}</p>}
@@ -187,7 +191,7 @@ function MessageView({ message, accountName, busy, onAction }: { message: Change
       <div className="change-meta">
         {message.costUsd !== null && <span>{message.billing === 'subscription' ? '≈' : ''}${message.costUsd.toFixed(2)}</span>}
         <span>{when(message.updatedAt)}</span>
-        <span>{message.runner === 'laptop' ? 'On your laptop' : 'On GitHub'}</span>
+        <span>{message.runner === 'pc' ? 'On your PC' : message.runner === 'laptop' ? 'On your laptop' : 'On GitHub'}</span>
         {accountName && <span>{accountName}</span>}
         {message.commit && message.status !== 'review' && <span>Commit {message.commit.slice(0, 7)}</span>}
         {message.prUrl && <a href={message.prUrl} target="_blank" rel="noopener">Review changes <ExternalLink size={12}/></a>}
@@ -196,7 +200,7 @@ function MessageView({ message, accountName, busy, onAction }: { message: Change
       {(message.status === 'merged' || message.status === 'failed' || active) && <div className="change-actions">
         {message.status === 'merged' && <button type="button" disabled={busy} onClick={() => onAction('revert', message)}><Undo2 size={14}/> Undo this change</button>}
         {message.status === 'failed' && <button type="button" disabled={busy} onClick={() => onAction('retry', message)}><RotateCcw size={14}/> Try again</button>}
-        {active && <button type="button" disabled={busy} onClick={() => onAction('stop', message)}>Stop waiting</button>}
+        {active && <button type="button" disabled={busy} onClick={() => onAction('stop', message)}>{message.runner === 'pc' ? 'Stop' : 'Stop waiting'}</button>}
       </div>}
     </div>
   </li>
@@ -268,6 +272,19 @@ export function SiteChanges() {
     loadOverview().catch(failure => setError(failure instanceof Error ? failure.message : 'Unable to load site changes.')).finally(() => setLoading(false))
   }, [loadOverview])
 
+  const watchPc = Boolean(overview?.pc?.connected)
+  useEffect(() => {
+    if (!watchPc) return
+    const timer = window.setInterval(() => { if (!document.hidden) void loadOverview().catch(() => {}) }, PC_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [watchPc, loadOverview])
+
+  async function savePc(body: { action: 'connect-pc'; code: string } | { action: 'disconnect-pc' }) {
+    const result = await api<{ pc: PcInfo; runner: RunnerInfo }>(body)
+    setOverview(current => current ? { ...current, pc: result.pc, runner: result.runner } : current)
+    if (body.action === 'connect-pc') setUseLaptop(true)
+  }
+
   const threadActive = messages.some(message => ACTIVE.includes(message.status))
   useEffect(() => {
     if (!threadId || !threadActive) return
@@ -324,11 +341,12 @@ export function SiteChanges() {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to delete that conversation.') }
   }
 
-  const ready = overview?.configured.github && overview.configured.secret
+  const pc = overview?.pc?.connected ? overview.pc : null
+  const ready = pc !== null || overview?.configured.github && overview.configured.secret
   return <section className="account-home site-changes">
     <span className="section-eyebrow">WORKSPACE ADMINISTRATION</span>
     <h1>Site changes</h1>
-    <p>Ask Claude to change the site, or ask questions about how it works. Each message runs on GitHub, or on your own laptop when <i>Run on my laptop</i> is ticked. Finished changes are built, checked and published to <code>main</code>, so they go live within a few minutes. Turn off auto-publish to review them as a pull request first. Pick which Claude account does the work under the message box.</p>
+    <p>Ask Claude to change the site, or ask questions about how it works. Each message runs on GitHub, or in a new Claude Code chat on your own computer when <i>Run on my {pc ? 'PC' : 'laptop'}</i> is ticked. Finished changes are built, checked and published to <code>main</code>, so they go live within a few minutes. Turn off auto-publish to review them as a pull request first. Pick which Claude account does the work under the message box.</p>
     {loading && <p role="status">Loading site changes…</p>}
     {error && <p role="alert" className="change-error">{error}</p>}
     {notice && <p role="status" className="change-notice">{notice}</p>}
@@ -341,6 +359,7 @@ export function SiteChanges() {
       </ul>
     </div>}
     <TrackerHostCard/>
+    {overview?.pc && <PcBridgeCard pc={overview.pc} onConnect={code => savePc({ action: 'connect-pc', code })} onDisconnect={() => savePc({ action: 'disconnect-pc' })}/>}
     {overview && <CreditsCard credits={overview.credits} configured={overview.configured} onSaved={credits => setOverview({ ...overview, credits })}/>}
     {overview && <div className="change-layout">
       <nav className="change-threads" aria-label="Conversations">
@@ -361,7 +380,7 @@ export function SiteChanges() {
           <p>Describe it the way you'd tell a developer. Claude reads the code, makes the edit, builds the site and replies here with what it did.</p>
           <div className="change-examples">{examples.map(example => <button key={example} type="button" onClick={() => { setText(example); composer.current?.focus() }}>{example}</button>)}</div>
         </div>}
-        <ol className="change-turns" aria-live="polite">{messages.map(message => <MessageView key={message.id} message={message} accountName={overview.account?.names[message.account]} busy={sending} onAction={(action, item) => void act(action, item)}/>)}</ol>
+        <ol className="change-turns" aria-live="polite">{messages.map(message => <MessageView key={message.id} message={message} accountName={message.runner === 'pc' ? undefined : overview.account?.names[message.account]} busy={sending} onAction={(action, item) => void act(action, item)}/>)}</ol>
         <div ref={bottom}/>
         <form className="change-composer" onSubmit={send}>
           <label className="visually-hidden" htmlFor="site-change-input">Message Claude</label>
@@ -370,13 +389,14 @@ export function SiteChanges() {
           <div className="change-composer-bar">
             <div className="change-toggles">
               <label className="change-toggle"><input type="checkbox" checked={autoMerge} onChange={event => setAutoMerge(event.target.checked)} disabled={!ready}/> Publish automatically when it builds</label>
-              <label className="change-toggle" title={overview.runner ? `Runner label: ${overview.runner.label}` : undefined}>
+              <label className="change-toggle" title={overview.runner && !pc ? `Runner label: ${overview.runner.label}` : undefined}>
                 <input type="checkbox" checked={useLaptop} onChange={event => void chooseLaptop(event.target.checked)} disabled={!ready}/>
-                <Laptop size={14} aria-hidden="true"/> Run on my laptop
-                {useLaptop && overview.runner && <span className={`change-laptop-status is-${overview.runner.laptop}`}>({laptopLabels[overview.runner.laptop]})</span>}
+                <Laptop size={14} aria-hidden="true"/> Run on my {pc ? 'PC' : 'laptop'}
+                {useLaptop && pc && <span className={`change-laptop-status is-${pc.signedIn ? 'online' : 'offline'}`}>({pcState(pc).label.toLowerCase()})</span>}
+                {useLaptop && !pc && overview.runner && <span className={`change-laptop-status is-${overview.runner.laptop}`}>({laptopLabels[overview.runner.laptop]})</span>}
               </label>
             </div>
-            {overview.account && <AccountPicker info={{ ...overview.account, choice: account }} repo={overview.configured.repo} disabled={!ready} onChoose={next => void chooseAccount(next)} onRename={renameAccount}/>}
+            {overview.account && !(useLaptop && pc?.signedIn) && <AccountPicker info={{ ...overview.account, choice: account }} repo={overview.configured.repo} disabled={!ready} onChoose={next => void chooseAccount(next)} onRename={renameAccount}/>}
             <button type="submit" disabled={!ready || sending || !text.trim()}>{sending ? <LoaderCircle className="spin" size={14}/> : <Send size={14}/>} Send</button>
           </div>
         </form>

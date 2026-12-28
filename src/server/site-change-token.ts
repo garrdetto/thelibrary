@@ -10,6 +10,9 @@ async function sign(secret: string, jobId: string) {
   return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** The Meshy pass itself, for a run that never holds SITE_CHANGES_SECRET (one on the owner's PC). */
+export const siteChangePass = async (secret: string, jobId: string) => `sc.${jobId}.${await sign(secret, jobId)}`
+
 /**
  * A site-change run's Meshy pass: `Bearer sc.<jobId>.<hex>`, where hex is HMAC-SHA256(SITE_CHANGES_SECRET, `meshy:<jobId>`).
  * `.github/site-changes/run.mjs` makes it before Claude starts (Claude never sees SITE_CHANGES_SECRET), and it is only honoured
