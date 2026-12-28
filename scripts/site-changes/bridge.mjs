@@ -1,6 +1,7 @@
 // Connects Admin → Site changes with Claude Code on the owner's PC.
 //
 //   node scripts/site-changes/bridge.mjs run    keep the connection open (leave it running)
+//   node scripts/site-changes/bridge.mjs login  sign Claude Code in on this PC (once)
 //   node scripts/site-changes/bridge.mjs code   show the key to paste on Site changes
 //
 // Each request opens a new Claude Code chat in its own copy of the repository and goes through the
@@ -161,7 +162,8 @@ async function main() {
   mkdirSync(HOME, { recursive: true })
   const key = loadKey(), code = connectCode(key).match(/.{4}/g).join('-')
   if (process.argv[2] === 'code') { console.log(code); return }
-  if (process.argv[2] !== 'run') { console.log('Use "run" to keep the connection open, or "code" to show the key for the site.'); process.exitCode = 1; return }
+  if (process.argv[2] === 'login') { spawn('claude', ['auth', 'login'], { env: childEnv(), stdio: 'inherit' }).on('close', status => { process.exitCode = status ?? 1 }); return }
+  if (process.argv[2] !== 'run') { console.log('Use "run" to keep the connection open, "code" to show the key for the site, or "login" to sign Claude Code in.'); process.exitCode = 1; return }
   await new Promise((resolve, reject) => {
     const lock = createServer()
     lock.once('error', () => reject(new Error('The bridge is already running.')))
@@ -182,7 +184,7 @@ async function main() {
       })
       if (response.status === 401) { tell(`Waiting to be connected. Paste this key on Admin → Site changes: ${code}`); return null }
       if (!response.ok) throw new Error(`the site answered ${response.status}`)
-      tell(ready ? 'Connected.' : 'Connected, but Claude Code is not signed in on this PC. Run "claude auth login" once.')
+      tell(ready ? 'Connected.' : 'Connected, but Claude Code is not signed in on this PC. Run this bridge with "login" instead of "run" once.')
       return response.json()
     },
   })

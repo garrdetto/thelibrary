@@ -7,7 +7,7 @@ export type PcInfo = { connected: boolean; online: boolean; signedIn: boolean; h
 export function pcState(pc: PcInfo) {
   if (!pc.connected) return { tone: 'warn', label: 'Not connected', hint: 'Start the bridge on your PC, then paste the key it shows. Each request then opens a new Claude Code chat on that PC.' }
   if (!pc.online) return { tone: 'warn', label: 'Not answering', hint: 'Start the bridge on your PC, or check that the PC is awake. Until then, requests run on GitHub.' }
-  if (!pc.signedIn) return { tone: 'warn', label: 'Claude Code is not signed in', hint: 'Run "claude auth login" on your PC once. Until then, requests run on GitHub.' }
+  if (!pc.signedIn) return { tone: 'warn', label: 'Claude Code is not signed in', hint: 'It needs its own sign-in on your PC, separate from the Claude app: run "node scripts/site-changes/bridge.mjs login" there in Projects\\thelibrary-site-changes. Until then, requests run on GitHub.' }
   return { tone: 'good', label: 'Connected', hint: 'Each request opens a new Claude Code chat on this PC, one at a time, and can run any command there. Only your own requests reach it.' }
 }
 
@@ -41,7 +41,7 @@ export function PcBridgeCard({ pc, onConnect, onDisconnect }: { pc: PcInfo; onCo
       {pc.connected && <button type="button" onClick={disconnect} disabled={saving}>Disconnect</button>}
     </div>
     {!pc.connected && <form className="change-credits-form" onSubmit={connect}>
-      <label>Key from your PC<input value={code} onChange={event => setCode(event.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={60} autoComplete="off" spellCheck={false}/></label>
+      <label>Key from your PC<span className="change-dollar"><input style={{ width: 230 }} value={code} onChange={event => setCode(event.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={60} autoComplete="off" spellCheck={false}/></span></label>
       <button type="submit" disabled={saving || !code.trim()}>{saving && <LoaderCircle className="spin" size={14} aria-hidden="true"/>} Connect</button>
     </form>}
     {error && <p role="alert" className="change-error">{error}</p>}

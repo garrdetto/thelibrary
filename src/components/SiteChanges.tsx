@@ -392,7 +392,7 @@ export function SiteChanges() {
               <label className="change-toggle" title={overview.runner && !pc ? `Runner label: ${overview.runner.label}` : undefined}>
                 <input type="checkbox" checked={useLaptop} onChange={event => void chooseLaptop(event.target.checked)} disabled={!ready}/>
                 <Laptop size={14} aria-hidden="true"/> Run on my {pc ? 'PC' : 'laptop'}
-                {useLaptop && pc && <span className={`change-laptop-status is-${pc.signedIn ? 'online' : 'offline'}`}>({pcState(pc).label.toLowerCase()})</span>}
+                {useLaptop && pc && <span className={`change-laptop-status is-${pc.signedIn ? 'online' : 'offline'}`}>({pcState(pc).label})</span>}
                 {useLaptop && !pc && overview.runner && <span className={`change-laptop-status is-${overview.runner.laptop}`}>({laptopLabels[overview.runner.laptop]})</span>}
               </label>
             </div>

@@ -271,7 +271,7 @@ async function askClaude() {
   saveState({ job, billing, startHead, reply, costUsd })
   if (!result.final || result.final.is_error || result.code !== 0) {
     const why = result.final?.subtype === 'error_max_turns' ? 'Claude ran out of steps before finishing.'
-      : ON_PC && !result.final ? 'Claude couldn\'t start on your PC. Run `claude auth login` there, then try again.'
+      : ON_PC && !result.final ? 'Claude couldn\'t start on your PC. Run `node scripts/site-changes/bridge.mjs login` there, then try again.'
       : localLogin && !result.final ? 'Claude couldn\'t start on your laptop. Open Ubuntu, run `claude`, sign in with /login, then try again.'
       : 'Claude stopped with an error.'
     await fail(`${why} Nothing was published.${reply ? `\n\n${reply}` : ''}`, { costUsd, billing })
