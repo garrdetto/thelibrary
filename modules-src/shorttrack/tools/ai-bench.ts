@@ -6,7 +6,8 @@
  * Per track and level it reports the pace lap (time from the rolling start to the green, the field's mean speed, car
  * contacts), then the green-flag race: mean and best lap, the spread of the cars' mean laps, car-to-car contacts, wall
  * hits and resets per 100 laps, and "brake checks": a car slowing at more than 3 m/s² on a straight, away from any
- * braking zone, with another car within 12 m behind it in its lane.
+ * braking zone, with another car within 12 m behind it in its lane. It also reports the share of race time spent on the
+ * brake (`brakePct`), how often a car came to a near stop on the track per 100 laps (`stops100`) and for how long (`stopS`).
  */
 import { ICONIC_FIELD } from '../iconic-schemes.js'
 import { TRACKS } from '../next/sim/config'
@@ -21,7 +22,7 @@ const FIELD = ICONIC_FIELD.map((f: { number: string }) => String(f.number ?? '')
 /** Record-board stand-ins (s): the classic Time Attack baselines, Thrill Park from its own medium race. */
 const BASE: Partial<Record<TrackId, number>> = { prison: 11.666, bullring: 13.708, dells: 12.812, dellswide: 13.4, parkoval: 15.4, dirt: 15.138 }
 
-export type Bench = { track: TrackId; diff: Difficulty; paceS: number; paceV: number; paceHits: number; mean: number; best: number; spread: number; laps: number; hits100: number; walls100: number; resets100: number; checks100: number; stuck: number }
+export type Bench = { track: TrackId; diff: Difficulty; paceS: number; paceV: number; paceHits: number; mean: number; best: number; spread: number; laps: number; hits100: number; walls100: number; resets100: number; checks100: number; stuck: number; brake: number; stopped100: number; stopS: number }
 
 export function bench(track: TrackId, diff: Difficulty, laps: number, seed: number, nAi = 19, mode: 'old' | 'lines' | 'board' = (process.env.BENCH_MODE as 'old') || 'lines'): Bench {
   let clock = 1000
@@ -37,6 +38,8 @@ export function bench(track: TrackId, diff: Difficulty, laps: number, seed: numb
   const T = w.track, cars = [...w.cars.values()].filter((c) => !c.isPace)
   const k = aiConsts(w), lapsBy = new Map<string, number[]>(), cross = new Map<string, number>(), prevV = new Map<string, number[]>()
   cars.forEach((c) => cross.set(c.id, c.cross))
+  let brakeN = 0, greenN = 0, stops = 0, stopS = 0
+  const stopped = new Set<string>()
   let n = 0, paceT = 0, paceVs = 0, paceN = 0, paceHits = 0, hits = 0, walls = 0, resets = 0, checks = 0, greenAt = -1
   const lastHit = new Map<string, number>(), checkCD = new Map<string, number>()
   const straight = (s: number) => {
@@ -67,6 +70,15 @@ export function bench(track: TrackId, diff: Difficulty, laps: number, seed: numb
       for (const c of cars) if (c.vis) { paceVs += Math.hypot(c.vx, c.vz); paceN++ }
     }
     for (const c of cars) {
+      if (green && c.vis && !c.fin) {
+        greenN++
+        if (c.brk > 0.05 && c.vf > 1 && !(c.recoverT > 0)) brakeN++
+        const slowNow = Math.hypot(c.vx, c.vz) < 4
+        if (slowNow) {
+          stopS += 1 / 120
+          if (!stopped.has(c.id)) { stopped.add(c.id); stops++ }
+        } else if (Math.hypot(c.vx, c.vz) > 8) stopped.delete(c.id)
+      }
       if (c.cross !== cross.get(c.id)) {
         if (c.cross > 3 && c.lastLap != null && green) {
           const l = lapsBy.get(c.id) ?? []
@@ -102,6 +114,7 @@ export function bench(track: TrackId, diff: Difficulty, laps: number, seed: numb
     mean: +mean.toFixed(3), best: +Math.min(...all).toFixed(3), spread: +((per[per.length - 1] ?? 0) - (per[0] ?? 0)).toFixed(3), laps: all.length,
     hits100: +(hits / L).toFixed(1), walls100: +(walls / L).toFixed(1), resets100: +(resets / L).toFixed(1), checks100: +(checks / L).toFixed(1),
     stuck: cars.filter((c: SimCar) => !c.fin).length,
+    brake: +((100 * brakeN) / Math.max(1, greenN)).toFixed(2), stopped100: +(stops / L).toFixed(1), stopS: +stopS.toFixed(1),
   }
 }
 
@@ -110,6 +123,6 @@ if (process.argv[1] && process.argv[1].includes('ai-bench')) {
   for (const t of tracks.split(',') as TrackId[]) {
     const rows = Array.from({ length: +seeds }, (_x, i) => bench(t, diff as Difficulty, +laps, 20261219 + i * 7))
     const avg = (f: (b: Bench) => number) => +(rows.reduce((a, b) => a + f(b), 0) / rows.length).toFixed(2)
-    console.log(JSON.stringify({ track: t, diff, paceS: avg((b) => b.paceS), paceV: avg((b) => b.paceV), paceHits: avg((b) => b.paceHits), mean: avg((b) => b.mean), best: avg((b) => b.best), spread: avg((b) => b.spread), hits100: avg((b) => b.hits100), walls100: avg((b) => b.walls100), resets100: avg((b) => b.resets100), checks100: avg((b) => b.checks100), unfinished: avg((b) => b.stuck) }))
+    console.log(JSON.stringify({ track: t, diff, paceS: avg((b) => b.paceS), paceV: avg((b) => b.paceV), paceHits: avg((b) => b.paceHits), mean: avg((b) => b.mean), best: avg((b) => b.best), spread: avg((b) => b.spread), hits100: avg((b) => b.hits100), walls100: avg((b) => b.walls100), resets100: avg((b) => b.resets100), checks100: avg((b) => b.checks100), unfinished: avg((b) => b.stuck), brakePct: avg((b) => b.brake), stops100: avg((b) => b.stopped100), stopS: avg((b) => b.stopS) }))
   }
 }
