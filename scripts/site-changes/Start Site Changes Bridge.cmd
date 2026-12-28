@@ -1,4 +1,4 @@
 @echo off
-title Site changes bridge
-node "%~dp0bridge.mjs" run
+title Start the Site changes bridge
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0autostart.ps1"
 pause

@@ -5,8 +5,8 @@ import { LoaderCircle, MonitorCheck } from 'lucide-react'
 export type PcInfo = { connected: boolean; online: boolean; signedIn: boolean; host: string | null; checkedInAt: number | null }
 
 export function pcState(pc: PcInfo) {
-  if (!pc.connected) return { tone: 'warn', label: 'Not connected', hint: 'Start the bridge on your PC, then paste the key it shows. Each request then opens a new Claude Code chat on that PC.' }
-  if (!pc.online) return { tone: 'warn', label: 'Not answering', hint: 'Start the bridge on your PC, or check that the PC is awake. Until then, requests run on GitHub.' }
+  if (!pc.connected) return { tone: 'warn', label: 'Not connected', hint: 'On your PC, open "Start Site Changes Bridge" in Projects\\thelibrary-site-changes\\scripts\\site-changes, then paste the key it shows. Each request then opens a new Claude Code chat on that PC.' }
+  if (!pc.online) return { tone: 'warn', label: 'Not answering', hint: 'Check that your PC is awake and signed in to Windows. The bridge starts by itself there; to restart it, open "Start Site Changes Bridge" in Projects\\thelibrary-site-changes\\scripts\\site-changes. Until then, requests run on GitHub.' }
   if (!pc.signedIn) return { tone: 'warn', label: 'Claude Code is not signed in', hint: 'It needs its own sign-in on your PC, separate from the Claude app: run "node scripts/site-changes/bridge.mjs login" there in Projects\\thelibrary-site-changes. Until then, requests run on GitHub.' }
   return { tone: 'good', label: 'Connected', hint: 'Each request opens a new Claude Code chat on this PC, one at a time, and can run any command there. Only your own requests reach it.' }
 }

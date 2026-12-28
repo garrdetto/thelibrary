@@ -1,6 +1,8 @@
 // Connects Admin → Site changes with Claude Code on the owner's PC.
 //
-//   node scripts/site-changes/bridge.mjs run    keep the connection open (leave it running)
+//   Start Site Changes Bridge.cmd               run it with no window, now and at every sign-in (autostart.ps1)
+//   Stop Site Changes Bridge.cmd                turn it off
+//   node scripts/site-changes/bridge.mjs run    keep the connection open in this window, for troubleshooting
 //   node scripts/site-changes/bridge.mjs login  sign Claude Code in on this PC (once)
 //   node scripts/site-changes/bridge.mjs code   show the key to paste on Site changes
 //
@@ -90,7 +92,9 @@ export function createBridge({ sync, start, say = () => {} }) {
 }
 
 const log = text => { try { appendFileSync(join(HOME, 'bridge.log'), text) } catch { /* the log is only a convenience */ } }
-const say = text => { console.log(text); log(`[${new Date().toISOString()}] ${text}\n`) }
+/** Selecting text in a Windows console pauses whatever prints to it, so the log is written before the window. */
+export const createSay = ({ write, print }) => text => { write(`[${new Date().toISOString()}] ${text}\n`); print(text) }
+const say = createSay({ write: log, print: text => console.log(text) })
 
 function startJob(id, key) {
   let child = null, stopped = false

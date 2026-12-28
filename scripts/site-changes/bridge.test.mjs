@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { childEnv, connectCode, createBridge, loadKey, ownCheckout } from './bridge.mjs'
+import { childEnv, connectCode, createBridge, createSay, loadKey, ownCheckout } from './bridge.mjs'
 
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
@@ -33,6 +33,20 @@ test("a folder that is not the bridge's own copy is never touched", () => {
     writeFileSync(join(folder, '.git', 'site-changes-checkout'), '')
     assert.equal(ownCheckout(folder), true)
   } finally { rmSync(folder, { recursive: true, force: true }) }
+})
+
+test('news reaches the log before the window, which Windows can pause', () => {
+  const order = []
+  createSay({ write: text => order.push(['log', text.replace(/^\[[^\]]+\] /, '')]), print: text => order.push(['window', text]) })('Connected.')
+  assert.deepEqual(order, [['log', 'Connected.\n'], ['window', 'Connected.']])
+})
+
+test('the start file runs the bridge with no window', () => {
+  const read = name => readFileSync(new URL(name, import.meta.url), 'utf8')
+  assert.match(read('Start%20Site%20Changes%20Bridge.cmd'), /autostart\.ps1"\s*$/m)
+  assert.doesNotMatch(read('Start%20Site%20Changes%20Bridge.cmd'), /bridge\.mjs/)
+  assert.match(read('autostart.ps1'), /bridge-hidden\.vbs/)
+  assert.match(read('bridge-hidden.vbs'), /bridge\.mjs"" run", 0, False/)
 })
 
 test('requests run one at a time, and one the owner stops is stopped once', async () => {
