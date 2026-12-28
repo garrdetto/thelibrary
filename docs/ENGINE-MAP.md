@@ -60,6 +60,7 @@ The index of every file the learning modules depend on. Read `AGENTS.md`, then t
 
 - `src/server.ts` — Worker entry: `/api/*` → `handleApi`, `/modules/quarry/data/*` → `serveQuarryData` (KV, `src/server/quarry-data.ts`), else TanStack Start; exports Durable Objects `MapleStreetWorld`, `AnglerLake`, `DartsRoom`, `HoodLot` and `QuarryWorld` — Cloudflare (`wrangler.jsonc`).
 - `src/server/api.ts` — `/api/*` route table and error handling — `server.ts`.
+- `src/server/squad-studio.ts`, `src/server/routes/squad-studio.ts`, `scripts/squad-studio/publish.mjs` — Silly Squad Studio at `/squad-studio/` (owner only, files in KV) and its "Write a scene" messages to the owner's PC — `/api/squad-studio`.
 - `src/server/routes/slang.ts`, `src/server/slang.ts`, `src/server/slang-max.ts`, `src/server/slang-sentences.ts`, `src/server/slang-library.ts` — admin-only preset dictionaries and optional AI batches with `src/lib/slang-variants.ts` — `/api/slang`.
 - `src/server/env.ts` — `Env` bindings type (DB, FILES, MAPLE_WORLD, HOOD_LOT, DARTS_ROOM, secrets) — every server file.
 - `src/server/http.ts` — JSON responses, same-origin checks, body parsing — every route.

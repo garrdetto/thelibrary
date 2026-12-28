@@ -62,6 +62,7 @@ import { music } from './routes/music'
 import { gspro } from './routes/gspro'
 import { genealogy, genealogyFlag } from './routes/genealogy'
 import { sportsDesk } from './routes/sports-desk'
+import { squadStudio } from './routes/squad-studio'
 
 const routes: Record<string, (request: Request, env: Env) => Promise<Response>> = {
   '/api/pool-account': poolAccount,
@@ -145,6 +146,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/pc-images': pcImages,
   '/api/pc-images/sync': pcImages,
   '/api/sports-desk': sportsDesk,
+  '/api/squad-studio': squadStudio,
+  '/api/squad-studio/sync': squadStudio,
 }
 
 export async function handleApi(request: Request, env: Env) {

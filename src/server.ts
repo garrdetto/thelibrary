@@ -3,6 +3,7 @@ import { currentUser } from './server/auth.js'
 import { handleApi } from './server/api'
 import { isHomeBuilderAsset, serveHomeBuilderAsset } from './server/homebuilder-assets'
 import { isQuarryData, serveQuarryData } from './server/quarry-data'
+import { isSquadStudio, serveSquadStudio } from './server/squad-studio'
 import type { Env } from './server/env'
 import { genealogyViewer, isGenealogyPage } from './server/genealogy/flag'
 
@@ -26,6 +27,7 @@ export default {
       headers.set('Cache-Control', 'private, no-store')
       return new Response(response.body, { status: response.status, headers })
     }
+    if (isSquadStudio(pathname)) return serveSquadStudio(request, env)
     if (isQuarryData(pathname)) {
       const data = await serveQuarryData(request, env, ctx)
       if (data) return data
