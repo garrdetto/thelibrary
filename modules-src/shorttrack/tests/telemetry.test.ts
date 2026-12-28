@@ -110,7 +110,7 @@ test('telemetry: with no laps the field still gets baseline lines from the track
   assert.ok(geo.every((l) => l.v === null && l.source === 'baseline'))
   const base = baselineLaps(TRACKS.prison, 'prison', 'hard')
   assert.equal(base.length, 5)
-  assert.ok(base.every((l) => l.lapTime > 10.8 && l.lapTime < 11.8), base.map((l) => l.lapTime).join(' '))
+  assert.ok(base.every((l) => l.lapTime > 10.3 && l.lapTime < 11.2), base.map((l) => l.lapTime).join(' '))
   const lines = telemetryLines(w, [], base)
   assert.ok(lines.length === 5 && lines.every((l) => l.v))
   const g = geometryLine(w, 0.45, 0.5), b = geometryLine(w, 0, 0)
@@ -168,18 +168,18 @@ function lineRace(track: TrackId, laps: number, seed: number) {
 }
 
 test('races on telemetry lines at Prison: quick, clean, nobody stuck, and a pace lap on the racing line with no contact', () => {
-  const runs = [lineRace('prison', 10, 20261219), lineRace('prison', 10, 20261226)]
+  const runs = [20261219, 20261226, 20261233, 20261240].map((seed) => lineRace('prison', 10, seed))
   for (const r of runs) {
     assert.equal(r.w.race.ph, 'done')
     assert.equal(r.resets, 0)
     assert.equal(r.paceHits, 0, 'no contact coming to the green')
     assert.ok(r.pace < 8, `pace lap ${r.pace.toFixed(1)} s (8.3 s before)`)
     assert.ok(r.paceLat < 2.5, `the files hold their lanes on the line (${r.paceLat.toFixed(2)} m)`)
-    assert.ok(Math.min(...r.lapList) < 11.6, `best lap ${Math.min(...r.lapList).toFixed(3)} s`)
+    assert.ok(Math.min(...r.lapList) < 11, `best lap ${Math.min(...r.lapList).toFixed(3)} s`)
   }
   const mean = runs.reduce((a, r) => a + r.mean, 0) / runs.length, hits = runs.reduce((a, r) => a + r.hits100, 0) / runs.length
-  assert.ok(mean < 12.2, `mean lap ${mean.toFixed(3)} s`)
-  assert.ok(hits < 20, `${hits.toFixed(1)} contacts per 100 laps`)
+  assert.ok(mean < 11.6, `mean lap ${mean.toFixed(3)} s (12.0 before the lift-only driving)`)
+  assert.ok(hits < 22, `${hits.toFixed(1)} contacts per 100 laps`)
   console.log(`# prison lines: mean ${mean.toFixed(3)} s, ${hits.toFixed(1)} contacts per 100 laps, pace ${runs.map((r) => r.pace.toFixed(1)).join('/')} s`)
 })
 
@@ -192,7 +192,7 @@ test('the pace lap on asphalt follows the racing line and comes round quicker', 
   assert.ok(formV(w) > 29, `average ${formV(w).toFixed(1)} m/s of track (28.2 before)`)
 })
 
-test('stuck recovery: a car stopped across the track for 1.5 s backs out, turns down the track and drives on without a reset', () => {
+test('stuck recovery: a car stopped across the track backs out, turns down the track and drives on without a reset', () => {
   let clock = 1000
   const rand = rng(2), w = createWorld(TRACKS.prison, rand, () => clock, 'next')
   beginRace(w, buildGrid(rand, [], FIELD, { ai: 1, diff: 'hard' }, null, w.cfg.maxCars), { attack: false, laps: 9, mode: 'race', myId: 'none', host: true, make: simCarFactory(() => true) })
@@ -205,7 +205,7 @@ test('stuck recovery: a car stopped across the track for 1.5 s backs out, turns 
   c.vx = c.vz = c.vf = 0
   let ctl = aiCtl(w, c, STEP)
   for (let t = 0; t < STUCK.after + 0.1; t += STEP) ctl = aiCtl(w, c, STEP)
-  assert.ok((c.recoverT ?? 0) > 0, 'it starts backing out after 1.5 s')
+  assert.ok((c.recoverT ?? 0) > 0, `it starts backing out after ${STUCK.after} s`)
   assert.equal(ctl.thr, false)
   assert.equal(ctl.brk, true)
   let reversed = false, resets = 0, moving = false

@@ -39,9 +39,10 @@ function wallRoom(T: World['track']): number {
  * the line instead of overshooting it toward the wall. In the turns each car learns how fast it can go and still hold
  * the apron (`SimCar.lineK`, a share of the line's grip-limit speed): it gives up `down` a second while it runs more than
  * `tol` m above its lane and takes back `up` a second while it doesn't, never under `min`; and while it is more than
- * `tol` + 0.4 m above, it lifts, up to 3 % of its speed (`lift` a metre).
+ * `tol` + 0.4 m above, it lifts, up to 3 % of its speed (`lift` a metre), once it is over `from` m/s (pulling away
+ * from a standstill off its lane it drives on).
  */
-export const RAIL_HOLD = { kd: 0.3, lift: 0.03, tol: 0.5, down: 0.03, up: 0.01, min: 0.9 }
+export const RAIL_HOLD = { kd: 0.3, lift: 0.03, tol: 0.5, down: 0.03, up: 0.01, min: 0.9, from: 12 }
 
 /**
  * The racing line. On asphalt on the next vehicle model every AI car drives the Setup Lab test car's line single file
@@ -207,9 +208,11 @@ function headingOff(w: World, o: SimCar): number {
   return Math.abs(wrapA(Math.atan2(tc.tx, tc.tz) - o.h))
 }
 
+/** Under this speed (m/s) on the next model a car counts as stopped on the track even to a car that is crawling itself. */
+export const STOPPED = 2.5
 /** A car that is spinning, sliding sideways, pointed the wrong way or crawling at racing speed. */
 export function isHazard(w: World, o: SimCar, v: number): boolean {
-  return !o.isPace && !o.fin && (Math.abs(o.av) > 0.55 || headingOff(w, o) > 0.5 || (speedOf(o) < Math.max(7, v * 0.55) && v > 12))
+  return !o.isPace && !o.fin && (Math.abs(o.av) > 0.55 || headingOff(w, o) > 0.5 || (speedOf(o) < Math.max(7, v * 0.55) && (v > 12 || (w.model === 'next' && speedOf(o) < STOPPED))))
 }
 
 /** Is it safe to move from the current line to `lat`? Sweeps the whole strip the car crosses. */
@@ -329,13 +332,22 @@ function startLane(w: World, c: SimCar, gl: number): number {
  * on a line from a player's lap, whose speeds came from real driving through a path that only looks tighter).
  */
 export const RL_LOOKAHEAD = { base: 7, perV: 0.45, min: 9, max: 28 }
-export const RL_SPEED = { lead: 0.12, reach: 95, recorded: 1.06 }
+export const RL_SPEED = { lead: 0.12, reach: 95, recorded: 1.32 }
 /**
  * On the gas: where the lap was flat out (smoothed throttle over `thr`) the car aims at the line's speed `lead` s
  * further on, `slack` over it, so it stays flat out the way the lap did instead of trailing the recorded speed (the
  * recorded speed is the most the car can reach there, so aiming at it exactly would always leave it a little short).
  */
 export const RL_GAS = { thr: 0.85, lead: 0.5, slack: 0.03 }
+/**
+ * Throttle and lift only (asphalt, next model; from the owner, after their own record laps): the AI never needs the
+ * brake. Its corner speeds use `corner` times the grip limit the track's friction gives (the car's real tires hold about
+ * that much more, and the owner's record laps are run there), and it plans every slowdown at the car's lift-off
+ * slowing, `decel` m/s² (engine braking, drag and rolling), so it lifts early instead of braking late. It touches the
+ * brake only `tight` m/s over its target when about to hit a car or a wreck (`brkTight`: a wreck within 35 m or a car
+ * it is nearly touching), or `over` m/s over it for a massive slowdown.
+ */
+export const LIFT_PLAN = { corner: 1.25, decel: 5, over: 6, tight: 1.5 }
 
 /**
  * Forward path check: any car within `min`..`max` m ahead (stopping distance plus `react` s at the car's speed) whose
@@ -359,13 +371,25 @@ export const RL_SIDE = { gap: 0.3, lift: 1.15, ease: 0.015 }
  */
 export const SEPARATION = { len: 1.05, radius: 1.5, k: 0.9, max: 0.7 }
 /**
- * Stuck recovery (next model): a car crawling under `speed` m/s (or pointed across the track under 6 m/s) for `after` s
- * backs up for `reverse` s, steering its nose back down the track, then drives on; after `tries` failed tries it is
- * put back on the track.
+ * Stuck recovery (next model): a car crawling under `speed` m/s while on the throttle or boxed in behind a wreck (or
+ * pointed across the track under 6 m/s) for `after` s backs up for `reverse` s, steering its nose back down the track,
+ * then drives on; after `tries` failed tries it is put back on the track.
  */
-export const STUCK = { speed: 1.5, after: 1.5, reverse: 1.1, tries: 3 }
+export const STUCK = { speed: 1.5, after: 1, reverse: 1.1, tries: 1 }
+/**
+ * Going around a wreck (asphalt, next model): with a stopped, spinning or sideways car ahead and room beside it (the
+ * evade lane), a car keeps rolling at `crawl` m/s or more while it steers over, as long as it has `room` m plus `run` m
+ * of travel per metre it still has to move sideways to clear it by `side` m; only with no room left does it stop (and back up, see `STUCK`).
+ * Passing a wreck it has room to clear it lifts gently, never below `roll` m/s.
+ */
+export const AROUND = { crawl: 6, room: 0.3, run: 1.2, side: 0.3, roll: 14 }
 /** No brake checks: with a car within `behind` car lengths behind in its lane, a car skips the lifts it would make by choice (giving room, settling a slide, holding the line). */
 export const NO_CHECK = { behind: 1.6 }
+
+/** Lift-only driving (see `LIFT_PLAN`): asphalt on the next vehicle model. */
+export function liftOnly(w: World): boolean {
+  return w.model === 'next' && !w.track.dirt
+}
 
 function rlIdx(rl: RaceLine, w: World, s: number): [number, number, number] {
   const n = rl.lat.length, x = mod(s, w.track.P), i = Math.floor(x) % n
@@ -385,11 +409,12 @@ function rlDrift(w: World, c: SimCar, s: number, v: number): number {
 /** The speed a car on a telemetry line aims for here (see `RL_SPEED`). */
 export function rlSpeed(w: World, c: SimCar, muP: number, decel: number): number {
   const rl = c.rl as RaceLine, T = w.track, { AI_CORNER } = aiConsts(w, c), v = Math.max(0, c.vf), sk = c.lineSkill ?? 1
-  const reach = Math.min(RL_SPEED.reach, (v * v) / (2 * decel) + 8), lead = v * RL_SPEED.lead, lk = c.lineK ?? 1, cornerSk = rl.v ? 1 : Math.min(1, sk)
+  if (liftOnly(w)) decel = LIFT_PLAN.decel
+  const reach = Math.min(RL_SPEED.reach, (v * v) / (2 * decel) + 8), lead = v * RL_SPEED.lead, lk = c.lineK ?? 1, cornerSk = rl.v ? Math.max(1, sk) : Math.min(1, sk)
   let best = Infinity
   for (let d = 0; d <= reach; d += 2) {
     const s = c.tp.s + d, [i] = rlIdx(rl, w, s)
-    let lim = Math.sqrt(T.aMaxAt(s, rl.lat[i], muP) * rl.r[i]) * AI_CORNER * lk * cornerSk * (rl.v && rl.source === 'player' ? RL_SPEED.recorded : 1)
+    let lim = Math.sqrt(T.aMaxAt(s, rl.lat[i], muP) * rl.r[i]) * AI_CORNER * lk * cornerSk * (rl.v && rl.source === 'player' ? RL_SPEED.recorded : LIFT_PLAN.corner)
     if (rl.v) {
       const j = rlIdx(rl, w, s + lead)[0]
       let p = rl.v[j] * sk * rl.k
@@ -445,9 +470,9 @@ function tailgated(w: World, c: SimCar): boolean {
   return false
 }
 
-/** Backing out of a wall or a wreck: reverse, steering so the nose swings back toward the track ahead (and off the wall). */
+/** Backing out of a wall or a wreck: reverse, steering so the nose swings back toward the track ahead (and off the wall, or toward the lane around a wreck). */
 function recoverCtl(w: World, c: SimCar): Controls {
-  const T = w.track, tc = T.center(c.tp.s), side = c.tp.lat > 0 ? -0.45 : c.tp.lat < -T.HW + 1.5 ? 0.3 : 0
+  const T = w.track, tc = T.center(c.tp.s), side = (c.evadeT || 0) > 0 && Math.abs(c.evadeLane - c.tp.lat) > 0.5 ? Math.sign(c.evadeLane - c.tp.lat) * 0.45 : c.tp.lat > 0 ? -0.45 : c.tp.lat < -T.HW + 1.5 ? 0.3 : 0
   const hx = tc.tx + tc.nx * side, hz = tc.tz + tc.nz * side, err = wrapA(Math.atan2(hx, hz) - c.h)
   return { thr: false, brk: true, steer: clamp(-err * 2, -1, 1) }
 }
@@ -531,18 +556,36 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
       target = into < 0.2 ? lerp(vE, vM, into / 0.2) : into > (M ? M.pk : 0.55) ? vM * (1 + 0.04 * (M ? M.ex : 1)) : vM
     } else {
       const dT = (s < T1 ? T1 : T2) - s
-      target = Math.sqrt(vE * vE + 2 * (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1) * Math.max(0, dT - 6))
+      target = Math.sqrt(vE * vE + 2 * (liftOnly(w) ? LIFT_PLAN.decel : (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)) * Math.max(0, dT - 6))
     }
     if (rl && (!slow || launching(w))) target = rlSpeed(w, c, muP, (c.aiDecel || CFG.aiDecel) * Math.max(1, c.lineSkill ?? 1))
-    else if (RAIL && !slow) target = Math.min(target, lineSpeed(w, c, mu, muP, M ? M.md : 1, (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)))
+    else if (RAIL && !slow) target = Math.min(target, lineSpeed(w, c, mu, muP, M ? M.md : 1, liftOnly(w) ? LIFT_PLAN.decel : (c.aiDecel || CFG.aiDecel) * (M ? M.bk : 1)))
     if (ph === 'pace' && race.formP != null && !c.fin && !launching(w)) target = Math.min(target, formSpeed(w, c))
-    if (pa && pa !== ahead && !(ahead && aheadD <= pd)) {
+    let hazFits = false, boxed = false
+    if (haz) {
+      const vl = latVel(w, haz), tArr = hazD / Math.max(4, v - speedOf(haz) * 0.5), pl = clamp(haz.tp.lat + vl * Math.min(1.2, tArr), -HW, HW)
+      const roomLo = pl - AI_GAP - 0.5 - T.LINE_MIN, roomHi = T.LINE_MAX - (pl + AI_GAP + 0.5)
+      const goLow = roomLo >= 0 && (roomHi < 0 || (c.tp.lat < pl ? roomLo > -1 : roomLo > roomHi + 2))
+      const el = clamp(goLow ? pl - AI_GAP - 0.6 : pl + AI_GAP + 0.6, T.LINE_MIN, T.LINE_MAX), fits = Math.abs(el - pl) >= AI_GAP
+      c.evadeLane = el
+      c.evadeT = 0.5
+      hazFits = fits
+      if (!fits) target = Math.min(target, speedOf(haz) + hazD * 0.3)
+      else if (hazD < 35) target = Math.min(target, next && !DIRT ? Math.max(AROUND.roll, v * 0.985) : v * 0.985)
+    }
+    const around = (o: SimCar | null) => !!o && next && !DIRT && hazFits && isHazard(w, o, v) && Math.abs(o.tp.lat - c.evadeLane) >= AI_GAP
+    if (pa && pa !== ahead && !(ahead && aheadD <= pd) && !around(pa)) {
       // A slower car in the strip this car is about to drive, that the lane check missed: match its speed in time
       // (no pass is started on it, the pass logic works from the lane check).
       const pg = pd - CAR_LEN, safe = 1.6 + Math.max(0, v) * 0.1
       target = Math.min(target, pa.vf + Math.sqrt(2 * 5 * Math.max(0, pg - safe)))
     }
-    if (ahead) {
+    if (ahead && around(ahead)) {
+      // A wreck or a stopped car ahead with room beside it: keep rolling and steer around it instead of parking behind it.
+      const need = Math.max(0, AI_TOUCH + AROUND.side - Math.abs(c.tp.lat - ahead.tp.lat)), free = gap - AROUND.room - need * AROUND.run
+      target = Math.min(target, free > 0 ? Math.max(AROUND.crawl, speedOf(ahead) + Math.sqrt(2 * 5 * free)) : need > 0 ? 0 : AROUND.crawl)
+      boxed = free <= 0 && need > 0
+    } else if (ahead) {
       const bumping = c.bumpT > 0 && ahead.id === c.bumpOn && !slow
       const safe = ph === 'pace' && !(rl && launching(w)) ? 2.5 : slow && !(rl && launching(w)) ? 7 : bumping ? 0 : (DIRT ? 2.6 : 1.6) + Math.max(0, v) * (DIRT ? 0.14 : 0.1), cl = Math.max(0, v - ahead.vf)
       if (!bumping) target = Math.min(target, ahead.vf + Math.sqrt(2 * 5 * Math.max(0, gap - safe)))
@@ -555,16 +598,6 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
           c.laneT = 0
         }
       }
-    }
-    if (haz) {
-      const vl = latVel(w, haz), tArr = hazD / Math.max(4, v - speedOf(haz) * 0.5), pl = clamp(haz.tp.lat + vl * Math.min(1.2, tArr), -HW, HW)
-      const roomLo = pl - AI_GAP - 0.5 - T.LINE_MIN, roomHi = T.LINE_MAX - (pl + AI_GAP + 0.5)
-      const goLow = roomLo >= 0 && (roomHi < 0 || (c.tp.lat < pl ? roomLo > -1 : roomLo > roomHi + 2))
-      const el = clamp(goLow ? pl - AI_GAP - 0.6 : pl + AI_GAP + 0.6, T.LINE_MIN, T.LINE_MAX), fits = Math.abs(el - pl) >= AI_GAP
-      c.evadeLane = el
-      c.evadeT = 0.5
-      if (!fits) target = Math.min(target, speedOf(haz) + hazD * 0.3)
-      else if (hazD < 35) target = Math.min(target, v * 0.985)
     }
     const tail = RAIL && !slow && tailgated(w, c)
     if (c.looseT > 0 && !tail) target *= 0.95
@@ -580,7 +613,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     const tc = T.center(s), mis = Math.abs(wrapA(Math.atan2(tc.tx, tc.tz) - c.h))
     if (next) {
       c.recoverT = Math.max(0, (c.recoverT || 0) - dt)
-      if (!c.recoverT && (speedOf(c) < STUCK.speed || (mis > 1.3 && speedOf(c) < 6)) && ph !== 'pace') {
+      if (!c.recoverT && (speedOf(c) < STUCK.speed || (mis > 1.3 && speedOf(c) < 6)) && ph !== 'pace' && (c.thr > 0 || boxed || mis > 1.3)) {
         c.stuckT += dt
         if (c.stuckT > STUCK.after) {
           c.stuckT = 0
@@ -603,7 +636,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     } else c.stuckT = 0
     c.aiTurn = (inT1 || inT2) && ph !== 'pace'
     const closing = ahead ? Math.max(0, v - ahead.vf) : 0, bumpingNow = !!ahead && c.bumpT > 0 && ahead.id === c.bumpOn
-    c.brkTight = !!(haz && hazD < 35) || !!(ahead && gap < (DIRT ? 2.6 : 1.6) + Math.max(0, v) * 0.06) || (next && !!ahead && !bumpingNow && closing > 1.5 && gap < 2 + closing * 1.3)
+    c.brkTight = !!(haz && hazD < 35) || !!(ahead && gap < (DIRT ? 2.6 : 1.6) + Math.max(0, v) * 0.06) || (next && !liftOnly(w) && !!ahead && !bumpingNow && closing > 1.5 && gap < 2 + closing * 1.3)
     c.brkAt = ahead && gap < 14 ? 0.8 : 2.5
   }
   if (!c.isPace && (c.recoverT || 0) > 0) return recoverCtl(w, c)
@@ -627,7 +660,7 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
     if (RAIL && c.evadeT <= 0) {
       const over = c.tp.lat - clamp(lineOf(w, c, s) + c.relLane, LINE_LO, AI_LINE_MAX)
       if (c.aiTurn) c.lineK = clamp((c.lineK ?? 1) + (over > RAIL_HOLD.tol ? -RAIL_HOLD.down : RAIL_HOLD.up) * dt, RAIL_HOLD.min, 1)
-      if (c.aiTurn && over > RAIL_HOLD.tol + 0.4 && !(tail && over < RAIL_HOLD.tol + 1.2)) target = Math.min(target, v * (1 - Math.min(0.03, (over - RAIL_HOLD.tol - 0.4) * RAIL_HOLD.lift)))
+      if (c.aiTurn && v > RAIL_HOLD.from && over > RAIL_HOLD.tol + 0.4 && !(tail && over < RAIL_HOLD.tol + 1.2)) target = Math.min(target, v * (1 - Math.min(0.03, (over - RAIL_HOLD.tol - 0.4) * RAIL_HOLD.lift)))
     }
   }
   if (!c.isPace && RAIL && !(ph === 'pace' || ph === 'caution' || c.fin)) {
@@ -644,6 +677,10 @@ export function aiCtl(w: World, c: SimCar, dt: number): Controls {
   }
   const brkAt = !c.isPace && c.aiTurn && !c.brkTight ? 5 : c.brkAt || 2.5
   // Holding the brake at a standstill is reverse on the next model: the AI only reverses in a stuck recovery (above).
+  if (liftOnly(w) && !c.isPace) {
+    const brk = v > 0.3 && !sliding && (v > target + LIFT_PLAN.over || (c.brkTight && v > target + LIFT_PLAN.tight))
+    return { thr: !sliding && !brk && v < target - 0.2, brk, steer }
+  }
   return { thr: !sliding && v < target - 0.2, brk: !sliding && v > target + brkAt && (w.model !== 'next' || v > 0.3), steer }
 }
 

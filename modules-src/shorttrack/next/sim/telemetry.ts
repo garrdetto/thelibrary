@@ -29,7 +29,7 @@ export type TelemetryFile = { format: string; version: number; track: string; la
  * Per-car speed multiplier on its line's recorded speeds, drawn per level and spread evenly across the field so the
  * cars string out instead of running in a block. `bounds` holds every draw (and any admin override) inside 0.88..1.03.
  */
-export const LINE_SKILL: Record<Difficulty, [number, number]> & { bounds: [number, number] } = { easy: [0.94, 0.97], medium: [0.97, 1.0], hard: [1.0, 1.03], bounds: [0.88, 1.03] }
+export const LINE_SKILL: Record<Difficulty, [number, number]> & { bounds: [number, number] } = { easy: [0.96, 0.99], medium: [0.99, 1.02], hard: [1.02, 1.05], bounds: [0.88, 1.06] }
 
 /** Line variants for the baseline laps: `apex` lifts the line off the apron in the turns (m), `wall` brings it down off the wall on the straights (m). */
 export const BASE_VARIANTS: { apex: number; wall: number }[] = [
@@ -228,10 +228,13 @@ export function geometryLine(w: World, apex: number, wall: number, id = `base-${
 }
 
 const baseCache = new Map<string, TelemetryLap[]>()
+/** Clean laps each baseline variant drives once it is up to speed; the quickest is kept. */
+export const BASE_TRIES = 3
 
 /**
  * The baseline laps: each line variant driven alone, headless, by an AI test driver of the race's level at the grip
- * limit, its second lap recorded. Cached per track shape, level, body and handling. About 60 ms a variant.
+ * limit, the quickest of its first `BASE_TRIES` clean laps once up to speed kept (a lap with a wall hit doesn't count).
+ * Cached per track shape, level, body and handling. About 150 ms a variant.
  */
 export function baselineLaps(def: TrackDef, track: string, diff: Difficulty, o: { cfg?: Partial<Config>; stockCar?: boolean; fl?: number; fw?: number; count?: number } = {}): TelemetryLap[] {
   const count = Math.min(BASE_VARIANTS.length, o.count ?? BASE_VARIANTS.length)
@@ -250,15 +253,20 @@ export function baselineLaps(def: TrackDef, track: string, diff: Difficulty, o: 
     c.rl = geometryLine(w, vr.apex, vr.wall)
     c.lineSkill = 1
     const rec = new TelemetryRecorder(track, { requireClean: false })
-    let lap: TelemetryLap | null = null
-    for (let i = 0; i < 120 * 90 && !lap; i++) {
+    let lap: TelemetryLap | null = null, tries = 0
+    for (let i = 0; i < 120 * 150 && tries < BASE_TRIES; i++) {
       clock += STEP
       tick(w, () => null, true)
+      const hit = w.events.some((e) => e.t === 'impact' || e.t === 'reset')
       const got = rec.step(w, c, STEP)
       w.events.length = 0
-      if (got && c.cross >= 4) lap = got
+      if (hit) rec.drop()
+      if (got && c.cross >= 4) {
+        tries++
+        if (validLap(got) && (!lap || got.lapTime < lap.lapTime)) lap = got
+      }
     }
-    if (lap && validLap(lap)) out.push({ ...lap, line: { apex: vr.apex, wall: vr.wall } })
+    if (lap) out.push({ ...lap, line: { apex: vr.apex, wall: vr.wall } })
   }
   baseCache.set(key, out)
   return out
