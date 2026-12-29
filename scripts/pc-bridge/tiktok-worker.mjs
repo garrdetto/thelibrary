@@ -10,9 +10,10 @@ import { isMp4, maxWatchBytes, numbersOnly, pieceBytes, pieces, videoFileName } 
 import { PostProblem, postVideo, readNumbers, renderVideo, signedInName, tiktokHome } from './tiktok-browser.mjs'
 
 /**
- * The TikTok studio's half on the owner's PC. image-worker.mjs starts it and it stops with it.
+ * The TikTok studio's half on the owner's PC. The Site changes bridge
+ * (scripts/site-changes/bridge.mjs) or image-worker.mjs starts it, whichever runs first, and it stops with it.
  * It renders maps in a hidden Chrome, posts from a Chrome profile of its own that the owner signs in to once,
- * and reads the numbers of the account's posts. It uses the same site token as the image worker.
+ * and reads the numbers of the account's posts. It signs in to the site with the key of whichever started it.
  */
 const version = '1.0.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -238,7 +239,7 @@ const tasks = { render, post, login, refresh: async () => { const read = await n
 
 async function main() {
   if (!await holdLock()) return
-  settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
+  settings = process.env.TIKTOK_SITE_KEY ? { token: process.env.TIKTOK_SITE_KEY, origin: process.env.TIKTOK_SITE } : readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
   if (!settings) { await log('no site token; stopping'); return process.exit(1) }
   await findBrowser()
   await log(`tiktok worker ${version} started (${state.browser ?? state.problem}, site ${settings.origin})`)

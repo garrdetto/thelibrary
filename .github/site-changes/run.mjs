@@ -430,9 +430,17 @@ async function reportFailure() {
   await report({ status: 'failed', reply: 'Something went wrong while running this request, and nothing was published. ' + (ON_PC ? 'The log on your PC (.site-changes/bridge.log in your user folder) has the details.' : 'The run log on GitHub has the details.'), costUsd: state.costUsd, billing: state.billing })
 }
 
+/** A bridge started before it could restart itself keeps running old code, so it is restarted once from outside. */
+function refreshOldBridge() {
+  if (!ON_PC || process.env.SITE_CHANGES_BRIDGE || process.platform !== 'win32') return
+  const child = spawn(process.execPath, ['scripts/site-changes/bridge.mjs', 'refresh'], { detached: true, stdio: 'ignore', windowsHide: true })
+  child.on('error', error => console.error(error.message))
+  child.unref()
+}
+
 try {
   if (phase === 'claude') await askClaude()
-  else if (phase === 'publish') await publish()
+  else if (phase === 'publish') { await publish(); refreshOldBridge() }
   else if (phase === 'failed') await reportFailure()
   else throw new Error(`Unknown phase ${phase}`)
 } catch (error) {

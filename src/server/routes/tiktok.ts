@@ -3,6 +3,7 @@ import type { Env } from '../env.js'
 import { HttpError, binary, json, parseStored, readJson, requireSameOrigin } from '../http.js'
 import { currentUser } from '../auth.js'
 import { tokenMatches } from './axiom-radar.js'
+import { fromConnectedPc } from './site-changes.js'
 import { NO_CODE_RULE, looksLikeCode } from '../code-guard.js'
 import { askStudio } from '../studio-ai.js'
 import { applyPosts, claimJob, ensureTikTokTables, failLostJobs, postsWithoutVideo, queueJob, readState, reportSchema, savedProjects, studioView, writeState, type JobRow, type VideoRow } from '../tiktok.js'
@@ -218,7 +219,7 @@ async function takeFile(request: Request, env: Env, query: URLSearchParams) {
 }
 
 async function sync(request: Request, env: Env) {
-  if (!await tokenMatches(request, env)) return json({ error: 'Unauthorized.' }, 401)
+  if (!await tokenMatches(request, env) && !await fromConnectedPc(request, env)) return json({ error: 'Unauthorized.' }, 401)
   await ensureTikTokTables(env)
   const query = new URL(request.url).searchParams
   if (request.method === 'GET') {
@@ -256,7 +257,7 @@ async function sync(request: Request, env: Env) {
  * The TikTok studio (owner only): maps drawn by the owner's route engine, rendered and posted by a browser on their PC.
  * GET `/api/tiktok` is the live view (PC, work, videos with their TikTok numbers); `?projects`, `?songs`, `?route=<project>`,
  * `?video=<id>` (byte ranges), `?cover=<id>`, `?shot=<job>`. POST takes the actions in `ownerInput`.
- * `/api/tiktok/sync` is for the PC only (`Authorization: Bearer AXIOM_RADAR_TOKEN`): POST checks in, hands out work and takes results
+ * `/api/tiktok/sync` is for the PC only (the Site changes bridge's key, or `AXIOM_RADAR_TOKEN`): POST checks in, hands out work and takes results
  * and numbers; PUT takes files; GET `?route=` and `?track=` give it what a render needs.
  */
 export async function tiktok(request: Request, env: Env) {

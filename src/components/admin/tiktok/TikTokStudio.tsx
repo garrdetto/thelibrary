@@ -16,7 +16,7 @@ const tabs: { id: Tab; label: string }[] = [{ id: 'make', label: 'Make' }, { id:
 const START = projectFromIdea(ideas[0], defaultProject)
 
 function pcLine(pc: StudioPc, now: number) {
-  if (!pc.checkedInAt) return { tone: 'bad', label: 'Not connected yet', hint: 'Your PC needs this update once. In PowerShell there, run the commands below; the picture bridge you already have then starts the TikTok worker by itself.' }
+  if (!pc.checkedInAt) return { tone: 'bad', label: 'Not connected yet', hint: 'This uses the PC you connected in Site changes. It only needs to pick up the newest code once.' }
   if (!pc.online) return { tone: 'bad', label: 'PC offline', hint: `It last checked in ${ago(now - pc.checkedInAt)}. Anything you send waits here until it is back.` }
   if (pc.problem) return { tone: 'bad', label: 'Needs attention', hint: pc.problem }
   if (!pc.signedIn) return { tone: 'bad', label: 'Signed out of TikTok', hint: 'Videos can be made. To post and read views, sign in once in the browser window that opens on your PC.' }
@@ -100,7 +100,7 @@ export default function TikTokStudio() {
         {pc.checkedInAt && <button type="button" className="adm-btn tks-login" disabled={!pc.online || busy !== null || active.some(job => job.kind === 'login')} onClick={() => void act({ action: 'login' })}><LogIn size={15}/> Sign in on my PC</button>}
       </div>
       <p className="adm-help tks-tight">{state.hint}</p>
-      {!pc.checkedInAt && <details className="pci-setup" open><summary>One-time setup on the PC</summary><pre><code>{'cd C:\\dev\\thelibrary-axiom-radar\ngit fetch; git merge --ff-only origin/main\npnpm install'}</code></pre><p>The bridge notices the new files and restarts itself, which takes about 6 minutes. This card changes when it is connected.</p></details>}
+      {!pc.checkedInAt && <div className="pci-setup"><p>Open <a href="#admin/changes">Site changes</a>, choose <b>Run on my PC</b> and send any message, such as “Just reply ready”. When it answers, your PC has the update and this card changes within about 5 minutes.</p></div>}
       {pc.checkedInAt && !pc.username && <form className="tks-name" onSubmit={(event: FormEvent) => { event.preventDefault(); void act({ action: 'username', username }) }}><label htmlFor="tks-user">TikTok username</label><input id="tks-user" className="tks-input" value={username} maxLength={31} placeholder="@yourname" onChange={event => setUsername(event.target.value)}/><button type="submit" className="adm-btn" disabled={busy !== null || username.replace('@', '') === view.username}>Save</button></form>}
       {(active.length > 0 || recent.length > 0) && <ul className="tks-jobs">{[...active, ...recent].map(job => <li key={job.id} className={`is-${job.status}`}>
         {job.status === 'failed' ? <X size={15} aria-hidden/> : job.status === 'done' ? <Check size={15} aria-hidden/> : <LoaderCircle className="spin" size={15} aria-hidden/>}

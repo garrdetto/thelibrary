@@ -9,13 +9,13 @@
 // Each request opens a new Claude Code chat in its own copy of the repository and goes through the
 // same steps as on GitHub (.github/site-changes/run.mjs). The private key stays in ~/.site-changes;
 // only its short code goes on the site.
-import { execFile, spawn } from 'node:child_process'
+import { execFile, fork, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, hostname } from 'node:os'
-import { delimiter, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const SITE = (process.env.SITE_CHANGES_SITE ?? 'https://thelibrary.garrdetto.workers.dev').replace(/\/$/, '')
 const REPO = 'garrdetto/thelibrary'
@@ -25,6 +25,16 @@ const MARKER = 'site-changes-checkout'
 const LOCK_PORT = 48623
 const JOB_LIMIT_MS = 2 * 60 * 60 * 1000
 const WINDOWS = process.platform === 'win32'
+const HERE = dirname(fileURLToPath(import.meta.url))
+const TIKTOK_WORKER = join(HERE, '..', 'pc-bridge', 'tiktok-worker.mjs')
+/** What a running bridge has loaded. When a request brings newer copies of these, the bridge restarts itself. */
+const CODE = [join(HERE, 'bridge.mjs'), TIKTOK_WORKER, ...['tiktok-browser.mjs', 'tiktok-job.mjs'].map(name => join(HERE, '..', 'pc-bridge', name))]
+
+export function codeStamp(files = CODE) {
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(existsSync(file) ? readFileSync(file) : '-')
+  return hash.digest('hex')
+}
 
 /** The short code for a private key: 80 bits of its hash in base 32, the same as `connectCode` on the site. */
 export function connectCode(key) {
@@ -106,7 +116,7 @@ function startJob(id, key) {
     else child.kill('SIGTERM')
   }
   const env = {
-    ...childEnv(), JOB_ID: id, CALLBACK_URL: `${SITE}/api/site-changes`, SITE_CHANGES_SECRET: key, SITE_CHANGES_LOCAL_LOGIN: '1', SITE_CHANGES_PC: '1',
+    ...childEnv(), JOB_ID: id, CALLBACK_URL: `${SITE}/api/site-changes`, SITE_CHANGES_SECRET: key, SITE_CHANGES_LOCAL_LOGIN: '1', SITE_CHANGES_PC: '1', SITE_CHANGES_BRIDGE: '2',
     GITHUB_REPOSITORY: REPO, RUNNER_TEMP: temp,
   }
   const run = (command, args, { cwd = CHECKOUT, tolerate = false } = {}) => new Promise((resolve, reject) => {
@@ -158,6 +168,31 @@ function startJob(id, key) {
   return { stop, done: work().finally(() => { clearTimeout(limit); rmSync(temp, { recursive: true, force: true }) }) }
 }
 
+/** The TikTok studio's worker runs next to the bridge and uses the same key. It ends when the bridge ends. */
+function startTikTok(key) {
+  const tiktok = { busy: false, stop: () => {} }
+  const begin = () => {
+    const child = fork(TIKTOK_WORKER, [], { cwd: homedir(), env: { ...childEnv(), TIKTOK_SITE_KEY: key, TIKTOK_SITE: SITE }, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+    tiktok.stop = () => { child.removeAllListeners('exit'); if (child.connected) child.disconnect() }
+    child.on('message', message => { tiktok.busy = Boolean(message?.busy) })
+    child.on('error', error => log(`TikTok worker: ${error.message}\n`))
+    child.on('exit', code => { tiktok.busy = false; log(`TikTok worker stopped (${code}).\n`); setTimeout(begin, 60_000) })
+  }
+  begin()
+  return tiktok
+}
+
+/** Run once by run.mjs when the bridge that started it is too old to restart itself: waits for that request to end, then starts the new code. */
+async function refresh() {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 10_000))
+    const output = await new Promise(resolve => execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(HERE, 'autostart.ps1')], { env: childEnv(), windowsHide: true, timeout: 90_000 }, (error, text) => resolve(error ? `failed: ${error.message}` : String(text))))
+    if (/working on a request/.test(output)) continue
+    say(/^failed/.test(output) ? `Restart with the new code ${output}` : 'Restarted with the new code.')
+    return
+  }
+}
+
 const signedIn = () => new Promise(resolve => execFile('claude', ['auth', 'status'], { env: childEnv(), windowsHide: true, timeout: 30_000 }, (error, output) => {
   try { resolve(JSON.parse(output).loggedIn === true) } catch { resolve(false) }
 }))
@@ -167,6 +202,7 @@ async function main() {
   const key = loadKey(), code = connectCode(key).match(/.{4}/g).join('-')
   if (process.argv[2] === 'code') { console.log(code); return }
   if (process.argv[2] === 'login') { spawn('claude', ['auth', 'login'], { env: childEnv(), stdio: 'inherit' }).on('close', status => { process.exitCode = status ?? 1 }); return }
+  if (process.argv[2] === 'refresh') return refresh()
   if (process.argv[2] !== 'run') { console.log('Use "run" to keep the connection open, "code" to show the key for the site, or "login" to sign Claude Code in.'); process.exitCode = 1; return }
   await new Promise((resolve, reject) => {
     const lock = createServer()
@@ -192,7 +228,13 @@ async function main() {
       return response.json()
     },
   })
+  const loaded = codeStamp(), tiktok = startTikTok(key)
   while (true) {
+    if (!bridge.busy && !tiktok.busy && codeStamp() !== loaded) {
+      say('Newer code arrived. Restarting within five minutes.')
+      tiktok.stop()
+      process.exit(0)
+    }
     if (!bridge.busy && Date.now() - checkedAt > (ready ? 600_000 : 15_000)) { ready = await signedIn(); checkedAt = Date.now() }
     try { await bridge.tick() } catch (error) { tell(`No connection to the site (${error.message}).`) }
     await new Promise(resolve => setTimeout(resolve, 5000))
