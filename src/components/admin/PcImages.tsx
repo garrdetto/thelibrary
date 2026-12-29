@@ -104,8 +104,8 @@ export default function PcImages() {
       <p className="adm-help">{state.hint}</p>
       {!view.checkedInAt && <details className="pci-setup" open>
         <summary>One-time setup on the PC</summary>
-        <p>In PowerShell on the PC, from <code>C:\dev\thelibrary-axiom-radar</code> (it already holds the site token), run:</p>
-        <pre><code>git fetch; git merge --ff-only origin/main{'\n'}powershell -ExecutionPolicy Bypass -File scripts\pc-bridge\autostart.ps1</code></pre>
+        <p>On the PC, open PowerShell, paste this line and press Enter. It installs what is missing and tells you the one step left:</p>
+        <pre><code>irm https://raw.githubusercontent.com/garrdetto/thelibrary/main/scripts/pc-bridge/setup.ps1 | iex</code></pre>
         <p>That adds a Windows task that keeps the connection running whenever you are signed in. It uses what is signed in on the PC: Claude Code, Codex (<code>codex login</code> with ChatGPT) and Antigravity (signed in with Google).</p>
       </details>}
       {view.checkedInAt !== null && missing.length > 0 && <p className="adm-help pci-wait">Not available on the PC right now: {missing.map(option => pcImageEngineLabels[option].label).join(', ')}. {missing.includes('chatgpt') ? 'ChatGPT needs Codex signed in with ChatGPT (codex login). ' : ''}{missing.includes('gemini') ? 'Gemini needs Antigravity installed and signed in with Google. ' : ''}{missing.includes('claude') ? 'Claude needs Claude Code signed in. ' : ''}</p>}
