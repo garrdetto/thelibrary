@@ -60,6 +60,8 @@ const SCRAPE_LIMIT = 3
 const OVERSTRESS_MARGIN = 1.75
 /** Roll damping a fully stalled wing keeps: slightly negative so a wing drops, but the stall does not autorotate into a spin. */
 const STALLED_ROLL_DAMPING = -0.08
+/** Extra roll, pitch and yaw rate damping (25 %) so the aircraft settles after an input instead of overshooting. */
+const RATE_DAMPING_GAIN = 1.25
 
 /** Everything a `FlightModel` carries from one tick to the next, for exact snapshots (replays start from one). */
 export interface FlightSnapshot {
@@ -623,9 +625,9 @@ export class FlightModel {
     const stalled = smoothstep(stallAlpha, stallAlpha + 5, absAlpha)
     this.stall = smoothstep(stallAlpha - 4, stallAlpha, absAlpha)
     const tailQbar = qbar + this.propwash * thrust
-    const rollCoefficient = aero.rollSideslip * beta + lerp(aero.rollRate, STALLED_ROLL_DAMPING, stalled) * pHat + lerp(aero.rollYawRate, 0.35, stalled) * rHat + aero.rollControl * this.aileron * (1 - 0.5 * stalled)
-    const pitchCoefficient = aero.pitch0 + aero.pitchAlpha * sin(alpha) + aero.pitchRate * qHat + aero.pitchTrim * this.trim + aero.flapPitch * this.flap
-    const yawCoefficient = aero.yawSideslip * beta + aero.yawRate * rHat + aero.yawRollRate * pHat + aero.yawAileron * this.aileron
+    const rollCoefficient = aero.rollSideslip * beta + lerp(aero.rollRate * RATE_DAMPING_GAIN, STALLED_ROLL_DAMPING, stalled) * pHat + lerp(aero.rollYawRate, 0.35, stalled) * rHat + aero.rollControl * this.aileron * (1 - 0.5 * stalled)
+    const pitchCoefficient = aero.pitch0 + aero.pitchAlpha * sin(alpha) + aero.pitchRate * RATE_DAMPING_GAIN * qHat + aero.pitchTrim * this.trim + aero.flapPitch * this.flap
+    const yawCoefficient = aero.yawSideslip * beta + aero.yawRate * RATE_DAMPING_GAIN * rHat + aero.yawRollRate * pHat + aero.yawAileron * this.aileron
     const rollMoment = rollCoefficient * qbar * area * span + aero.rollRudder * this.rudder * tailQbar * area * span
     const pitchMoment = pitchCoefficient * qbar * area * chord + aero.pitchControl * this.elevator * tailQbar * area * chord
     const yawMoment = yawCoefficient * qbar * area * span + aero.yawControl * this.rudder * tailQbar * area * span

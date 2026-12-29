@@ -2,7 +2,8 @@
  * Coaching tips on the HUD: one short line chosen from what the aircraft is doing (parked, lined up, rolling, rotating, climbing,
  * cruising, descending, on approach, flaring, rolling out) and from what is going wrong (stall, steep bank, too fast, flaps over
  * their speed, below or above the glidepath). Key names come from the pilot's own bindings. A tip stays up at least a few seconds
- * unless a warning takes over; T turns tips off and on (remembered in this browser). It only reads the flight.
+ * unless a warning takes over; T turns tips off and on (remembered in this browser). Each tip shows a picture of the keys it
+ * mentions, drawn as keycaps with what each does. It only reads the flight.
  */
 import type { Bindings, KeyAction } from '../input/Bindings'
 import { nearestAirport, pavementAt } from '../shared/Airports'
@@ -22,6 +23,45 @@ type TipId =
 
 /** Warnings replace any tip at once; everything else waits for the current tip's hold time. */
 const URGENT = new Set<TipId>(['stall', 'bank', 'overspeed', 'flapSpeed', 'flare', 'gearDown', 'rotate'])
+
+const TIP_KEYS: Partial<Record<TipId, KeyAction[]>> = {
+  stall: ['pitchDown', 'throttleFull'],
+  bank: ['rollLeft', 'rollRight'],
+  overspeed: ['throttleDown', 'pitchUp'],
+  flapSpeed: ['flapsUp'],
+  parked: ['parkingBrake', 'throttleUp'],
+  taxi: ['throttleUp', 'throttleDown', 'yawLeft', 'yawRight', 'brakes', 'map'],
+  lineUp: ['throttleFull', 'yawLeft', 'yawRight'],
+  roll: ['yawLeft', 'yawRight'],
+  rotate: ['pitchUp'],
+  rollout: ['throttleIdle', 'brakes', 'yawLeft', 'yawRight'],
+  flare: ['throttleIdle', 'pitchUp'],
+  gearDown: ['gear'],
+  climbingApproach: ['throttleDown'],
+  fastApproach: ['throttleDown'],
+  slowApproach: ['throttleUp'],
+  low: ['throttleUp'],
+  high: ['throttleDown', 'pitchDown'],
+  lineUpFinal: ['rollLeft', 'rollRight'],
+  landingFlaps: ['flapsDown'],
+  onApproach: ['throttleDown', 'throttleUp'],
+  gearUp: ['gear'],
+  climbSpeed: ['pitchDown'],
+  flapsUp: ['flapsUp'],
+  climb: ['trimUp', 'trimDown'],
+  cruisePower: ['throttleDown'],
+  descend: ['throttleDown', 'map'],
+  cruise: ['map'],
+  trim: ['trimUp', 'trimDown'],
+}
+
+const KEY_LABELS: Partial<Record<KeyAction, string>> = {
+  pitchUp: 'Nose up', pitchDown: 'Nose down', rollLeft: 'Bank left', rollRight: 'Bank right', yawLeft: 'Rudder left', yawRight: 'Rudder right',
+  throttleUp: 'More power', throttleDown: 'Less power', throttleFull: 'Full power', throttleIdle: 'Idle', flapsDown: 'Flaps down', flapsUp: 'Flaps up',
+  gear: 'Gear', brakes: 'Brakes', parkingBrake: 'Parking brake', trimUp: 'Trim nose up', trimDown: 'Trim nose down', map: 'Map',
+}
+
+const KEY_GLYPHS: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn', Space: 'Space' }
 
 const CODE_NAMES: Record<string, string> = {
   ArrowUp: 'Up arrow', ArrowDown: 'Down arrow', ArrowLeft: 'Left arrow', ArrowRight: 'Right arrow', Space: 'Space', PageUp: 'PgUp', PageDown: 'PgDn',
@@ -45,7 +85,10 @@ export interface TipContext {
 
 export class FlightTips {
   readonly root: HTMLDivElement
-  private readonly text: HTMLSpanElement
+  private readonly text: HTMLParagraphElement
+  private readonly keys: HTMLUListElement
+  private keysFor: TipId | null = null
+  private keysSignature = ''
   private enabled: boolean
   private current: TipId | null = null
   private shownFor = 0
@@ -63,8 +106,11 @@ export class FlightTips {
     this.root.hidden = true
     const label = document.createElement('b')
     label.textContent = 'Tip'
-    this.text = document.createElement('span')
-    this.root.append(label, this.text)
+    this.text = document.createElement('p')
+    this.keys = document.createElement('ul')
+    this.keys.className = 'tf-tip-keys'
+    this.keys.setAttribute('aria-label', 'Keys for this tip')
+    this.root.append(label, this.text, this.keys)
     parent.appendChild(this.root)
     this.enabled = true
     try {
@@ -103,11 +149,39 @@ export class FlightTips {
     this.root.hidden = true
   }
 
-  private key(action: KeyAction, fallback: string): string {
+  private keyCode(action: KeyAction): string | null {
     const codes = this.bindings().keys[action]
-    if (!codes || codes.length === 0) return fallback
-    const letter = codes.find((code) => code.startsWith('Key'))
-    return codeName(letter ?? codes[0])
+    if (!codes || codes.length === 0) return null
+    return codes.find((code) => code.startsWith('Key')) ?? codes[0]
+  }
+
+  private key(action: KeyAction, fallback: string): string {
+    const code = this.keyCode(action)
+    return code ? codeName(code) : fallback
+  }
+
+  /** Draws the keycaps for the tip's actions; actions with no key bound are left out, and the row hides when none remain. */
+  private renderKeys(id: TipId): void {
+    const signature = JSON.stringify(this.bindings().keys)
+    if (this.keysFor === id && this.keysSignature === signature) return
+    this.keysFor = id
+    this.keysSignature = signature
+    this.keys.replaceChildren()
+    for (const action of TIP_KEYS[id] ?? []) {
+      const code = this.keyCode(action)
+      if (!code) continue
+      const item = document.createElement('li')
+      const cap = document.createElement('kbd')
+      const glyph = KEY_GLYPHS[code] ?? codeName(code)
+      cap.textContent = glyph
+      if (glyph.length > 2) cap.classList.add('wide')
+      cap.setAttribute('aria-label', codeName(code))
+      const name = document.createElement('span')
+      name.textContent = KEY_LABELS[action] ?? action
+      item.append(cap, name)
+      this.keys.appendChild(item)
+    }
+    this.keys.hidden = this.keys.childElementCount === 0
   }
 
   /** Builds every tip's wording once per aircraft and binding set. */
@@ -261,6 +335,7 @@ export class FlightTips {
       text = `${this.nearestName} is ${km} km away: start down now with less throttle, about 500 fpm, and slow toward ${context.aircraft.spec.vSpeeds.vapp} kt.`
     }
     if (this.text.textContent !== text) this.text.textContent = text
+    this.renderKeys(id)
   }
 
   dispose(): void {

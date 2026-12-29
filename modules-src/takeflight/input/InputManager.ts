@@ -12,6 +12,8 @@ export type PilotAction = 'flapsDown' | 'flapsUp' | 'gear' | 'parkingBrake' | 'v
 
 const ONE_SHOT: PilotAction[] = ['flapsDown', 'flapsUp', 'gear', 'parkingBrake', 'view', 'lights', 'pause', 'hud', 'atis', 'devOverlay', 'map', 'tips']
 const THROTTLE_RATE = 0.55
+/** Held keys move the stick and rudder at 75 % of the binding's key rate, for gentler keyboard flying; release still centres at full speed. */
+const KEY_SOFTENING = 0.75
 
 export interface AxisCapture {
   device: string
@@ -190,8 +192,8 @@ export class InputManager {
     this.pollCaptures(pads)
     this.pollButtons(pads)
     if (!this.enabled) return
-    const rate = this.bindings.keyRate * dt
-    const centre = rate * 1.6
+    const rate = this.bindings.keyRate * KEY_SOFTENING * dt
+    const centre = this.bindings.keyRate * dt * 1.6
     const drive = (current: number, positive: boolean, negative: boolean) => {
       if (positive && !negative) return Math.min(1, current + rate)
       if (negative && !positive) return Math.max(-1, current - rate)
