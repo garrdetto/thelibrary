@@ -6,9 +6,9 @@ import { cleanHashtags, defaultProject, hookSeconds, postText, projectSchema, vi
 import { ideas, projectFromIdea } from '../../src/lib/tiktok/ideas.js'
 import { addHistory, matchPost, viewsPerHour } from '../../src/lib/tiktok/posts.js'
 import { syncInput } from '../../src/server/routes/tiktok.js'
-import { numbersOnly, readPosts } from '../pc-bridge/tiktok-job.mjs'
 import { rankSongs, startingSongs } from '../../src/lib/tiktok/songs.js'
 
+const { numbersOnly, readPosts } = await import('../pc-bridge/tiktok-job.mjs' as string)
 const folder = join(import.meta.dirname, '..', '..', 'public', 'map-tracer')
 const engine = readFileSync(join(folder, 'engine.html'), 'utf8'), studio = readFileSync(join(folder, 'studio.js'), 'utf8')
 
