@@ -20,6 +20,7 @@
 .tks-play{display:flex;align-items:center;gap:8px}.tks-play input{flex:1;min-width:60px}.tks-play output{font-size:14px;font-variant-numeric:tabular-nums;color:var(--lib-muted);white-space:nowrap}
 .tks-jumps{display:flex;gap:16px;justify-content:center}
 .tks-search label{display:block;margin-bottom:6px;font-size:14.5px;color:var(--lib-soft)}.tks-search>div{display:flex;gap:8px}.tks-search .adm-btn{white-space:nowrap}
+.tks-search>.tks-where{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end}.tks-where label{min-width:0;margin:0}.tks-where .tks-input{margin-top:6px}
 .tks-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
 .tks-chips button{min-height:34px;padding:5px 12px;border:1px solid var(--lib-line);border-radius:999px;background:var(--lib-chip);color:var(--lib-soft);font:inherit;font-size:14px;cursor:pointer}
 .tks-chips button[aria-pressed=true]{border-color:var(--lib-accent);background:var(--adm-accent-soft);color:var(--lib-strong)}

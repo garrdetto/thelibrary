@@ -2,12 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Download, LoaderCircle, MonitorUp, Pause, Play, Save, Search, Square, Volume2, VolumeX } from 'lucide-react'
 import { beatMoods, cleanHashtags, hookSeconds, hookStyles, projectSchema, soundKinds, stopLimits, suggestedMbps, themes, videoSeconds, widths, type MapRoute, type Project } from '@/lib/tiktok/project'
+import { ideas } from '@/lib/tiktok/ideas'
+import { renamePlace, splitSearch, states } from '@/lib/tiktok/states'
 import { LookEditor, themeColours } from './LookEditor'
 import { clock, megabytes, problem, type Tracer, type TracerState } from './api'
 
 type Track = { id: string; title: string; artist: string }
 type Work = { step: string; done: number; left: number | null }
-const ready = [['Kwik Trip', 'Kwik Trip in Wisconsin', 'kwik'], ["Culver's", "Culver's in Wisconsin", 'culvers'], ['Golf courses', 'Every Golf Course in Wisconsin', 'golf'], ["McDonald's", "McDonald's in Wisconsin", 'gold'], ['Supper clubs', 'Supper Clubs in Wisconsin', 'cyan'], ['Breweries', 'Breweries in Wisconsin', 'gold'], ['Bars', 'Every Bar in Wisconsin', 'cyan'], ['Strip clubs', 'Strip Clubs in Wisconsin', 'magenta']] as const
+type Shortcut = readonly [label: string, what: string, theme: Project['theme']]
+const anywhere: Shortcut[] = [['Bars', 'Every Bar', 'cyan'], ['Breweries', 'Breweries', 'gold'], ['Strip clubs', 'Strip Clubs', 'magenta'], ["McDonald's", "McDonald's", 'gold'], ['Golf courses', 'Every Golf Course', 'golf'], ['Casinos', 'Casinos', 'gold'], ['Dollar General', 'Dollar General', 'gold'], ['Waterfalls', 'Waterfalls', 'cyan']]
+const wisconsin: Shortcut[] = [['Kwik Trip', 'Kwik Trip', 'kwik'], ["Culver's", "Culver's", 'culvers'], ['Supper clubs', 'Supper Clubs', 'cyan'], ...anywhere.slice(0, 5)]
+/** Shortcuts for a place. Ones with a route solved ahead of time come first, because they open at once. */
+function shortcuts(where: string): Shortcut[] {
+  if (where === 'Wisconsin') return wisconsin
+  const solved = ideas.map(item => ({ ...splitSearch(item.project.search), theme: item.project.theme, title: item.project.title, preset: item.project.preset })).filter(item => item.preset && item.where === where)
+  return [...solved.map(item => [`${item.title.replace(/^Every /, '').replace(/ in .*$/, '')} (ready)`, item.what, item.theme] as const), ...anywhere.filter(item => !solved.some(ready => ready.what === item[1]))]
+}
+const OTHER = 'other'
 const options = (values: Record<string, string>) => Object.entries(values).map(([value, label]) => <option key={value} value={value}>{label}</option>)
 
 export function MapEditor({ project, route, onChange, onSave, onRender, saving, pcReady }: {
@@ -24,7 +35,9 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
   const [error, setError] = useState('')
   const [work, setWork] = useState<Work | null>(null)
   const [tracks, setTracks] = useState<Track[]>([])
-  const [search, setSearch] = useState(project.search)
+  const place = splitSearch(project.search), listed = states.includes(place.where)
+  const [what, setWhat] = useState(place.what)
+  const [elsewhere, setElsewhere] = useState<string | null>(listed ? null : place.where)
   const [tags, setTags] = useState(project.hashtags.map(tag => `#${tag}`).join(' '))
   wanted.current = { project, route }
 
@@ -58,7 +71,10 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
     const timer = window.setTimeout(() => void apply(), 300)
     return () => window.clearTimeout(timer)
   }, [project, route, apply, quiet])
-  useEffect(() => { setSearch(project.search) }, [project.search])
+  useEffect(() => {
+    const next = splitSearch(project.search)
+    setWhat(next.what); setElsewhere(states.includes(next.where) ? null : next.where)
+  }, [project.search])
   useEffect(() => { setTags(before => cleanHashtags(before).join() === project.hashtags.join() ? before : project.hashtags.map(tag => `#${tag}`).join(' ')) }, [project.hashtags])
   useEffect(() => {
     if (project.sound.kind !== 'track' || tracks.length) return
@@ -72,12 +88,21 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
 
   function load(event: FormEvent) {
     event.preventDefault()
-    pick(search.trim())
+    pick(what.trim(), elsewhere === null ? place.where : elsewhere.trim())
   }
-  function pick(next: string, theme?: Project['theme']) {
-    if (next.length < 3 || !tracer.current) return
+  function choosePlace(value: string) {
+    if (value === OTHER) { setElsewhere(''); return }
+    setElsewhere(null)
+    if (value !== place.where) pick(what.trim() || place.what, value)
+  }
+  function pick(nextWhat: string, where: string, theme?: Project['theme']) {
+    const next = `${nextWhat} in ${where}`
+    if (nextWhat.length < 2 || where.length < 2 || next.length > 120 || !tracer.current) return
+    if (next === project.search) { void apply(); return }
     try {
-      onChange({ ...project, search: next, title: tracer.current.parse(next).title.slice(0, 70), preset: null, maxStops: 0, startCounty: 'rule', ...(theme && !project.look.colours ? { theme, accent: null } : {}) })
+      const title = tracer.current.parse(next).title.slice(0, 70), moved = renamePlace(project, place.where, where)
+      const preset = ideas.find(item => item.project.search === next)?.project.preset ?? null
+      onChange({ ...project, ...moved, title: nextWhat === place.what ? moved.title : title, search: next, preset, maxStops: 0, startCounty: 'rule', ...(theme && !project.look.colours ? { theme, accent: null } : {}) })
     } catch (failure) { setError(problem(failure)) }
   }
 
@@ -150,16 +175,20 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
       <section className="adm-card">
         <h2>Map</h2>
         <form className="tks-search" onSubmit={load}>
-          <label htmlFor="tks-search">What to visit, and where</label>
-          <div><input id="tks-search" className="tks-input" value={search} maxLength={120} placeholder="Waffle House in Tennessee" onChange={event => setSearch(event.target.value)}/><button type="submit" className="adm-btn" disabled={search.trim().length < 3 || Boolean(work)}><Search size={16}/> Load map</button></div>
+          <div className="tks-where">
+            <label>What to visit<input className="tks-input" value={what} maxLength={80} placeholder="Waffle House" onChange={event => setWhat(event.target.value)}/></label>
+            <label>State<select className="tks-input" value={elsewhere === null ? place.where : OTHER} disabled={Boolean(work)} onChange={event => choosePlace(event.target.value)}>{states.map(name => <option key={name} value={name}>{name}</option>)}<option value={OTHER}>A city, county or country…</option></select></label>
+            {elsewhere !== null && <label>Which place<input className="tks-input" value={elsewhere} maxLength={60} placeholder="Milwaukee" onChange={event => setElsewhere(event.target.value)}/></label>}
+            <button type="submit" className="adm-btn" disabled={what.trim().length < 2 || (elsewhere !== null && elsewhere.trim().length < 2) || Boolean(work)}><Search size={16}/> Load map</button>
+          </div>
         </form>
-        <div className="tks-chips" role="group" aria-label="Ready-made Wisconsin maps">{ready.map(([label, value, theme]) => <button key={value} type="button" aria-pressed={project.search === value} onClick={() => pick(value, theme)}>{label}</button>)}</div>
-        <p className="adm-help tks-tight">New searches use free OpenStreetMap servers and can take a few minutes. The solved route is saved with the map.</p>
+        <div className="tks-chips" role="group" aria-label={`Shortcuts for ${place.where}`}>{shortcuts(place.where).map(([label, value, theme]) => <button key={value} type="button" aria-pressed={place.what === value} disabled={Boolean(work)} onClick={() => pick(value, place.where, theme)}>{label}</button>)}</div>
+        <p className="adm-help tks-tight">{place.where === 'Wisconsin' ? 'The Wisconsin shortcuts open at once.' : 'Shortcuts marked ready open at once.'} Anything else is looked up live on free OpenStreetMap servers, which takes from half a minute to several minutes. The finished route is saved with the map.</p>
         <div className="tks-grid">
           <label>Title on the video<input className="tks-input" value={project.title} maxLength={70} onChange={event => set('title', event.target.value)}/></label>
           <label>Bottom line<input className="tks-input" value={project.cta} maxLength={40} onChange={event => set('cta', event.target.value)}/></label>
           <label>Most stops<select className="tks-input" value={project.maxStops} onChange={event => onChange({ ...project, maxStops: Number(event.target.value) as Project['maxStops'] })}>{stopLimits.map(limit => <option key={limit} value={limit}>{limit ? limit.toLocaleString('en-US') : 'All of them'}</option>)}</select></label>
-          <label>Start in<select className="tks-input" value={project.startCounty} onChange={event => set('startCounty', event.target.value)}><option value="rule">House rule (Marquette in Wisconsin)</option><option value="auto">Shortest route decides</option>{[...new Set([...(project.startCounty === 'rule' || project.startCounty === 'auto' ? [] : [project.startCounty]), ...(state?.counties ?? [])])].map(county => <option key={county} value={county}>{county} County</option>)}</select></label>
+          <label>Start in<select className="tks-input" value={project.startCounty} onChange={event => set('startCounty', event.target.value)}>{place.where === 'Wisconsin' ? <><option value="rule">House rule (Marquette)</option><option value="auto">Shortest route decides</option></> : <><option value="rule">Shortest route decides</option>{project.startCounty === 'auto' && <option value="auto">Shortest route</option>}</>}{[...new Set([...(project.startCounty === 'rule' || project.startCounty === 'auto' ? [] : [project.startCounty]), ...(state?.counties ?? [])])].map(county => <option key={county} value={county}>{county}{place.where === 'Louisiana' ? ' Parish' : place.where === 'Alaska' || place.where === 'District of Columbia' ? '' : ' County'}</option>)}</select></label>
           <label>Name labels<select className="tks-input" value={project.labels} onChange={event => set('labels', event.target.value as Project['labels'])}><option value="some">Readable (up to 8 a second)</option><option value="all">Every stop</option><option value="off">None</option></select></label>
           <label>Length <b>{clock(project.seconds)}</b><input type="range" min={videoSeconds.min} max={videoSeconds.max} step={1} value={project.seconds} onChange={event => set('seconds', Number(event.target.value))}/></label>
         </div>

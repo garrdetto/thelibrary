@@ -19,7 +19,7 @@ function pcLine(pc: StudioPc, now: number) {
   if (!pc.checkedInAt) return { tone: 'bad', label: 'Not connected yet', hint: 'This uses the PC you connected in Site changes. It only needs to pick up the newest code once.' }
   if (!pc.online) return { tone: 'bad', label: 'PC offline', hint: `It last checked in ${ago(now - pc.checkedInAt)}. Anything you send waits here until it is back.` }
   if (pc.problem) return { tone: 'bad', label: 'Needs attention', hint: pc.problem }
-  if (!pc.signedIn) return { tone: 'bad', label: 'Signed out of TikTok', hint: 'Videos can be made. To post and read views, sign in once in the browser window that opens on your PC.' }
+  if (!pc.signedIn) return { tone: 'bad', label: 'Signed out of TikTok', hint: 'Videos can be made. To post and read views, sign in once in the Chrome window that opens on your PC, then close that window.' }
   return { tone: 'good', label: pc.username ? `Connected as @${pc.username}` : 'Connected', hint: `Makes videos, posts them and reads your views with ${pc.browser ?? 'its browser'}.` }
 }
 
