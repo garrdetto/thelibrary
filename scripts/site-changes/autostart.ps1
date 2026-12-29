@@ -12,7 +12,7 @@ $launcher = Join-Path $PSScriptRoot 'bridge-hidden.vbs'
 $log = Join-Path $env:USERPROFILE '.site-changes\bridge.log'
 
 function Get-Bridge { @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match 'site-changes[\\/]bridge\.mjs"?\s+run' }) }
-function Test-BridgeBusy($process) { @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.ProcessId)" | Where-Object { $_.Name -notin 'conhost.exe', 'claude.exe' }).Count -gt 0 }
+function Test-BridgeBusy($process) { @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.ProcessId)" | Where-Object { $_.Name -notin 'conhost.exe', 'claude.exe' -and $_.CommandLine -notmatch 'tiktok-worker\.mjs' }).Count -gt 0 }
 function Stop-Bridge { foreach ($process in Get-Bridge) { & taskkill.exe /PID $process.ProcessId /T /F | Out-Null } }
 
 if ($Remove) {

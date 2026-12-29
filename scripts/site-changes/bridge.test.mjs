@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { childEnv, connectCode, createBridge, createSay, loadKey, ownCheckout } from './bridge.mjs'
+import { childEnv, codeStamp, connectCode, createBridge, createSay, loadKey, ownCheckout } from './bridge.mjs'
 
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
@@ -39,6 +39,23 @@ test('news reaches the log before the window, which Windows can pause', () => {
   const order = []
   createSay({ write: text => order.push(['log', text.replace(/^\[[^\]]+\] /, '')]), print: text => order.push(['window', text]) })('Connected.')
   assert.deepEqual(order, [['log', 'Connected.\n'], ['window', 'Connected.']])
+})
+
+test('newer code changes the stamp the bridge restarts on', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'bridge-')), file = join(folder, 'code.mjs')
+  try {
+    const missing = codeStamp([file])
+    writeFileSync(file, 'one')
+    const first = codeStamp([file])
+    assert.notEqual(first, missing)
+    assert.equal(codeStamp([file]), first)
+    writeFileSync(file, 'two')
+    assert.notEqual(codeStamp([file]), first)
+  } finally { rmSync(folder, { recursive: true, force: true }) }
+})
+
+test('the TikTok worker next to the bridge does not make it look busy', () => {
+  assert.match(readFileSync(new URL('autostart.ps1', import.meta.url), 'utf8'), /-notmatch 'tiktok-worker\\\.mjs'/)
 })
 
 test('the start file runs the bridge with no window', () => {

@@ -149,6 +149,12 @@ async function pcMatches(request: Request, env: Env) {
   return Boolean(code && safeEqual(await connectCode(key), code))
 }
 
+/** For other owner-only PC work that rides on the same bridge, such as the TikTok studio. */
+export async function fromConnectedPc(request: Request, env: Env) {
+  await ensureTables(env)
+  return pcMatches(request, env)
+}
+
 async function pcOverview(env: Env) {
   const [code, pc] = await Promise.all([
     getSetting(env, 'pc-code'),
