@@ -977,6 +977,7 @@ window.RouteEngine={maps:MAPS.map(m=>m[0]),load:n=>{const m=MAPS.find(m=>m[0]===
 $("recNote").textContent=idle();$("rec").disabled=true;showReadouts();
 Promise.all([400,600,700,800].map(w=>document.fonts.load(font(w,40)))).catch(()=>{}).then(()=>{requestAnimationFrame(frame);openMap(FIRST)});
 </script>
+<script src="/map-tracer/look.js"></script>
 <script src="/map-tracer/studio.js"></script>
 </body>
 </html>

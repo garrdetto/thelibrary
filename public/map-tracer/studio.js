@@ -6,9 +6,9 @@
 */
 "use strict";
 if (new URLSearchParams(location.search).get("studio") === "1") {
-  const HOOK = 5, FLASH_IN = 0.22, FLASH_OUT = 0.5, BLUE_NOTE = [0, 3, 5, 7, 10];
+  const HOOK = 5, FLASH_IN = 0.22, BLUE_NOTE = [0, 3, 5, 7, 10];
   const engine = { draw, hud, camAt, headAt, fillCounties, buildScene }, engineGenerate = generate;
-  let project = null, solved = null, clockT = 0, running = false, token = 0, exporting = false, wantStart = null, lastFrame = 0, teaser = null, teasing = false, renderScale = 1;
+  let project = null, solved = null, clockT = 0, running = false, token = 0, exporting = false, wantStart = null, lastFrame = 0, teaser = null, teasing = false, painting = false, renderScale = 1;
   const watchers = new Set();
   const tell = (kind, detail) => { for (const fn of watchers) try { fn(kind, detail) } catch {} };
 
@@ -32,9 +32,15 @@ if (new URLSearchParams(location.search).get("studio") === "1") {
     if (wantStart !== null && [...$("start").options].some(option => option.value === wantStart)) $("start").value = wantStart;
   };
   buildScene = (d, rows, sol) => { solved = { search: project ? project.search : "", rows, sol, total: d.rows.length }; return engine.buildScene(d, rows, sol) };
-  camAt = (m, now) => teasing ? { x: 0, y: 0, k: 1 } : engine.camAt(m, now);
+  camAt = (m, now) => teasing ? { x: 0, y: 0, k: 1 } : painting ? MapLook.camera(engine.camAt(m, now)) : engine.camAt(m, now);
   headAt = (m, now) => m === teaser ? engine.headAt(m.real, m.real.T[0] + clamp((now - m.T[0]) / (m.end - m.T[0]), 0, 1) * (m.real.end - m.real.T[0])) : engine.headAt(m, now);
-  hud = (...args) => { if (!teasing) engine.hud(...args) };
+  hud = (m, now, c, seen, hi, started, x, y, ...rest) => {
+    MapLook.particles();
+    MapLook.rider(x, y, started && now < m.end + 1);
+    if (teasing) return;
+    MapLook.hudOn(true); engine.hud(m, now, c, seen, hi, started, x, y, ...rest); MapLook.hudOn(false);
+    MapLook.finish(now - m.end - 0.1);
+  };
   const setTransform = ctx.setTransform;
   ctx.setTransform = (a, b, c, d, e, f) => setTransform.call(ctx, a * renderScale, b * renderScale, c * renderScale, d * renderScale, e * renderScale, f * renderScale);
   new MutationObserver(() => tell("status", { text: $("status").textContent, error: $("status").classList.contains("err") })).observe($("status"), { childList: true, characterData: true, subtree: true });
@@ -103,20 +109,19 @@ if (new URLSearchParams(location.search).get("studio") === "1") {
     ctx.font = hookFont(size);
     const widths = lines.map(line => ctx.measureText(line).width), height = lines.length * lineH;
     const cy = position === "top" ? 520 : 860;
-    const inU = clamp((now - 0.05) / 0.28, 0, 1), outU = clamp((now - (HOOK - FLASH_IN)) / FLASH_IN, 0, 1);
-    const pulse = 1 + 0.012 * Math.sin(now * 5.2), scale = Math.max(0.01, back(inU)) * pulse * (1 + outU * outU * 1.6);
+    const look = MapLook.look, pose = MapLook.hookPose(now, height), outU = clamp((now - (HOOK - FLASH_IN)) / FLASH_IN, 0, 1);
+    const scale = pose.scale * (1 + outU * outU * 1.6);
     ctx.save();
-    ctx.globalAlpha = Math.min(1, inU * 2) * (1 - outU);
-    ctx.translate(W / 2, cy); ctx.scale(scale, scale); ctx.rotate(Math.sin(now * 2.1) * 0.006);
+    ctx.globalAlpha = pose.alpha * (1 - outU);
+    ctx.translate(W / 2 + pose.x, cy + pose.y); ctx.scale(scale, scale); ctx.rotate(pose.turn);
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     const boxes = { box: ["#FFFFFF", "#000000"], dark: ["rgba(0,0,0,.86)", "#FFFFFF"], red: ["#EA403F", "#FFFFFF"], accent: [accent, "#000000"] };
-    const look = boxes[style];
-    if (look) { ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 30 * renderScale; ctx.fillStyle = look[0]; ctx.fill(boxPath(widths, 0, -height / 2, lineH, pad, size * 0.26)); ctx.shadowBlur = 0 }
+    const box = boxes[style] && [look.hookBox || boxes[style][0], look.hookText || boxes[style][1]];
+    if (box) { ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 30 * renderScale; ctx.fillStyle = box[0]; ctx.fill(boxPath(widths, 0, -height / 2, lineH, pad, size * 0.26)); ctx.shadowBlur = 0 }
+    let order = 0;
     lines.forEach((line, i) => {
-      const y = -height / 2 + lineH * (i + 0.5) + size * 0.04;
-      if (!look) { ctx.strokeStyle = "#000"; ctx.lineWidth = size * 0.2; ctx.strokeText(line, 0, y) }
-      ctx.fillStyle = look ? look[1] : "#FFFFFF";
-      ctx.fillText(line, 0, y);
+      ctx.fillStyle = box ? box[1] : look.hookText || "#FFFFFF"; ctx.strokeStyle = look.hookBox || "#000"; ctx.lineWidth = size * 0.2;
+      order += MapLook.hookWords(line, -height / 2 + lineH * (i + 0.5) + size * 0.04, widths[i], now, order, (words, x, y) => { if (!box) ctx.strokeText(words, x, y); ctx.fillText(words, x, y) });
     });
     ctx.restore();
   }
@@ -124,15 +129,18 @@ if (new URLSearchParams(location.search).get("studio") === "1") {
   /** Paints any moment of the finished video. Depends only on the time, so the preview and the export match. */
   function compose(now) {
     if (!movie || !project) { engine.draw(0); return }
+    MapLook.begin(now); painting = true;
+    try { paintMap(now) } finally { painting = false; MapLook.end() }
+    MapLook.overAll();
+    if (now < HOOK) { ctx.fillStyle = "rgba(0,0,0,.34)"; ctx.fillRect(0, 0, W, H); drawHook(now) }
+    MapLook.cut(now - HOOK);
+  }
+  function paintMap(now) {
     if (now < HOOK) {
       const real = movie;
       teasing = true; movie = teaser;
       try { engine.draw(project.hook.preview ? now : 0) } finally { teasing = false; movie = real }
-      ctx.fillStyle = "rgba(0,0,0,.34)"; ctx.fillRect(0, 0, W, H);
-      drawHook(now);
     } else engine.draw(Math.min(now - HOOK, movie.dur));
-    const flash = now < HOOK ? clamp((now - (HOOK - FLASH_IN)) / FLASH_IN, 0, 1) ** 2 : (1 - clamp((now - HOOK) / FLASH_OUT, 0, 1)) ** 2;
-    if (flash > 0) { ctx.globalAlpha = flash; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1 }
   }
 
   /* A still picture is only repainted twice a second, and not at all while the page is hidden. */
@@ -151,12 +159,13 @@ if (new URLSearchParams(location.search).get("studio") === "1") {
   function dress() {
     const { theme: name, accent: colour, cta, title } = project;
     const base = THEMES[name] || THEMES.cyan;
-    THEMES.custom = ["Custom", /^#[0-9a-f]{6}$/i.test(colour || "") ? colour : base[1], base[2]];
+    THEMES.custom = ["Custom", /^#[0-9a-f]{6}$/i.test(colour || "") ? colour : base[1], MapLook.palette(base[2], project.look)];
     CFG.cta = cta.trim() || " "; CFG.ctaSize = 72;
     ctx.font = font(800, 72);
     const width = ctx.measureText(CFG.cta).width + CFG.cta.length * 3;
     if (width > 960) CFG.ctaSize = Math.floor(72 * 960 / width);
     setTheme("custom");
+    MapLook.dress(project.look, project.sound.kind === "beat" ? (MOODS[project.sound.mood] || MOODS.hype).bpm : 120);
     $("title").value = title;
   }
 

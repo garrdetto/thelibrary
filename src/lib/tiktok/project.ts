@@ -1,10 +1,11 @@
 import { z } from 'zod'
+import { lookSchema, plainLook } from './look.js'
 
 /** Every video opens with this many seconds of hook before the flash into the map (HOOK in public/map-tracer/studio.js). */
 export const hookSeconds = 5
 export const videoSeconds = { min: 60, max: 180 } as const
 export const themes = { kwik: 'Kwik Trip Red', culvers: "Culver's Blue", golf: 'Fairway Green', cyan: 'Cyber Cyan', gold: 'Wisconsin Gold', magenta: 'Neon Magenta' } as const
-export const hookStyles = { box: 'White box', dark: 'Black box', red: 'Red box', accent: 'Theme colour box', outline: 'Outlined words' } as const
+export const hookStyles = { box: 'White box', dark: 'Black box', red: 'Red box', accent: 'Theme color box', outline: 'Outlined words' } as const
 export const beatMoods = { hype: 'Hype', bounce: 'Bounce', tension: 'Tension', chill: 'Chill' } as const
 export const soundKinds = { beat: 'Built-in beat + pops', effects: 'Pops and impact only', track: 'My own MP3', none: 'Silent' } as const
 export const stopLimits = [0, 1000, 500, 250, 100, 50, 25] as const
@@ -32,6 +33,7 @@ export const projectSchema = z.object({
   width: z.union([z.literal(1080), z.literal(1440), z.literal(2160)]),
   mbps: z.number().int().min(12).max(80),
   sound: z.object({ kind: z.enum(keys(soundKinds)), mood: z.enum(keys(beatMoods)), musicVolume: unit, effectsVolume: unit, trackId: z.string().uuid().nullable(), trackStart: z.number().min(0).max(3600) }).strict(),
+  look: lookSchema.default(plainLook),
   song: songSchema.nullable(),
   caption: z.string().trim().max(1500),
   hashtags: z.array(z.string().regex(/^[\p{L}\p{N}_]{2,40}$/u)).max(10),
@@ -45,7 +47,7 @@ export const defaultProject: Project = {
   search: 'Kwik Trip in Wisconsin', title: 'Every Kwik Trip in Wisconsin', preset: null, theme: 'kwik', accent: null, maxStops: 0, startCounty: 'rule', seconds: 75,
   cta: 'FOLLOW FOR MORE!', labels: 'some', hook: { text: 'Tag the friend who has cried in at least 3 of these 😭', style: 'box', position: 'middle', preview: true },
   fps: 60, width: 1080, mbps: 24, sound: { kind: 'beat', mood: 'hype', musicVolume: 0.7, effectsVolume: 0.8, trackId: null, trackStart: 0 },
-  song: null, caption: '', hashtags: [],
+  look: plainLook, song: null, caption: '', hashtags: [],
 }
 
 /** Bits per second that keep sharp lines clean at each size. TikTok re-compresses every upload, so a clean, heavy master is what survives. */
