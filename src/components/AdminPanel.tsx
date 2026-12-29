@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { AudioLines, SlidersHorizontal, Bot, Brush, Car, ChartCandlestick, Clapperboard, FerrisWheel, FileSpreadsheet, Flag, Gauge, Image, ImageUp, LandPlot, Languages, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users } from 'lucide-react'
+import { AudioLines, SlidersHorizontal, Bot, Brush, Car, ChartCandlestick, Clapperboard, FerrisWheel, FileSpreadsheet, Flag, Gauge, Image, ImageUp, LandPlot, Languages, LayoutDashboard, LayoutGrid, ListMusic, LoaderCircle, MessageCircle, Monitor, Mountain, Music2, Package, Pickaxe, Radar, Settings2, ShieldCheck, Sparkles, Target, Trophy, UserRoundX, Users, Video } from 'lucide-react'
 import { WorkspaceAdmin } from './WorkspaceAdmin'
 import { SiteChanges } from './SiteChanges'
 import { AdminOverview } from './admin/AdminOverview'
@@ -23,6 +23,7 @@ const AxiomBot = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve
 const MusicLibrary = lazy<ComponentType<{ onOpenPerson: (id: string) => void }>>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/MusicLibrary'))
 const TrackBuilder = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/TrackBuilder'))
 const PcImages = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/PcImages'))
+const TikTokStudio = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/tiktok/TikTokStudio'))
 const QuarryOutfits = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarryOutfits'))
 const QuarrySettings = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/QuarrySettings'))
 const ModuleControl = lazy<ComponentType>(() => import.meta.env.SSR ? Promise.resolve({ default: () => null }) : import('./admin/ModuleControl'))
@@ -47,6 +48,7 @@ const sections = [
   { id: 'pc-images', area: 'site', group: 'Tools', label: 'PC images', icon: Monitor, title: 'Pictures from my PC', blurb: 'Describe a picture and your own PC makes it with your own plans: Claude Code draws it, ChatGPT (through Codex) or Gemini (through Antigravity) makes it, and it comes back to this page. Only the owner can use it.' },
   { id: 'excel', area: 'site', group: 'Tools', label: 'Excel workbench', icon: FileSpreadsheet, title: 'Excel workbench', blurb: 'Open a workbook to edit formulas, conditional formats, named ranges and macros, see how sheets link together, find broken or inconsistent formulas, and get fixes and ideas from AI. The file never leaves your browser; the AI only ever sees formulas, rules and code, never cell values. Opens on its own page.' },
   { id: 'squad-studio', area: 'site', group: 'Tools', label: 'Silly Squad Studio', icon: Clapperboard, title: 'Silly Squad Studio', blurb: 'Direct the Silly Squad Kids in 3D and write scenes with Claude on your PC. Opens on its own page.' },
+  { id: 'tiktok', area: 'site', group: 'Tools', label: 'TikTok studio', icon: Video, title: 'TikTok studio', blurb: 'Turn route maps into 1 to 3 minute TikToks, have your PC make and post them, and watch your views here without opening TikTok. Only the owner can use it.' },
   { id: 'image-editor', area: 'site', group: 'Tools', label: 'Image editor', icon: ImageUp, title: 'Image editor', blurb: 'Upload images in bulk, select text to remove, rewrite or fill with Gemini, and save them as numbered files: name1, name2 and on until you change the name.' },
   { id: 'clipart', area: 'site', group: 'Tools', label: 'Clipart generator', icon: Brush, title: 'HD clipart generator', blurb: 'Turn batches of photographs into realistic HD clipart with free Cloudflare Workers AI image-to-image engines (or Gemini), with full style control, a reference image, before-and-after preview and ZIP export.' },
   { id: 'gspro', area: 'site', group: 'Tools', label: 'GSPro Analyzer', icon: LandPlot, title: 'GSPro Analyzer', blurb: 'Stream every GSPro shot live from your simulator PC, save it, and break it down by club with dispersion, gapping and tips. Opens on its own page.' },
@@ -179,6 +181,7 @@ export function AdminPanel({ studio, children, onOpenStudio, onOpenSection, canR
         {section === 'axiom-bot' && <Suspense fallback={<Loading text="Opening the Axiom Bot…"/>}><AxiomBot/></Suspense>}
         {section === 'gspro' && <p className="race-loading"><a href="/gspro">Open the GSPro Analyzer</a> It runs on its own page.</p>}
         {section === 'pc-images' && <Suspense fallback={<Loading text="Opening PC images…"/>}><PcImages/></Suspense>}
+        {section === 'tiktok' && <Suspense fallback={<Loading text="Opening the TikTok studio…"/>}><TikTokStudio/></Suspense>}
         {section === 'sports-desk' && <p className="race-loading"><a href="/sports-desk">Open the quant desk</a> It runs on its own page. <a href="/kalshi-pro-analyzer">Kalshi Pro Analyzer</a></p>}
         {section === 'squad-studio' && <p className="race-loading"><a href="/squad-studio/">Open Silly Squad Studio</a> It runs on its own page.</p>}
         {section === 'excel' && <p className="race-loading"><a href="/excel">Open the Excel workbench</a> It runs on its own page.</p>}

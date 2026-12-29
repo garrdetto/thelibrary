@@ -30,3 +30,5 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /modules/homebuilder/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/map-tracer/*
+  Cache-Control: no-cache

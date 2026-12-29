@@ -63,6 +63,7 @@ import { gspro } from './routes/gspro'
 import { genealogy, genealogyFlag } from './routes/genealogy'
 import { sportsDesk } from './routes/sports-desk'
 import { squadStudio } from './routes/squad-studio'
+import { tiktok } from './routes/tiktok'
 
 const routes: Record<string, (request: Request, env: Env) => Promise<Response>> = {
   '/api/pool-account': poolAccount,
@@ -149,6 +150,8 @@ const routes: Record<string, (request: Request, env: Env) => Promise<Response>> 
   '/api/sports-desk': sportsDesk,
   '/api/squad-studio': squadStudio,
   '/api/squad-studio/sync': squadStudio,
+  '/api/tiktok': tiktok,
+  '/api/tiktok/sync': tiktok,
 }
 
 export async function handleApi(request: Request, env: Env) {
