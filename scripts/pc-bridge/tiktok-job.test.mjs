@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { captionMatches, isMp4, numbersOnly, pieceBytes, pieces, readPosts, typingSteps, videoFileName } from './tiktok-job.mjs'
+import { browserPlaces, captionMatches, isMp4, numbersOnly, pieceBytes, pieces, readPosts, typingSteps, videoFileName } from './tiktok-job.mjs'
 
 const profileItem = { id: '7300000000000000001', desc: 'Every Kwik Trip #wisconsin', createTime: 1798500000, author: { uniqueId: 'MapTester' }, stats: { playCount: 1200, diggCount: 90, commentCount: 7, shareCount: 12, collectCount: 4 }, video: { duration: 75, playAddr: 'https://v.example/a.mp4', cover: 'https://p.example/a.jpg' } }
 
@@ -30,4 +30,11 @@ test('file names are safe on Windows and pieces cover the file once', () => {
   assert.deepEqual(pieces(pieceBytes + 5), [[0, pieceBytes], [pieceBytes, pieceBytes + 5]])
   assert.equal(isMp4(Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom1234')])), true)
   assert.equal(isMp4(Buffer.from('<html>blocked</html>')), false)
+})
+
+test('the sign-in window opens the same browser the worker uses', () => {
+  const env = { ProgramFiles: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' }
+  assert.deepEqual(browserPlaces('chrome', env), ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Users\\x\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'])
+  assert.match(browserPlaces('msedge', env)[0], /msedge\.exe$/)
+  assert.deepEqual(browserPlaces('chrome', { ...env, TIKTOK_BROWSER: 'here' }), ['here'])
 })

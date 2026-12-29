@@ -62,3 +62,10 @@ export function pieces(size) {
 }
 
 export const isMp4 = bytes => bytes.length > 12 && bytes.subarray(4, 8).toString('latin1') === 'ftyp'
+
+/** Where the browser the worker uses is installed on Windows, likeliest first. `TIKTOK_BROWSER` names it directly. */
+export function browserPlaces(channel, env) {
+  const file = channel === 'msedge' ? ['Microsoft', 'Edge', 'Application', 'msedge.exe'] : ['Google', 'Chrome', 'Application', 'chrome.exe']
+  if (env.TIKTOK_BROWSER) return [env.TIKTOK_BROWSER]
+  return [env.ProgramFiles ?? env.PROGRAMFILES, env['ProgramFiles(x86)'] ?? env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean).map(folder => [folder, ...file].join('\\'))
+}

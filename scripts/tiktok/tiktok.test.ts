@@ -1,3 +1,4 @@
+import { renamePlace, splitSearch, states } from '../../src/lib/tiktok/states.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -70,4 +71,27 @@ test('the site accepts the numbers the PC sends', () => {
   const report = { host: 'pc', version: '1.0.0', browser: 'Chrome', signedIn: true, username: 'maptester', problem: null, statsAt: Date.UTC(2026, 11, 29), busy: null }
   assert.equal(syncInput.safeParse({ report, wantJob: false, posts: [post] }).success, true)
   assert.equal(syncInput.safeParse({ report, wantJob: false, posts: [{ ...post, views: -1 }] }).success, false)
+})
+
+test('the state list matches the one the engine knows', () => {
+  const line = /const STATES=\{(.*?)\};/.exec(engine)
+  assert.ok(line)
+  assert.deepEqual([...line[1].matchAll(/\["\d\d","([^"]+)"\]/g)].map(match => match[1]).sort(), [...states].sort())
+})
+
+test('moving a map to another state renames it everywhere it is written', () => {
+  const project = { ...projectFromIdea(ideas[0], defaultProject), title: 'Every Bar in Wisconsin', caption: 'wisconsin, explain yourself', hashtags: ['wisconsin', 'roadtrip'], hook: { ...defaultProject.hook, text: 'Every bar in Wisconsin. Tag him.' } }
+  const moved = renamePlace(project, 'Wisconsin', 'New York')
+  assert.equal(moved.title, 'Every Bar in New York')
+  assert.equal(moved.hook.text, 'Every bar in New York. Tag him.')
+  assert.equal(moved.caption, 'New York, explain yourself')
+  assert.deepEqual(moved.hashtags, ['newyork', 'roadtrip'])
+  assert.equal(renamePlace({ ...project, title: 'Every Bar in Arkansas' }, 'Kansas', 'Ohio').title, 'Every Bar in Arkansas')
+  projectSchema.parse({ ...project, ...moved })
+})
+
+test('a search splits into what to visit and where', () => {
+  assert.deepEqual(splitSearch('Waffle House in tennessee'), { what: 'Waffle House', where: 'Tennessee' })
+  assert.deepEqual(splitSearch('In-N-Out Burger in Las Vegas'), { what: 'In-N-Out Burger', where: 'Las Vegas' })
+  for (const item of ideas) assert.ok(states.includes(splitSearch(item.project.search).where), item.id)
 })

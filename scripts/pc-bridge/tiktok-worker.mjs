@@ -1,3 +1,4 @@
+import { execFile, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { readHostSettings } from '../axiom-tracker/host-link.mjs'
-import { isMp4, maxWatchBytes, numbersOnly, pieceBytes, pieces, videoFileName } from './tiktok-job.mjs'
+import { browserPlaces, isMp4, maxWatchBytes, numbersOnly, pieceBytes, pieces, videoFileName } from './tiktok-job.mjs'
 import { PostProblem, postVideo, readNumbers, renderVideo, signedInName, tiktokHome } from './tiktok-browser.mjs'
 
 /**
@@ -15,12 +16,13 @@ import { PostProblem, postVideo, readNumbers, renderVideo, signedInName, tiktokH
  * It renders maps in a hidden Chrome, posts from a Chrome profile of its own that the owner signs in to once,
  * and reads the numbers of the account's posts. It signs in to the site with the key of whichever started it.
  */
-const version = '1.0.0'
+const version = '1.1.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const home = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'pc-bridge')
 const videosFolder = process.env.TIKTOK_VIDEOS ?? join(homedir(), 'Videos', 'Map TikToks')
 const logFile = join(home, 'tiktok-worker.log')
 const lockPort = Number(process.env.TIKTOK_WORKER_PORT ?? 8798)
+const loginMs = Number(process.env.TIKTOK_LOGIN_MS ?? 10 * 60_000)
 const sleep = ms => new Promise(next => setTimeout(next, ms))
 
 async function log(line) {
@@ -160,23 +162,50 @@ async function post(job) {
   } finally { clearInterval(beat) }
 }
 
+/**
+ * Signs in through an ordinary browser window on the TikTok profile, not one this worker controls: Google and others refuse
+ * to sign anyone in inside a controlled window. The profile is in use until the owner closes that window, so the sign-in is read afterwards.
+ */
 async function login(job) {
-  const beat = setInterval(() => { void sync({ progress: { id: job.id, step: 'Waiting for you to sign in on the PC', progress: 0.5 } }).catch(() => {}) }, 5_000)
+  let step = 'Opening TikTok on the PC'
+  const beat = setInterval(() => { void sync({ progress: { id: job.id, step, progress: 0.5 } }).catch(() => {}) }, 5_000)
   try {
-    return await withProfile(false, async context => {
-      const page = await context.newPage()
-      if (!await hasSession(context)) await page.goto(`${tiktokHome}/login`, { waitUntil: 'domcontentloaded', timeout: 60_000 })
-      for (const until = Date.now() + 10 * 60_000; !await hasSession(context);) {
-        if (page.isClosed()) throw new PostProblem('The TikTok window was closed before you signed in.')
-        if (Date.now() > until) throw new PostProblem('Nobody signed in within 10 minutes. Try again when you are at the PC.')
-        await sleep(2_000)
+    const app = browserPlaces(channel, process.env).find(path => existsSync(path))
+    if (!app) throw new PostProblem('Google Chrome was not found on the PC. Install it, then try again.')
+    const had = await withProfile(true, hasSession)
+    step = 'On your PC: sign in to TikTok, then close that window'
+    const timedOut = await withClosedProfile(() => ownWindow(app, had ? tiktokHome : `${tiktokHome}/login`))
+    step = 'Checking the sign-in'
+    return await withProfile(true, async context => {
+      if (!await hasSession(context)) {
+        state.signedIn = false
+        throw new PostProblem(timedOut ? 'Nobody signed in within 10 minutes. Try again when you are at the PC.' : 'The TikTok window was closed before you were signed in. Try again, and close it only when you see your own account.')
       }
-      await sleep(3_000)
-      state.signedIn = true; state.problem = null; state.username = await signedInName(page) ?? state.username; nextStats = 0
+      const page = await context.newPage()
+      state.signedIn = true; state.problem = null; state.username = await signedInName(page).catch(() => null) ?? state.username; nextStats = 0
       await page.close().catch(() => {})
       return { result: { status: 'done', error: null, note: `Signed in${state.username ? ` as @${state.username}` : ''}.` } }
     })
   } finally { clearInterval(beat) }
+}
+
+/** Takes the profile's turn with no controlled browser on it, so an ordinary window can use it. */
+function withClosedProfile(task) {
+  const turn = queue.then(async () => { await closeProfile(); return task() })
+  queue = turn.catch(() => {})
+  return turn
+}
+
+/** Resolves when the owner closes the window; true when it had to be closed after 10 minutes. */
+function ownWindow(app, address) {
+  return new Promise((done, failed) => {
+    const child = spawn(app, [`--user-data-dir=${join(home, 'tiktok-profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-background-mode', '--new-window', address], { stdio: 'ignore' })
+    let timedOut = false
+    const close = hard => process.platform === 'win32' ? execFile('taskkill', ['/PID', String(child.pid), '/T', ...(hard ? ['/F'] : [])], { windowsHide: true }, () => {}) : child.kill(hard ? 'SIGKILL' : 'SIGTERM')
+    const limit = setTimeout(() => { timedOut = true; close(false); setTimeout(() => { if (child.exitCode === null) close(true) }, 8_000) }, loginMs)
+    child.once('error', error => { clearTimeout(limit); failed(error) })
+    child.once('exit', () => { clearTimeout(limit); setTimeout(() => done(timedOut), 1_500) })
+  })
 }
 
 let nextStats = 0
