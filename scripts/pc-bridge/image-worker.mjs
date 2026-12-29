@@ -1,4 +1,4 @@
-import { spawn, execFile, execSync } from 'node:child_process'
+import { fork, spawn, execFile, execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -29,7 +29,7 @@ const antigravityApp = process.env.PC_BRIDGE_ANTIGRAVITY ?? join(process.env.USE
 const idleMs = 4_000
 const busyMs = 5_000
 const jobTimeoutMs = 8 * 60_000
-const codeFiles = ['image-worker.mjs', 'image-job.mjs', 'paint-job.mjs', 'genealogy-job.mjs', 'genealogy-contract.json', 'excel-job.mjs'].map(name => join(root, 'scripts', 'pc-bridge', name))
+const codeFiles = ['image-worker.mjs', 'image-job.mjs', 'paint-job.mjs', 'genealogy-job.mjs', 'genealogy-contract.json', 'excel-job.mjs', 'tiktok-worker.mjs', 'tiktok-browser.mjs', 'tiktok-job.mjs'].map(name => join(root, 'scripts', 'pc-bridge', name))
 const codeStamp = async () => (await Promise.all(codeFiles.map(file => stat(file).then(info => info.mtimeMs, () => 0)))).join(',')
 
 async function log(line) {
@@ -366,6 +366,15 @@ async function makeExcel(job, sync) {
   }
 }
 
+/** Keeps the TikTok studio's worker running next to this one. It ends when this process ends. */
+const tiktok = { busy: false }
+function startTikTokWorker() {
+  const child = fork(join(root, 'scripts', 'pc-bridge', 'tiktok-worker.mjs'), [], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  child.on('message', message => { tiktok.busy = Boolean(message?.busy) })
+  child.on('error', error => { void log(`TikTok worker: ${error.message}`) })
+  child.on('exit', code => { tiktok.busy = false; void log(`TikTok worker stopped (${code}); starting it again in a minute`); setTimeout(startTikTokWorker, 60_000) })
+}
+
 async function main() {
   if (!await holdLock()) { if (process.stdout.isTTY) console.log('The image worker is already running on this PC.'); return }
   const settings = readHostSettings(process.env.PC_BRIDGE_ROOT ?? root)
@@ -379,6 +388,8 @@ async function main() {
     state.claude || (codexEntry() && existsSync(join(homedir(), '.codex', 'auth.json'))) ? 'excel' : null,
   ].filter(Boolean)
   await log(`image worker ${version} started (pid ${process.pid}, ${state.claude ?? 'Claude Code not found'}, engines: ${engines().join(', ') || 'none'}, site ${settings.origin})`)
+
+  startTikTokWorker()
 
   const sync = async ({ wantJob, result }) => {
     const report = { host: hostname().slice(0, 80), version, claude: state.claude, engines: engines(), busy: state.busy }
@@ -418,7 +429,7 @@ async function main() {
     }
     await sleep(failures ? Math.min(60_000, idleMs * 2 ** Math.min(failures, 4)) : idleMs)
     if (Date.now() - state.lastCheck > 10 * 60_000) { state.lastCheck = Date.now(); state.claude = await claudeVersion() ?? state.claude; codexEntryCache = undefined; state.codex = await codexVersion() ?? state.codex }
-    if (!state.busy && Date.now() - state.codeCheck > 60_000) {
+    if (!state.busy && !tiktok.busy && Date.now() - state.codeCheck > 60_000) {
       state.codeCheck = Date.now()
       if (await codeStamp() !== state.code) { await log(`worker files changed on disk; stopping so the scheduled task starts the new version`); process.exit(0) }
     }

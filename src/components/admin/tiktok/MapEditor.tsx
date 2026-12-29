@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Download, LoaderCircle, MonitorUp, Pause, Play, Save, Search, Square, Volume2, VolumeX } from 'lucide-react'
+import { beatMoods, cleanHashtags, hookSeconds, hookStyles, projectSchema, soundKinds, stopLimits, suggestedMbps, themes, videoSeconds, widths, type MapRoute, type Project } from '@/lib/tiktok/project'
+import { clock, megabytes, problem, type Tracer, type TracerState } from './api'
+
+type Track = { id: string; title: string; artist: string }
+type Work = { step: string; done: number; left: number | null }
+const ready = [['Kwik Trip', 'Kwik Trip in Wisconsin', 'kwik'], ["Culver's", "Culver's in Wisconsin", 'culvers'], ['Golf courses', 'Every Golf Course in Wisconsin', 'golf'], ["McDonald's", "McDonald's in Wisconsin", 'gold'], ['Supper clubs', 'Supper Clubs in Wisconsin', 'cyan'], ['Breweries', 'Breweries in Wisconsin', 'gold'], ['Bars', 'Every Bar in Wisconsin', 'cyan'], ['Strip clubs', 'Strip Clubs in Wisconsin', 'magenta']] as const
+const themeColours: Record<Project['theme'], string> = { kwik: '#ff2a3f', culvers: '#35a7ff', golf: '#b4ec3a', cyan: '#00f0ff', gold: '#ffb800', magenta: '#ff2bd6' }
+const options = (values: Record<string, string>) => Object.entries(values).map(([value, label]) => <option key={value} value={value}>{label}</option>)
+
+export function MapEditor({ project, route, onChange, onSave, onRender, saving, pcReady }: {
+  project: Project; route: MapRoute | null; onChange: (next: Project) => void; saving: 'save' | 'render' | null; pcReady: boolean
+  onSave: (route: MapRoute | null) => void; onRender: (route: MapRoute | null) => void
+}) {
+  const frame = useRef<HTMLIFrameElement>(null), tracer = useRef<Tracer | null>(null), wanted = useRef({ project, route }), audio = useRef<{ context: AudioContext; source: AudioBufferSourceNode } | null>(null)
+  const [state, setState] = useState<TracerState | null>(null)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [withSound, setWithSound] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [status, setStatus] = useState('Opening the map engine…')
+  const [error, setError] = useState('')
+  const [work, setWork] = useState<Work | null>(null)
+  const [tracks, setTracks] = useState<Track[]>([])
+  const [search, setSearch] = useState(project.search)
+  const [tags, setTags] = useState(project.hashtags.map(tag => `#${tag}`).join(' '))
+  wanted.current = { project, route }
+
+  const quiet = useCallback(() => { audio.current?.source.stop(); void audio.current?.context.close(); audio.current = null }, [])
+  const pause = useCallback(() => { tracer.current?.pause(); quiet(); setPlaying(false) }, [quiet])
+
+  const apply = useCallback(async () => {
+    if (!tracer.current) return
+    setLoading(true); setError('')
+    try {
+      if (await tracer.current.apply(wanted.current.project, wanted.current.route)) { setState(tracer.current.state()); setLoading(false) }
+    } catch (failure) { setError(problem(failure)); setState(null); setLoading(false) }
+  }, [])
+
+  const connect = useCallback(() => {
+    const view = frame.current?.contentWindow as (Window & { MapTracer?: Tracer }) | null | undefined
+    if (!view?.MapTracer || tracer.current === view.MapTracer) return
+    tracer.current = view.MapTracer
+    view.MapTracer.watch((kind, detail) => {
+      if (kind === 'status') setStatus(String(detail.text ?? ''))
+      if (kind === 'time') setTime(Number(detail.time))
+      if (kind === 'progress') setWork({ step: detail.step === 'video' ? 'Drawing the video' : detail.step === 'sound' ? 'Making the sound' : 'Saving the file', done: Number(detail.done ?? 0), left: typeof detail.left === 'number' ? detail.left : null })
+    })
+    void apply()
+  }, [apply])
+
+  useEffect(() => { connect(); return () => { quiet() } }, [connect, quiet])
+  useEffect(() => {
+    if (!tracer.current) return
+    quiet(); tracer.current.pause(); setPlaying(false)
+    const timer = window.setTimeout(() => void apply(), 300)
+    return () => window.clearTimeout(timer)
+  }, [project, route, apply, quiet])
+  useEffect(() => { setSearch(project.search) }, [project.search])
+  useEffect(() => { setTags(before => cleanHashtags(before).join() === project.hashtags.join() ? before : project.hashtags.map(tag => `#${tag}`).join(' ')) }, [project.hashtags])
+  useEffect(() => {
+    if (project.sound.kind !== 'track' || tracks.length) return
+    void fetch('/api/music?admin=1').then(response => response.json()).then((result: { tracks?: Track[] }) => setTracks(result.tracks ?? [])).catch(() => {})
+  }, [project.sound.kind, tracks.length])
+
+  const set = <K extends keyof Project>(key: K, value: Project[K]) => onChange({ ...project, [key]: value })
+  const setHook = (value: Partial<Project['hook']>) => set('hook', { ...project.hook, ...value })
+  const setSound = (value: Partial<Project['sound']>) => set('sound', { ...project.sound, ...value })
+  const quality = (width: Project['width'], fps: Project['fps']) => onChange({ ...project, width, fps, mbps: suggestedMbps(width, fps) })
+
+  function load(event: FormEvent) {
+    event.preventDefault()
+    pick(search.trim())
+  }
+  function pick(next: string, theme?: Project['theme']) {
+    if (next.length < 3 || !tracer.current) return
+    try {
+      onChange({ ...project, search: next, title: tracer.current.parse(next).title.slice(0, 70), preset: null, maxStops: 0, startCounty: 'rule', ...(theme ? { theme, accent: null } : {}) })
+    } catch (failure) { setError(problem(failure)) }
+  }
+
+  const trackBytes = async () => {
+    if (project.sound.kind !== 'track') return null
+    if (!project.sound.trackId) throw new Error('Choose one of your MP3s first.')
+    const response = await fetch(`/api/music?file=${project.sound.trackId}`)
+    if (!response.ok) throw new Error('That MP3 could not be loaded.')
+    return response.arrayBuffer()
+  }
+  async function toggle() {
+    if (!tracer.current) return
+    if (playing) { pause(); return }
+    try {
+      if (withSound) {
+        const context = new AudioContext(), buffer = await tracer.current.sound(await trackBytes())
+        if (buffer) {
+          const source = context.createBufferSource(), copy = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
+          for (let channel = 0; channel < buffer.numberOfChannels; channel++) copy.copyToChannel(buffer.getChannelData(channel), channel)
+          source.buffer = copy; source.loop = true; source.connect(context.destination); source.start(0, tracer.current.state().time)
+          audio.current = { context, source }
+        } else void context.close()
+      }
+      tracer.current.play(); setPlaying(true)
+    } catch (failure) { setError(problem(failure)) }
+  }
+  function seek(value: number) { pause(); tracer.current?.seek(value); setTime(value) }
+
+  async function makeHere() {
+    if (!tracer.current) return
+    pause(); setError(''); setWork({ step: 'Starting', done: 0, left: null })
+    try {
+      const made = await tracer.current.exportVideo({ trackBytes: await trackBytes() }), url = URL.createObjectURL(made.video), link = document.createElement('a')
+      link.href = url; link.download = `${project.title.replace(/[^\p{L}\p{N} ]+/gu, '') || 'map'}.mp4`; link.click()
+      setStatus(`Saved ${made.info.width}×${made.info.height} at ${made.info.fps} fps, ${made.info.mbps} Mbps, ${megabytes(made.info.bytes)}.`)
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000)
+    } catch (failure) { if (!(failure instanceof Error && failure.name === 'AbortError')) setError(problem(failure)) }
+    finally { setWork(null) }
+  }
+  const routeToSave = () => {
+    const engine = tracer.current
+    if (!engine || (project.preset && !project.maxStops) || (engine.builtIn(project.search) && project.startCounty === 'rule')) return null
+    return engine.route()
+  }
+
+  const checked = projectSchema.safeParse(project), total = state?.total ?? project.seconds, stopped = loading || !state || Boolean(work)
+  return <div className="tks-editor">
+    <section className="tks-stage" aria-label="Preview">
+      <div className="tks-phone">
+        <iframe ref={frame} src="/map-tracer/engine.html?studio=1" title="Video preview" onLoad={connect}/>
+        {loading && <p className="tks-over" role="status"><LoaderCircle className="spin" size={20}/> {status || 'Building the map…'}</p>}
+      </div>
+      <div className="tks-play">
+        <button type="button" className="adm-btn" onClick={() => void toggle()} disabled={stopped}>{playing ? <Pause size={16}/> : <Play size={16}/>} {playing ? 'Pause' : 'Play'}</button>
+        <button type="button" className={`adm-icon${withSound ? ' is-on' : ''}`} aria-pressed={withSound} aria-label="Play with sound" title="Play with sound" onClick={() => { pause(); setWithSound(!withSound) }}>{withSound ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button>
+        <input type="range" min={0} max={total} step={0.05} value={Math.min(time, total)} onChange={event => seek(Number(event.target.value))} disabled={stopped} aria-label="Timeline" aria-valuetext={clock(time)}/>
+        <output>{clock(time)} / {clock(total)}</output>
+      </div>
+      <div className="tks-jumps">
+        <button type="button" className="adm-link" onClick={() => seek(1.5)} disabled={stopped}>Hook</button>
+        <button type="button" className="adm-link" onClick={() => seek(hookSeconds)} disabled={stopped}>Flash</button>
+        <button type="button" className="adm-link" onClick={() => seek(total / 2)} disabled={stopped}>Middle</button>
+        <button type="button" className="adm-link" onClick={() => seek(total - 0.5)} disabled={stopped}>End</button>
+      </div>
+      {state && !loading && <p className="adm-help tks-tight">{state.stops.toLocaleString('en-US')} stops, {state.miles.toLocaleString('en-US')} miles by road, starting in {state.first || 'the first stop'}.</p>}
+      {error && <p role="alert" className="adm-error">{error}</p>}
+    </section>
+
+    <div className="tks-controls">
+      <section className="adm-card">
+        <h2>Map</h2>
+        <form className="tks-search" onSubmit={load}>
+          <label htmlFor="tks-search">What to visit, and where</label>
+          <div><input id="tks-search" className="tks-input" value={search} maxLength={120} placeholder="Waffle House in Tennessee" onChange={event => setSearch(event.target.value)}/><button type="submit" className="adm-btn" disabled={search.trim().length < 3 || Boolean(work)}><Search size={16}/> Load map</button></div>
+        </form>
+        <div className="tks-chips" role="group" aria-label="Ready-made Wisconsin maps">{ready.map(([label, value, theme]) => <button key={value} type="button" aria-pressed={project.search === value} onClick={() => pick(value, theme)}>{label}</button>)}</div>
+        <p className="adm-help tks-tight">New searches use free OpenStreetMap servers and can take a few minutes. The solved route is saved with the map.</p>
+        <div className="tks-grid">
+          <label>Title on the video<input className="tks-input" value={project.title} maxLength={70} onChange={event => set('title', event.target.value)}/></label>
+          <label>Bottom line<input className="tks-input" value={project.cta} maxLength={40} onChange={event => set('cta', event.target.value)}/></label>
+          <label>Most stops<select className="tks-input" value={project.maxStops} onChange={event => onChange({ ...project, maxStops: Number(event.target.value) as Project['maxStops'] })}>{stopLimits.map(limit => <option key={limit} value={limit}>{limit ? limit.toLocaleString('en-US') : 'All of them'}</option>)}</select></label>
+          <label>Start in<select className="tks-input" value={project.startCounty} onChange={event => set('startCounty', event.target.value)}><option value="rule">House rule (Marquette in Wisconsin)</option><option value="auto">Shortest route decides</option>{[...new Set([...(project.startCounty === 'rule' || project.startCounty === 'auto' ? [] : [project.startCounty]), ...(state?.counties ?? [])])].map(county => <option key={county} value={county}>{county} County</option>)}</select></label>
+          <label>Name labels<select className="tks-input" value={project.labels} onChange={event => set('labels', event.target.value as Project['labels'])}><option value="some">Readable (up to 8 a second)</option><option value="all">Every stop</option><option value="off">None</option></select></label>
+          <label>Length <b>{clock(project.seconds)}</b><input type="range" min={videoSeconds.min} max={videoSeconds.max} step={1} value={project.seconds} onChange={event => set('seconds', Number(event.target.value))}/></label>
+        </div>
+        <fieldset className="tks-colours"><legend>Colours</legend>
+          {(Object.keys(themes) as Project['theme'][]).map(theme => <button key={theme} type="button" aria-pressed={project.theme === theme && !project.accent} onClick={() => onChange({ ...project, theme, accent: null })}><i style={{ background: themeColours[theme] }}/>{themes[theme]}</button>)}
+          <label className={project.accent ? 'is-active' : ''}><input type="color" value={project.accent ?? themeColours[project.theme]} onChange={event => set('accent', event.target.value)}/>My own line colour</label>
+        </fieldset>
+      </section>
+
+      <section className="adm-card">
+        <h2>First 5 seconds</h2>
+        <label className="tks-wide">Hook text<textarea className="tks-input" rows={3} maxLength={160} value={project.hook.text} onChange={event => setHook({ text: event.target.value })}/></label>
+        <div className="tks-grid">
+          <label>Look<select className="tks-input" value={project.hook.style} onChange={event => setHook({ style: event.target.value as Project['hook']['style'] })}>{options(hookStyles)}</select></label>
+          <label>Place<select className="tks-input" value={project.hook.position} onChange={event => setHook({ position: event.target.value as Project['hook']['position'] })}><option value="middle">Middle</option><option value="top">Top</option></select></label>
+          <label className="tks-check"><input type="checkbox" checked={project.hook.preview} onChange={event => setHook({ preview: event.target.checked })}/> Race through the whole route behind the text</label>
+        </div>
+      </section>
+
+      <section className="adm-card">
+        <h2>Sound</h2>
+        <div className="tks-grid">
+          <label>In the video file<select className="tks-input" value={project.sound.kind} onChange={event => setSound({ kind: event.target.value as Project['sound']['kind'] })}>{options(soundKinds)}</select></label>
+          {project.sound.kind === 'beat' && <label>Beat<select className="tks-input" value={project.sound.mood} onChange={event => setSound({ mood: event.target.value as Project['sound']['mood'] })}>{options(beatMoods)}</select></label>}
+          {project.sound.kind === 'track' && <><label>MP3 from your music player<select className="tks-input" value={project.sound.trackId ?? ''} onChange={event => setSound({ trackId: event.target.value || null })}><option value="">Choose…</option>{tracks.map(track => <option key={track.id} value={track.id}>{track.title}{track.artist ? `, ${track.artist}` : ''}</option>)}</select></label>
+            <label>Start the song at (seconds)<input className="tks-input" type="number" min={0} max={3600} value={project.sound.trackStart} onChange={event => setSound({ trackStart: Math.min(3600, Math.max(0, Number(event.target.value) || 0)) })}/></label></>}
+          {(project.sound.kind === 'beat' || project.sound.kind === 'track') && <label>Music volume <b>{Math.round(project.sound.musicVolume * 100)}%</b><input type="range" min={0} max={1} step={0.05} value={project.sound.musicVolume} onChange={event => setSound({ musicVolume: Number(event.target.value) })}/></label>}
+          {project.sound.kind !== 'none' && <label>Pops and impact <b>{Math.round(project.sound.effectsVolume * 100)}%</b><input type="range" min={0} max={1} step={0.05} value={project.sound.effectsVolume} onChange={event => setSound({ effectsVolume: Number(event.target.value) })}/></label>}
+        </div>
+        <p className="adm-help tks-tight">{project.song ? <>TikTok song to add when posting: <b>{project.song.title}</b>{project.song.artist ? ` by ${project.song.artist}` : ''}. <button type="button" className="adm-link" onClick={() => set('song', null)}>Remove</button></> : 'No TikTok song chosen. Pick one in the Songs tab to have your PC add it in TikTok’s editor when it posts.'}</p>
+      </section>
+
+      <section className="adm-card">
+        <h2>Caption</h2>
+        <label className="tks-wide">Caption<textarea className="tks-input" rows={2} maxLength={1500} value={project.caption} onChange={event => set('caption', event.target.value)}/></label>
+        <label className="tks-wide">Hashtags<input className="tks-input" value={tags} onChange={event => { setTags(event.target.value); set('hashtags', cleanHashtags(event.target.value)) }}/></label>
+      </section>
+
+      <section className="adm-card">
+        <h2>Quality</h2>
+        <div className="tks-grid">
+          <label>Size<select className="tks-input" value={project.width} onChange={event => quality(Number(event.target.value) as Project['width'], project.fps)}>{options(widths as unknown as Record<string, string>)}</select></label>
+          <label>Frame rate<select className="tks-input" value={project.fps} onChange={event => quality(project.width, Number(event.target.value) as Project['fps'])}><option value={60}>60 fps</option><option value={30}>30 fps</option></select></label>
+          <label>Bitrate <b>{project.mbps} Mbps</b><input type="range" min={12} max={80} value={project.mbps} onChange={event => set('mbps', Number(event.target.value))}/></label>
+        </div>
+        <p className="adm-help tks-tight">About {megabytes(project.seconds * project.mbps * 125_000)} at most. TikTok shows 1080p and compresses every upload again, so 1080p at 24 Mbps is the sweet spot.</p>
+      </section>
+
+      <div className="tks-actions">
+        {!checked.success && <p className="adm-error">Fill in the title and hook text first.</p>}
+        <button type="button" className="adm-btn adm-btn-primary" disabled={stopped || !checked.success || saving !== null} onClick={() => onRender(routeToSave())}>{saving === 'render' ? <LoaderCircle className="spin" size={16}/> : <MonitorUp size={16}/>} Make it on my PC</button>
+        <button type="button" className="adm-btn" disabled={stopped || !checked.success || saving !== null} onClick={() => onSave(routeToSave())}>{saving === 'save' ? <LoaderCircle className="spin" size={16}/> : <Save size={16}/>} Save map</button>
+        {work ? <button type="button" className="adm-btn" onClick={() => tracer.current?.stop()}><Square size={15}/> Stop</button>
+          : <button type="button" className="adm-btn adm-btn-ghost" disabled={stopped || !checked.success} onClick={() => void makeHere()}><Download size={16}/> Make it in this browser</button>}
+        {work && <div className="tks-progress" role="status"><progress max={1} value={work.done}/><span>{work.step} {Math.round(work.done * 100)}%{work.left !== null ? `, about ${work.left > 90 ? `${Math.round(work.left / 60)} min` : `${Math.round(work.left)}s`} left` : ''}. Keep this tab in front.</span></div>}
+        {!pcReady && !work && <p className="adm-help tks-tight">Your PC is offline, so videos you send wait until it is back. “Make it in this browser” works without it.</p>}
+      </div>
+    </div>
+  </div>
+}

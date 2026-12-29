@@ -11,7 +11,7 @@ This file loads into every session, so it holds only what applies everywhere. De
 | Area | Main code | Details |
 | --- | --- | --- |
 | Site shell, styles, fox dollar sign, mobile full screen, chat, themes, record resets | `src/routes/`, `src/components/`, `src/styles.css` | `docs/agents/site-ui.md` |
-| Admin console, Meshy panel, image editor, clipart | `src/components/AdminPanel.tsx`, `src/components/admin/` | `docs/agents/admin-console.md` |
+| Admin console, TikTok studio, Meshy panel, image editor, clipart | `src/components/AdminPanel.tsx`, `src/components/admin/` | `docs/agents/admin-console.md` |
 | Leaderboards and knocked-out notices | `src/lib/module-scores.ts`, `src/server/routes/scores.ts` | `docs/agents/leaderboards.md` |
 | Studios (server side) | `src/server/studio-ai.ts`, `src/server/routes/studio.ts`, `voice.ts` | `docs/agents/studios.md` |
 | Data: D1 tables, KV keys, secrets | `migrations/`, `wrangler.jsonc` | `docs/agents/data.md` |
