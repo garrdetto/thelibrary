@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Download, LoaderCircle, MonitorUp, Pause, Play, Save, Search, Square, Volume2, VolumeX } from 'lucide-react'
 import { beatMoods, cleanHashtags, hookSeconds, hookStyles, projectSchema, soundKinds, stopLimits, suggestedMbps, themes, videoSeconds, widths, type MapRoute, type Project } from '@/lib/tiktok/project'
+import { LookEditor, themeColours } from './LookEditor'
 import { clock, megabytes, problem, type Tracer, type TracerState } from './api'
 
 type Track = { id: string; title: string; artist: string }
 type Work = { step: string; done: number; left: number | null }
 const ready = [['Kwik Trip', 'Kwik Trip in Wisconsin', 'kwik'], ["Culver's", "Culver's in Wisconsin", 'culvers'], ['Golf courses', 'Every Golf Course in Wisconsin', 'golf'], ["McDonald's", "McDonald's in Wisconsin", 'gold'], ['Supper clubs', 'Supper Clubs in Wisconsin', 'cyan'], ['Breweries', 'Breweries in Wisconsin', 'gold'], ['Bars', 'Every Bar in Wisconsin', 'cyan'], ['Strip clubs', 'Strip Clubs in Wisconsin', 'magenta']] as const
-const themeColours: Record<Project['theme'], string> = { kwik: '#ff2a3f', culvers: '#35a7ff', golf: '#b4ec3a', cyan: '#00f0ff', gold: '#ffb800', magenta: '#ff2bd6' }
 const options = (values: Record<string, string>) => Object.entries(values).map(([value, label]) => <option key={value} value={value}>{label}</option>)
 
 export function MapEditor({ project, route, onChange, onSave, onRender, saving, pcReady }: {
@@ -77,7 +77,7 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
   function pick(next: string, theme?: Project['theme']) {
     if (next.length < 3 || !tracer.current) return
     try {
-      onChange({ ...project, search: next, title: tracer.current.parse(next).title.slice(0, 70), preset: null, maxStops: 0, startCounty: 'rule', ...(theme ? { theme, accent: null } : {}) })
+      onChange({ ...project, search: next, title: tracer.current.parse(next).title.slice(0, 70), preset: null, maxStops: 0, startCounty: 'rule', ...(theme && !project.look.colours ? { theme, accent: null } : {}) })
     } catch (failure) { setError(problem(failure)) }
   }
 
@@ -163,17 +163,19 @@ export function MapEditor({ project, route, onChange, onSave, onRender, saving, 
           <label>Name labels<select className="tks-input" value={project.labels} onChange={event => set('labels', event.target.value as Project['labels'])}><option value="some">Readable (up to 8 a second)</option><option value="all">Every stop</option><option value="off">None</option></select></label>
           <label>Length <b>{clock(project.seconds)}</b><input type="range" min={videoSeconds.min} max={videoSeconds.max} step={1} value={project.seconds} onChange={event => set('seconds', Number(event.target.value))}/></label>
         </div>
-        <fieldset className="tks-colours"><legend>Colours</legend>
-          {(Object.keys(themes) as Project['theme'][]).map(theme => <button key={theme} type="button" aria-pressed={project.theme === theme && !project.accent} onClick={() => onChange({ ...project, theme, accent: null })}><i style={{ background: themeColours[theme] }}/>{themes[theme]}</button>)}
-          <label className={project.accent ? 'is-active' : ''}><input type="color" value={project.accent ?? themeColours[project.theme]} onChange={event => set('accent', event.target.value)}/>My own line colour</label>
+        <fieldset className="tks-colours"><legend>Colors</legend>
+          {(Object.keys(themes) as Project['theme'][]).map(theme => <button key={theme} type="button" aria-pressed={project.theme === theme && !project.accent && !project.look.colours} onClick={() => onChange({ ...project, theme, accent: null, look: { ...project.look, colours: null } })}><i style={{ background: themeColours[theme] }}/>{themes[theme]}</button>)}
+          <label className={project.accent ? 'is-active' : ''}><input type="color" value={project.accent ?? themeColours[project.theme]} onChange={event => set('accent', event.target.value)}/>My own line color</label>
         </fieldset>
       </section>
+
+      <LookEditor project={project} onChange={next => onChange({ ...project, ...next })}/>
 
       <section className="adm-card">
         <h2>First 5 seconds</h2>
         <label className="tks-wide">Hook text<textarea className="tks-input" rows={3} maxLength={160} value={project.hook.text} onChange={event => setHook({ text: event.target.value })}/></label>
         <div className="tks-grid">
-          <label>Look<select className="tks-input" value={project.hook.style} onChange={event => setHook({ style: event.target.value as Project['hook']['style'] })}>{options(hookStyles)}</select></label>
+          <label>Look<select className="tks-input" value={project.hook.style} onChange={event => onChange({ ...project, hook: { ...project.hook, style: event.target.value as Project['hook']['style'] }, look: { ...project.look, hookBox: null, hookText: null } })}>{options(hookStyles)}</select></label>
           <label>Place<select className="tks-input" value={project.hook.position} onChange={event => setHook({ position: event.target.value as Project['hook']['position'] })}><option value="middle">Middle</option><option value="top">Top</option></select></label>
           <label className="tks-check"><input type="checkbox" checked={project.hook.preview} onChange={event => setHook({ preview: event.target.checked })}/> Race through the whole route behind the text</label>
         </div>

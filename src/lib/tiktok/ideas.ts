@@ -34,5 +34,5 @@ export const ideas: Idea[] = [
 
 export function projectFromIdea(from: Idea, base: Project): Project {
   const { hook, hookStyle, beat, accent, ...rest } = from.project
-  return { ...base, ...rest, accent: accent ?? null, maxStops: 0, startCounty: 'rule', song: null, hook: { ...base.hook, text: hook, style: hookStyle }, sound: { ...base.sound, kind: base.sound.kind, mood: beat } }
+  return { ...base, ...rest, accent: base.look.colours ? base.accent : accent ?? null, maxStops: 0, startCounty: 'rule', song: null, hook: { ...base.hook, text: hook, style: hookStyle }, sound: { ...base.sound, kind: base.sound.kind, mood: beat } }
 }

@@ -53,5 +53,7 @@
 .tks-ideas{display:grid;gap:10px;margin:0 0 16px;padding:0;list-style:none}.tks-ideas li{display:flex;align-items:center;gap:16px;margin:0}.tks-ideas li>div{flex:1;min-width:0}.tks-ideas p{margin:0 0 4px;font-size:15px;line-height:1.5;color:var(--lib-muted)}
 .tks-ideas .tks-hook{color:var(--lib-text);font-weight:600}.tks-ideas .is-pick{border-color:var(--lib-accent)}.tks-ideas .adm-btn{white-space:nowrap}
 .tks-rank{flex:none;width:32px;text-align:center;font-size:20px;font-weight:750;color:var(--lib-accent);font-variant-numeric:tabular-nums}
+.tks form.tks-search+.tks-notice{margin-top:12px}.tks-search .tks-look-actions{flex-direction:row;flex-wrap:wrap;margin-top:10px}
+.tks-fine{margin-top:14px}.tks-fine summary{cursor:pointer;font-size:15px;color:var(--lib-soft)}
 @media(max-width:980px){.tks-editor{grid-template-columns:1fr}.tks-stage{position:static}.tks-phone{height:auto;width:min(100%,340px)}}
 @media(max-width:560px){.tks-ideas li{flex-wrap:wrap}.tks-videos{grid-template-columns:1fr}.tks-video{grid-template-columns:120px minmax(0,1fr)}.tks-search>div{flex-direction:column}.tks-login{margin-left:0}}

@@ -7,6 +7,8 @@ import { NO_CODE_RULE, looksLikeCode } from '../code-guard.js'
 import { askStudio } from '../studio-ai.js'
 import { applyPosts, claimJob, ensureTikTokTables, failLostJobs, postsWithoutVideo, queueJob, readState, reportSchema, savedProjects, studioView, writeState, type JobRow, type VideoRow } from '../tiktok.js'
 import { refreshSongs, songList } from '../tiktok-songs.js'
+import { describeLook } from '../tiktok-look.js'
+import { lookSchema } from '../../lib/tiktok/look.js'
 import { cleanHashtags, postText, projectSchema, type Project } from '../../lib/tiktok/project.js'
 import { maxWatchBytes, pieceBytes } from '../../lib/tiktok/posts.js'
 
@@ -30,6 +32,7 @@ const ownerInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('refresh') }).strict(),
   z.object({ action: z.literal('username'), username: z.string().trim().regex(/^@?[A-Za-z0-9_.]{0,30}$/) }).strict(),
   z.object({ action: z.literal('songs') }).strict(),
+  z.object({ action: z.literal('look'), prompt: z.string().trim().min(3).max(600), title: z.string().max(70), look: lookSchema, line: z.string().regex(/^#[0-9a-fA-F]{6}$/) }).strict(),
   z.object({ action: z.literal('ideas'), about: z.string().trim().max(200) }).strict(),
 ])
 
@@ -163,6 +166,7 @@ async function ownerAction(request: Request, env: Env) {
     }
     case 'username': await writeState(env, 'username', input.username.replace(/^@/, ''), now); break
     case 'songs': return json(await refreshSongs(env, now))
+    case 'look': return json(await describeLook(env, input))
     case 'ideas': return json({ ideas: await moreIdeas(env, input.about) })
   }
   return json(await studioView(env, now))
